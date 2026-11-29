@@ -1,3 +1,8 @@
+import 'browser_book_metadata.dart';
+import 'embedded_audio_chapters.dart';
+import 'dart:typed_data';
+import 'browser_audiobook_files.dart';
+import '../data/models/audio_chapter.dart';
 import 'dart:collection';
 import 'dart:io';
 import 'package:uuid/uuid.dart';
@@ -31,7 +36,9 @@ class RejectedAudioFile {
   String get reasonLabel {
     switch (reason) {
       case RejectedFileReason.unsupportedFormat:
-        final ext = filePath.contains('.') ? filePath.split('.').last.toUpperCase() : 'UNKNOWN';
+        final ext = filePath.contains('.')
+            ? filePath.split('.').last.toUpperCase()
+            : 'UNKNOWN';
         return 'Unsupported format ($ext)';
       case RejectedFileReason.emptyFile:
         return 'Empty file (0 bytes)';
@@ -45,7 +52,8 @@ class RejectedAudioFile {
   }
 
   @override
-  String toString() => 'RejectedAudioFile($fileName, reason: $reason, details: $details)';
+  String toString() =>
+      'RejectedAudioFile($fileName, reason: $reason, details: $details)';
 }
 
 class AudiobookScanResult extends ListBase<DiscoveredBook> {
@@ -56,7 +64,9 @@ class AudiobookScanResult extends ListBase<DiscoveredBook> {
     List<DiscoveredBook>? books,
     List<RejectedAudioFile>? rejectedFiles,
   })  : books = books != null ? List<DiscoveredBook>.from(books) : [],
-        rejectedFiles = rejectedFiles != null ? List<RejectedAudioFile>.from(rejectedFiles) : [];
+        rejectedFiles = rejectedFiles != null
+            ? List<RejectedAudioFile>.from(rejectedFiles)
+            : [];
 
   @override
   int get length => books.length;
@@ -76,6 +86,10 @@ class AudiobookScanResult extends ListBase<DiscoveredBook> {
 }
 
 class DiscoveredBook {
+  final Uint8List? coverBytes;
+  final List<AudioChapter>? chapters;
+  final Map<String, BrowserAudioFile> browserFiles;
+  final Map<String, String> metadata;
   String id;
   String title;
   String author;
@@ -87,6 +101,10 @@ class DiscoveredBook {
   int totalDurationMs;
 
   DiscoveredBook({
+    this.coverBytes,
+    this.chapters,
+    this.browserFiles = const {},
+    this.metadata = const {},
     required this.id,
     required this.title,
     required this.author,
@@ -105,6 +123,7 @@ class DiscoveredBook {
       author: author,
       narrator: narrator,
       description: description,
+      metadata: metadata,
       coverPath: coverPath,
       folderPath: folderPath,
       totalDurationMs: totalDurationMs,
@@ -154,7 +173,11 @@ class AudiobookScannerService {
     final ext = lower.substring(dotIndex);
     const imageExts = {'.jpg', '.jpeg', '.png', '.webp'};
     if (imageExts.contains(ext) &&
-        (base == 'cover' || base == 'folder' || base == 'front' || base == 'artwork' || base == 'poster')) {
+        (base == 'cover' ||
+            base == 'folder' ||
+            base == 'front' ||
+            base == 'artwork' ||
+            base == 'poster')) {
       return true;
     }
     return false;
@@ -170,7 +193,8 @@ class AudiobookScannerService {
     final audioFiles = <File>[];
     final rejectedFiles = <RejectedAudioFile>[];
 
-    await for (final entity in rootDir.list(recursive: true, followLinks: false)) {
+    await for (final entity
+        in rootDir.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
 
       final fileName = entity.uri.pathSegments.isNotEmpty
@@ -237,7 +261,8 @@ class AudiobookScannerService {
     }
 
     // Natural sort audio files
-    audioFiles.sort((a, b) => AudiobookGroupingUtils.naturalCompare(a.path, b.path));
+    audioFiles
+        .sort((a, b) => AudiobookGroupingUtils.naturalCompare(a.path, b.path));
 
     // Cache metadata once for all scanned files, isolating unreadable files
     final metadataMap = <String, AudioMetadataResult>{};
@@ -270,20 +295,24 @@ class AudiobookScannerService {
 
     for (final file in validAudioFiles) {
       final meta = metadataMap[file.path] ?? const AudioMetadataResult();
-      final resolvedBookDir = AudiobookGroupingUtils.resolveBookDirectory(file.parent, rootDir: rootDir);
+      final resolvedBookDir = AudiobookGroupingUtils.resolveBookDirectory(
+          file.parent,
+          rootDir: rootDir);
       final isDirectlyInRoot = file.parent.path == rootDir.path;
 
       final album = meta.album?.trim();
       final artist = meta.artist?.trim() ?? '';
       final isGenericAlbum = album == null ||
           album.isEmpty ||
-          RegExp(r'^(?:audiobook|audio|unknown|music|disc|cd|track)$', caseSensitive: false)
+          RegExp(r'^(?:audiobook|audio|unknown|music|disc|cd|track)$',
+                  caseSensitive: false)
               .hasMatch(album);
 
       final String groupKey;
       if (isDirectlyInRoot && !isGenericAlbum) {
         final cleanAlbum = AudiobookGroupingUtils.cleanBookTitle(album);
-        groupKey = 'album:${cleanAlbum.toLowerCase()}:::${artist.toLowerCase()}';
+        groupKey =
+            'album:${cleanAlbum.toLowerCase()}:::${artist.toLowerCase()}';
         groupFolderMap[groupKey] = resolvedBookDir.path;
       } else {
         groupKey = 'dir:${resolvedBookDir.path}';
@@ -298,7 +327,8 @@ class AudiobookScannerService {
     for (final entry in filesByGroupKey.entries) {
       final groupKey = entry.key;
       final files = entry.value;
-      final bookFolderPath = groupFolderMap[groupKey] ?? files.first.parent.path;
+      final bookFolderPath =
+          groupFolderMap[groupKey] ?? files.first.parent.path;
 
       final bookId = _uuid.v4();
       final tracks = <AudioTrack>[];
@@ -326,22 +356,31 @@ class AudiobookScannerService {
         final fileName = file.uri.pathSegments.isNotEmpty
             ? file.uri.pathSegments.last
             : 'Track ${i + 1}';
-        final trackTitle = meta.title ?? AudiobookGroupingUtils.cleanTrackTitle(fileName);
+        final trackTitle =
+            meta.title ?? AudiobookGroupingUtils.cleanTrackTitle(fileName);
         final trackDuration = (meta.durationMs != null && meta.durationMs! > 0)
             ? meta.durationMs!
             : 0;
         totalDurationMs += trackDuration;
 
-        if (detectedAlbum == null && meta.album != null && meta.album!.trim().isNotEmpty) {
+        if (detectedAlbum == null &&
+            meta.album != null &&
+            meta.album!.trim().isNotEmpty) {
           detectedAlbum = meta.album!.trim();
         }
-        if (detectedArtist == null && meta.artist != null && meta.artist!.trim().isNotEmpty) {
+        if (detectedArtist == null &&
+            meta.artist != null &&
+            meta.artist!.trim().isNotEmpty) {
           detectedArtist = meta.artist!.trim();
         }
-        if (detectedAlbumArtist == null && meta.albumArtist != null && meta.albumArtist!.trim().isNotEmpty) {
+        if (detectedAlbumArtist == null &&
+            meta.albumArtist != null &&
+            meta.albumArtist!.trim().isNotEmpty) {
           detectedAlbumArtist = meta.albumArtist!.trim();
         }
-        if (detectedNarrator == null && meta.narrator != null && meta.narrator!.trim().isNotEmpty) {
+        if (detectedNarrator == null &&
+            meta.narrator != null &&
+            meta.narrator!.trim().isNotEmpty) {
           detectedNarrator = meta.narrator!.trim();
         }
 
@@ -351,7 +390,8 @@ class AudiobookScannerService {
             meta.pictureBytes != null &&
             meta.pictureBytes!.isNotEmpty) {
           try {
-            final isPng = meta.mimeType != null && meta.mimeType!.toLowerCase().contains('png');
+            final isPng = meta.mimeType != null &&
+                meta.mimeType!.toLowerCase().contains('png');
             embeddedCoverPath = await _artworkService.saveEmbeddedArtwork(
               meta.pictureBytes!,
               extension: isPng ? 'png' : 'jpg',
@@ -414,10 +454,14 @@ class AudiobookScannerService {
       }
 
       // Determine book title:
-      final rawFolderName = Directory(bookFolderPath).uri.pathSegments
-          .where((s) => s.isNotEmpty)
-          .lastOrNull ?? 'Audiobook';
-      final cleanFolderName = AudiobookGroupingUtils.cleanBookTitle(rawFolderName);
+      final rawFolderName = Directory(bookFolderPath)
+              .uri
+              .pathSegments
+              .where((s) => s.isNotEmpty)
+              .lastOrNull ??
+          'Audiobook';
+      final cleanFolderName =
+          AudiobookGroupingUtils.cleanBookTitle(rawFolderName);
       final cleanAlbum = detectedAlbum != null
           ? AudiobookGroupingUtils.cleanBookTitle(detectedAlbum)
           : null;
@@ -434,6 +478,14 @@ class AudiobookScannerService {
         path: bookFolderPath,
       );
 
+      final summary = BrowserBookMetadata();
+      final markers = <String, List<EmbeddedAudioChapter>>{};
+      for (final track in tracks) {
+        final meta = metadataMap[track.filePath];
+        if (meta == null) continue;
+        summary.add(meta);
+        if (meta.chapters.isNotEmpty) markers[track.id] = meta.chapters;
+      }
       discoveredBooks.add(DiscoveredBook(
         id: bookId,
         title: bookTitle,
@@ -441,12 +493,18 @@ class AudiobookScannerService {
         narrator: authorNarrator.narrator,
         coverPath: coverPath ?? embeddedCoverPath,
         folderPath: bookFolderPath,
+        metadata: summary.tags,
+        description: summary.description,
+        chapters: markers.isEmpty
+            ? null
+            : buildEmbeddedChapters(bookId, tracks, markers),
         tracks: tracks,
         totalDurationMs: totalDurationMs,
       ));
     }
 
-    return AudiobookScanResult(books: discoveredBooks, rejectedFiles: rejectedFiles);
+    return AudiobookScanResult(
+        books: discoveredBooks, rejectedFiles: rejectedFiles);
   }
 
   /// Groups loose picked files into one or multiple DiscoveredBooks
@@ -458,7 +516,8 @@ class AudiobookScannerService {
 
     // Copy before sorting to prevent mutating caller's list or failing on unmodifiable lists
     final filesCopy = List<File>.from(files);
-    filesCopy.sort((a, b) => AudiobookGroupingUtils.naturalCompare(a.path, b.path));
+    filesCopy
+        .sort((a, b) => AudiobookGroupingUtils.naturalCompare(a.path, b.path));
 
     for (final file in filesCopy) {
       final fileName = file.uri.pathSegments.isNotEmpty
@@ -537,7 +596,9 @@ class AudiobookScannerService {
         rejectedFiles.add(RejectedAudioFile(
           fileName: fileName,
           filePath: file.path,
-          reason: isNotFound ? RejectedFileReason.inaccessible : RejectedFileReason.unreadable,
+          reason: isNotFound
+              ? RejectedFileReason.inaccessible
+              : RejectedFileReason.unreadable,
           details: e.toString(),
         ));
       }
@@ -557,15 +618,18 @@ class AudiobookScannerService {
 
       final isGenericAlbum = album == null ||
           album.isEmpty ||
-          RegExp(r'^(?:audiobook|audio|unknown|music|disc|cd|track)$', caseSensitive: false)
+          RegExp(r'^(?:audiobook|audio|unknown|music|disc|cd|track)$',
+                  caseSensitive: false)
               .hasMatch(album);
 
       final String groupKey;
       if (!isGenericAlbum) {
         final cleanAlbum = AudiobookGroupingUtils.cleanBookTitle(album);
-        groupKey = 'album:${cleanAlbum.toLowerCase()}:::${artist.toLowerCase()}';
+        groupKey =
+            'album:${cleanAlbum.toLowerCase()}:::${artist.toLowerCase()}';
       } else {
-        final resolvedDir = AudiobookGroupingUtils.resolveBookDirectory(file.parent);
+        final resolvedDir =
+            AudiobookGroupingUtils.resolveBookDirectory(file.parent);
         groupKey = 'dir:${resolvedDir.path}';
       }
 
@@ -586,12 +650,15 @@ class AudiobookScannerService {
       String? embeddedCoverPath;
 
       // Check local folder for cover image first before extracting embedded artwork
-      final bookFolder = AudiobookGroupingUtils.resolveBookDirectory(bookFiles.first.parent);
-      String? localCoverPath = await _artworkService.findLocalCover(bookFolder.path);
+      final bookFolder =
+          AudiobookGroupingUtils.resolveBookDirectory(bookFiles.first.parent);
+      String? localCoverPath =
+          await _artworkService.findLocalCover(bookFolder.path);
       if (localCoverPath == null) {
         for (final file in bookFiles) {
           if (file.parent.path != bookFolder.path) {
-            localCoverPath = await _artworkService.findLocalCover(file.parent.path);
+            localCoverPath =
+                await _artworkService.findLocalCover(file.parent.path);
             if (localCoverPath != null) break;
           }
         }
@@ -600,23 +667,34 @@ class AudiobookScannerService {
       for (var i = 0; i < bookFiles.length; i++) {
         final file = bookFiles[i];
         final meta = metadataMap[file.path] ?? const AudioMetadataResult();
-        final fileName = file.uri.pathSegments.isNotEmpty ? file.uri.pathSegments.last : 'Track ${i + 1}';
-        final trackTitle = meta.title ?? AudiobookGroupingUtils.cleanTrackTitle(fileName);
+        final fileName = file.uri.pathSegments.isNotEmpty
+            ? file.uri.pathSegments.last
+            : 'Track ${i + 1}';
+        final trackTitle =
+            meta.title ?? AudiobookGroupingUtils.cleanTrackTitle(fileName);
         final trackDuration = (meta.durationMs != null && meta.durationMs! > 0)
             ? meta.durationMs!
             : 0;
         totalDurationMs += trackDuration;
 
-        if (detectedAlbum == null && meta.album != null && meta.album!.trim().isNotEmpty) {
+        if (detectedAlbum == null &&
+            meta.album != null &&
+            meta.album!.trim().isNotEmpty) {
           detectedAlbum = meta.album!.trim();
         }
-        if (detectedArtist == null && meta.artist != null && meta.artist!.trim().isNotEmpty) {
+        if (detectedArtist == null &&
+            meta.artist != null &&
+            meta.artist!.trim().isNotEmpty) {
           detectedArtist = meta.artist!.trim();
         }
-        if (detectedAlbumArtist == null && meta.albumArtist != null && meta.albumArtist!.trim().isNotEmpty) {
+        if (detectedAlbumArtist == null &&
+            meta.albumArtist != null &&
+            meta.albumArtist!.trim().isNotEmpty) {
           detectedAlbumArtist = meta.albumArtist!.trim();
         }
-        if (detectedNarrator == null && meta.narrator != null && meta.narrator!.trim().isNotEmpty) {
+        if (detectedNarrator == null &&
+            meta.narrator != null &&
+            meta.narrator!.trim().isNotEmpty) {
           detectedNarrator = meta.narrator!.trim();
         }
 
@@ -625,7 +703,8 @@ class AudiobookScannerService {
             meta.pictureBytes != null &&
             meta.pictureBytes!.isNotEmpty) {
           try {
-            final isPng = meta.mimeType != null && meta.mimeType!.toLowerCase().contains('png');
+            final isPng = meta.mimeType != null &&
+                meta.mimeType!.toLowerCase().contains('png');
             embeddedCoverPath = await _artworkService.saveEmbeddedArtwork(
               meta.pictureBytes!,
               extension: isPng ? 'png' : 'jpg',
@@ -686,10 +765,11 @@ class AudiobookScannerService {
         tracks[i] = tracks[i].copyWith(trackOrder: i + 1);
       }
 
-      final rawFolderName = bookFolder.uri.pathSegments
-          .where((s) => s.isNotEmpty)
-          .lastOrNull ?? 'Imported Audiobook';
-      final cleanFolderName = AudiobookGroupingUtils.cleanBookTitle(rawFolderName);
+      final rawFolderName =
+          bookFolder.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ??
+              'Imported Audiobook';
+      final cleanFolderName =
+          AudiobookGroupingUtils.cleanBookTitle(rawFolderName);
       final cleanAlbum = detectedAlbum != null
           ? AudiobookGroupingUtils.cleanBookTitle(detectedAlbum)
           : null;
@@ -697,7 +777,9 @@ class AudiobookScannerService {
       final bookTitle = cleanAlbum ??
           (tracks.length == 1
               ? tracks.first.title
-              : (cleanFolderName.toLowerCase() == 'audiobooks' ? 'Imported Audiobook' : cleanFolderName));
+              : (cleanFolderName.toLowerCase() == 'audiobooks'
+                  ? 'Imported Audiobook'
+                  : cleanFolderName));
 
       final authorNarrator = AudiobookGroupingUtils.resolveAuthorAndNarrator(
         artist: detectedArtist,
@@ -707,6 +789,14 @@ class AudiobookScannerService {
         path: bookFolder.path,
       );
 
+      final summary = BrowserBookMetadata();
+      final markers = <String, List<EmbeddedAudioChapter>>{};
+      for (final track in tracks) {
+        final meta = metadataMap[track.filePath];
+        if (meta == null) continue;
+        summary.add(meta);
+        if (meta.chapters.isNotEmpty) markers[track.id] = meta.chapters;
+      }
       results.add(DiscoveredBook(
         id: bookId,
         title: bookTitle,
@@ -714,6 +804,11 @@ class AudiobookScannerService {
         narrator: authorNarrator.narrator,
         coverPath: localCoverPath ?? embeddedCoverPath,
         folderPath: bookFolder.path,
+        metadata: summary.tags,
+        description: summary.description,
+        chapters: markers.isEmpty
+            ? null
+            : buildEmbeddedChapters(bookId, tracks, markers),
         tracks: tracks,
         totalDurationMs: totalDurationMs,
       ));

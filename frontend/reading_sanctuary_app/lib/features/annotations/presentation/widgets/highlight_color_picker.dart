@@ -43,11 +43,16 @@ enum HighlightStyle {
 
 class HighlightColors {
   static const List<HighlightColorOption> options = [
-    HighlightColorOption(name: 'Lavender', hex: '#EDE5F8', color: Color(0xFFEDE5F8)),
-    HighlightColorOption(name: 'Lilac', hex: '#C7B2F0', color: Color(0xFFC7B2F0)),
-    HighlightColorOption(name: 'Rose', hex: '#FAD4D8', color: Color(0xFFFAD4D8)),
-    HighlightColorOption(name: 'Butter', hex: '#FDF0AA', color: Color(0xFFFDF0AA)),
-    HighlightColorOption(name: 'Mint', hex: '#A4DFD0', color: Color(0xFFA4DFD0)),
+    HighlightColorOption(
+        name: 'Lavender', hex: '#EDE5F8', color: Color(0xFFEDE5F8)),
+    HighlightColorOption(
+        name: 'Lilac', hex: '#C7B2F0', color: Color(0xFFC7B2F0)),
+    HighlightColorOption(
+        name: 'Rose', hex: '#FAD4D8', color: Color(0xFFFAD4D8)),
+    HighlightColorOption(
+        name: 'Butter', hex: '#FDF0AA', color: Color(0xFFFDF0AA)),
+    HighlightColorOption(
+        name: 'Mint', hex: '#A4DFD0', color: Color(0xFFA4DFD0)),
     HighlightColorOption(name: 'Sky', hex: '#B4D8F8', color: Color(0xFFB4D8F8)),
   ];
 
@@ -67,6 +72,7 @@ class HighlightColorPicker extends StatelessWidget {
   final String? selectedHex;
   final HighlightStyle selectedStyle;
   final bool showStyles;
+  final List<HighlightStyle> styles;
   final ValueChanged<HighlightColorOption> onColorSelected;
   final ValueChanged<HighlightStyle>? onStyleSelected;
 
@@ -75,6 +81,7 @@ class HighlightColorPicker extends StatelessWidget {
     this.selectedHex,
     this.selectedStyle = HighlightStyle.solid,
     this.showStyles = false,
+    this.styles = HighlightStyle.values,
     required this.onColorSelected,
     this.onStyleSelected,
   });
@@ -106,7 +113,9 @@ class HighlightColorPicker extends StatelessWidget {
                     color: opt.color,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: isSelected ? ClayColors.deepPurple : const Color(0xFFDDD2F5),
+                      color: isSelected
+                          ? ClayColors.deepPurple
+                          : const Color(0xFFDDD2F5),
                       width: isSelected ? 2.5 : 1.2,
                     ),
                     boxShadow: [
@@ -147,15 +156,16 @@ class HighlightColorPicker extends StatelessWidget {
               color: const Color(0xFFEDE5F8),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: HighlightStyle.values.map((style) {
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              children: styles.map((style) {
                 final isSelected = selectedStyle == style;
                 return GestureDetector(
                   onTap: () => onStyleSelected?.call(style),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
                       color: isSelected ? Colors.white : Colors.transparent,
                       borderRadius: BorderRadius.circular(12),
@@ -175,15 +185,20 @@ class HighlightColorPicker extends StatelessWidget {
                         Icon(
                           style.icon,
                           size: 15,
-                          color: isSelected ? ClayColors.deepPurple : ClayColors.textMuted,
+                          color: isSelected
+                              ? ClayColors.deepPurple
+                              : ClayColors.textMuted,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           style.label,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                            color: isSelected ? ClayColors.deepPurple : ClayColors.textMuted,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                            color: isSelected
+                                ? ClayColors.deepPurple
+                                : ClayColors.textMuted,
                           ),
                         ),
                       ],

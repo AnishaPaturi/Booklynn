@@ -5,9 +5,11 @@ import 'package:uuid/uuid.dart';
 
 import '../models/discovered_file.dart';
 import 'hasher/desktop_hasher.dart';
+import 'platform/web_book_scanner.dart';
 
 class FileChecksumService {
-  static const MethodChannel _androidChannel = MethodChannel('reading_sanctuary/saf');
+  static const MethodChannel _androidChannel =
+      MethodChannel('reading_sanctuary/saf');
   static const Uuid _uuid = Uuid();
 
   final MethodChannel? _channelOverride;
@@ -61,9 +63,11 @@ class FileChecksumService {
       else if (!kIsWeb && !file.pathOrUri.startsWith('web://')) {
         computed = await computeIoFileSha256(file.pathOrUri);
       }
-      // 3. Web or in-memory fallback
-      else if (file.headerBytes != null && file.headerBytes!.isNotEmpty) {
-        computed = sha256.convert(file.headerBytes!).toString();
+      // Browser-selected files can share identical headers. Hash all bytes.
+      else if (file.pathOrUri.startsWith('web://')) {
+        computed =
+            (await sha256.bind(WebBookScanner.openFile(file.pathOrUri)).single)
+                .toString();
       }
 
       if (computed != null && computed.isNotEmpty) {

@@ -64,11 +64,34 @@ final readerDocumentProvider =
   final fileService = ref.watch(readerFileServiceProvider);
   final repo = ref.watch(readerRepositoryProvider);
 
-  final bytesFuture = fileService.loadFileBytes(
+  final positionFuture = repo.getPosition(
     bookId: args.bookId,
     fileId: args.fileId,
   );
-  final positionFuture = repo.getPosition(
+
+  final fmtUpper = args.fileFormat.trim().toUpperCase();
+  final supportsFileStream = fmtUpper == 'PDF' || fmtUpper == 'EPUB';
+  final localPath = supportsFileStream
+      ? await fileService.resolveLocalFilePath(
+          bookId: args.bookId,
+          fileId: args.fileId,
+        )
+      : null;
+
+  if (localPath != null) {
+    final position = await positionFuture;
+    return ReaderDocument(
+      bookId: args.bookId,
+      fileId: args.fileId,
+      bookTitle: args.bookTitle,
+      fileFormat: args.fileFormat,
+      fileBytes: Uint8List(0),
+      localFilePath: localPath,
+      initialPosition: position,
+    );
+  }
+
+  final bytesFuture = fileService.loadFileBytes(
     bookId: args.bookId,
     fileId: args.fileId,
   );

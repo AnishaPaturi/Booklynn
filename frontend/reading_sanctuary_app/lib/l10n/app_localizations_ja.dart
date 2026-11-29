@@ -172,4 +172,43 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get noAudiobooksFound => 'No audiobooks found in your library.';
+
+  @override
+  String get settingsTitle => '設定';
+
+  @override
+  String get languageLabel => '言語';
+
+  @override
+  String get systemDefault => 'システム設定';
+
+  @override
+  String get navHome => 'ホーム';
+
+  @override
+  String get navLibrary => 'ライブラリ';
+
+  @override
+  String get navBookshelves => '本棚';
+
+  @override
+  String get navAudiobooks => 'オーディオブック';
+
+  @override
+  String get navProfile => 'プロフィール';
+
+  @override
+  String get continueWithoutAccount => 'アカウントなしで続ける';
+
+  @override
+  String get signIn => 'サインイン';
+
+  @override
+  String get logOut => 'ログアウト';
+
+  @override
+  String get themeAndDisplay => 'テーマと表示';
+
+  @override
+  String get preferencesTitle => '設定';
 }

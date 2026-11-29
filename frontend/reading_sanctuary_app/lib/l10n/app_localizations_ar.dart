@@ -172,4 +172,43 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get noAudiobooksFound => 'No audiobooks found in your library.';
+
+  @override
+  String get settingsTitle => 'الإعدادات';
+
+  @override
+  String get languageLabel => 'اللغة';
+
+  @override
+  String get systemDefault => 'لغة النظام';
+
+  @override
+  String get navHome => 'الرئيسية';
+
+  @override
+  String get navLibrary => 'المكتبة';
+
+  @override
+  String get navBookshelves => 'الأرفف';
+
+  @override
+  String get navAudiobooks => 'الكتب الصوتية';
+
+  @override
+  String get navProfile => 'الملف الشخصي';
+
+  @override
+  String get continueWithoutAccount => 'المتابعة بدون حساب';
+
+  @override
+  String get signIn => 'تسجيل الدخول';
+
+  @override
+  String get logOut => 'تسجيل الخروج';
+
+  @override
+  String get themeAndDisplay => 'المظهر والعرض';
+
+  @override
+  String get preferencesTitle => 'التفضيلات';
 }

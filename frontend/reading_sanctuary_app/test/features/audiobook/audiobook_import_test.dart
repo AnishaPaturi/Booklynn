@@ -52,8 +52,51 @@ void main() {
 
       expect(find.text('Import Audiobooks'), findsOneWidget);
       expect(find.text('Select Audio Source'), findsOneWidget);
+      expect(
+        find.text(
+            'Import your own DRM-free audiobooks. Supported audio formats: MP3, M4B, M4A, OGG, OPUS.'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
       expect(find.widgetWithText(ElevatedButton, 'Scan Folder'), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Pick Files'), findsOneWidget);
+    });
+
+    testWidgets('AudiobookImportPage renders on wide layout and pops on back tap',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const AudiobookImportPage(),
+                    ),
+                  ),
+                  child: const Text('Open Import'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Import'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Import Audiobooks'), findsOneWidget);
+      expect(find.text('Select Audio Source'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Open Import'), findsOneWidget);
     });
   });
 

@@ -202,7 +202,7 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('"${widget.book.title}" restored to ${revertStatus.label}.'),
-          backgroundColor: const Color(0xFF2C2434),
+          backgroundColor: const Color(0xFF231D3A),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
@@ -226,49 +226,79 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
         builder: (context, _) {
           final isRevealed = _revealOpacity.value > 0.95;
           final isBurningActive = _burnProgress.value < 0.99;
+          final revealMix = _revealOpacity.value;
 
           return Stack(
             fit: StackFit.expand,
             children: [
-              // 1. Dark Academia Deep Backdrop & Blur
+              // 1. Deep Midnight Indigo Backdrop & Blur
               BackdropFilter(
                 filter: ImageFilter.blur(
                   sigmaX: 12.0 * _backgroundDarken.value,
                   sigmaY: 12.0 * _backgroundDarken.value,
                 ),
                 child: Container(
-                  color: Colors.black.withValues(
-                    alpha: 0.85 + (0.12 * _backgroundDarken.value),
-                  ),
-                ),
-              ),
-
-              // 2. Ambient Dark Academia vignette & candle glow
-              Positioned.fill(
-                child: Container(
                   decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      center: const Alignment(0, -0.1),
-                      radius: 1.2,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
                       colors: [
-                        const Color(0xFF2E1912).withValues(alpha: 0.45 * _ignitionProgress.value),
-                        const Color(0xFF0F0B13).withValues(alpha: 0.85),
-                        const Color(0xFF060408),
+                        Color.lerp(
+                          const Color(0xFF0E0A18),
+                          const Color(0xFF17112D),
+                          revealMix,
+                        )!.withValues(alpha: 0.92 + 0.08 * _backgroundDarken.value),
+                        Color.lerp(
+                          const Color(0xFF0A0712),
+                          const Color(0xFF120D25),
+                          revealMix,
+                        )!.withValues(alpha: 0.95 + 0.05 * _backgroundDarken.value),
+                        Color.lerp(
+                          const Color(0xFF06040A),
+                          const Color(0xFF0D091B),
+                          revealMix,
+                        )!,
                       ],
-                      stops: const [0.0, 0.6, 1.0],
                     ),
                   ),
                 ),
               ),
 
-              // 3. Embers and Sparks rising across the sanctuary
+              // 2. Ambient Sanctuary Radial Glow (fiery during burn -> warm golden halo behind book on reveal)
+              Positioned.fill(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      center: Alignment(0, revealMix > 0.5 ? -0.18 : -0.1),
+                      radius: revealMix > 0.5 ? 0.88 : 1.15,
+                      colors: [
+                        Color.lerp(
+                          const Color(0xFF3A1C12).withValues(alpha: 0.45 * _ignitionProgress.value),
+                          const Color(0xFFC9803C).withValues(alpha: 0.34),
+                          revealMix,
+                        )!,
+                        Color.lerp(
+                          const Color(0xFF120B1C).withValues(alpha: 0.75),
+                          const Color(0xFF5D3A29).withValues(alpha: 0.16),
+                          revealMix,
+                        )!,
+                        Colors.transparent,
+                      ],
+                      stops: const [0.0, 0.52, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+
+              // 3. Embers during ceremony -> Dreamy golden bokeh orbs on completion screen
               Positioned.fill(
                 child: DnfEmberParticles(
                   intensity: math.max(
-                    0.2,
+                    0.25,
                     _ignitionProgress.value * 0.4 + _burnProgress.value * 0.6,
                   ),
-                  spawnFromCenter: isBurningActive && _burnProgress.value > 0.1,
+                  spawnFromCenter: isBurningActive && _burnProgress.value > 0.1 && revealMix < 0.5,
+                  bokehMix: revealMix,
                 ),
               ),
 
@@ -310,13 +340,13 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
                   child: TextButton.icon(
                     onPressed: _skipToEnd,
                     style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFFD4AF37).withValues(alpha: 0.8),
-                      backgroundColor: Colors.black.withValues(alpha: 0.35),
+                      foregroundColor: const Color(0xFFFCE59B).withValues(alpha: 0.88),
+                      backgroundColor: const Color(0xFF211C34).withValues(alpha: 0.7),
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(999),
                         side: BorderSide(
-                          color: const Color(0xFFD4AF37).withValues(alpha: 0.3),
+                          color: Colors.white.withValues(alpha: 0.16),
                           width: 1,
                         ),
                       ),

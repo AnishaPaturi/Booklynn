@@ -53,7 +53,10 @@ public record UpdateBookRequest(
 
     LocalDate startedAt,
 
-    LocalDate completedAt
+    LocalDate completedAt,
+
+    @Size(max = 255)
+    String series
 
 ) {
     public UpdateBookRequest(
@@ -65,6 +68,6 @@ public record UpdateBookRequest(
         String isbn
     ) {
         this(title, description, language, publisher, publicationDate, isbn,
-             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

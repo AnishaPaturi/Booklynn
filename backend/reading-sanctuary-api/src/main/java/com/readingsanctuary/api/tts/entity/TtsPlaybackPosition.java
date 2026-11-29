@@ -40,10 +40,38 @@ public class TtsPlaybackPosition {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    @Column(name = "pdf_page_number")
+    private Integer pdfPageNumber;
+
+    @Column(name = "pdf_chunk_index")
+    private Integer pdfChunkIndex;
+
+    @Column(name = "pdf_character_offset")
+    private Integer pdfCharacterOffset;
+
+    @Column(name = "pdf_progress_percentage", precision = 5, scale = 2)
+    private BigDecimal pdfProgressPercentage;
+
+    @Column(name = "pdf_updated_at")
+    private OffsetDateTime pdfUpdatedAt;
+
     @PrePersist
-    @PreUpdate
     protected void onSave() {
         updatedAt = OffsetDateTime.now();
+    }
+
+    public Integer getPdfPageNumber() { return pdfPageNumber; }
+    public Integer getPdfChunkIndex() { return pdfChunkIndex; }
+    public Integer getPdfCharacterOffset() { return pdfCharacterOffset; }
+    public BigDecimal getPdfProgressPercentage() { return pdfProgressPercentage; }
+    public OffsetDateTime getPdfUpdatedAt() { return pdfUpdatedAt; }
+
+    public void setPdfPosition(int page, int chunk, int offset, BigDecimal progress) {
+        pdfPageNumber = page;
+        pdfChunkIndex = chunk;
+        pdfCharacterOffset = offset;
+        pdfProgressPercentage = progress;
+        pdfUpdatedAt = OffsetDateTime.now();
     }
 
     public UUID getId() { return id; }

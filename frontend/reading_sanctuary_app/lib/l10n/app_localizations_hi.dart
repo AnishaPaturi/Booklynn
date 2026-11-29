@@ -172,4 +172,43 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get noAudiobooksFound => 'आपकी लाइब्रेरी में कोई ऑडियोबुक नहीं मिली।';
+
+  @override
+  String get settingsTitle => 'सेटिंग्स';
+
+  @override
+  String get languageLabel => 'भाषा';
+
+  @override
+  String get systemDefault => 'सिस्टम डिफ़ॉल्ट';
+
+  @override
+  String get navHome => 'होम';
+
+  @override
+  String get navLibrary => 'लाइब्रेरी';
+
+  @override
+  String get navBookshelves => 'बुकशेल्फ़';
+
+  @override
+  String get navAudiobooks => 'ऑडियोबुक्स';
+
+  @override
+  String get navProfile => 'प्रोफ़ाइल';
+
+  @override
+  String get continueWithoutAccount => 'बिना खाते के जारी रखें';
+
+  @override
+  String get signIn => 'साइन इन';
+
+  @override
+  String get logOut => 'लॉग आउट';
+
+  @override
+  String get themeAndDisplay => 'थीम और डिस्प्ले';
+
+  @override
+  String get preferencesTitle => 'प्राथमिकताएं';
 }

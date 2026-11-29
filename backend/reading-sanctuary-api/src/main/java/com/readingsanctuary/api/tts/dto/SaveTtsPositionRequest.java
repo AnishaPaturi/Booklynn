@@ -21,6 +21,14 @@ public record SaveTtsPositionRequest(
     @NotNull
     @DecimalMin(value = "0.00")
     @DecimalMax(value = "100.00")
-    BigDecimal progressPercentage
+    BigDecimal progressPercentage,
 
-) {}
+    @Positive
+    Integer pageNumber
+
+) {
+    public SaveTtsPositionRequest(Integer chapterIndex, Integer chunkIndex,
+            Integer characterOffset, BigDecimal progressPercentage) {
+        this(chapterIndex, chunkIndex, characterOffset, progressPercentage, null);
+    }
+}

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../../../../shared/models/book.dart';
 import '../../../../shared/services/providers.dart';
 
 class TodaysPicksCard extends ConsumerWidget {
@@ -17,23 +19,36 @@ class TodaysPicksCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final books = ref.watch(booksProvider).valueOrNull ?? [];
     final totalBooks = books.length;
-    final topPicksCount = books.where((b) => (b.rating ?? 0) >= 4.0 || b.progress > 0).length;
-    final displayPicks = topPicksCount;
+    final recommended = books
+        .where((b) =>
+            (b.rating ?? 0) >= 4.0 ||
+            b.progress > 0 ||
+            b.status == ReadingStatus.currentlyReading)
+        .toList();
+    final displayPicks = recommended.length;
+    final topPick = recommended.firstOrNull ?? books.firstOrNull;
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
         borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFCF9EA),
+            Color(0xFFF5EED8),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.94),
+          width: 1.3,
+        ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF9482E6).withValues(alpha: 0.08),
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.22),
             blurRadius: 18,
             offset: const Offset(0, 8),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -42,46 +57,77 @@ class TodaysPicksCard extends ConsumerWidget {
         children: [
           // Header Row
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                "Today's Picks",
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF2E2248),
+              Expanded(
+                child: Text(
+                  "Today's Picks",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF23173D),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               GestureDetector(
-                onTap: onSeeAll ?? () => context.go('/discover'),
-                child: const Text(
-                  'See All',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF9482E6),
+                onTap: onSeeAll ?? () => GoRouter.maybeOf(context)?.go('/discover'),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFECE5FA),
+                        Color(0xFFD7CBF1),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF8C7AB8).withValues(alpha: 0.2),
+                        blurRadius: 6,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    'See All',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF4F3486),
+                    ),
                   ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          // Illustration Image
+
+          // Cozy Illustration Image
           Container(
-            height: 120,
+            height: 128,
             width: double.infinity,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
+                  color: Colors.black.withValues(alpha: 0.14),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
                 ),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               child: Image.asset(
                 'assets/images/dashboard/cozy_reads.png',
                 fit: BoxFit.cover,
@@ -89,61 +135,76 @@ class TodaysPicksCard extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          // Title & Play button
+          const SizedBox(height: 14),
+
+          // Title & 3D Royal Purple Play button
           Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Cozy Reads',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF2E2248),
+                      style: GoogleFonts.inter(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF23173D),
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       '$totalBooks books · $displayPicks recommendations',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF8D82A2),
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: const Color(0xFF53486B),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
                 ),
               ),
-              // Clay Play Button
               GestureDetector(
-                onTap: onPlay ?? () => context.go('/reading'),
+                onTap: onPlay ??
+                    () {
+                      final router = GoRouter.maybeOf(context);
+                      if (router == null) return;
+                      if (topPick != null) {
+                        router.push('/book/${topPick.id}');
+                      } else {
+                        router.go('/reading');
+                      }
+                    },
                 child: Container(
-                  width: 36,
-                  height: 36,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1EDFC),
                     shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFF8C73DE),
+                        Color(0xFF583DAE),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.45),
+                      width: 1.1,
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF9482E6).withValues(alpha: 0.25),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                      const BoxShadow(
-                        color: Colors.white,
-                        blurRadius: 2,
-                        offset: Offset(-1, -1),
+                        color: const Color(0xFF583DAE).withValues(alpha: 0.4),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
                       ),
                     ],
                   ),
                   child: const Center(
                     child: Icon(
                       Icons.play_arrow_rounded,
-                      color: Color(0xFF9482E6),
-                      size: 24,
+                      color: Colors.white,
+                      size: 26,
                     ),
                   ),
                 ),

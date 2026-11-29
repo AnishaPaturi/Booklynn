@@ -172,4 +172,43 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noAudiobooksFound => 'No audiobooks found in your library.';
+
+  @override
+  String get settingsTitle => 'Settings';
+
+  @override
+  String get languageLabel => 'Language';
+
+  @override
+  String get systemDefault => 'System Default';
+
+  @override
+  String get navHome => 'Home';
+
+  @override
+  String get navLibrary => 'Library';
+
+  @override
+  String get navBookshelves => 'Bookshelves';
+
+  @override
+  String get navAudiobooks => 'Audiobooks';
+
+  @override
+  String get navProfile => 'Profile';
+
+  @override
+  String get continueWithoutAccount => 'Continue without an account';
+
+  @override
+  String get signIn => 'Sign In';
+
+  @override
+  String get logOut => 'Log Out';
+
+  @override
+  String get themeAndDisplay => 'Theme & Display';
+
+  @override
+  String get preferencesTitle => 'Preferences';
 }

@@ -11,6 +11,7 @@ class OfflineDownloadButton extends ConsumerWidget {
   final String bookTitle;
   final String fileName;
   final String format;
+  final bool isClayPill;
 
   const OfflineDownloadButton({
     super.key,
@@ -19,6 +20,7 @@ class OfflineDownloadButton extends ConsumerWidget {
     required this.bookTitle,
     required this.fileName,
     required this.format,
+    this.isClayPill = false,
   });
 
   String _formatBytes(int bytes) {
@@ -28,29 +30,78 @@ class OfflineDownloadButton extends ConsumerWidget {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
+  Widget _wrapClayPill(Widget child) {
+    if (!isClayPill) return child;
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFFFFF), Color(0xFFECE6FB)],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.9),
+          width: 1,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x205B459E),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final task = ref.watch(fileDownloadTaskProvider(fileId));
     final manager = ref.read(downloadManagerProvider);
 
     if (task == null || task.status == DownloadStatus.notDownloaded) {
-      return OutlinedButton.icon(
-        onPressed: () {
-          manager.downloadBookFile(
-            bookId: bookId,
-            fileId: fileId,
-            bookTitle: bookTitle,
-            fileName: fileName,
-            format: format,
-          );
-        },
-        icon: const Icon(Icons.download_for_offline_outlined, size: 18),
-        label: Text('Download for Offline', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: ClayColors.deepPurple,
-          side: const BorderSide(color: Color(0xFFDDD2F5), width: 1.2),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      return _wrapClayPill(
+        OutlinedButton.icon(
+          onPressed: () {
+            manager.downloadBookFile(
+              bookId: bookId,
+              fileId: fileId,
+              bookTitle: bookTitle,
+              fileName: fileName,
+              format: format,
+            );
+          },
+          icon: Icon(
+            Icons.download_for_offline_outlined,
+            size: 18,
+            color: isClayPill ? const Color(0xFF4B328A) : null,
+          ),
+          label: Text(
+            'Download for Offline',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+              color: isClayPill ? const Color(0xFF281B45) : null,
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: isClayPill ? Colors.transparent : null,
+            foregroundColor:
+                isClayPill ? const Color(0xFF281B45) : ClayColors.deepPurple,
+            side: isClayPill
+                ? BorderSide.none
+                : const BorderSide(color: Color(0xFFDDD2F5), width: 1.2),
+            shape: isClayPill
+                ? const StadiumBorder()
+                : RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          ),
         ),
       );
     }

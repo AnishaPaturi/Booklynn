@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../shared/models/book.dart';
 import 'book_cover.dart';
 
@@ -21,7 +22,8 @@ abstract final class ClayColors {
   // Card Surface (Base)
   static const Color cardBg = Color(0xFFFAF8FF); // Whisper Cream / Off-White
   static const Color cardSurface = Color(0xFFFAF8FF);
-  static const Color clayBorder = Color(0xFFDDD6FE); // Pastel Muted Violet border
+  static const Color clayBorder =
+      Color(0xFFDDD6FE); // Pastel Muted Violet border
 
   // Primary Brand Accent (Royal Lilac / Deep Lavender)
   static const Color royalLilac = Color(0xFF6C5CE7);
@@ -115,31 +117,33 @@ class ClayBottomNav extends StatelessWidget {
             icon: Icons.home_rounded,
             route: '/home',
             activeRoute: activeRoute,
-            tooltip: 'Home',
-          ),
-          _NavItem(
-            icon: Icons.calendar_today_rounded,
-            route: '/calendar',
-            activeRoute: activeRoute,
-            tooltip: 'Calendar',
+            tooltip: AppLocalizations.of(context)?.navHome ?? 'Home',
           ),
           _NavItem(
             icon: Icons.auto_stories_rounded,
             route: '/library',
             activeRoute: activeRoute,
-            tooltip: 'Library',
+            tooltip: AppLocalizations.of(context)?.navLibrary ?? 'Library',
+          ),
+          _NavItem(
+            icon: Icons.shelves,
+            route: '/bookshelves',
+            activeRoute: activeRoute,
+            tooltip:
+                AppLocalizations.of(context)?.navBookshelves ?? 'Bookshelves',
           ),
           _NavItem(
             icon: Icons.headphones_rounded,
             route: '/audiobooks',
             activeRoute: activeRoute,
-            tooltip: 'Audiobooks',
+            tooltip:
+                AppLocalizations.of(context)?.navAudiobooks ?? 'Audiobooks',
           ),
           _NavItem(
             icon: Icons.person_rounded,
             route: '/profile',
             activeRoute: activeRoute,
-            tooltip: 'Profile',
+            tooltip: AppLocalizations.of(context)?.navProfile ?? 'Profile',
           ),
         ],
       ),
@@ -164,6 +168,7 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final isSelected = activeRoute == route ||
         (route == '/home' && activeRoute == '/dashboard') ||
+        (route == '/bookshelves' && activeRoute.startsWith('/bookshelf/')) ||
         (route == '/settings' && activeRoute == '/sync/settings');
 
     return Tooltip(
@@ -179,7 +184,10 @@ class _NavItem extends StatelessWidget {
           width: isSelected ? 48 : 40,
           height: isSelected ? 36 : 36,
           decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFFFF9E7D) : Colors.transparent, // Glowing pastel active state (Creamsicle Coral)
+            color: isSelected
+                ? const Color(0xFFFF9E7D)
+                : Colors
+                    .transparent, // Glowing pastel active state (Creamsicle Coral)
             borderRadius: BorderRadius.circular(999),
             boxShadow: isSelected
                 ? [
@@ -195,7 +203,9 @@ class _NavItem extends StatelessWidget {
             child: Icon(
               icon,
               size: 21,
-              color: isSelected ? const Color(0xFF2B234A) : Colors.white.withValues(alpha: 0.85),
+              color: isSelected
+                  ? const Color(0xFF2B234A)
+                  : Colors.white.withValues(alpha: 0.85),
             ),
           ),
         ),
@@ -262,7 +272,7 @@ class ClayCard extends StatelessWidget {
             ),
           ],
         ),
-        child: child,
+        child: Material(type: MaterialType.transparency, child: child),
       ),
     );
   }
@@ -295,7 +305,10 @@ class ClayTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final txtColor = textColor ?? (color.computeLuminance() > 0.5 ? const Color(0xFF382352) : Colors.white);
+    final txtColor = textColor ??
+        (color.computeLuminance() > 0.5
+            ? const Color(0xFF382352)
+            : Colors.white);
 
     return GestureDetector(
       onTap: onTap,
@@ -492,13 +505,15 @@ class ClayBookMini extends StatelessWidget {
             const Positioned(
               top: -8,
               right: 6,
-              child: Icon(Icons.favorite_rounded, color: Color(0xFFFF6B6B), size: 16),
+              child: Icon(Icons.favorite_rounded,
+                  color: Color(0xFFFF6B6B), size: 16),
             ),
           if (hasStar)
             const Positioned(
               top: -8,
               left: 6,
-              child: Icon(Icons.star_rounded, color: Color(0xFFFFD460), size: 16),
+              child:
+                  Icon(Icons.star_rounded, color: Color(0xFFFFD460), size: 16),
             ),
           if (hasCheck)
             Positioned(
@@ -556,7 +571,8 @@ class _ClayHeartButtonState extends State<ClayHeartButton> {
           shape: BoxShape.circle,
           boxShadow: [
             BoxShadow(
-              color: (_fav ? const Color(0xFFFF7E67) : Colors.black).withValues(alpha: 0.28),
+              color: (_fav ? const Color(0xFFFF7E67) : Colors.black)
+                  .withValues(alpha: 0.28),
               blurRadius: 6,
               offset: const Offset(0, 3),
             ),

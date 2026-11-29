@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
+import 'package:reading_sanctuary_app/features/analytics/application/analytics_providers.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/discover_banner.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/hero_reading_banner.dart';
@@ -13,7 +14,7 @@ import 'package:reading_sanctuary_app/features/home/presentation/widgets/reading
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/recently_read_card.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/todays_picks_card.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/top_genres_chart.dart';
-import 'package:reading_sanctuary_app/features/library/widgets/clay_decorations.dart';
+import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
 
@@ -26,7 +27,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  int _activeTab = 0; // 0: My Profile, 1: Library & Settings
+  int _activeTab = 0; // 0: Overview, 1: Shelves & Settings
   late final ScrollController _scrollController;
 
   @override
@@ -41,6 +42,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     super.dispose();
   }
 
+  String _computeReaderRank(List<Book> books) {
+    final completed =
+        books.where((b) => b.status == ReadingStatus.completed).length;
+    if (completed >= 10) return 'Grand Archivist';
+    if (completed >= 5) return 'Avid Reader';
+    return 'Book Lover';
+  }
+
   @override
   Widget build(BuildContext context) {
     final userName = ref.watch(userDisplayNameProvider);
@@ -50,12 +59,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 850;
-        final contentWidth = isWide ? constraints.maxWidth - 260 : constraints.maxWidth - 40;
+        final contentWidth =
+            isWide ? constraints.maxWidth - 260 : constraints.maxWidth - 40;
         final useTwoColumns = contentWidth >= 640;
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: ClayColors.background,
+          backgroundColor: const Color(0xFFF3EEFC),
           drawer: isWide
               ? null
               : Drawer(
@@ -68,37 +78,50 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     onItemTapped: () => Navigator.of(context).pop(),
                   ),
                 ),
-          body: SafeArea(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (isWide) const ReaderSidebar(activeRoute: '/profile'),
-                Expanded(
-                  child: Stack(
-                    children: [
-                      // Sparkle Stars
-                      const Positioned(
-                        bottom: 90,
-                        right: 20,
-                        child: ClaySparkleStar(size: 32),
-                      ),
-                      const Positioned(
-                        top: 40,
-                        right: 24,
-                        child: ClaySparkleStar(size: 24),
-                      ),
+          body: Stack(
+            children: [
+              // Soft pastel lavender gradient canvas
+              Positioned.fill(
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFF5F0FD),
+                        Color(0xFFEEE6FA),
+                        Color(0xFFEAE1F9),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
 
-                      Column(
+              // Decorative pastel 4-point sparkles
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: _ProfileSparkles(),
+                ),
+              ),
+
+              SafeArea(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isWide) const ReaderSidebar(activeRoute: '/profile'),
+                    Expanded(
+                      child: Column(
                         children: [
-                          // Header Bar
+                          // 3D Clay Header Bar
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
                             child: _buildHeader(userName, isWide),
                           ),
 
-                          // Segmented Tabs: [ My Profile | Library & Settings ]
+                          // 3D Clay Segmented Tabs: [ Overview | Shelves & Settings ]
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 4),
                             child: _buildTabs(),
                           ),
 
@@ -114,9 +137,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ),
                                 padding: EdgeInsets.fromLTRB(
                                   20,
-                                  8,
+                                  12,
                                   20,
-                                  isWide ? 24 : 100,
+                                  isWide ? 24 : 32,
                                 ),
                                 child: _activeTab == 0
                                     ? _buildProfileTab(
@@ -135,11 +158,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             const ClayBottomNav(activeRoute: '/profile'),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
@@ -150,13 +173,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return Row(
       children: [
         if (!isWide) ...[
-          IconButton(
-            icon: const Icon(Icons.menu_rounded, color: ClayColors.deepPurple, size: 24),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          GestureDetector(
+            onTap: () => _scaffoldKey.currentState?.openDrawer(),
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFFFFFFFF),
+                    Color(0xFFEDE6FA),
+                    Color(0xFFDAD0F2),
+                  ],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF8C7AB8).withValues(alpha: 0.25),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.menu_rounded,
+                color: Color(0xFF4F3486),
+                size: 22,
+              ),
+            ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
         ],
         Expanded(
           child: Text(
@@ -164,16 +216,46 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
               fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: ClayColors.textDark,
+              fontWeight: FontWeight.w900,
+              color: const Color(0xFF281948),
+              letterSpacing: -0.3,
             ),
           ),
         ),
-        IconButton(
-          icon: const Icon(Icons.settings_rounded, color: ClayColors.deepPurple, size: 24),
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          onPressed: () => context.go('/settings'),
+        GestureDetector(
+          onTap: () => GoRouter.maybeOf(context)?.go('/settings'),
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFEDE6FA),
+                  Color(0xFFD6C8F2),
+                  Color(0xFFC5B4E8),
+                ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.85),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF8C7AB8).withValues(alpha: 0.25),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.settings_rounded,
+              color: Color(0xFF4F3486),
+              size: 21,
+            ),
+          ),
         ),
       ],
     );
@@ -181,10 +263,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Widget _buildTabs() {
     return Container(
-      height: 44,
+      height: 46,
       decoration: BoxDecoration(
-        color: const Color(0xFFDDD2F5),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(999),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFE7DFF8),
+            Color(0xFFDAD0F3),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.75),
+          width: 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.18),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       padding: const EdgeInsets.all(4),
       child: Row(
@@ -200,16 +300,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 decoration: BoxDecoration(
-                  color: _activeTab == 0 ? ClayColors.deepPurple : Colors.transparent,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: _activeTab == 0
+                      ? const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0xFF5D429E),
+                            Color(0xFF3E2771),
+                          ],
+                        )
+                      : null,
+                  boxShadow: _activeTab == 0
+                      ? [
+                          BoxShadow(
+                            color:
+                                const Color(0xFF3E2771).withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   'Overview',
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
-                    fontWeight: _activeTab == 0 ? FontWeight.w700 : FontWeight.w500,
-                    color: _activeTab == 0 ? Colors.white : const Color(0xFF6B558F),
+                    fontWeight:
+                        _activeTab == 0 ? FontWeight.w700 : FontWeight.w500,
+                    color: _activeTab == 0
+                        ? Colors.white
+                        : const Color(0xFF5A4882),
                   ),
                 ),
               ),
@@ -226,16 +348,38 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 decoration: BoxDecoration(
-                  color: _activeTab == 1 ? ClayColors.deepPurple : Colors.transparent,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: _activeTab == 1
+                      ? const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0xFF5D429E),
+                            Color(0xFF3E2771),
+                          ],
+                        )
+                      : null,
+                  boxShadow: _activeTab == 1
+                      ? [
+                          BoxShadow(
+                            color:
+                                const Color(0xFF3E2771).withValues(alpha: 0.35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   'Shelves & Settings',
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
-                    fontWeight: _activeTab == 1 ? FontWeight.w700 : FontWeight.w500,
-                    color: _activeTab == 1 ? Colors.white : const Color(0xFF6B558F),
+                    fontWeight:
+                        _activeTab == 1 ? FontWeight.w700 : FontWeight.w500,
+                    color: _activeTab == 1
+                        ? Colors.white
+                        : const Color(0xFF5A4882),
                   ),
                 ),
               ),
@@ -252,82 +396,115 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     required String avatarAsset,
     required bool isBoy,
   }) {
+    final books = ref.watch(booksProvider).valueOrNull ?? [];
+    final rankLabel = _computeReaderRank(books);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Avatar in soft rounded square frame
+        // Avatar, Name, Rank Badge & Gender Switcher
         Center(
           child: Column(
             children: [
-              Container(
-                width: 104,
-                height: 104,
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDDD2F5),
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(
-                    color: ClayColors.lavenderDark.withValues(alpha: 0.6),
-                    width: 3,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.1),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
+              GestureDetector(
+                onTap: () => _showEditProfileDialog(context, userName),
+                child: Container(
+                  width: 108,
+                  height: 108,
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(30),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFFF3ECFC),
+                        Color(0xFFD5C7F0),
+                        Color(0xFFC0B0E6),
+                      ],
                     ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: Image.asset(
-                    avatarAsset,
-                    fit: BoxFit.cover,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      width: 1.5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF7D69AE).withValues(alpha: 0.28),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: Image.asset(
+                      avatarAsset,
+                      fit: BoxFit.cover,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                userName,
-                style: GoogleFonts.inter(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: ClayColors.textDark,
+              GestureDetector(
+                onTap: () => _showEditProfileDialog(context, userName),
+                child: Text(
+                  userName,
+                  style: GoogleFonts.inter(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF23173D),
+                  ),
                 ),
               ),
               const SizedBox(height: 6),
 
-              // "Book Lover" peach badge
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                decoration: BoxDecoration(
-                  color: ClayColors.peach,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ClayColors.peachDark.withValues(alpha: 0.3),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
+              // Dynamic 3D Peach Reader Rank Badge
+              GestureDetector(
+                onTap: () => _showRankDialog(context, books, rankLabel),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFFFBC95),
+                        Color(0xFFF58E5E),
+                      ],
                     ),
-                  ],
-                ),
-                child: Text(
-                  'Book Lover',
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF4C2A1E),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.65),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFE07142).withValues(alpha: 0.32),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    rankLabel,
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF3E1C10),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
 
               // Animated Character Gender Switcher (Girl / Boy)
               Builder(
                 builder: (context) {
                   final authState = ref.watch(authNotifierProvider);
                   final userGender = authState.user?.gender;
-                  final isGenderLocked = userGender != null && userGender.trim().isNotEmpty;
+                  final isGenderLocked =
+                      userGender != null && userGender.trim().isNotEmpty;
 
                   void handleGenderSelect(String gender) {
                     if (isGenderLocked) {
@@ -346,80 +523,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                   return Container(
                     decoration: BoxDecoration(
-                      color: const Color(0xFFDDD2F5).withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(999),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0xFFE7DFF8),
+                          Color(0xFFDAD0F3),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.75),
+                        width: 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color:
+                              const Color(0xFF8C7AB8).withValues(alpha: 0.16),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
                     ),
                     padding: const EdgeInsets.all(3),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        InkWell(
-                          borderRadius: BorderRadius.circular(16),
+                        _buildGenderPill(
+                          label: 'Girl',
+                          icon: Icons.female_rounded,
+                          selected: !isBoy,
+                          locked: isGenderLocked,
                           onTap: () => handleGenderSelect('girl'),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: !isBoy ? ClayColors.deepPurple : Colors.transparent,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.female_rounded,
-                                  size: 14,
-                                  color: !isBoy ? Colors.white : ClayColors.textDark,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Girl',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: !isBoy ? FontWeight.w700 : FontWeight.w500,
-                                    color: !isBoy ? Colors.white : ClayColors.textDark,
-                                  ),
-                                ),
-                                if (!isBoy && isGenderLocked) ...[
-                                  const SizedBox(width: 4),
-                                  const Icon(Icons.lock_rounded, size: 11, color: Colors.white70),
-                                ],
-                              ],
-                            ),
-                          ),
                         ),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(16),
+                        _buildGenderPill(
+                          label: 'Boy',
+                          icon: Icons.male_rounded,
+                          selected: isBoy,
+                          locked: isGenderLocked,
                           onTap: () => handleGenderSelect('boy'),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isBoy ? ClayColors.deepPurple : Colors.transparent,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.male_rounded,
-                                  size: 14,
-                                  color: isBoy ? Colors.white : ClayColors.textDark,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Boy',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: isBoy ? FontWeight.w700 : FontWeight.w500,
-                                    color: isBoy ? Colors.white : ClayColors.textDark,
-                                  ),
-                                ),
-                                if (isBoy && isGenderLocked) ...[
-                                  const SizedBox(width: 4),
-                                  const Icon(Icons.lock_rounded, size: 11, color: Colors.white70),
-                                ],
-                              ],
-                            ),
-                          ),
                         ),
                       ],
                     ),
@@ -430,13 +572,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
         ),
 
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // 3D Hero Banner: Mia reading, star greeting & Start Reading button
+        // 3D Hero Banner
         const HeroReadingBanner(),
         const SizedBox(height: 16),
 
-        // 4 Pastel Metric Cards: Books Read, Favorites, Hours Read, Daily Streak
+        // 4 Pastel Metric Cards
         const MetricCardsRow(),
         const SizedBox(height: 16),
 
@@ -463,24 +605,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ],
         const SizedBox(height: 20),
 
-        // Achievements Header & Cards
-        _buildAchievements(),
+        // Dynamic & Interactive Achievements Section
+        _buildAchievements(books),
         const SizedBox(height: 20),
 
         // Lower Section: Recently Read & Today's Picks
         Builder(
           builder: (context) {
-            final books = ref.watch(booksProvider).valueOrNull ?? [];
             final activeBooks = books
-                .where((b) => b.status == ReadingStatus.currentlyReading || b.progress > 0)
+                .where((b) =>
+                    b.status == ReadingStatus.currentlyReading ||
+                    b.progress > 0)
+                .toList()
+              ..sort((a, b) {
+                final aTime = a.lastOpenedAt ?? a.addedAt;
+                final bTime = b.lastOpenedAt ?? b.addedAt;
+                return bTime.compareTo(aTime);
+              });
+            final dynamicRecent = activeBooks
                 .take(3)
+                .map((b) => RecentlyReadBook(
+                      title: b.title,
+                      imagePath: 'assets/images/dashboard/book_midnight.png',
+                      progress: b.progress,
+                      book: b,
+                    ))
                 .toList();
-            final dynamicRecent = activeBooks.map((b) => RecentlyReadBook(
-              title: b.title,
-              imagePath: 'assets/images/dashboard/book_midnight.png',
-              progress: b.progress,
-              book: b,
-            )).toList();
 
             final recentCard = RecentlyReadCard(
               books: dynamicRecent.isNotEmpty ? dynamicRecent : null,
@@ -512,22 +662,82 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             }
           },
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // Bottom Discover New Books Banner with Star Mascot
+        // Bottom Discover New Books Banner
         const DiscoverBanner(),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
       ],
     );
   }
 
-  Widget _buildAchievements() {
-    final books = ref.watch(booksProvider).valueOrNull ?? [];
-    final completedCount = books.where((b) => b.status == ReadingStatus.completed).length;
-    final activeCount = books.where((b) => b.status == ReadingStatus.currentlyReading || b.progress > 0).length;
+  Widget _buildGenderPill({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required bool locked,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          gradient: selected
+              ? const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFF5D429E),
+                    Color(0xFF3E2771),
+                  ],
+                )
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: selected ? Colors.white : const Color(0xFF3E2968),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? Colors.white : const Color(0xFF3E2968),
+              ),
+            ),
+            if (selected && locked) ...[
+              const SizedBox(width: 4),
+              const Icon(Icons.lock_rounded, size: 11, color: Colors.white70),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAchievements(List<Book> books) {
+    final hasToken = (ref.watch(authTokenProvider) ?? '').isNotEmpty;
+    final streak =
+        hasToken ? ref.watch(readingStreakProvider).valueOrNull : null;
+
+    final completedCount =
+        books.where((b) => b.status == ReadingStatus.completed).length;
+    final activeCount = books
+        .where((b) =>
+            b.status == ReadingStatus.currentlyReading || b.progress > 0)
+        .length;
+    final streakCount = streak?.currentStreakDays ?? 0;
 
     final speedStars = completedCount.clamp(0, 5);
-    final owlStars = activeCount.clamp(0, 5);
+    final owlStars = (streakCount > 0 ? streakCount : activeCount).clamp(0, 5);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -537,90 +747,151 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           style: GoogleFonts.inter(
             fontSize: 18,
             fontWeight: FontWeight.w800,
-            color: ClayColors.textDark,
+            color: const Color(0xFF23173D),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: ClayColors.lavender,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ClayColors.lavenderDark.withValues(alpha: 0.4),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+              child: GestureDetector(
+                onTap: () => _showAchievementDetail(
+                  context,
+                  title: 'Speed Reader',
+                  stars: speedStars,
+                  detail:
+                      'Earned $speedStars/5 stars ($completedCount completed ${completedCount == 1 ? 'book' : 'books'}). Complete more books to unlock all 5 stars!',
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Speed Reader',
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                child: Container(
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFCFD8F4),
+                        Color(0xFFB5C2EA),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      width: 1.2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF8C9BD4).withValues(alpha: 0.35),
+                        blurRadius: 12,
+                        offset: const Offset(0, 6),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: List.generate(5, (index) {
-                        final isEarned = index < speedStars;
-                        return Icon(
-                          isEarned ? Icons.star_rounded : Icons.star_border_rounded,
-                          color: isEarned ? const Color(0xFFFFD460) : Colors.white38,
-                          size: 16,
-                        );
-                      }),
-                    ),
-                  ],
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Speed Reader',
+                        style: GoogleFonts.inter(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          shadows: [
+                            Shadow(
+                              color: Colors.black.withValues(alpha: 0.14),
+                              offset: const Offset(0, 1),
+                              blurRadius: 2,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: List.generate(5, (index) {
+                          final isEarned = index < speedStars;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 2),
+                            child: Icon(
+                              isEarned
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              color: isEarned
+                                  ? const Color(0xFFFFD460)
+                                  : Colors.white60,
+                              size: 18,
+                            ),
+                          );
+                        }),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: ClayColors.deepPurple,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ClayColors.deepPurple.withValues(alpha: 0.4),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+              child: GestureDetector(
+                onTap: () => _showAchievementDetail(
+                  context,
+                  title: 'Night Owl',
+                  stars: owlStars,
+                  detail:
+                      'Earned $owlStars/5 stars (${streakCount > 0 ? "$streakCount-day streak" : "$activeCount active reads"}). Keep your reading streak alive!',
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Night Owl',
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                child: Container(
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFF7058C2),
+                        Color(0xFF4F389A),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.32),
+                      width: 1.1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF4F389A).withValues(alpha: 0.38),
+                        blurRadius: 12,
+                        offset: const Offset(0, 6),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: List.generate(5, (index) {
-                        final isEarned = index < owlStars;
-                        return Icon(
-                          isEarned ? Icons.star_rounded : Icons.star_border_rounded,
-                          color: isEarned ? const Color(0xFFFFD460) : Colors.white38,
-                          size: 16,
-                        );
-                      }),
-                    ),
-                  ],
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Night Owl',
+                        style: GoogleFonts.inter(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: List.generate(5, (index) {
+                          final isEarned = index < owlStars;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 2),
+                            child: Icon(
+                              isEarned
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              color: isEarned
+                                  ? const Color(0xFFFFD460)
+                                  : Colors.white54,
+                              size: 18,
+                            ),
+                          );
+                        }),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -630,23 +901,118 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
+  void _showAchievementDetail(
+    BuildContext context, {
+    required String title,
+    required int stars,
+    required String detail,
+  }) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFAF6EE),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.9)),
+        ),
+        title: Row(
+          children: [
+            const Icon(Icons.star_rounded, color: Color(0xFFF5B73B), size: 26),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF472B7A),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          detail,
+          style: GoogleFonts.inter(
+            fontSize: 13.5,
+            color: const Color(0xFF2B223C),
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(
+              'Close',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF4F3486),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showRankDialog(
+    BuildContext context,
+    List<Book> books,
+    String rankLabel,
+  ) {
+    final completed =
+        books.where((b) => b.status == ReadingStatus.completed).length;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFAF6EE),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(
+          'Reader Rank: $rankLabel',
+          style: GoogleFonts.inter(
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF472B7A),
+          ),
+        ),
+        content: Text(
+          'You have completed $completed ${completed == 1 ? 'book' : 'books'}.\n\n• 0–4 books: Book Lover\n• 5–9 books: Avid Reader\n• 10+ books: Grand Archivist',
+          style: GoogleFonts.inter(
+            fontSize: 13.5,
+            color: const Color(0xFF2B223C),
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(
+              'Got it',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF4F3486),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildLibraryTab(String userName) {
     final books = ref.watch(booksProvider).valueOrNull ?? [];
     final favoritesCount = books.where((b) => (b.rating ?? 0) >= 4.0).length;
-    final toReadCount = books.where((b) => b.status == ReadingStatus.wantToRead).length;
-    final readingCount = books.where((b) => b.status == ReadingStatus.currentlyReading).length;
+    final toReadCount =
+        books.where((b) => b.status == ReadingStatus.wantToRead).length;
+    final readingCount =
+        books.where((b) => b.status == ReadingStatus.currentlyReading).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Shelves List
         ClayTile(
           title: 'Favorites Shelf',
           subtitle: '$favoritesCount ${favoritesCount == 1 ? 'Book' : 'Books'}',
           color: ClayColors.coral,
           icon: Icons.favorite_rounded,
           height: 78,
-          onTap: () => context.go('/favorites'),
+          onTap: () => GoRouter.maybeOf(context)?.go('/favorites'),
         ),
         const SizedBox(height: 12),
         ClayTile(
@@ -655,7 +1021,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           color: ClayColors.peach,
           icon: Icons.alarm_rounded,
           height: 78,
-          onTap: () => context.go('/library'),
+          onTap: () => GoRouter.maybeOf(context)?.go('/library'),
         ),
         const SizedBox(height: 12),
         ClayTile(
@@ -664,18 +1030,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           color: ClayColors.lavender,
           icon: Icons.menu_book_rounded,
           height: 78,
-          onTap: () => context.go('/reading'),
+          onTap: () => GoRouter.maybeOf(context)?.go('/reading'),
         ),
 
         const SizedBox(height: 28),
 
-        // Account Settings List
         Text(
           'Account Settings',
           style: GoogleFonts.inter(
             fontSize: 18,
             fontWeight: FontWeight.w800,
-            color: ClayColors.textDark,
+            color: const Color(0xFF23173D),
           ),
         ),
         const SizedBox(height: 12),
@@ -685,13 +1050,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         }),
         const SizedBox(height: 10),
         _buildSettingRow(Icons.track_changes_rounded, 'Reading Goals', () {
-          context.push('/statistics/goals');
+          GoRouter.maybeOf(context)?.push('/statistics/goals');
         }),
         const SizedBox(height: 10),
         _buildSettingRow(Icons.logout_rounded, 'Log Out', () async {
           await ref.read(authNotifierProvider.notifier).logout();
           if (mounted) {
-            context.go('/login');
+            GoRouter.maybeOf(context)?.go('/login');
           }
         }),
       ],
@@ -699,17 +1064,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _showEditProfileDialog(BuildContext context, String currentName) {
-    final textController = TextEditingController(text: currentName == 'Reader' ? '' : currentName);
+    final textController =
+        TextEditingController(text: currentName == 'Reader' ? '' : currentName);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFFAF6EE),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Text(
           'Edit Profile Name',
           style: GoogleFonts.inter(
             fontWeight: FontWeight.w800,
-            color: ClayColors.textDark,
+            color: const Color(0xFF472B7A),
             fontSize: 18,
           ),
         ),
@@ -731,12 +1097,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               decoration: InputDecoration(
                 hintText: 'Your name',
                 filled: true,
-                fillColor: const Color(0xFFF6F3FB),
+                fillColor: const Color(0xFFF3EEFC),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
                   borderSide: BorderSide.none,
                 ),
-                prefixIcon: const Icon(Icons.person_outline, color: ClayColors.primaryPurple),
+                prefixIcon: const Icon(Icons.person_outline,
+                    color: ClayColors.primaryPurple),
               ),
             ),
           ],
@@ -746,13 +1113,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             onPressed: () => Navigator.of(ctx).pop(),
             child: Text(
               'Cancel',
-              style: GoogleFonts.inter(color: ClayColors.textMuted, fontWeight: FontWeight.w600),
+              style: GoogleFonts.inter(
+                  color: ClayColors.textMuted, fontWeight: FontWeight.w600),
             ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: ClayColors.primaryPurple,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             ),
             onPressed: () async {
@@ -760,7 +1129,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               if (newName.isNotEmpty) {
                 final messenger = ScaffoldMessenger.of(context);
                 Navigator.of(ctx).pop();
-                final ok = await ref.read(authNotifierProvider.notifier).updateDisplayName(newName);
+                final ok = await ref
+                    .read(authNotifierProvider.notifier)
+                    .updateDisplayName(newName);
                 if (ok && mounted) {
                   messenger.showSnackBar(
                     SnackBar(
@@ -774,7 +1145,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             },
             child: Text(
               'Save',
-              style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700),
+              style: GoogleFonts.inter(
+                  color: Colors.white, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -783,26 +1155,137 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Widget _buildSettingRow(IconData icon, String label, VoidCallback onTap) {
-    return ClayCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      onTap: onTap,
-      child: Row(
-        children: [
-          Icon(icon, color: ClayColors.primaryPurple, size: 22),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                color: ClayColors.textDark,
-              ),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFCF9EA),
+            Color(0xFFF5EED8),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.94),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.2),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            child: Row(
+              children: [
+                Icon(icon, color: const Color(0xFF4F3486), size: 22),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: GoogleFonts.inter(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF23173D),
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFF6B5A94),
+                ),
+              ],
             ),
           ),
-          const Icon(Icons.arrow_forward_ios_rounded, color: Color(0xFF9E8DB8), size: 16),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _ProfileSparkles extends StatelessWidget {
+  const _ProfileSparkles();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Stack(
+      children: [
+        Positioned(
+          top: 56,
+          right: 112,
+          child: _ProfileStar(size: 18, color: Color(0xFFE97D6B)),
+        ),
+        Positioned(
+          top: 48,
+          right: 90,
+          child: _ProfileStar(size: 12, color: Color(0xFFF6CB46)),
+        ),
+        Positioned(
+          top: 300,
+          left: 24,
+          child: _ProfileStar(size: 14, color: Color(0xFFE97D6B)),
+        ),
+        Positioned(
+          top: 365,
+          right: 26,
+          child: _ProfileStar(size: 15, color: Color(0xFFF6CB46)),
+        ),
+        Positioned(
+          bottom: 105,
+          right: 36,
+          child: _ProfileStar(size: 16, color: Color(0xFFE97D6B)),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileStar extends StatelessWidget {
+  final double size;
+  final Color color;
+
+  const _ProfileStar({required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _ProfileStarPainter(color: color),
+    );
+  }
+}
+
+class _ProfileStarPainter extends CustomPainter {
+  final Color color;
+
+  _ProfileStarPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final path = Path()
+      ..moveTo(cx, 0)
+      ..quadraticBezierTo(cx, cy, size.width, cy)
+      ..quadraticBezierTo(cx, cy, cx, size.height)
+      ..quadraticBezierTo(cx, cy, 0, cy)
+      ..quadraticBezierTo(cx, cy, cx, 0)
+      ..close();
+
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ProfileStarPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

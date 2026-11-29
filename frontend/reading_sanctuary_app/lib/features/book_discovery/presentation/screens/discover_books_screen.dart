@@ -4,12 +4,14 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/widgets/clay_components.dart';
+import '../../../../shared/services/providers.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../models/batch_import_state.dart';
 import '../../models/classified_book.dart';
 import '../../providers/book_discovery_providers.dart';
 import '../../providers/book_selection_provider.dart';
 import '../../services/discovery_engine.dart';
+import '../../services/local_device_books_service.dart';
 import '../widgets/batch_import_progress_panel.dart';
 import '../widgets/discovered_book_card.dart';
 import '../widgets/discovery_summary_card.dart';
@@ -27,38 +29,69 @@ class DiscoverBooksScreen extends ConsumerStatefulWidget {
   const DiscoverBooksScreen({super.key});
 
   @override
-  ConsumerState<DiscoverBooksScreen> createState() => _DiscoverBooksScreenState();
+  ConsumerState<DiscoverBooksScreen> createState() =>
+      _DiscoverBooksScreenState();
 }
 
-class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
+class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
+    with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _scanInProgress = false;
   DiscoveryFilterTab _activeTab = DiscoveryFilterTab.all;
+  bool _sortByFileModification = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initAndScanIfNeeded();
     });
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      _initAndScanIfNeeded();
+    }
+  }
+
   Future<void> _initAndScanIfNeeded() async {
+    if (!mounted) return;
     final folderManager = ref.read(folderManagerServiceProvider);
     if (!folderManager.isInitialized) {
       await folderManager.initialize();
     }
+    if (mounted && folderManager.folders.any((folder) => folder.isAccessible)) {
+      await _runScan(useBackgroundSnapshot: true);
+    }
   }
 
-  Future<void> _runScan() async {
-    // Deselect all items on new scan to prevent stale references
-    ref.read(bookSelectionProvider.notifier).deselectAll();
-    final engine = ref.read(discoveryEngineProvider);
-    await engine.runDiscovery();
+  Future<void> _runScan({bool useBackgroundSnapshot = false}) async {
+    if (_scanInProgress) return;
+    _scanInProgress = true;
+    try {
+      ref.read(bookSelectionProvider.notifier).deselectAll();
+      await ref
+          .read(discoveryEngineProvider)
+          .runDiscovery(useBackgroundSnapshot: useBackgroundSnapshot);
+    } finally {
+      _scanInProgress = false;
+    }
   }
 
-  Future<void> _addFolder() async {
+  Future<void> _addFolder({bool preferRemovable = false}) async {
     final folderManager = ref.read(folderManagerServiceProvider);
-    final added = await folderManager.pickAndRegisterFolder();
+    final added = await folderManager.pickAndRegisterFolder(
+      preferRemovable: preferRemovable,
+    );
     if (added != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -87,9 +120,12 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
   List<ClassifiedBook> _filterBooks(List<ClassifiedBook> books) {
     return switch (_activeTab) {
       DiscoveryFilterTab.all => books,
-      DiscoveryFilterTab.readyToImport => books.where((b) => b.isImportable).toList(),
-      DiscoveryFilterTab.inLibrary => books.where((b) => b.isAlreadyImported).toList(),
-      DiscoveryFilterTab.duplicates => books.where((b) => b.isDuplicateInScan).toList(),
+      DiscoveryFilterTab.readyToImport =>
+        books.where((b) => b.isImportable).toList(),
+      DiscoveryFilterTab.inLibrary =>
+        books.where((b) => b.isAlreadyImported).toList(),
+      DiscoveryFilterTab.duplicates =>
+        books.where((b) => b.isDuplicateInScan).toList(),
       DiscoveryFilterTab.issues => books.where((b) => b.hasError).toList(),
     };
   }
@@ -104,7 +140,11 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
     final batchImportNotifier = ref.read(batchImportProvider.notifier);
 
     final allBooks = engine.classifiedBooks;
-    final filteredBooks = _filterBooks(allBooks);
+    final matchingBooks = _filterBooks(allBooks);
+    final filteredBooks = _sortByFileModification
+        ? (List<ClassifiedBook>.of(matchingBooks)
+          ..sort((a, b) => b.file.lastModified.compareTo(a.file.lastModified)))
+        : matchingBooks;
     final eligibleCount = engine.newBooks.length;
     final selectedBytes = selectionNotifier.getSelectedTotalBytes(allBooks);
     final isScanning = engine.progress.phase == DiscoveryEnginePhase.scanning ||
@@ -169,12 +209,16 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 // Batch Import Progress Panel (if active or has results)
-                                if (batchImportState.status != BatchImportStatus.idle) ...[
+                                if (batchImportState.status !=
+                                    BatchImportStatus.idle) ...[
                                   BatchImportProgressPanel(
                                     importState: batchImportState,
-                                    onCancel: () => batchImportNotifier.cancelImport(),
-                                    onRetryFailed: () => batchImportNotifier.retryFailed(),
-                                    onDismiss: () => batchImportNotifier.reset(),
+                                    onCancel: () =>
+                                        batchImportNotifier.cancelImport(),
+                                    onRetryFailed: () =>
+                                        batchImportNotifier.retryFailed(),
+                                    onDismiss: () =>
+                                        batchImportNotifier.reset(),
                                     onViewLibrary: () => context.go('/library'),
                                   ),
                                   const SizedBox(height: 14),
@@ -184,6 +228,8 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
                                 FolderManagementSection(
                                   folderManager: folderManager,
                                   onAddFolder: _addFolder,
+                                  onAddSdCardFolder: () =>
+                                      _addFolder(preferRemovable: true),
                                   onRemoveFolder: _removeFolder,
                                 ),
                                 const SizedBox(height: 14),
@@ -199,13 +245,18 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
                                   DiscoverySummaryCard(
                                     totalCount: allBooks.length,
                                     newCount: engine.newBooks.length,
-                                    alreadyImportedCount: engine.alreadyImportedBooks.length,
-                                    duplicateInScanCount: engine.duplicateInScanBooks.length,
-                                    unverifiedCount: engine.unverifiedBooks.length,
-                                    invalidOrErrorCount: engine.invalidOrErrorBooks.length,
-                                    onRetryVerification: engine.unverifiedBooks.isNotEmpty
-                                        ? () => engine.retryVerification()
-                                        : null,
+                                    alreadyImportedCount:
+                                        engine.alreadyImportedBooks.length,
+                                    duplicateInScanCount:
+                                        engine.duplicateInScanBooks.length,
+                                    unverifiedCount:
+                                        engine.unverifiedBooks.length,
+                                    invalidOrErrorCount:
+                                        engine.invalidOrErrorBooks.length,
+                                    onRetryVerification:
+                                        engine.unverifiedBooks.isNotEmpty
+                                            ? () => engine.retryVerification()
+                                            : null,
                                   ),
                                   const SizedBox(height: 14),
                                 ],
@@ -217,12 +268,38 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
                                     selectedCount: selectedKeys.length,
                                     selectedBytes: selectedBytes,
                                     isImporting: batchImportState.isImporting,
-                                    onSelectAll: () => selectionNotifier.selectAllEligible(allBooks),
-                                    onDeselectAll: () => selectionNotifier.deselectAll(),
+                                    onSelectAll: () => selectionNotifier
+                                        .selectAllEligible(allBooks),
+                                    onDeselectAll: () =>
+                                        selectionNotifier.deselectAll(),
+                                    onLinkInPlace: () async {
+                                      final selectedBooks = selectionNotifier
+                                          .getSelectedBooks(allBooks);
+                                      if (selectedBooks.isEmpty) return;
+                                      final count =
+                                          await LocalDeviceBooksService()
+                                              .linkDiscoveredBooks(
+                                                  selectedBooks);
+                                      ref.invalidate(booksProvider);
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Linked $count book(s) in-place without copying files',
+                                            ),
+                                            backgroundColor:
+                                                ClayColors.deepPurple,
+                                          ),
+                                        );
+                                      }
+                                    },
                                     onImport: () {
-                                      final selectedBooks = selectionNotifier.getSelectedBooks(allBooks);
+                                      final selectedBooks = selectionNotifier
+                                          .getSelectedBooks(allBooks);
                                       if (selectedBooks.isNotEmpty) {
-                                        batchImportNotifier.startImport(selectedBooks);
+                                        batchImportNotifier
+                                            .startImport(selectedBooks);
                                       }
                                     },
                                   ),
@@ -230,6 +307,18 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
 
                                   // Filter Tabs Bar
                                   _buildFilterTabs(allBooks, engine),
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: FilterChip(
+                                      label:
+                                          const Text('Recently modified files'),
+                                      selected: _sortByFileModification,
+                                      onSelected: (selected) => setState(
+                                        () =>
+                                            _sortByFileModification = selected,
+                                      ),
+                                    ),
+                                  ),
                                   const SizedBox(height: 12),
                                 ],
 
@@ -237,17 +326,20 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
                                 if (isScanning)
                                   const SizedBox.shrink()
                                 else if (allBooks.isEmpty)
-                                  _buildEmptyState(folderManager.folders.isEmpty)
+                                  _buildEmptyState(
+                                      folderManager.folders.isEmpty)
                                 else if (filteredBooks.isEmpty)
                                   _buildEmptyTabState()
                                 else
                                   ListView.builder(
                                     shrinkWrap: true,
-                                    physics: const NeverScrollableScrollPhysics(),
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
                                     itemCount: filteredBooks.length,
                                     itemBuilder: (context, index) {
                                       final book = filteredBooks[index];
-                                      final isSelected = selectedKeys.contains(book.file.pathOrUri);
+                                      final isSelected = selectedKeys
+                                          .contains(book.file.pathOrUri);
 
                                       return DiscoveredBookCard(
                                         book: book,
@@ -292,7 +384,8 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
         Row(
           children: [
             IconButton(
-              icon: const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
+              icon: const Icon(Icons.arrow_back_rounded,
+                  color: ClayColors.textDark),
               tooltip: 'Back to Library',
               onPressed: () {
                 if (context.canPop()) {
@@ -333,11 +426,14 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
               ? const SizedBox(
                   width: 14,
                   height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
                 )
               : const Icon(Icons.sync_rounded, size: 18, color: Colors.white),
           label: Text(
-            isScanning ? 'Scanning...' : (hasDiscovered ? 'Scan Again' : 'Scan Folders'),
+            isScanning
+                ? 'Scanning...'
+                : (hasDiscovered ? 'Scan Again' : 'Scan Folders'),
             style: GoogleFonts.inter(
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
@@ -347,7 +443,8 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
           style: ElevatedButton.styleFrom(
             backgroundColor: ClayColors.deepPurple,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             elevation: 0,
           ),
         ),
@@ -371,7 +468,8 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
               const SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2.5, color: ClayColors.deepPurple),
+                child: CircularProgressIndicator(
+                    strokeWidth: 2.5, color: ClayColors.deepPurple),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -399,10 +497,13 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
-              value: progress.progressPercent > 0 ? progress.progressPercent : null,
+              value: progress.progressPercent > 0
+                  ? progress.progressPercent
+                  : null,
               minHeight: 6,
               backgroundColor: const Color(0xFFEDE5F8),
-              valueColor: const AlwaysStoppedAnimation<Color>(ClayColors.deepPurple),
+              valueColor:
+                  const AlwaysStoppedAnimation<Color>(ClayColors.deepPurple),
             ),
           ),
         ],
@@ -417,6 +518,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
     required bool isImporting,
     required VoidCallback onSelectAll,
     required VoidCallback onDeselectAll,
+    required VoidCallback onLinkInPlace,
     required VoidCallback onImport,
   }) {
     final formatBytesStr = BookSelectionNotifier.formatBytes(selectedBytes);
@@ -428,15 +530,20 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFEADBFA)),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
         children: [
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               TextButton(
                 onPressed: eligibleCount > 0 ? onSelectAll : null,
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -445,7 +552,9 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
-                    color: eligibleCount > 0 ? ClayColors.deepPurple : ClayColors.textMuted,
+                    color: eligibleCount > 0
+                        ? ClayColors.deepPurple
+                        : ClayColors.textMuted,
                   ),
                 ),
               ),
@@ -455,7 +564,8 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
               TextButton(
                 onPressed: selectedCount > 0 ? onDeselectAll : null,
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -464,52 +574,89 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: selectedCount > 0 ? ClayColors.textDark : ClayColors.textMuted,
+                    color: selectedCount > 0
+                        ? ClayColors.textDark
+                        : ClayColors.textMuted,
                   ),
                 ),
               ),
             ],
           ),
-          ElevatedButton.icon(
-            onPressed: selectedCount > 0 && !isImporting ? onImport : null,
-            icon: const Icon(Icons.file_download_outlined, size: 16, color: Colors.white),
-            label: Text(
-              selectedCount > 0
-                  ? 'Import ($selectedCount • $formatBytesStr)'
-                  : 'Import Selected',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              OutlinedButton.icon(
+                onPressed:
+                    selectedCount > 0 && !isImporting ? onLinkInPlace : null,
+                icon: const Icon(Icons.link_rounded, size: 16),
+                label: Text(
+                  'Link Locally',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ClayColors.deepPurple,
+                  side: const BorderSide(color: ClayColors.clayBorder),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
               ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: ClayColors.deepPurple,
-              disabledBackgroundColor: const Color(0xFFC7B2F0),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              elevation: 0,
-            ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                onPressed: selectedCount > 0 && !isImporting ? onImport : null,
+                icon: const Icon(Icons.file_download_outlined,
+                    size: 16, color: Colors.white),
+                label: Text(
+                  selectedCount > 0
+                      ? 'Import ($selectedCount • $formatBytesStr)'
+                      : 'Import Selected',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: ClayColors.deepPurple,
+                  disabledBackgroundColor: const Color(0xFFC7B2F0),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildFilterTabs(List<ClassifiedBook> allBooks, DiscoveryEngine engine) {
+  Widget _buildFilterTabs(
+      List<ClassifiedBook> allBooks, DiscoveryEngine engine) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
           _buildFilterChip('All (${allBooks.length})', DiscoveryFilterTab.all),
           const SizedBox(width: 6),
-          _buildFilterChip('Ready to Import (${engine.newBooks.length})', DiscoveryFilterTab.readyToImport),
+          _buildFilterChip('Ready to Import (${engine.newBooks.length})',
+              DiscoveryFilterTab.readyToImport),
           const SizedBox(width: 6),
-          _buildFilterChip('In Library (${engine.alreadyImportedBooks.length})', DiscoveryFilterTab.inLibrary),
+          _buildFilterChip('In Library (${engine.alreadyImportedBooks.length})',
+              DiscoveryFilterTab.inLibrary),
           const SizedBox(width: 6),
-          _buildFilterChip('Duplicates (${engine.duplicateInScanBooks.length})', DiscoveryFilterTab.duplicates),
+          _buildFilterChip('Duplicates (${engine.duplicateInScanBooks.length})',
+              DiscoveryFilterTab.duplicates),
           const SizedBox(width: 6),
-          _buildFilterChip('Issues (${engine.invalidOrErrorBooks.length + engine.unverifiedBooks.length})', DiscoveryFilterTab.issues),
+          _buildFilterChip(
+              'Issues (${engine.invalidOrErrorBooks.length + engine.unverifiedBooks.length})',
+              DiscoveryFilterTab.issues),
         ],
       ),
     );
@@ -595,15 +742,20 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
           const SizedBox(height: 20),
           ElevatedButton.icon(
             onPressed: noFolders ? _addFolder : _runScan,
-            icon: Icon(noFolders ? Icons.add_rounded : Icons.search_rounded, size: 18, color: Colors.white),
+            icon: Icon(noFolders ? Icons.add_rounded : Icons.search_rounded,
+                size: 18, color: Colors.white),
             label: Text(
               noFolders ? 'Add Scan Folder' : 'Start Scan Now',
-              style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
+              style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white),
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: ClayColors.deepPurple,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
               elevation: 0,
             ),
           ),
@@ -624,11 +776,15 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
       ),
       child: Column(
         children: [
-          const Icon(Icons.filter_list_off_rounded, color: ClayColors.softLilac, size: 36),
+          const Icon(Icons.filter_list_off_rounded,
+              color: ClayColors.softLilac, size: 36),
           const SizedBox(height: 12),
           Text(
             'No books match the selected category.',
-            style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+            style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: ClayColors.textDark),
           ),
           const SizedBox(height: 6),
           TextButton(
@@ -639,7 +795,10 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen> {
             },
             child: Text(
               'Show All Books',
-              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: ClayColors.deepPurple),
+              style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: ClayColors.deepPurple),
             ),
           ),
         ],

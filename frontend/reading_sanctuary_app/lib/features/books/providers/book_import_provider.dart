@@ -22,12 +22,14 @@ class BookImportState {
   final double uploadProgress;
   final String? errorMessage;
   final Book? importedBook;
+  final bool hasUploadConflict;
 
   const BookImportState({
     this.status = BookImportStatus.idle,
     this.uploadProgress = 0.0,
     this.errorMessage,
     this.importedBook,
+    this.hasUploadConflict = false,
   });
 
   BookImportState copyWith({
@@ -41,6 +43,7 @@ class BookImportState {
       uploadProgress: uploadProgress ?? this.uploadProgress,
       errorMessage: errorMessage ?? this.errorMessage,
       importedBook: importedBook ?? this.importedBook,
+      hasUploadConflict: hasUploadConflict,
     );
   }
 }
@@ -81,10 +84,9 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
     required String readingStatus,
     String? shelfId,
   }) async {
-    state = state.copyWith(
+    state = const BookImportState(
       status: BookImportStatus.uploading,
       uploadProgress: 0.1,
-      errorMessage: null,
     );
 
     try {
@@ -134,8 +136,9 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
 
       return book;
     } catch (e) {
-      state = state.copyWith(
+      state = BookImportState(
         status: BookImportStatus.failure,
+        hasUploadConflict: e is BookUploadException && e.statusCode == 409,
         errorMessage: e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
       );
       return null;

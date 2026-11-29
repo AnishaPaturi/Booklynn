@@ -137,7 +137,7 @@ void main() {
       await tester.tap(find.text('Open Dialog'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Move to Deleted?'), findsOneWidget);
+      expect(find.text('MOVE TO DELETED?'), findsOneWidget);
       expect(find.textContaining('The Secret History'), findsWidgets);
       expect(find.text('Cancel'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
@@ -201,7 +201,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Deleted Books'), findsOneWidget);
-      expect(find.text('The Forgotten Shelf is Empty'), findsOneWidget);
+      expect(find.text('THE FORGOTTEN\nSHELF IS EMPTY'), findsOneWidget);
       expect(find.textContaining('Books you remove from your library will rest here'), findsOneWidget);
     });
 
@@ -263,7 +263,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Confirm dialog appears
-      expect(find.text('Delete Forever?'), findsOneWidget);
+      expect(find.text('DELETE FOREVER?'), findsOneWidget);
       expect(find.textContaining('permanently delete "The Picture of Dorian Gray"'), findsOneWidget);
 
       // Tap Cancel first

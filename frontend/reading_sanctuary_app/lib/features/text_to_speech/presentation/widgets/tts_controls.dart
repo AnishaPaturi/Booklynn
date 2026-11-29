@@ -85,9 +85,7 @@ class TtsControls extends StatelessWidget {
                   iconSize: 38,
                   color: Colors.white,
                   icon: Icon(
-                    isSpeaking
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
+                    isSpeaking ? Icons.pause_rounded : Icons.play_arrow_rounded,
                   ),
                   tooltip: isSpeaking ? 'Pause' : 'Play',
                   onPressed: onPlayPause,

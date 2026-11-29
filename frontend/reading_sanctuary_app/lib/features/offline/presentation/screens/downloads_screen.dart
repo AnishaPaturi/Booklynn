@@ -24,7 +24,7 @@ class DownloadsScreen extends ConsumerStatefulWidget {
   ConsumerState<DownloadsScreen> createState() => _DownloadsScreenState();
 }
 
-class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
+class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   Timer? _debounceTimer;
   String _searchQuery = '';
@@ -34,6 +34,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.autoScanOnMount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_hasInitialScanned && mounted) {
@@ -45,7 +46,16 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.autoScanOnMount &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      _triggerScan();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -71,8 +81,11 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        backgroundColor: const Color(0xFFFAF6EE),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.9), width: 1.2),
+        ),
         title: Row(
           children: [
             Container(
@@ -94,7 +107,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                 style: GoogleFonts.inter(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
-                  color: ClayColors.textDark,
+                  color: const Color(0xFF472B7A),
                 ),
               ),
             ),
@@ -116,7 +129,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: ClayColors.background,
+                color: const Color(0xFFF3EEFC),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: ClayColors.clayBorder),
               ),
@@ -255,126 +268,173 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final totalFormatted = _formatBytes(totalBytes);
 
     return Scaffold(
-      backgroundColor: ClayColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
-          tooltip: 'Back',
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/library'),
-        ),
-        title: Text(
-          'Downloads',
-          style: GoogleFonts.inter(
-            color: ClayColors.textDark,
-            fontWeight: FontWeight.w800,
-            fontSize: 20,
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: scanner.isScanning
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: ClayColors.deepPurple,
-                    ),
-                  )
-                : const Icon(Icons.refresh_rounded, color: ClayColors.deepPurple),
-            tooltip: 'Scan Downloads Folder',
-            onPressed: scanner.isScanning ? null : _triggerScan,
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _triggerScan,
-        color: ClayColors.deepPurple,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 850),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Top summary banner
-                  _buildSummaryBanner(
-                    totalBooks: allDownloads.length,
-                    storageFormatted: totalFormatted,
-                    activeCount: activeTasks.length,
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Permission / Access error banner if present
-                  if (scanResult != null && scanResult.isPermissionDenied)
-                    _buildPermissionDeniedCard(scanResult),
-
-                  // 1. ACTIVE DOWNLOADS SECTION (Feature 5)
-                  if (activeTasks.isNotEmpty) ...[
-                    _buildSectionHeader(
-                      title: 'Active Downloads',
-                      badge: '${activeTasks.length}',
-                      badgeColor: ClayColors.amber,
-                    ),
-                    const SizedBox(height: 8),
-                    ...activeTasks.map((t) => _buildActiveDownloadCard(t, manager)),
-                    const SizedBox(height: 24),
+      backgroundColor: const Color(0xFFF3EEFC),
+      body: Stack(
+        children: [
+          // Soft pastel lavender gradient canvas
+          Positioned.fill(
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFF5F0FD),
+                    Color(0xFFEEE6FB),
+                    Color(0xFFEBE2F9),
                   ],
-
-                  // 2. RECENTLY DOWNLOADED SECTION (Feature 1)
-                  _buildSectionHeader(
-                    title: 'Recently Downloaded',
-                    subtitle: 'Books downloaded through the app',
-                    badge: recentlyDownloaded.isNotEmpty
-                        ? '${recentlyDownloaded.length}'
-                        : null,
-                    badgeColor: ClayColors.softLilac,
-                  ),
-                  const SizedBox(height: 10),
-                  if (recentlyDownloaded.isEmpty)
-                    _buildRecentlyEmptyState()
-                  else
-                    _buildRecentlyDownloadedList(recentlyDownloaded),
-                  const SizedBox(height: 28),
-
-                  // 3. ALL DOWNLOADS SECTION (Features 2, 3, 4, 6)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: _buildSectionHeader(
-                          title: 'All Downloads',
-                          subtitle: 'Downloaded and discovered books on device',
-                          badge: '${allDownloads.length}',
-                        ),
-                      ),
-                      _buildSortDropdown(sortOption),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Search bar and Format Filters
-                  _buildSearchAndFilters(),
-                  const SizedBox(height: 16),
-
-                  if (allDownloads.isEmpty)
-                    _buildAllDownloadsEmptyState(scanner.isScanning)
-                  else
-                    ...allDownloads.map((t) => _buildDownloadItemTile(t)),
-                  const SizedBox(height: 40),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+
+          // Decorative floating sparkles
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: _DownloadsDecorations(),
+            ),
+          ),
+
+          SafeArea(
+            child: Column(
+              children: [
+                // 3D Clay Top App Bar
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+                  child: Row(
+                    children: [
+                      _ClayCircleNavButton(
+                        icon: Icons.arrow_back_rounded,
+                        tooltip: 'Back',
+                        onTap: () => context.canPop()
+                            ? context.pop()
+                            : context.go('/library'),
+                      ),
+                      const SizedBox(width: 14),
+                      Text(
+                        'Downloads',
+                        style: GoogleFonts.inter(
+                          color: const Color(0xFF4C307F),
+                          fontWeight: FontWeight.w900,
+                          fontSize: 22,
+                          letterSpacing: -0.3,
+                          shadows: [
+                            Shadow(
+                              color: const Color(0xFF3E266B).withValues(alpha: 0.18),
+                              offset: const Offset(0, 2),
+                              blurRadius: 4,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      _ClaySquircleActionButton(
+                        isLoading: scanner.isScanning,
+                        icon: Icons.refresh_rounded,
+                        tooltip: 'Scan Downloads Folder',
+                        onTap: scanner.isScanning ? null : _triggerScan,
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Scrollable Body
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _triggerScan,
+                    color: ClayColors.deepPurple,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 28),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 850),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Top summary banner
+                              _buildSummaryBanner(
+                                totalBooks: allDownloads.length,
+                                storageFormatted: totalFormatted,
+                                activeCount: activeTasks.length,
+                              ),
+                              const SizedBox(height: 18),
+
+                              // Permission / Access error banner if present
+                              if (scanResult != null &&
+                                  scanResult.isPermissionDenied)
+                                _buildPermissionDeniedCard(scanResult),
+
+                              // 1. ACTIVE DOWNLOADS SECTION
+                              if (activeTasks.isNotEmpty) ...[
+                                _buildSectionHeader(
+                                  title: 'Active Downloads',
+                                  badge: '${activeTasks.length}',
+                                  badgeColor: ClayColors.amber,
+                                ),
+                                const SizedBox(height: 8),
+                                ...activeTasks.map(
+                                    (t) => _buildActiveDownloadCard(t, manager)),
+                                const SizedBox(height: 22),
+                              ],
+
+                              // 2. RECENTLY DOWNLOADED SECTION
+                              _buildSectionHeader(
+                                title: 'Recently Downloaded',
+                                subtitle: 'Books downloaded through the app',
+                                badge: recentlyDownloaded.isNotEmpty
+                                    ? '${recentlyDownloaded.length}'
+                                    : null,
+                                badgeColor: const Color(0xFFDDD4F4),
+                              ),
+                              const SizedBox(height: 12),
+                              if (recentlyDownloaded.isEmpty)
+                                _buildRecentlyEmptyState()
+                              else
+                                _buildRecentlyDownloadedList(recentlyDownloaded),
+                              const SizedBox(height: 24),
+
+                              // 3. ALL DOWNLOADS SECTION
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: _buildSectionHeader(
+                                      title: 'All Downloads',
+                                      subtitle:
+                                          'Downloaded and discovered books on device',
+                                      badge: '${allDownloads.length}',
+                                      badgeColor: const Color(0xFFDDD4F4),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  _buildSortDropdown(sortOption),
+                                ],
+                              ),
+                              const SizedBox(height: 14),
+
+                              // Search bar and Format Filters
+                              _buildSearchAndFilters(),
+                              const SizedBox(height: 18),
+
+                              if (allDownloads.isEmpty)
+                                _buildAllDownloadsEmptyState(scanner.isScanning)
+                              else
+                                ...allDownloads.map(_buildDownloadItemTile),
+                              const SizedBox(height: 16),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -385,30 +445,68 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     required int activeCount,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFCFAFE),
+            Color(0xFFEEE8F9),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.94),
+          width: 1.3,
+        ),
         boxShadow: [
           BoxShadow(
-            color: ClayColors.deepPurple.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+          BoxShadow(
+            color: Colors.white.withValues(alpha: 0.8),
+            blurRadius: 3,
+            offset: const Offset(0, -1),
           ),
         ],
       ),
       child: Row(
         children: [
+          // 3D Lilac Squircle Folder Icon
           Container(
-            padding: const EdgeInsets.all(10),
+            width: 46,
+            height: 46,
             decoration: BoxDecoration(
-              color: ClayColors.softLilac.withValues(alpha: 0.3),
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFE3D8FA),
+                  Color(0xFFC5B4EE),
+                ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.75),
+                width: 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF8C7AB8).withValues(alpha: 0.28),
+                  blurRadius: 8,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-            child: const Icon(
-              Icons.folder_special_rounded,
-              color: ClayColors.deepPurple,
-              size: 24,
+            child: const Center(
+              child: Icon(
+                Icons.folder_special_rounded,
+                color: Color(0xFF9E6B4F),
+                size: 26,
+              ),
             ),
           ),
           const SizedBox(width: 14),
@@ -420,15 +518,17 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                   '$totalBooks Available Offline',
                   style: GoogleFonts.inter(
                     fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                    color: ClayColors.textDark,
+                    fontSize: 16,
+                    color: const Color(0xFF1F1633),
                   ),
                 ),
+                const SizedBox(height: 1),
                 Text(
                   '$storageFormatted storage used on device',
                   style: GoogleFonts.inter(
-                    fontSize: 12,
-                    color: ClayColors.textMuted,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFF3E3552),
                   ),
                 ),
               ],
@@ -436,10 +536,10 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
           ),
           if (activeCount > 0)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: ClayColors.amber.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(12),
+                color: ClayColors.amber.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(999),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -458,11 +558,16 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: ClayColors.amberDark,
+                      color: const Color(0xFF8D5E12),
                     ),
                   ),
                 ],
               ),
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.only(right: 6, top: 14),
+              child: _FourPointStar(size: 10, color: Color(0xFFB7A6DF)),
             ),
         ],
       ),
@@ -484,25 +589,33 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             Text(
               title,
               style: GoogleFonts.inter(
-                fontSize: 17,
+                fontSize: 18,
                 fontWeight: FontWeight.w800,
-                color: ClayColors.textDark,
+                color: const Color(0xFF1E1532),
+                letterSpacing: -0.2,
               ),
             ),
             if (badge != null) ...[
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                 decoration: BoxDecoration(
-                  color: badgeColor ?? ClayColors.deepPurple.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
+                  color: badgeColor ?? const Color(0xFFDDD4F4),
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF8C7AB8).withValues(alpha: 0.2),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
                 child: Text(
                   badge,
                   style: GoogleFonts.inter(
-                    fontSize: 11,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w800,
-                    color: ClayColors.deepPurple,
+                    color: const Color(0xFF472B7A),
                   ),
                 ),
               ),
@@ -510,12 +623,13 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
           ],
         ),
         if (subtitle != null) ...[
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           Text(
             subtitle,
             style: GoogleFonts.inter(
-              fontSize: 12,
-              color: ClayColors.textMuted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF3D3450),
             ),
           ),
         ],
@@ -529,8 +643,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFFFFF4F2),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: const Color(0xFFFFD1C7)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -563,7 +684,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: ClayColors.deepPurple,
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
+                  borderRadius: BorderRadius.circular(12)),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             ),
             onPressed: _triggerScan,
@@ -586,16 +707,24 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final isFailed = task.isFailed;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFCFAFE),
+            Color(0xFFF0EBF9),
+          ],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.9), width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.2),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -607,7 +736,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: ClayColors.deepPurple.withValues(alpha: 0.1),
+                  color: ClayColors.deepPurple.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -632,7 +761,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              // Controls
               if (isFailed)
                 IconButton(
                   icon: const Icon(Icons.refresh_rounded, color: Colors.redAccent),
@@ -666,7 +794,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             child: LinearProgressIndicator(
               value: task.totalBytes > 0 ? task.progress : null,
               minHeight: 6,
-              backgroundColor: const Color(0xFFEFE9F8),
+              backgroundColor: const Color(0xFFE7DFF6),
               valueColor: AlwaysStoppedAnimation<Color>(
                 isFailed
                     ? Colors.redAccent
@@ -712,30 +840,60 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   Widget _buildRecentlyEmptyState() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 20),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: ClayColors.clayBorder.withValues(alpha: 0.6)),
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFEFCFF),
+            Color(0xFFF1ECF9),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.94),
+          width: 1.3,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
+            blurRadius: 18,
+            offset: const Offset(0, 9),
+          ),
+        ],
       ),
       child: Column(
         children: [
-          Icon(Icons.history_rounded, size: 36, color: ClayColors.textMuted.withValues(alpha: 0.5)),
-          const SizedBox(height: 8),
+          Icon(
+            Icons.history_rounded,
+            size: 46,
+            color: const Color(0xFFEBB694),
+            shadows: [
+              Shadow(
+                color: const Color(0xFFBA7C56).withValues(alpha: 0.35),
+                offset: const Offset(0, 3),
+                blurRadius: 5,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           Text(
             'No recently downloaded books',
             style: GoogleFonts.inter(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: ClayColors.textDark,
+              fontWeight: FontWeight.w800,
+              fontSize: 14.5,
+              color: const Color(0xFF1B142C),
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            'Books you download through the app will appear here with cover and timestamp.',
+            'Books you download through the app will appear here with cover and timestamp',
             style: GoogleFonts.inter(
-              fontSize: 11,
-              color: ClayColors.textMuted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF342C47),
+              height: 1.35,
             ),
             textAlign: TextAlign.center,
           ),
@@ -761,37 +919,47 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
           return GestureDetector(
             onTap: () => openDownloadedBook(context, task),
             child: Container(
-              width: 220,
+              width: 224,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(22),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFFEFCFF),
+                    Color(0xFFF0EBF9),
+                  ],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  width: 1.2,
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: ClayColors.deepPurple.withValues(alpha: 0.06),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
+                    color: const Color(0xFF8C7AB8).withValues(alpha: 0.2),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
                   ),
                 ],
               ),
               child: Row(
                 children: [
-                  // Book Spine / Cover Mock
                   Container(
-                    width: 50,
-                    height: 80,
+                    width: 52,
+                    height: 84,
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [Color(0xFF7E57C2), Color(0xFF512DA8)],
+                        colors: [Color(0xFF8463D6), Color(0xFF5634A6)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(10),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 4,
-                          offset: const Offset(1, 2),
+                          color: const Color(0xFF5634A6).withValues(alpha: 0.28),
+                          blurRadius: 6,
+                          offset: const Offset(1, 3),
                         ),
                       ],
                     ),
@@ -868,20 +1036,43 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
 
   Widget _buildSortDropdown(DownloadsSortOption current) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ClayColors.clayBorder),
+        borderRadius: BorderRadius.circular(16),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFEDE6FA),
+            Color(0xFFDDD2F3),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.94),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<DownloadsSortOption>(
           value: current,
-          icon: const Icon(Icons.sort_rounded, size: 18, color: ClayColors.deepPurple),
+          dropdownColor: const Color(0xFFFAF7FF),
+          borderRadius: BorderRadius.circular(16),
+          icon: const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Icon(Icons.sort_rounded, size: 18, color: Color(0xFF281A45)),
+          ),
           style: GoogleFonts.inter(
-            fontSize: 12,
+            fontSize: 12.5,
             fontWeight: FontWeight.w700,
-            color: ClayColors.textDark,
+            color: const Color(0xFF1E1532),
           ),
           onChanged: (val) {
             if (val != null) {
@@ -906,27 +1097,46 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   Widget _buildSearchAndFilters() {
     return Column(
       children: [
-        // Search Input
+        // 3D Clay Search Pill
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(999),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFFFEFCFF),
+                Color(0xFFEDE6F8),
+              ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.94),
+              width: 1.2,
+            ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+                color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
               ),
             ],
           ),
           child: TextField(
             controller: _searchController,
             onChanged: _onSearchChanged,
-            style: GoogleFonts.inter(fontSize: 13, color: ClayColors.textDark),
+            style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF1E1532)),
             decoration: InputDecoration(
               hintText: 'Search downloads by title or author...',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
-              prefixIcon: const Icon(Icons.search_rounded, color: ClayColors.textMuted, size: 20),
+              hintStyle: GoogleFonts.inter(
+                fontSize: 13.5,
+                color: const Color(0xFF473E5C),
+                fontWeight: FontWeight.w500,
+              ),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                color: Color(0xFF6B6082),
+                size: 21,
+              ),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.clear_rounded, size: 18),
@@ -937,47 +1147,98 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                     )
                   : null,
               border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              contentPadding: const EdgeInsets.symmetric(vertical: 13),
             ),
           ),
         ),
-        const SizedBox(height: 10),
-        // Format Chips
+        const SizedBox(height: 14),
+
+        // 3D Clay Format Filter Pills
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
-            children: ['All', 'EPUB', 'PDF', 'DOCX', 'TXT', 'Audio']
-                .map((f) => Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(f),
-                        selected: _formatFilter == f,
-                        onSelected: (selected) {
-                          if (selected) {
-                            setState(() {
-                              _formatFilter = f;
-                            });
-                          }
-                        },
-                        selectedColor: ClayColors.deepPurple,
-                        backgroundColor: Colors.white,
-                        labelStyle: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: _formatFilter == f ? Colors.white : ClayColors.textDark,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: _formatFilter == f
-                                ? ClayColors.deepPurple
-                                : ClayColors.clayBorder,
-                          ),
-                        ),
+            children: ['All', 'EPUB', 'PDF', 'DOCX', 'TXT', 'Audio'].map((f) {
+              final selected = _formatFilter == f;
+              return Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Semantics(
+                  button: true,
+                  selected: selected,
+                  label: f,
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _formatFilter = f;
+                      });
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
                       ),
-                    ))
-                .toList(),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: selected
+                              ? const [
+                                  Color(0xFF4F3486),
+                                  Color(0xFF331F5D),
+                                ]
+                              : const [
+                                  Color(0xFFFEFCFF),
+                                  Color(0xFFF0E9F8),
+                                  Color(0xFFE3DAF3),
+                                ],
+                        ),
+                        border: Border.all(
+                          color: selected
+                              ? Colors.white.withValues(alpha: 0.25)
+                              : Colors.white.withValues(alpha: 0.94),
+                          width: 1.1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: selected
+                                ? const Color(0xFF331F5D).withValues(alpha: 0.36)
+                                : const Color(0xFF8C7AB8).withValues(alpha: 0.22),
+                            blurRadius: 10,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (selected) ...[
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            f,
+                            style: GoogleFonts.inter(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: selected
+                                  ? Colors.white
+                                  : const Color(0xFF281E3E),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ),
       ],
@@ -997,32 +1258,40 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final isDiscovered = task.isDiscovered;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFFEFCFF),
+            Color(0xFFF1ECF9),
+          ],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.92), width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.2),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         child: ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           onTap: () => openDownloadedBook(context, task),
           leading: Container(
-            width: 44,
-            height: 44,
+            width: 46,
+            height: 46,
             decoration: BoxDecoration(
               color: isAudio
                   ? ClayColors.amber.withValues(alpha: 0.25)
-                  : ClayColors.softLilac.withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(12),
+                  : ClayColors.softLilac.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Center(
               child: Icon(
@@ -1058,7 +1327,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
               const SizedBox(height: 4),
               Row(
                 children: [
-                  // Format Tag
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -1076,14 +1344,13 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  // Source Tag: Downloaded vs Downloads Folder
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
                       color: isDiscovered
                           ? ClayColors.mint.withValues(alpha: 0.3)
-                          : ClayColors.softLilac.withValues(alpha: 0.3),
+                          : ClayColors.softLilac.withValues(alpha: 0.35),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
@@ -1092,7 +1359,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
                         color: isDiscovered
-                            ? ClayColors.mintDark
+                            ? const Color(0xFF2B7A66)
                             : ClayColors.deepPurple,
                       ),
                     ),
@@ -1107,11 +1374,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                   ),
                   if (dateStr != null) ...[
                     const SizedBox(width: 6),
-                    Text(
-                      '• $dateStr',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: ClayColors.textMuted,
+                    Flexible(
+                      child: Text(
+                        '• $dateStr',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: ClayColors.textMuted,
+                        ),
                       ),
                     ),
                   ],
@@ -1132,52 +1403,111 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   Widget _buildAllDownloadsEmptyState(bool isScanning) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
+      padding: const EdgeInsets.fromLTRB(22, 28, 22, 26),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFF6F2FD),
+            Color(0xFFECE4F8),
+          ],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.85),
+          width: 1.3,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF8C7AB8).withValues(alpha: 0.16),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
       child: Column(
         children: [
-          Icon(
-            isScanning
-                ? Icons.sync_rounded
-                : Icons.file_download_off_rounded,
-            size: 48,
-            color: ClayColors.textMuted.withValues(alpha: 0.4),
-          ),
-          const SizedBox(height: 12),
+          if (isScanning)
+            const Icon(
+              Icons.sync_rounded,
+              size: 50,
+              color: ClayColors.deepPurple,
+            )
+          else
+            const _ClayDisabledDocIcon(),
+          const SizedBox(height: 16),
           Text(
             isScanning
                 ? 'Scanning Downloads folder...'
                 : 'No downloaded books found',
             style: GoogleFonts.inter(
               fontWeight: FontWeight.w800,
-              fontSize: 15,
-              color: ClayColors.textDark,
+              fontSize: 16,
+              color: const Color(0xFF1C142D),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             isScanning
                 ? 'Looking for supported ebooks and audiobooks on your device.'
                 : 'Books downloaded from the library or placed in your device Downloads folder will appear here.',
             style: GoogleFonts.inter(
-              fontSize: 12,
-              color: ClayColors.textMuted,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF342C47),
+              height: 1.4,
             ),
             textAlign: TextAlign.center,
           ),
           if (!isScanning) ...[
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: ClayColors.deepPurple,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            const SizedBox(height: 22),
+            GestureDetector(
+              onTap: _triggerScan,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 13),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFF6B53CE),
+                      Color(0xFF4D38AE),
+                    ],
+                  ),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.28),
+                    width: 1.0,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF4D38AE).withValues(alpha: 0.42),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.refresh_rounded,
+                      color: Colors.white,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Scan Downloads Folder',
+                      style: GoogleFonts.inter(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
-              label: const Text('Scan Downloads Folder',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-              onPressed: _triggerScan,
             ),
           ],
         ],
@@ -1194,4 +1524,251 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     }
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
+}
+
+class _ClayCircleNavButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _ClayCircleNavButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFFFFFFF),
+                Color(0xFFF2ECFC),
+                Color(0xFFE1D6F6),
+              ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.92),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF8C7AB8).withValues(alpha: 0.25),
+                blurRadius: 12,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          ),
+          child: Icon(icon, color: const Color(0xFF472B7A), size: 20),
+        ),
+      ),
+    );
+  }
+}
+
+class _ClaySquircleActionButton extends StatelessWidget {
+  final bool isLoading;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  const _ClaySquircleActionButton({
+    required this.isLoading,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFFFFFFF),
+                Color(0xFFF2ECFC),
+                Color(0xFFE1D6F6),
+              ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.92),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF8C7AB8).withValues(alpha: 0.25),
+                blurRadius: 12,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          ),
+          child: Center(
+            child: isLoading
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: ClayColors.deepPurple,
+                    ),
+                  )
+                : Icon(icon, color: const Color(0xFF472B7A), size: 20),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ClayDisabledDocIcon extends StatelessWidget {
+  const _ClayDisabledDocIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 58,
+      height: 58,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            Icons.description_outlined,
+            size: 50,
+            color: const Color(0xFF8D859B),
+            shadows: [
+              Shadow(
+                color: Colors.black.withValues(alpha: 0.14),
+                offset: const Offset(0, 4),
+                blurRadius: 6,
+              ),
+            ],
+          ),
+          Transform.rotate(
+            angle: 0.78,
+            child: Container(
+              width: 54,
+              height: 5.5,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(99),
+                gradient: const LinearGradient(
+                  colors: [
+                    Color(0xFFF4C5A3),
+                    Color(0xFFDF9F78),
+                  ],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DownloadsDecorations extends StatelessWidget {
+  const _DownloadsDecorations();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Stack(
+      children: [
+        Positioned(
+          top: 98,
+          right: 76,
+          child: _FourPointStar(size: 13, color: Color(0xFFE97D6B)),
+        ),
+        Positioned(
+          top: 108,
+          right: 12,
+          child: _FourPointStar(size: 13, color: Color(0xFFF6CB46)),
+        ),
+        Positioned(
+          top: 446,
+          left: 10,
+          child: _FourPointStar(size: 11, color: Color(0xFFE97D6B)),
+        ),
+        Positioned(
+          top: 460,
+          right: 14,
+          child: _FourPointStar(size: 14, color: Color(0xFFF6CB46)),
+        ),
+        Positioned(
+          top: 660,
+          left: 12,
+          child: _FourPointStar(size: 10, color: Color(0xFFE97D6B)),
+        ),
+        Positioned(
+          top: 664,
+          right: 14,
+          child: _FourPointStar(size: 13, color: Color(0xFFF6CB46)),
+        ),
+      ],
+    );
+  }
+}
+
+class _FourPointStar extends StatelessWidget {
+  final double size;
+  final Color color;
+
+  const _FourPointStar({required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _FourPointStarPainter(color: color),
+    );
+  }
+}
+
+class _FourPointStarPainter extends CustomPainter {
+  final Color color;
+
+  _FourPointStarPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final path = Path()
+      ..moveTo(cx, 0)
+      ..quadraticBezierTo(cx, cy, size.width, cy)
+      ..quadraticBezierTo(cx, cy, cx, size.height)
+      ..quadraticBezierTo(cx, cy, 0, cy)
+      ..quadraticBezierTo(cx, cy, cx, 0)
+      ..close();
+
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _FourPointStarPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

@@ -1,3 +1,11 @@
+import '../data/models/audio_chapter.dart';
+import 'package:flutter/foundation.dart';
+import '../data/models/audio_track.dart';
+import '../utils/audiobook_grouping_utils.dart';
+import 'embedded_audio_chapters.dart';
+import 'audio_metadata_result.dart';
+import 'browser_book_metadata.dart';
+import 'browser_audiobook_files.dart';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:uuid/uuid.dart';
@@ -39,7 +47,8 @@ class AudioFilePickResult {
     this.wasCancelled = false,
   });
 
-  bool get hasIssues => unsupportedFiles.isNotEmpty || inaccessibleFiles.isNotEmpty;
+  bool get hasIssues =>
+      unsupportedFiles.isNotEmpty || inaccessibleFiles.isNotEmpty;
   bool get isEmpty => validFiles.isEmpty;
 }
 
@@ -130,6 +139,140 @@ class AudiobookImportService {
     return _scannerService.processPickedFiles(files);
   }
 
+  Future<AudiobookScanResult?> previewBrowserSelection({
+    required bool folder,
+    Future<void>? cancel,
+    VoidCallback? onSelection,
+  }) async {
+    final files = await pickBrowserAudio(
+      directory: folder,
+      accept: folder
+          ? ''
+          : AudioFormatUtils.supportedExtensions
+              .map((ext) => '.$ext')
+              .join(','),
+      cancel: cancel,
+    );
+    if (files == null) return null;
+    onSelection?.call();
+    return AudiobookScanResult(books: await _previewBrowserFiles(files));
+  }
+
+  Future<void> _persistBrowserFiles(DiscoveredBook book) async {
+    if (book.browserFiles.isEmpty) return;
+    await saveBrowserAudio(book.browserFiles);
+    final cover = book.coverBytes;
+    final coverPath = book.coverPath;
+    if (cover != null && coverPath != null)
+      await saveBrowserCover(coverPath, cover);
+  }
+
+  Future<List<DiscoveredBook>> _previewBrowserFiles(
+      List<BrowserAudioFile> files) async {
+    final groups = <String, List<BrowserAudioFile>>{};
+    final metadata = <BrowserAudioFile, AudioMetadataResult>{};
+    final localCovers = <String, BrowserAudioFile>{};
+    const coverNames = [
+      'cover.jpg',
+      'cover.jpeg',
+      'cover.png',
+      'folder.jpg',
+      'folder.png',
+      'front.jpg',
+      'front.png',
+      'artwork.jpg',
+      'artwork.png'
+    ];
+    for (final file in files) {
+      if (file.size == 0) continue;
+      final path = file.relativePath;
+      final separator = path.lastIndexOf('/');
+      final folder = separator < 0 ? '' : path.substring(0, separator);
+      if (!AudioFormatUtils.isSupported(file.name)) {
+        final rank = coverNames.indexOf(file.name.toLowerCase());
+        if (folder.isNotEmpty && rank >= 0 && file.size <= 16 * 1024 * 1024) {
+          final previous = localCovers[folder];
+          if (previous == null ||
+              rank < coverNames.indexOf(previous.name.toLowerCase())) {
+            localCovers[folder] = file;
+          }
+        }
+        continue;
+      }
+      final tags = await file.readTags();
+      metadata[file] = tags;
+      final key = folder.isNotEmpty ? folder : tags.album ?? '';
+      groups.putIfAbsent(key, () => []).add(file);
+    }
+
+    const uuid = Uuid();
+    final books = <DiscoveredBook>[];
+    for (final entry in groups.entries) {
+      final files = entry.value
+        ..sort((a, b) => AudiobookGroupingUtils.naturalCompare(a.name, b.name));
+      final bookId = uuid.v4();
+      final tracks = <AudioTrack>[];
+      final markers = <String, List<EmbeddedAudioChapter>>{};
+      final bookMetadata = BrowserBookMetadata();
+      final browserFiles = <String, BrowserAudioFile>{};
+      var totalDuration = 0;
+      for (final file in files) {
+        final id = uuid.v4();
+        final path = '$browserAudioPrefix$id';
+        final tags = metadata[file]!;
+        bookMetadata.add(tags);
+        if (tags.chapters.isNotEmpty) markers[id] = tags.chapters;
+        final duration = tags.durationMs ?? await file.readDurationMs();
+        totalDuration += duration;
+        browserFiles[path] = file;
+        tracks.add(AudioTrack(
+          id: id,
+          audiobookId: bookId,
+          filePath: path,
+          fileName: file.name,
+          chapterTitle:
+              tags.title ?? AudiobookGroupingUtils.cleanTrackTitle(file.name),
+          author: tags.artist,
+          format: AudioFormatUtils.getExtension(file.name).toUpperCase(),
+          trackOrder: tags.trackNumber ?? tracks.length + 1,
+          fileSizeBytes: file.size,
+          durationMs: duration,
+        ));
+      }
+      tracks.sort((a, b) {
+        final order = a.trackOrder.compareTo(b.trackOrder);
+        return order == 0
+            ? AudiobookGroupingUtils.naturalCompare(a.fileName, b.fileName)
+            : order;
+      });
+      for (var i = 0; i < tracks.length; i++) {
+        tracks[i] = tracks[i].copyWith(trackOrder: i + 1);
+      }
+      final folder = entry.key;
+      final cover =
+          bookMetadata.cover ?? await localCovers[folder]?.readBytes();
+      books.add(DiscoveredBook(
+        id: bookId,
+        title: bookMetadata.album ??
+            (tracks.length == 1 ? bookMetadata.title : null) ??
+            (folder.isEmpty ? tracks.first.title : folder.split('/').last),
+        author: bookMetadata.author ?? 'Unknown Author',
+        narrator: bookMetadata.narrator,
+        description: bookMetadata.description,
+        metadata: bookMetadata.tags,
+        coverPath: cover == null ? null : '$browserCoverPrefix$bookId',
+        coverBytes: cover,
+        tracks: tracks,
+        chapters: markers.isEmpty
+            ? null
+            : buildEmbeddedChapters(bookId, tracks, markers),
+        totalDurationMs: totalDuration,
+        browserFiles: browserFiles,
+      ));
+    }
+    return books;
+  }
+
   /// Commit discovered books with duplicate decisions to the local database
   Future<AudiobookImportResult> commitImportedBooks({
     required List<AudiobookDuplicateEntry> entries,
@@ -142,7 +285,8 @@ class AudiobookImportService {
     // Reject unresolved duplicate decisions rather than silently choosing
     for (final entry in entries) {
       if (entry.result.isDuplicate && entry.action == null) {
-        errors.add('Missing duplicate decision for "${entry.book.title}". Please choose to Skip, Import Anyway, or Replace.');
+        errors.add(
+            'Missing duplicate decision for "${entry.book.title}". Please choose to Skip, Import Anyway, or Replace.');
       }
     }
 
@@ -169,17 +313,30 @@ class AudiobookImportService {
       if (entry.result.isDuplicate && action == DuplicateAction.replace) {
         final existingId = entry.result.existingBookId;
         if (existingId == null) {
-          errors.add('Cannot replace "${disc.title}": no unambiguous existing audiobook match.');
+          errors.add(
+              'Cannot replace "${disc.title}": no unambiguous existing audiobook match.');
           continue;
         }
 
         try {
           final bookToSave = disc.toAudiobook().copyWith(id: existingId);
-          final tracksToSave = disc.tracks.map((t) => t.copyWith(audiobookId: existingId)).toList();
+          final tracksToSave = disc.tracks
+              .map((t) => t.copyWith(audiobookId: existingId))
+              .toList();
 
+          await _persistBrowserFiles(disc);
           await _localDatasource.replaceAudiobook(
             book: bookToSave,
             tracks: tracksToSave,
+            chapters: disc.chapters
+                ?.map((chapter) => AudioChapter(
+                    id: chapter.id,
+                    audiobookId: existingId,
+                    trackId: chapter.trackId,
+                    title: chapter.title,
+                    start: chapter.start,
+                    end: chapter.end))
+                .toList(),
             resetProgress: true,
           );
           replaced.add(bookToSave);
@@ -191,18 +348,25 @@ class AudiobookImportService {
 
       // Import Anyway or Non-duplicate: generate new audiobook ID and track IDs
       try {
-        final newBookId = uuid.v4();
+        final preserveChapterIds =
+            disc.browserFiles.isNotEmpty || disc.chapters != null;
+        final newBookId = preserveChapterIds ? disc.id : uuid.v4();
         final bookToSave = disc.toAudiobook().copyWith(id: newBookId);
-        final tracksToSave = disc.tracks.map((t) => t.copyWith(
-          id: uuid.v4(),
-          audiobookId: newBookId,
-        )).toList();
+        final tracksToSave = disc.tracks
+            .map((t) => t.copyWith(
+                  id: preserveChapterIds ? t.id : uuid.v4(),
+                  audiobookId: newBookId,
+                ))
+            .toList();
 
-        await _localDatasource.saveAudiobook(bookToSave, tracksToSave);
+        await _persistBrowserFiles(disc);
+        await _localDatasource.saveAudiobook(bookToSave, tracksToSave,
+            chapters: disc.chapters);
 
         final initialProgress = PlaybackProgress(
           audiobookId: newBookId,
-          currentTrackId: tracksToSave.isNotEmpty ? tracksToSave.first.id : null,
+          currentTrackId:
+              tracksToSave.isNotEmpty ? tracksToSave.first.id : null,
           trackIndex: 0,
           positionMs: 0,
           totalDurationMs: disc.totalDurationMs,

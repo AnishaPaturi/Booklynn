@@ -127,6 +127,20 @@ void main() {
     expect(methodCalls.any((c) => c.method == 'releasePersistableUriPermission'), isTrue);
   });
 
+  test('only automatic scans request a background snapshot', () async {
+    final folder = (await scanner.pickFolder())!;
+    await scanner.scanTree(
+      folder,
+      supportedExtensions: {'epub'},
+      useBackgroundSnapshot: true,
+    );
+    await scanner.scanFolder(folder, supportedExtensions: {'epub'});
+
+    final requests = methodCalls.where((call) => call.method == 'listFiles');
+    expect(requests.first.arguments['useBackgroundSnapshot'], isTrue);
+    expect(requests.last.arguments['useBackgroundSnapshot'], isNull);
+    expect(requests.first.arguments['extensions'], ['epub']);
+  });
   test('scanFolder returns discovered files across nested directories', () async {
     const folder = ScanFolder(
       id: '1',

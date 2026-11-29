@@ -18,7 +18,8 @@ final readerRoutes = [
         builder: (context, ref, _) {
           final isRestored = ref.watch(authSessionRestoredProvider);
           final isAuthenticated = ref.watch(authNotifierProvider).isAuthenticated;
-          if (!isRestored || !isAuthenticated) {
+          final isGuest = ref.watch(guestModeProvider);
+          if (!isRestored || (!isAuthenticated && !isGuest)) {
             return Scaffold(body: ReaderLoadingView(title: title));
           }
           return ReaderScreen(

@@ -53,5 +53,18 @@
   "errorFolderNotFound": "Selected folder does not exist.",
   "errorUnsupportedAudio": "Unsupported audio format or file is corrupt.",
   "permissionStorageRequired": "Storage access is required to read audiobook files.",
-  "noAudiobooksFound": "No audiobooks found in your library."
+  "noAudiobooksFound": "No audiobooks found in your library.",
+  "settingsTitle": "الإعدادات",
+  "languageLabel": "اللغة",
+  "systemDefault": "لغة النظام",
+  "navHome": "الرئيسية",
+  "navLibrary": "المكتبة",
+  "navBookshelves": "الأرفف",
+  "navAudiobooks": "الكتب الصوتية",
+  "navProfile": "الملف الشخصي",
+  "continueWithoutAccount": "المتابعة بدون حساب",
+  "signIn": "تسجيل الدخول",
+  "logOut": "تسجيل الخروج",
+  "themeAndDisplay": "المظهر والعرض",
+  "preferencesTitle": "التفضيلات"
 }

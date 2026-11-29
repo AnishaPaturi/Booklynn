@@ -7,12 +7,14 @@ import '../../services/folder_manager_service.dart';
 class FolderManagementSection extends StatelessWidget {
   final FolderManagerService folderManager;
   final VoidCallback onAddFolder;
+  final VoidCallback? onAddSdCardFolder;
   final ValueChanged<String> onRemoveFolder;
 
   const FolderManagementSection({
     super.key,
     required this.folderManager,
     required this.onAddFolder,
+    this.onAddSdCardFolder,
     required this.onRemoveFolder,
   });
 
@@ -45,19 +47,64 @@ class FolderManagementSection extends StatelessWidget {
                   ),
                 ],
               ),
-              ElevatedButton.icon(
-                onPressed: onAddFolder,
-                icon: const Icon(Icons.add_rounded, size: 16, color: Colors.white),
-                label: Text(
-                  'Add Folder',
-                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: ClayColors.deepPurple,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onAddSdCardFolder != null)
+                    FutureBuilder<bool>(
+                      future: folderManager.hasRemovableStorage(),
+                      builder: (context, snapshot) {
+                        if (snapshot.data != true) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: OutlinedButton.icon(
+                            onPressed: onAddSdCardFolder,
+                            icon: const Icon(
+                              Icons.sd_storage_rounded,
+                              size: 16,
+                              color: ClayColors.deepPurple,
+                            ),
+                            label: Text(
+                              'SD Card',
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: ClayColors.deepPurple,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(
+                                color: ClayColors.deepPurple.withValues(alpha: 0.35),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ElevatedButton.icon(
+                    onPressed: onAddFolder,
+                    icon: const Icon(Icons.add_rounded, size: 16, color: Colors.white),
+                    label: Text(
+                      'Add Folder',
+                      style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: ClayColors.deepPurple,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      elevation: 0,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

@@ -1,45 +1,72 @@
 import 'dart:io';
-import 'package:audio_metadata_reader/audio_metadata_reader.dart' as amr;
+
+import 'package:audio_metadata_reader/audio_metadata_reader.dart' as reader;
 import 'package:flutter/foundation.dart';
+
 import 'audio_metadata_result.dart';
+import 'browser_audio_tags.dart';
 
-/// IO implementation of [AudiobookMetadataService] using pure-Dart audio tag parsing.
 class AudiobookMetadataService {
-  bool _initialized = false;
+  Future<void> initialize() async {}
 
-  Future<void> initialize() async {
-    if (_initialized) return;
-    _initialized = true;
+  Future<AudioMetadataResult> readMetadata(String filePath) =>
+      compute(_readMetadata, filePath);
+}
+
+Future<AudioMetadataResult> _readMetadata(String path) async {
+  final file = File(path);
+  var embedded = const AudioMetadataResult();
+  try {
+    final handle = await file.open();
+    try {
+      embedded = await readBrowserAudioTags((start, end) async {
+        await handle.setPosition(start);
+        return handle.read(end - start);
+      }, await handle.length(), path);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    debugPrint('Could not read audiobook tags: $error');
   }
 
-  Future<AudioMetadataResult> readMetadata(String filePath) async {
-    await initialize();
-    try {
-      final metadata = amr.readMetadata(File(filePath), getImage: true);
-      amr.Picture? cover;
-      for (final pic in metadata.pictures) {
-        if (pic.pictureType == amr.PictureType.coverFront) {
-          cover = pic;
-          break;
-        }
-      }
-      cover ??= metadata.pictures.isNotEmpty ? metadata.pictures.first : null;
-      return AudioMetadataResult(
-        title: metadata.title,
-        artist: metadata.artist,
-        albumArtist: metadata.albumArtist,
-        album: metadata.album,
-        trackNumber: metadata.trackNumber,
-        trackTotal: metadata.trackTotal,
-        discNumber: metadata.discNumber,
-        discTotal: metadata.totalDisc,
-        durationMs: metadata.duration?.inMilliseconds,
-        pictureBytes: cover?.bytes,
-        mimeType: cover?.mimetype,
-      );
-    } catch (e) {
-      debugPrint('Error reading metadata for $filePath: $e');
-      return const AudioMetadataResult();
-    }
+  try {
+    final metadata =
+        reader.readMetadata(file, getImage: embedded.pictureBytes == null);
+    final picture = metadata.pictures
+            .where(
+                (image) => image.pictureType == reader.PictureType.coverFront)
+            .firstOrNull ??
+        metadata.pictures.firstOrNull;
+    return AudioMetadataResult(
+      title: embedded.title ?? metadata.title,
+      artist: embedded.artist ?? metadata.artist,
+      albumArtist: metadata.albumArtist,
+      trackTotal: metadata.trackTotal,
+      discNumber: metadata.discNumber,
+      discTotal: metadata.totalDisc,
+      album: embedded.album ?? metadata.album,
+      narrator: embedded.narrator,
+      description: embedded.description,
+      tags: {
+        if (metadata.year != null) 'Year': '${metadata.year!.year}',
+        if (metadata.genres.isNotEmpty) 'Genre': metadata.genres.join(', '),
+        ...embedded.tags,
+      },
+      chapters: embedded.chapters.isNotEmpty
+          ? embedded.chapters
+          : [
+              for (final chapter in metadata.chapters)
+                EmbeddedAudioChapter(chapter.start.inMilliseconds,
+                    title: chapter.title),
+            ],
+      trackNumber: embedded.trackNumber ?? metadata.trackNumber,
+      durationMs: metadata.duration?.inMilliseconds ?? embedded.durationMs,
+      pictureBytes: embedded.pictureBytes ?? picture?.bytes,
+      mimeType: embedded.mimeType ?? picture?.mimetype,
+    );
+  } catch (error) {
+    debugPrint('Could not read full audiobook metadata: $error');
+    return embedded;
   }
 }

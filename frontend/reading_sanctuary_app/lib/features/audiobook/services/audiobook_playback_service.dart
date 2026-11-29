@@ -307,6 +307,11 @@ class AudiobookPlaybackService {
     await _handler?.player.setVolume(gain);
   }
 
+  Future<void> updateSettings(AudioSettings updated) async {
+    _settings = updated;
+    await _localDatasource.saveSettings(_settings);
+  }
+
   Future<void> setStopAtChapterEnd(bool enabled) async {
     _settings = _settings.copyWith(stopAtChapterEnd: enabled);
     await _localDatasource.saveSettings(_settings);

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/widgets/book_cover.dart';
-import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
 
 Future<bool> showBookDeleteDialog(BuildContext context, Book book) async {
@@ -20,6 +19,7 @@ class BookDeleteDialog extends StatefulWidget {
     return showDialog<bool>(
       context: context,
       barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.48),
       builder: (_) => BookDeleteDialog(book: book),
     );
   }
@@ -86,27 +86,219 @@ class _BookDeleteDialogState extends State<BookDeleteDialog>
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: Container(
-            decoration: BoxDecoration(
-              color: ClayColors.cardBg,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: ClayColors.clayBorder, width: 1.5),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF382761).withValues(alpha: 0.16),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              // Main 3D Warm Cream Clay Card
+              Container(
+                margin: const EdgeInsets.only(top: 44),
+                padding: const EdgeInsets.fromLTRB(24, 134, 24, 24),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(30),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFFFEFBF0),
+                      Color(0xFFFAF3DA),
+                      Color(0xFFF3E9C9),
+                    ],
+                  ),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.94),
+                    width: 1.6,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.3),
+                      blurRadius: 30,
+                      offset: const Offset(0, 16),
+                    ),
+                    BoxShadow(
+                      color: const Color(0xFFD5CBB5).withValues(alpha: 0.45),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Animated Cover Container with Particle Effects
-                SizedBox(
-                  height: 190,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Two-tone 3D Title: MOVE TO DELETED?
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: 'MOVE TO ',
+                            style: GoogleFonts.inter(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.3,
+                              color: const Color(0xFF4F3187),
+                              shadows: [
+                                Shadow(
+                                  color: const Color(0xFF3E266B).withValues(alpha: 0.22),
+                                  offset: const Offset(0, 2),
+                                  blurRadius: 5,
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextSpan(
+                            text: 'DELETED?',
+                            style: GoogleFonts.inter(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.3,
+                              color: const Color(0xFFD75A67),
+                              shadows: [
+                                Shadow(
+                                  color: const Color(0xFF912734).withValues(alpha: 0.22),
+                                  offset: const Offset(0, 2),
+                                  blurRadius: 5,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+
+                    const SizedBox(height: 10),
+
+                    Text(
+                      '"${widget.book.title}" will be placed on the Forgotten Shelf. You can restore it or permanently delete it later.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFF201A2B),
+                        height: 1.42,
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // 3D Clay Action Buttons
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: _isAnimating ? null : () => Navigator.of(context).pop(false),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFEDE6FB),
+                                    Color(0xFFDFD4F5),
+                                  ],
+                                ),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.95),
+                                  width: 1.3,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF8C7AB8).withValues(alpha: 0.3),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: Text(
+                                  'Cancel',
+                                  style: GoogleFonts.inter(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                    color: const Color(0xFF1F1634),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: _isAnimating ? null : _handleConfirm,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0xFFA82835),
+                                    Color(0xFF8A1A25),
+                                    Color(0xFF6E111A),
+                                  ],
+                                ),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.28),
+                                  width: 1.0,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF6E111A).withValues(alpha: 0.44),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: _isAnimating
+                                    ? const SizedBox(
+                                        height: 19,
+                                        width: 19,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: Color(0xFFFAD0D4),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            'Delete',
+                                            style: GoogleFonts.inter(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 15,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              // Overhanging 3D Peach-Framed Book & Dissolve Particles
+              Positioned(
+                top: 0,
+                child: SizedBox(
+                  height: 170,
                   width: 220,
                   child: Stack(
                     alignment: Alignment.center,
@@ -116,7 +308,7 @@ class _BookDeleteDialogState extends State<BookDeleteDialog>
                           animation: _particleProgress,
                           builder: (context, _) {
                             return CustomPaint(
-                              size: const Size(220, 190),
+                              size: const Size(220, 170),
                               painter: _ParticlePainter(
                                 progress: _particleProgress.value,
                               ),
@@ -127,13 +319,48 @@ class _BookDeleteDialogState extends State<BookDeleteDialog>
                         opacity: _fadeAnimation,
                         child: ScaleTransition(
                           scale: _scaleAnimation,
-                          child: SizedBox(
-                            width: 105,
-                            height: 155,
-                            child: BookCover(
-                              book: widget.book,
-                              borderRadius: 8,
-                              elevation: 8,
+                          child: Container(
+                            width: 112,
+                            height: 158,
+                            padding: const EdgeInsets.fromLTRB(5, 5, 5, 8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  Color(0xFFFAD7BB),
+                                  Color(0xFFF1B891),
+                                  Color(0xFFE29E72),
+                                ],
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.7),
+                                width: 1.0,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.28),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(11),
+                                color: const Color(0xFFF5E6D8),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: BookCover(
+                                  book: widget.book,
+                                  borderRadius: 10,
+                                  elevation: 0,
+                                  aspectRatio: null,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -141,99 +368,8 @@ class _BookDeleteDialogState extends State<BookDeleteDialog>
                     ],
                   ),
                 ),
-
-                const SizedBox(height: 16),
-
-                // Title & Subtitle
-                Text(
-                  'Move to Deleted?',
-                  style: GoogleFonts.cinzel(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF2C221E),
-                    letterSpacing: -0.2,
-                  ),
-                ),
-
-                const SizedBox(height: 8),
-
-                Text(
-                  '"${widget.book.title}" will be placed on the Forgotten Shelf. You can restore it or permanently delete it later.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    color: const Color(0xFF75675F),
-                    height: 1.45,
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // Action Buttons
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _isAnimating ? null : () => Navigator.of(context).pop(false),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFF6B584C),
-                          side: const BorderSide(color: Color(0xFFD6C8BC)),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: Text(
-                          'Cancel',
-                          style: GoogleFonts.inter(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _isAnimating ? null : _handleConfirm,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFB5384D), // Crimson delete button
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: _isAnimating
-                            ? const SizedBox(
-                                height: 18,
-                                width: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.delete_outline_rounded, size: 18),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Delete',
-                                    style: GoogleFonts.inter(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

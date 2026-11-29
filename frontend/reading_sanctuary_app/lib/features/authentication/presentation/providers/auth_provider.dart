@@ -16,14 +16,19 @@ class AuthState {
   final AuthUser? user;
 
   const AuthState({this.isLoading = false, this.error, this.user});
-  bool get isAuthenticated => user != null && (user!.token?.isNotEmpty ?? false);
+  bool get isAuthenticated =>
+      user != null && (user!.token?.isNotEmpty ?? false);
 
-  AuthState copyWith({bool? isLoading, String? error, AuthUser? user,
-      bool clearError = false}) => AuthState(
-    isLoading: isLoading ?? this.isLoading,
-    error: clearError ? null : (error ?? this.error),
-    user: user ?? this.user,
-  );
+  AuthState copyWith(
+          {bool? isLoading,
+          String? error,
+          AuthUser? user,
+          bool clearError = false}) =>
+      AuthState(
+        isLoading: isLoading ?? this.isLoading,
+        error: clearError ? null : (error ?? this.error),
+        user: user ?? this.user,
+      );
 }
 
 class GoogleSignInManager {
@@ -56,6 +61,8 @@ class GoogleSignInManager {
 }
 
 class AuthNotifier extends StateNotifier<AuthState> {
+  static const String _guestModePrefKey = 'sanctuary_guest_mode';
+
   final AuthApiService _apiService;
   final StateController<String?> _tokenNotifier;
   final GoogleSignIn? _injectedGoogleSignIn;
@@ -63,6 +70,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   final AuthSessionStorage _sessionStorage;
   final StateController<bool>? _sessionRestoredNotifier;
   final StateController<bool>? _sessionExpiredNotifier;
+  final StateController<bool>? _guestModeNotifier;
   GoogleSignIn? _resolvedGoogleSignIn;
   Future<bool>? _restoreFuture;
 
@@ -74,6 +82,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required AuthSessionStorage sessionStorage,
     StateController<bool>? sessionRestoredNotifier,
     StateController<bool>? sessionExpiredNotifier,
+    StateController<bool>? guestModeNotifier,
   })  : assert(
           googleSignIn != null || googleSignInFactory != null,
           'Either googleSignIn or googleSignInFactory must be provided.',
@@ -85,10 +94,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
         _sessionStorage = sessionStorage,
         _sessionRestoredNotifier = sessionRestoredNotifier,
         _sessionExpiredNotifier = sessionExpiredNotifier,
+        _guestModeNotifier = guestModeNotifier,
         super(const AuthState());
 
-  GoogleSignIn get _googleSignIn =>
-      _resolvedGoogleSignIn ??= (_injectedGoogleSignIn ?? _googleSignInFactory!());
+  GoogleSignIn get _googleSignIn => _resolvedGoogleSignIn ??=
+      (_injectedGoogleSignIn ?? _googleSignInFactory!());
 
   void clearError() => state = state.copyWith(clearError: true);
 
@@ -128,8 +138,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     _tokenNotifier.state = null;
     state = const AuthState();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final isGuest = prefs.getBool(_guestModePrefKey) ?? false;
+      _guestModeNotifier?.state = isGuest;
+    } catch (_) {}
     _sessionRestoredNotifier?.state = true;
     return false;
+  }
+
+  /// Enables local-first guest reading without requiring registration or sign-in.
+  Future<void> enterGuestMode() async {
+    _guestModeNotifier?.state = true;
+    _sessionRestoredNotifier?.state = true;
+    _sessionExpiredNotifier?.state = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_guestModePrefKey, true);
+    } catch (_) {}
   }
 
   /// Sets user gender. Once set, gender is permanent and cannot be switched.
@@ -139,13 +165,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (state.user!.gender != null && state.user!.gender!.trim().isNotEmpty) {
         return false;
       }
-      final normalized = (gender.toLowerCase() == 'male' || gender.toLowerCase() == 'boy')
-          ? 'boy'
-          : 'girl';
+      final normalized =
+          (gender.toLowerCase() == 'male' || gender.toLowerCase() == 'boy')
+              ? 'boy'
+              : 'girl';
       final updatedUser = state.user!.copyWith(gender: normalized);
       state = state.copyWith(user: updatedUser);
       if (updatedUser.token != null && updatedUser.token!.isNotEmpty) {
-        await _sessionStorage.saveSession(token: updatedUser.token!, user: updatedUser);
+        await _sessionStorage.saveSession(
+            token: updatedUser.token!, user: updatedUser);
         try {
           await _apiService.setGender(normalized);
         } catch (_) {}
@@ -229,7 +257,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<bool> login({required String email, required String password}) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final authUser = await _apiService.login(email: email, password: password);
+      final authUser =
+          await _apiService.login(email: email, password: password);
       if (!mounted) return false;
 
       final token = authUser.token;
@@ -249,11 +278,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
         } catch (_) {
           // Fall back to login response if /users/me is unreachable
         }
-        await _sessionStorage.saveSession(token: token, user: authoritativeUser);
+        await _sessionStorage.saveSession(
+            token: token, user: authoritativeUser);
         if (!mounted) return false;
       }
 
       _restoreFuture = Future.value(true);
+      _guestModeNotifier?.state = false;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_guestModePrefKey);
+      } catch (_) {}
       _sessionExpiredNotifier?.state = false;
       _sessionRestoredNotifier?.state = true;
       state = state.copyWith(isLoading: false, user: authoritativeUser);
@@ -298,11 +333,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
         } catch (_) {
           // Fall back to register response if /users/me is unreachable
         }
-        await _sessionStorage.saveSession(token: token, user: authoritativeUser);
+        await _sessionStorage.saveSession(
+            token: token, user: authoritativeUser);
         if (!mounted) return false;
       }
 
       _restoreFuture = Future.value(true);
+      _guestModeNotifier?.state = false;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_guestModePrefKey);
+      } catch (_) {}
       _sessionExpiredNotifier?.state = false;
       _sessionRestoredNotifier?.state = true;
       state = state.copyWith(isLoading: false, user: authoritativeUser);
@@ -316,7 +357,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<bool> loginWithSocial(String provider) async {
     if (provider.toLowerCase() != 'google') {
-      state = state.copyWith(isLoading: false, error: '$provider sign-in is not configured yet.');
+      state = state.copyWith(
+          isLoading: false, error: '$provider sign-in is not configured yet.');
       return false;
     }
 
@@ -341,12 +383,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final googleAuth = await account.authentication;
       if (!mounted) return false;
 
-      final token = (googleAuth.idToken != null && googleAuth.idToken!.isNotEmpty)
-          ? googleAuth.idToken
-          : googleAuth.accessToken;
+      final token =
+          (googleAuth.idToken != null && googleAuth.idToken!.isNotEmpty)
+              ? googleAuth.idToken
+              : googleAuth.accessToken;
 
       if (token == null || token.isEmpty) {
-        throw Exception('Google did not return an authentication token. Check your Google account settings.');
+        throw Exception(
+            'Google did not return an authentication token. Check your Google account settings.');
       }
 
       // Backend verifies either the ID token JWT or access token with Google.
@@ -354,7 +398,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (!mounted) return false;
 
       if (authUser.token == null || authUser.token!.isEmpty) {
-        throw Exception('The server did not return a Reading Sanctuary session.');
+        throw Exception(
+            'The server did not return a Reading Sanctuary session.');
       }
 
       final sessionToken = authUser.token!;
@@ -374,10 +419,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
         // Fall back to Google login auth response if /users/me is unreachable
       }
 
-      await _sessionStorage.saveSession(token: sessionToken, user: authoritativeUser);
+      await _sessionStorage.saveSession(
+          token: sessionToken, user: authoritativeUser);
       if (!mounted) return false;
 
       _restoreFuture = Future.value(true);
+      _guestModeNotifier?.state = false;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_guestModePrefKey);
+      } catch (_) {}
       _sessionExpiredNotifier?.state = false;
       _sessionRestoredNotifier?.state = true;
       state = state.copyWith(isLoading: false, user: authoritativeUser);
@@ -389,10 +440,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  Future<void> deleteAccount() async {
+    if (!state.isAuthenticated)
+      throw StateError('Sign in to delete your account.');
+    await _apiService.deleteAccount();
+    await logout();
+  }
+
   Future<void> logout() async {
     // On Web, avoid initializing Google Identity Services on logout if Google Sign-In
     // was never initialized in this session; on native platforms, clear any cached account.
-    if (!kIsWeb || _resolvedGoogleSignIn != null || _injectedGoogleSignIn != null) {
+    if (!kIsWeb ||
+        _resolvedGoogleSignIn != null ||
+        _injectedGoogleSignIn != null) {
       try {
         await _googleSignIn.signOut();
       } catch (_) {
@@ -403,9 +463,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('sanctuary_user_display_name');
+      await prefs.remove(_guestModePrefKey);
     } catch (_) {}
     _tokenNotifier.state = null;
     _restoreFuture = null;
+    _guestModeNotifier?.state = false;
     _sessionExpiredNotifier?.state = false;
     _sessionRestoredNotifier?.state = true;
     if (!mounted) return;
@@ -421,9 +483,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
 }
 
 final googleSignInProvider = Provider<GoogleSignIn>((ref) {
-  final webClientId = dotenv.isInitialized
-      ? dotenv.env['GOOGLE_WEB_CLIENT_ID']?.trim()
-      : null;
+  final webClientId =
+      dotenv.isInitialized ? dotenv.env['GOOGLE_WEB_CLIENT_ID']?.trim() : null;
 
   final serverClientId = dotenv.isInitialized
       ? dotenv.env['GOOGLE_SERVER_CLIENT_ID']?.trim()
@@ -454,6 +515,8 @@ final authSessionRestoredProvider = StateProvider<bool>((ref) => false);
 
 final authSessionExpiredProvider = StateProvider<bool>((ref) => false);
 
+final guestModeProvider = StateProvider<bool>((ref) => false);
+
 final authApiServiceProvider = Provider<AuthApiService>((ref) {
   return AuthApiService(apiClient: ref.watch(apiClientProvider));
 });
@@ -470,6 +533,7 @@ final authNotifierProvider =
     sessionStorage: ref.watch(authSessionStorageProvider),
     sessionRestoredNotifier: ref.read(authSessionRestoredProvider.notifier),
     sessionExpiredNotifier: ref.read(authSessionExpiredProvider.notifier),
+    guestModeNotifier: ref.read(guestModeProvider.notifier),
   );
 });
 
@@ -516,9 +580,7 @@ final userDisplayNameProvider = Provider<String>((ref) {
 
   final name = user.displayName?.trim();
 
-  if (name != null &&
-      name.isNotEmpty &&
-      name.toLowerCase() != 'reader') {
+  if (name != null && name.isNotEmpty && name.toLowerCase() != 'reader') {
     return name;
   }
 

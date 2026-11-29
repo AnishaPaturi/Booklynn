@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:reading_sanctuary_app/features/books/data/book_api_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +12,31 @@ import 'package:reading_sanctuary_app/features/books/providers/book_import_provi
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/add_books_sheet.dart';
 
 void main() {
+  test('book upload explains a bare HTTP conflict and points to restoration', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+    addTearDown(dio.close);
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      handler.reject(DioException.badResponse(
+        statusCode: 409,
+        requestOptions: options,
+        response: Response(requestOptions: options, statusCode: 409, data: {'error': 'Conflict'}),
+      ));
+    }));
+
+    await expectLater(
+      BookApiService(dio).uploadBook(
+        file: PlatformFile(name: 'book.pdf', size: 1, bytes: Uint8List(1)),
+        accessToken: '',
+        title: 'Book',
+        author: 'Author',
+        readingStatus: 'WANT_TO_READ',
+      ),
+      throwsA(isA<BookUploadException>()
+          .having((error) => error.statusCode, 'status', 409)
+          .having((error) => error.message, 'message', contains('restore it from Deleted Books'))),
+    );
+  });
+
   group('BookFileValidator Tests', () {
     test('Validates supported formats: PDF, EPUB, M4A, MP3', () {
       expect(BookFileValidator.isSupported('book.pdf'), isTrue);

@@ -1,143 +1,111 @@
-import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../audiobook/services/browser_audiobook_files.dart';
 import '../../models/discovered_file.dart';
 import '../../models/scan_folder.dart';
 import 'platform_book_scanner.dart';
 
 class WebBookScanner implements PlatformBookScanner {
-  static const Uuid _uuid = Uuid();
-  final List<DiscoveredFile> _inMemoryFiles = [];
-
-  List<DiscoveredFile> get inMemoryFiles => List.unmodifiable(_inMemoryFiles);
+  static const _uuid = Uuid();
+  static const _extensions = {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'};
+  static final _files = <String, BrowserAudioFile>{};
+  final _folders = <String, List<DiscoveredFile>>{};
 
   @override
   String get platformCapabilitiesDescription =>
-      'Web browsers operate within a secure sandbox and cannot automatically scan local storage or Downloads folders in the background. '
-      'Use the file or folder selector to choose books directly from your computer.';
+      'The browser sandbox prevents background scans of Downloads. Choose a folder to scan now, and reconnect it after a reload.';
 
   @override
   Future<ScanFolder?> pickFolder() async {
-    try {
-      // 1. Try directory picker if browser supports Directory picker (File System Access API)
-      final dirPath = await FilePicker.platform.getDirectoryPath(
-        dialogTitle: 'Select Books Directory',
-      );
+    final selected = await pickBrowserAudio(directory: true, accept: '');
+    if (selected == null || selected.isEmpty) return null;
 
-      if (dirPath != null && dirPath.isNotEmpty) {
-        return ScanFolder(
-          id: _uuid.v4(),
-          name: dirPath.split('/').lastOrNull ?? 'Web Folder',
-          pathOrUri: dirPath,
-          isDefault: false,
-          folderType: FolderType.custom,
-          status: FolderAccessStatus.active,
-        );
-      }
-
-      // 2. Fallback: prompt user to pick multiple files
-      final result = await pickFilesManually();
-      if (result.isNotEmpty) {
-        return ScanFolder(
-          id: _uuid.v4(),
-          name: 'Web Selected Files (${result.length})',
-          pathOrUri: 'web_session://${DateTime.now().millisecondsSinceEpoch}',
-          isDefault: false,
-          folderType: FolderType.custom,
-          status: FolderAccessStatus.active,
-          discoveredCount: result.length,
-        );
-      }
-      return null;
-    } catch (e) {
-      debugPrint('Web folder pick note: $e');
-      return null;
+    final id = _uuid.v4();
+    final folderUri = 'web-folder://$id';
+    final discovered = <DiscoveredFile>[];
+    for (final file in selected) {
+      final name = file.name;
+      final extension = name.split('.').last.toLowerCase();
+      if (file.size <= 0 || !_extensions.contains(extension)) continue;
+      final fileId = _uuid.v4();
+      final uri = 'web://$id/$fileId';
+      final header = await file.readRange(0, file.size.clamp(0, 12));
+      _files[uri] = file;
+      discovered.add(DiscoveredFile(
+        id: fileId,
+        name: name,
+        pathOrUri: uri,
+        extension: extension,
+        sizeBytes: file.size,
+        lastModified: file.lastModified,
+        parentFolderIdentifier: folderUri,
+        headerBytes: header,
+      ));
     }
+    _folders[folderUri] = discovered;
+    return ScanFolder(
+      id: id,
+      name: selected.first.relativePath.split('/').first,
+      pathOrUri: folderUri,
+      isDefault: false,
+      folderType: FolderType.custom,
+      status: FolderAccessStatus.active,
+      discoveredCount: discovered.length,
+    );
   }
 
-  /// Explicit multi-file selection for Web
-  Future<List<DiscoveredFile>> pickFilesManually({
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
-  }) async {
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: supportedExtensions.toList(),
-        allowMultiple: true,
-        withData: false,
-        withReadStream: true,
-      );
-
-      if (result == null || result.files.isEmpty) return [];
-
-      final list = <DiscoveredFile>[];
-      for (final file in result.files) {
-        final ext = (file.extension ?? '').toLowerCase();
-        if (!supportedExtensions.contains(ext)) continue;
-
-        final discovered = DiscoveredFile(
-          id: _uuid.v4(),
-          name: file.name,
-          pathOrUri: file.path ?? 'web://${file.name}',
-          extension: ext,
-          sizeBytes: file.size,
-          lastModified: DateTime.now(),
-          parentFolderIdentifier: 'web_manual_selection',
-          headerBytes: file.bytes != null && file.bytes!.length >= 12
-              ? file.bytes!.sublist(0, 12)
-              : null,
-        );
-        list.add(discovered);
-      }
-
-      _inMemoryFiles.clear();
-      _inMemoryFiles.addAll(list);
-      return list;
-    } catch (e) {
-      debugPrint('Web pickFiles error: $e');
-      return [];
+  static Stream<List<int>> openFile(String uri) async* {
+    final file = _files[uri];
+    if (file == null) {
+      throw StateError('Reconnect the folder to access this file.');
+    }
+    const chunkSize = 256 * 1024;
+    for (var offset = 0; offset < file.size; offset += chunkSize) {
+      yield await file.readRange(
+          offset, (offset + chunkSize).clamp(0, file.size));
     }
   }
 
   @override
   Future<List<DiscoveredFile>> scanFolder(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
-  }) async {
-    return _inMemoryFiles
-        .where((f) => supportedExtensions.contains(f.extension.toLowerCase()))
-        .toList();
-  }
+    Set<String> supportedExtensions = _extensions,
+  }) =>
+      scanFolderStream(folder, supportedExtensions: supportedExtensions)
+          .toList();
 
   @override
   Stream<DiscoveredFile> scanFolderStream(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = _extensions,
   }) async* {
-    for (final file in _inMemoryFiles) {
-      if (supportedExtensions.contains(file.extension.toLowerCase())) {
-        yield file;
-      }
-    }
+    final files = _folders[folder.pathOrUri];
+    if (files == null) throw StateError('Reconnect this folder to scan it.');
+    yield* Stream.fromIterable(
+        files.where((file) => supportedExtensions.contains(file.extension)));
   }
 
   @override
-  Future<bool> verifyPermission(ScanFolder folder) async {
-    return _inMemoryFiles.isNotEmpty;
-  }
+  Future<bool> verifyPermission(ScanFolder folder) async =>
+      _folders.containsKey(folder.pathOrUri);
 
   @override
   Future<bool> releasePermission(ScanFolder folder) async {
-    _inMemoryFiles.clear();
+    for (final file
+        in _folders.remove(folder.pathOrUri) ?? const <DiscoveredFile>[]) {
+      _files.remove(file.pathOrUri);
+    }
     return true;
   }
 
   @override
-  Future<Uint8List?> readFileHeader(String pathOrUri, {int maxBytes = 12}) async {
-    final match = _inMemoryFiles.where((f) => f.pathOrUri == pathOrUri).firstOrNull;
-    return match?.headerBytes;
+  Future<Uint8List?> readFileHeader(String pathOrUri,
+      {int maxBytes = 12}) async {
+    final file = _files[pathOrUri];
+    return file == null
+        ? null
+        : file.readRange(0, maxBytes.clamp(0, file.size));
   }
 }

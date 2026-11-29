@@ -11,6 +11,9 @@ class Audiobook {
   final String? narrator;
   final String? description;
   final String? coverPath;
+  final Map<String, String> metadata;
+  final bool browserMetadataRead;
+  final bool browserChaptersRead;
   final String? folderPath;
   final int totalDurationMs;
   final int totalTracks;
@@ -24,6 +27,9 @@ class Audiobook {
     this.narrator,
     this.description,
     this.coverPath,
+    this.metadata = const {},
+    this.browserMetadataRead = false,
+    this.browserChaptersRead = false,
     this.folderPath,
     required this.totalDurationMs,
     required this.totalTracks,
@@ -38,6 +44,9 @@ class Audiobook {
     String? narrator,
     String? description,
     String? coverPath,
+    Map<String, String>? metadata,
+    bool? browserMetadataRead,
+    bool? browserChaptersRead,
     String? folderPath,
     int? totalDurationMs,
     int? totalTracks,
@@ -51,6 +60,9 @@ class Audiobook {
       narrator: narrator ?? this.narrator,
       description: description ?? this.description,
       coverPath: coverPath ?? this.coverPath,
+      metadata: metadata ?? this.metadata,
+      browserMetadataRead: browserMetadataRead ?? this.browserMetadataRead,
+      browserChaptersRead: browserChaptersRead ?? this.browserChaptersRead,
       folderPath: folderPath ?? this.folderPath,
       totalDurationMs: totalDurationMs ?? this.totalDurationMs,
       totalTracks: totalTracks ?? this.totalTracks,
@@ -67,6 +79,9 @@ class Audiobook {
       'narrator': narrator,
       'description': description,
       'coverPath': coverPath,
+      if (metadata.isNotEmpty) 'metadata': metadata,
+      if (browserMetadataRead) 'browserMetadataRead': true,
+      if (browserChaptersRead) 'browserChaptersRead': true,
       'folderPath': folderPath,
       'totalDurationMs': totalDurationMs,
       'totalTracks': totalTracks,
@@ -83,6 +98,9 @@ class Audiobook {
       narrator: json['narrator'] as String?,
       description: json['description'] as String?,
       coverPath: json['coverPath'] as String?,
+      metadata: Map<String, String>.from(json['metadata'] as Map? ?? const {}),
+      browserMetadataRead: json['browserMetadataRead'] == true,
+      browserChaptersRead: json['browserChaptersRead'] == true,
       folderPath: json['folderPath'] as String?,
       totalDurationMs: (json['totalDurationMs'] as num?)?.toInt() ?? 0,
       totalTracks: (json['totalTracks'] as num?)?.toInt() ?? 1,
@@ -99,9 +117,7 @@ class Audiobook {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is Audiobook &&
-          runtimeType == other.runtimeType &&
-          id == other.id;
+      other is Audiobook && runtimeType == other.runtimeType && id == other.id;
 
   @override
   int get hashCode => id.hashCode;

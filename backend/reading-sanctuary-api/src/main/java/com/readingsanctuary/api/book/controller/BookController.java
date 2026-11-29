@@ -3,6 +3,7 @@ package com.readingsanctuary.api.book.controller;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -47,6 +48,18 @@ public class BookController {
         UUID userId = UUID.fromString(jwt.getSubject());
 
         return ResponseEntity.ok(bookService.getAllBooks(userId));
+    }
+
+    // Get paginated active books for large libraries
+    @GetMapping("/paged")
+    public ResponseEntity<Page<BookResponse>> getAllBooksPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        UUID userId = UUID.fromString(jwt.getSubject());
+
+        return ResponseEntity.ok(bookService.getAllBooksPaged(userId, page, size));
     }
 
     // Get Deleted books

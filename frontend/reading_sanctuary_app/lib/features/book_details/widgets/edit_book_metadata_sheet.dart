@@ -21,6 +21,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
 
   late TextEditingController _titleController;
   late TextEditingController _authorController;
+  late TextEditingController _seriesController;
   late TextEditingController _genreController;
   late TextEditingController _descriptionController;
   late TextEditingController _publisherController;
@@ -93,6 +94,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     final b = widget.book;
     _titleController = TextEditingController(text: b.title);
     _authorController = TextEditingController(text: b.author);
+    _seriesController = TextEditingController(text: b.series ?? '');
     _genreController = TextEditingController(text: b.genre);
     _descriptionController = TextEditingController(text: b.description);
     _publisherController = TextEditingController(text: b.publisher ?? '');
@@ -120,6 +122,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
   void dispose() {
     _titleController.dispose();
     _authorController.dispose();
+    _seriesController.dispose();
     _genreController.dispose();
     _descriptionController.dispose();
     _publisherController.dispose();
@@ -197,6 +200,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
       final updated = widget.book.copyWith(
         title: _titleController.text.trim(),
         author: _authorController.text.trim(),
+        series: _seriesController.text.trim(),
         genre: _genreController.text.trim(),
         description: _descriptionController.text.trim(),
         publisher: _publisherController.text.trim().isNotEmpty ? _publisherController.text.trim() : null,
@@ -319,7 +323,8 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                   _buildTextField(_titleController, 'Title', 'Book title', validator: (v) => v?.trim().isEmpty == true ? 'Title is required' : null),
                   const SizedBox(height: 10),
                   _buildTextField(_authorController, 'Author', 'Author name', validator: (v) => v?.trim().isEmpty == true ? 'Author is required' : null),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  _buildTextField(_seriesController, 'Series', 'Optional series name'),                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(child: _buildTextField(_genreController, 'Genre', 'Main genre')),

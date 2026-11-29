@@ -72,6 +72,13 @@ public class PendingBookUpload {
     @Column(name = "expires_at", nullable = false)
     private OffsetDateTime expiresAt;
 
+    @Column(name = "series", length = 255)
+    private String series;
+
+    public String getSeries() { return series; }
+
+    public void setSeries(String series) { this.series = series; }
+
     public PendingBookUpload() {}
 
     @PrePersist

@@ -180,7 +180,7 @@ void main() {
     expect(find.byType(ClayBottomNav), findsNothing);
   });
 
-  testWidgets('LibraryScreen mobile layout renders without toolbar overflow', (tester) async {
+  testWidgets('LibraryScreen mobile layout renders clay UI without toolbar overflow', (tester) async {
     tester.view.physicalSize = const Size(400, 850);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -194,5 +194,16 @@ void main() {
     expect(find.text('Library'), findsOneWidget);
     expect(find.text('Add Books'), findsOneWidget);
     expect(find.text('Discover Books'), findsOneWidget);
+    expect(find.text('Sort'), findsOneWidget);
+    expect(find.text('Filter'), findsOneWidget);
+    expect(find.text('All Books'), findsOneWidget);
+    expect(find.text('Reading'), findsOneWidget);
+    expect(find.text('TBR'), findsOneWidget);
+    expect(find.text('Completed'), findsOneWidget);
+    expect(find.byType(ClayBottomNav), findsOneWidget);
+
+    // Tap Reading quick filter chip
+    await tester.tap(find.text('Reading'));
+    await tester.pumpAndSettle();
   });
 }

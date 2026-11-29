@@ -230,7 +230,7 @@ void main() {
       final webScanner = WebBookScanner();
       expect(webScanner.platformCapabilitiesDescription, isNotEmpty);
       expect(await webScanner.verifyPermission(dummyFolder), isFalse);
-      expect(await webScanner.scanFolder(dummyFolder), isEmpty);
+      await expectLater(webScanner.scanFolder(dummyFolder), throwsStateError);
 
       final desktopScanner = DesktopBookScanner();
       expect(desktopScanner.platformCapabilitiesDescription, isNotEmpty);

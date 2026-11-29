@@ -19,10 +19,10 @@ class DocxReaderView extends StatefulWidget {
   });
 
   @override
-  State<DocxReaderView> createState() => _DocxReaderViewState();
+  DocxReaderViewState createState() => DocxReaderViewState();
 }
 
-class _DocxReaderViewState extends State<DocxReaderView> {
+class DocxReaderViewState extends State<DocxReaderView> {
   final ScrollController _scrollController = ScrollController();
 
   @override
@@ -30,18 +30,18 @@ class _DocxReaderViewState extends State<DocxReaderView> {
     super.initState();
     _scrollController.addListener(_handleScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.initialPosition?.locationType == 'DOCX_ANCHOR' &&
-          _scrollController.hasClients) {
-        final val = widget.initialPosition?.locationValue ?? '';
-        final offsetMatch = RegExp(r'offset=(\d+)').firstMatch(val);
-        if (offsetMatch != null) {
-          final offset = double.tryParse(offsetMatch.group(1) ?? '0') ?? 0.0;
-          if (offset > 0 && offset <= _scrollController.position.maxScrollExtent) {
-            _scrollController.jumpTo(offset);
-          }
-        }
-      }
+      final position = widget.initialPosition;
+      if (position != null) jumpToPosition(position);
     });
+  }
+
+  void jumpToPosition(ReaderPosition position) {
+    if (position.locationType != 'DOCX_ANCHOR' || !_scrollController.hasClients)
+      return;
+    final offset = double.tryParse(position.locationValue.split('=').last);
+    if (offset == null || !offset.isFinite) return;
+    _scrollController
+        .jumpTo(offset.clamp(0, _scrollController.position.maxScrollExtent));
   }
 
   void _handleScroll() {
@@ -68,23 +68,35 @@ class _DocxReaderViewState extends State<DocxReaderView> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: widget.settings.themeMode.backgroundColor,
-      padding: EdgeInsets.symmetric(
-        horizontal: widget.settings.margin.horizontalPadding,
-        vertical: 24,
-      ),
-      child: SingleChildScrollView(
-        controller: _scrollController,
-        child: DefaultTextStyle(
-          style: TextStyle(
-            color: widget.settings.themeMode.textColor,
-            fontSize: widget.settings.fontSize,
-            height: widget.settings.lineSpacing,
-          ),
-          child: DocxView(
-            bytes: widget.fileBytes,
-            fontSize: widget.settings.fontSize.round(),
+    final effectiveDirection = switch (widget.settings.writingSystem) {
+      ReaderWritingSystem.rtl => TextDirection.rtl,
+      ReaderWritingSystem.ltr => TextDirection.ltr,
+      _ => Directionality.of(context),
+    };
+
+    return Directionality(
+      textDirection: effectiveDirection,
+      child: Container(
+        color: widget.settings.themeMode.backgroundColor,
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.settings.margin.horizontalPadding,
+          vertical: 24,
+        ),
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          child: DefaultTextStyle(
+            style: TextStyle(
+              color: widget.settings.themeMode.textColor,
+              fontSize: widget.settings.fontSize,
+              height: widget.settings.lineSpacing,
+              fontFamily: widget.settings.customFontFamily,
+              fontWeight:
+                  widget.settings.bold ? FontWeight.bold : FontWeight.normal,
+            ),
+            child: DocxView(
+              bytes: widget.fileBytes,
+              fontSize: widget.settings.fontSize.round(),
+            ),
           ),
         ),
       ),

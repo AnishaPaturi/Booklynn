@@ -1,6 +1,14 @@
 import 'package:flutter/material.dart';
 
-enum ReadingStatus { currentlyReading, wantToRead, toRead, completed, onHold, dnf, deleted }
+enum ReadingStatus {
+  currentlyReading,
+  wantToRead,
+  toRead,
+  completed,
+  onHold,
+  dnf,
+  deleted
+}
 
 extension ReadingStatusX on ReadingStatus {
   String get label => switch (this) {
@@ -29,6 +37,7 @@ enum BookFormat { ebook, audiobook }
 enum BookFileFormat {
   pdf,
   epub,
+  docx,
   mp3,
   m4b,
   m4a,
@@ -38,6 +47,7 @@ extension BookFileFormatX on BookFileFormat {
   String get extensionName => switch (this) {
         BookFileFormat.pdf => 'pdf',
         BookFileFormat.epub => 'epub',
+        BookFileFormat.docx => 'docx',
         BookFileFormat.mp3 => 'mp3',
         BookFileFormat.m4b => 'm4b',
         BookFileFormat.m4a => 'm4a',
@@ -46,12 +56,16 @@ extension BookFileFormatX on BookFileFormat {
   String get label => switch (this) {
         BookFileFormat.pdf => 'PDF',
         BookFileFormat.epub => 'EPUB',
+        BookFileFormat.docx => 'DOCX',
         BookFileFormat.mp3 => 'MP3',
         BookFileFormat.m4b => 'M4B',
         BookFileFormat.m4a => 'M4A',
       };
 
-  bool get isAudio => this == BookFileFormat.mp3 || this == BookFileFormat.m4b || this == BookFileFormat.m4a;
+  bool get isAudio =>
+      this == BookFileFormat.mp3 ||
+      this == BookFileFormat.m4b ||
+      this == BookFileFormat.m4a;
 }
 
 class BookFile {
@@ -84,6 +98,7 @@ class BookFile {
     BookFileFormat parseFormat(dynamic val) {
       if (val == null) return BookFileFormat.epub;
       final str = val.toString().toLowerCase();
+      if (str.contains('docx')) return BookFileFormat.docx;
       if (str.contains('pdf')) return BookFileFormat.pdf;
       if (str.contains('epub')) return BookFileFormat.epub;
       if (str.contains('mp3')) return BookFileFormat.mp3;
@@ -95,12 +110,16 @@ class BookFile {
     return BookFile(
       id: json['id']?.toString() ?? '',
       format: parseFormat(json['format'] ?? json['fileFormat']),
-      fileName: json['fileName']?.toString() ?? json['filename']?.toString() ?? 'untitled',
+      fileName: json['fileName']?.toString() ??
+          json['filename']?.toString() ??
+          'untitled',
       fileSize: (json['fileSize'] ?? json['fileSizeBytes'] ?? 0) is num
           ? ((json['fileSize'] ?? json['fileSizeBytes'] ?? 0) as num).toInt()
           : 0,
       storageKey: json['storageKey']?.toString(),
-      durationSeconds: json['durationSeconds'] is num ? (json['durationSeconds'] as num).toInt() : null,
+      durationSeconds: json['durationSeconds'] is num
+          ? (json['durationSeconds'] as num).toInt()
+          : null,
     );
   }
 
@@ -139,6 +158,7 @@ class Book {
     this.files = const [],
     this.rating,
     this.lastOpenedAt,
+    this.modifiedAt,
     this.tropes = const [],
     this.series,
     this.avgRating,
@@ -176,6 +196,7 @@ class Book {
   final List<BookFile> files; // attached physical files (pdf, epub, mp3, m4b)
   final DateTime addedAt;
   final DateTime? lastOpenedAt;
+  final DateTime? modifiedAt;
   final double? rating;
   final List<Color> coverColors;
   final List<String> tropes;
@@ -245,6 +266,7 @@ class Book {
         'files': files.map((f) => f.toJson()).toList(),
         'addedAt': addedAt.toIso8601String(),
         'lastOpenedAt': lastOpenedAt?.toIso8601String(),
+        'updatedAt': modifiedAt?.toIso8601String(),
         'rating': rating,
         'coverColors': coverColors.map((c) => c.toARGB32()).toList(),
         'tropes': tropes,
@@ -252,7 +274,8 @@ class Book {
         'avgRating': avgRating,
         if (coverImageUrl != null) 'coverImageUrl': coverImageUrl,
         'hasCover': hasCover,
-        if (coverUpdatedAt != null) 'coverUpdatedAt': coverUpdatedAt!.toIso8601String(),
+        if (coverUpdatedAt != null)
+          'coverUpdatedAt': coverUpdatedAt!.toIso8601String(),
         if (dnfDate != null) 'dnfDate': dnfDate!.toIso8601String(),
         if (dnfReason != null) 'dnfReason': dnfReason,
         if (dnfNotes != null) 'dnfNotes': dnfNotes,
@@ -265,9 +288,11 @@ class Book {
         if (purchasePrice != null) 'purchasePrice': purchasePrice,
         if (currency != null) 'currency': currency,
         if (acquisitionMethod != null) 'acquisitionMethod': acquisitionMethod,
-        if (purchaseDate != null) 'purchaseDate': purchaseDate!.toIso8601String(),
+        if (purchaseDate != null)
+          'purchaseDate': purchaseDate!.toIso8601String(),
         if (startDate != null) 'startDate': startDate!.toIso8601String(),
-        if (completionDate != null) 'completionDate': completionDate!.toIso8601String(),
+        if (completionDate != null)
+          'completionDate': completionDate!.toIso8601String(),
         if (publisher != null) 'publisher': publisher,
         if (isbn != null) 'isbn': isbn,
       };
@@ -277,7 +302,8 @@ class Book {
       if (val == null) return ReadingStatus.wantToRead;
       final str = val.toString().toLowerCase();
       if (str.contains('delete')) return ReadingStatus.deleted;
-      if (str.contains('currently') || str.contains('reading')) return ReadingStatus.currentlyReading;
+      if (str.contains('currently') || str.contains('reading'))
+        return ReadingStatus.currentlyReading;
       if (str.contains('completed')) return ReadingStatus.completed;
       if (str.contains('hold')) return ReadingStatus.onHold;
       if (str.contains('dnf')) return ReadingStatus.dnf;
@@ -292,7 +318,9 @@ class Book {
     List<BookFormat> parseFormats(dynamic val) {
       if (val is List && val.isNotEmpty) {
         return val
-            .map((f) => f.toString().toLowerCase().contains('audio') ? BookFormat.audiobook : BookFormat.ebook)
+            .map((f) => f.toString().toLowerCase().contains('audio')
+                ? BookFormat.audiobook
+                : BookFormat.ebook)
             .toList();
       }
       return const [BookFormat.ebook];
@@ -310,7 +338,9 @@ class Book {
 
     List<Color> parseColors(dynamic val) {
       if (val is List && val.isNotEmpty) {
-        return val.map((c) => Color(int.tryParse(c.toString()) ?? 0xFF9482E6)).toList();
+        return val
+            .map((c) => Color(int.tryParse(c.toString()) ?? 0xFF9482E6))
+            .toList();
       }
       return const [Color(0xFF6B4A5E), Color(0xFF2A1A26)];
     }
@@ -320,7 +350,11 @@ class Book {
         return val.map((t) => t.toString()).toList();
       }
       if (val is String && val.trim().isNotEmpty) {
-        return val.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
+        return val
+            .split(',')
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)
+            .toList();
       }
       return const [];
     }
@@ -333,23 +367,31 @@ class Book {
     }
 
     final bool hasCover = json['hasCover'] == true ||
-        (json['coverStorageKey'] != null && json['coverStorageKey'].toString().isNotEmpty) ||
-        (json['coverUrl'] != null && json['coverUrl'].toString().trim().isNotEmpty);
+        (json['coverStorageKey'] != null &&
+            json['coverStorageKey'].toString().isNotEmpty) ||
+        (json['coverUrl'] != null &&
+            json['coverUrl'].toString().trim().isNotEmpty);
 
     final DateTime? coverUpdatedAt = json['coverUpdatedAt'] != null
         ? DateTime.tryParse(json['coverUpdatedAt'].toString())
-        : (json['cover_updated_at'] != null ? DateTime.tryParse(json['cover_updated_at'].toString()) : null);
+        : (json['cover_updated_at'] != null
+            ? DateTime.tryParse(json['cover_updated_at'].toString())
+            : null);
 
     return Book(
       id: json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? 'Untitled',
-      author: json['author']?.toString() ?? json['publisher']?.toString() ?? 'Unknown Author',
+      author: json['author']?.toString() ??
+          json['publisher']?.toString() ??
+          'Unknown Author',
       genre: json['genre']?.toString() ?? 'Fiction',
       description: json['description']?.toString() ?? '',
       status: parseStatus(json['status'] ?? json['readingStatus']),
       progress: (json['progress'] is num
               ? (json['progress'] as num).toDouble()
-              : (json['progressPercentage'] is num ? ((json['progressPercentage'] as num) / 100.0) : 0.0))
+              : (json['progressPercentage'] is num
+                  ? ((json['progressPercentage'] as num) / 100.0)
+                  : 0.0))
           .clamp(0.0, 1.0),
       pages: (json['pages'] ?? json['totalPages'] ?? 250) is num
           ? ((json['pages'] ?? json['totalPages'] ?? 250) as num).toInt()
@@ -359,14 +401,21 @@ class Book {
       addedAt: json['addedAt'] != null
           ? DateTime.tryParse(json['addedAt'].toString()) ?? DateTime.now()
           : (json['createdAt'] != null
-              ? DateTime.tryParse(json['createdAt'].toString()) ?? DateTime.now()
+              ? DateTime.tryParse(json['createdAt'].toString()) ??
+                  DateTime.now()
               : DateTime.now()),
-      lastOpenedAt: json['lastOpenedAt'] != null ? DateTime.tryParse(json['lastOpenedAt'].toString()) : null,
-      rating: json['rating'] != null ? (json['rating'] as num).toDouble() : null,
+      modifiedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? ''),
+      lastOpenedAt: json['lastOpenedAt'] != null
+          ? DateTime.tryParse(json['lastOpenedAt'].toString())
+          : null,
+      rating:
+          json['rating'] != null ? (json['rating'] as num).toDouble() : null,
       coverColors: parseColors(json['coverColors']),
       tropes: parseTropes(json['tropes']),
       series: json['series']?.toString(),
-      avgRating: json['avgRating'] != null ? (json['avgRating'] as num).toDouble() : null,
+      avgRating: json['avgRating'] != null
+          ? (json['avgRating'] as num).toDouble()
+          : null,
       hasCover: hasCover,
       coverUpdatedAt: coverUpdatedAt,
       coverImageUrl: json['coverUrl']?.toString() ??
@@ -375,16 +424,27 @@ class Book {
           (hasCover ? '/api/v1/books/${json['id']}/cover' : null),
       dnfDate: json['dnfDate'] != null
           ? DateTime.tryParse(json['dnfDate'].toString())
-          : (json['dnfAt'] != null ? DateTime.tryParse(json['dnfAt'].toString()) : null),
+          : (json['dnfAt'] != null
+              ? DateTime.tryParse(json['dnfAt'].toString())
+              : null),
       dnfReason: json['dnfReason']?.toString(),
       dnfNotes: json['dnfNotes']?.toString(),
-      previousStatus: parseNullableStatus(json['previousStatus'] ?? json['previousReadingStatus']),
-      deletedAt: json['deletedAt'] != null ? DateTime.tryParse(json['deletedAt'].toString()) : null,
-      ratingOutOf100: json['ratingOutOf100'] is num ? (json['ratingOutOf100'] as num).toInt() : null,
-      spiceRating: json['spiceRating'] is num ? (json['spiceRating'] as num).toInt() : null,
+      previousStatus: parseNullableStatus(
+          json['previousStatus'] ?? json['previousReadingStatus']),
+      deletedAt: json['deletedAt'] != null
+          ? DateTime.tryParse(json['deletedAt'].toString())
+          : null,
+      ratingOutOf100: json['ratingOutOf100'] is num
+          ? (json['ratingOutOf100'] as num).toInt()
+          : null,
+      spiceRating: json['spiceRating'] is num
+          ? (json['spiceRating'] as num).toInt()
+          : null,
       mood: json['mood']?.toString(),
       recommendation: json['recommendation']?.toString(),
-      purchasePrice: json['purchasePrice'] is num ? (json['purchasePrice'] as num).toDouble() : null,
+      purchasePrice: json['purchasePrice'] is num
+          ? (json['purchasePrice'] as num).toDouble()
+          : null,
       currency: json['currency']?.toString() ?? 'INR',
       acquisitionMethod: json['acquisitionMethod']?.toString(),
       purchaseDate: parseDate(json['purchaseDate']),
@@ -408,6 +468,7 @@ class Book {
     List<BookFile>? files,
     DateTime? addedAt,
     DateTime? lastOpenedAt,
+    DateTime? modifiedAt,
     double? rating,
     List<Color>? coverColors,
     List<String>? tropes,
@@ -451,6 +512,7 @@ class Book {
         coverColors: coverColors ?? this.coverColors,
         rating: rating ?? this.rating,
         lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
+        modifiedAt: modifiedAt ?? this.modifiedAt,
         tropes: tropes ?? this.tropes,
         series: series ?? this.series,
         avgRating: avgRating ?? this.avgRating,
@@ -460,7 +522,9 @@ class Book {
         dnfDate: clearDnf ? null : (dnfDate ?? this.dnfDate),
         dnfReason: clearDnf ? null : (dnfReason ?? this.dnfReason),
         dnfNotes: clearDnf ? null : (dnfNotes ?? this.dnfNotes),
-        previousStatus: clearDeletedMetadata ? null : (previousStatus ?? this.previousStatus),
+        previousStatus: clearDeletedMetadata
+            ? null
+            : (previousStatus ?? this.previousStatus),
         deletedAt: clearDeletedMetadata ? null : (deletedAt ?? this.deletedAt),
         ratingOutOf100: ratingOutOf100 ?? this.ratingOutOf100,
         spiceRating: spiceRating ?? this.spiceRating,

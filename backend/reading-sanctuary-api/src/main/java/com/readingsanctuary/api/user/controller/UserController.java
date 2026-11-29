@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.readingsanctuary.api.user.dto.UserRegistrationRequest;
 import com.readingsanctuary.api.user.dto.UserResponse;
 import com.readingsanctuary.api.user.service.UserService;
+import com.readingsanctuary.api.user.service.AccountDeletionService;
 
 import jakarta.validation.Valid;
 
@@ -23,8 +24,11 @@ public class UserController {
 
     private final UserService userService;
 
-    public UserController(UserService userService) {
+    private final AccountDeletionService accountDeletionService;
+
+    public UserController(UserService userService, AccountDeletionService accountDeletionService) {
         this.userService = userService;
+        this.accountDeletionService = accountDeletionService;
     }
 
     @PostMapping("/register")
@@ -43,6 +47,12 @@ public class UserController {
         UUID userId = UUID.fromString(jwt.getSubject());
         UserResponse response = userService.getUserById(userId);
         return ResponseEntity.ok(response);
+    }
+
+    @DeleteMapping("/me")
+    public ResponseEntity<Void> deleteCurrentUser(@AuthenticationPrincipal Jwt jwt) {
+        accountDeletionService.delete(UUID.fromString(jwt.getSubject()));
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/me")

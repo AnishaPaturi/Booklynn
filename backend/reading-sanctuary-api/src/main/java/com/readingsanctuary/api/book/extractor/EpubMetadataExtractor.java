@@ -113,12 +113,41 @@ public class EpubMetadataExtractor implements BookMetadataExtractor {
                     pages,
                     null,
                     language,
-                    coverBase64
+                    coverBase64,
+                    extractSeries(doc)
             );
         } catch (Exception e) {
             log.warn("Failed to extract EPUB metadata for {}: {}", originalFileName, e.getMessage());
             throw new IOException("Failed to extract EPUB metadata: " + e.getMessage(), e);
         }
+    }
+
+    private String extractSeries(Document doc) {
+        NodeList nodes = doc.getElementsByTagName("meta");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            if (!(nodes.item(i) instanceof org.w3c.dom.Element meta)) continue;
+            String value = null;
+            if ("calibre:series".equals(meta.getAttribute("name"))) {
+                value = meta.getAttribute("content");
+            } else if ("belongs-to-collection".equals(meta.getAttribute("property"))) {
+                String id = meta.getAttribute("id");
+                if (id.isBlank()) continue;
+                for (int j = 0; j < nodes.getLength(); j++) {
+                    if (nodes.item(j) instanceof org.w3c.dom.Element type
+                            && ("#" + id).equals(type.getAttribute("refines"))
+                            && "collection-type".equals(type.getAttribute("property"))
+                            && "series".equals(type.getTextContent().trim())) {
+                        value = meta.getTextContent();
+                        break;
+                    }
+                }
+            }
+            if (value != null && !value.isBlank()) {
+                value = value.trim();
+                return value.substring(0, Math.min(255, value.length()));
+            }
+        }
+        return null;
     }
 
     private String findOpfPath(ZipFile zip) {

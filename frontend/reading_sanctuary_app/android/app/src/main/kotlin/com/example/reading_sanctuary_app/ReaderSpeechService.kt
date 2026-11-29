@@ -1,0 +1,128 @@
+package com.example.reading_sanctuary_app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+
+class ReaderSpeechService : Service() {
+    private lateinit var session: MediaSession
+    private lateinit var wakeLock: PowerManager.WakeLock
+    private var title = "Reading Sanctuary"
+
+    companion object {
+        const val UPDATE = "readerSpeech.update"
+        const val PLAY = "readerSpeech.play"
+        const val PAUSE = "readerSpeech.pause"
+        const val STOP = "readerSpeech.stop"
+        private const val CHANNEL_ID = "reader_speech"
+        private const val NOTIFICATION_ID = 42422
+        internal var sendAction: ((String) -> Unit)? = null
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ReadingSanctuary:ReaderSpeech")
+        session = MediaSession(this, "ReaderSpeech").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() = dispatch("play")
+                override fun onPause() = dispatch("pause")
+                override fun onStop() = dispatch("stop")
+            })
+            isActive = true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Read aloud", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            UPDATE -> {
+                title = intent.getStringExtra("title") ?: title
+                val playing = intent.getBooleanExtra("playing", false)
+                if (playing && !wakeLock.isHeld) wakeLock.acquire()
+                if (!playing && wakeLock.isHeld) wakeLock.release()
+                showControls(playing)
+            }
+            PLAY -> dispatch("play")
+            PAUSE -> dispatch("pause")
+            STOP -> dispatch("stop")
+            else -> stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun dispatch(action: String) {
+        val callback = sendAction
+        if (callback == null) stopSelf() else callback(action)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showControls(playing: Boolean) {
+        session.setMetadata(android.media.MediaMetadata.Builder()
+            .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "Reading Sanctuary")
+            .build())
+        session.setPlaybackState(PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)
+            .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f)
+            .build())
+
+        val openApp = PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        session.setSessionActivity(openApp)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else Notification.Builder(this)
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(title)
+            .setContentText("Read aloud")
+            .setContentIntent(openApp)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setOngoing(playing)
+            .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this,
+                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
+                if (playing) "Pause" else "Resume",
+                actionIntent(if (playing) PAUSE else PLAY)).build())
+            .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                "Stop", actionIntent(STOP)).build())
+            .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
+                .setShowActionsInCompactView(0, 1))
+            .build()
+        startForeground(NOTIFICATION_ID, notification)
+        if (!playing) stopForeground(false)
+    }
+
+    private fun actionIntent(action: String): PendingIntent =
+        PendingIntent.getService(this, 0, Intent(this, ReaderSpeechService::class.java).setAction(action),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    override fun onDestroy() {
+        if (wakeLock.isHeld) wakeLock.release()
+        session.release()
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        super.onDestroy()
+    }
+}

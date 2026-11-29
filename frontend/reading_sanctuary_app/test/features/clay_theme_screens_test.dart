@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reading_sanctuary_app/core/widgets/book_cover.dart';
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:reading_sanctuary_app/features/discover/data/discover_repository.dart';
 import 'package:reading_sanctuary_app/features/discover/discover_logic.dart';
@@ -42,7 +43,9 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
 
+      // Pump past MockBookRepository's 250ms delay
       await tester.pumpWidget(testWrapper(const FavoritesScreen()));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
 
       // Verify header & tabs
@@ -51,9 +54,14 @@ void main() {
       expect(find.text('Authors'), findsOneWidget);
       expect(find.text('Folders'), findsOneWidget);
 
-      // Verify book cards & heart buttons
+      // Verify 2-column book cover grid & Explore Library CTA
+      expect(find.byType(BookCover), findsWidgets);
+      expect(find.text('Explore Library'), findsOneWidget);
+
+      // Switch to Authors tab
+      await tester.tap(find.text('Authors'));
+      await tester.pumpAndSettle();
       expect(find.byType(ClayHeartButton), findsWidgets);
-      expect(find.text('Start Reading'), findsWidgets);
 
       // Switch to Folders tab
       await tester.tap(find.text('Folders'));

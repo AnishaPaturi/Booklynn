@@ -27,10 +27,11 @@ public class TtsPlaybackController {
     public ResponseEntity<TtsPositionResponse> get(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID bookId,
-            @PathVariable UUID fileId) {
+            @PathVariable UUID fileId,
+            @RequestParam(defaultValue = "false") boolean pdfPage) {
 
         UUID userId = UUID.fromString(jwt.getSubject());
-        return ttsService.getPosition(userId, bookId, fileId)
+        return ttsService.getPosition(userId, bookId, fileId, pdfPage)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }

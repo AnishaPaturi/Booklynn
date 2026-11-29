@@ -23,10 +23,12 @@ class EnhancedCurrentlyReadingCard extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<EnhancedCurrentlyReadingCard> createState() => _EnhancedCurrentlyReadingCardState();
+  ConsumerState<EnhancedCurrentlyReadingCard> createState() =>
+      _EnhancedCurrentlyReadingCardState();
 }
 
-class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrentlyReadingCard> {
+class _EnhancedCurrentlyReadingCardState
+    extends ConsumerState<EnhancedCurrentlyReadingCard> {
   bool _isDescriptionExpanded = false;
 
   void _incrementPage(int delta, int currentPage, int totalPages) {
@@ -47,15 +49,18 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
     final progress = widget.progress;
     final palette = BookshelfTheme.paletteForId(book.id);
 
-    final int totalPages = (progress?.totalPages != null && progress!.totalPages! > 0)
-        ? progress.totalPages!
-        : (book.pages > 0 ? book.pages : 100);
+    final int totalPages =
+        (progress?.totalPages != null && progress!.totalPages! > 0)
+            ? progress.totalPages!
+            : (book.pages > 0 ? book.pages : 100);
 
-    final int currentPage = (progress?.currentPage != null && progress!.currentPage! > 0)
+    final int currentPage = (progress?.currentPage != null &&
+            progress!.currentPage! > 0)
         ? progress.currentPage!.clamp(0, totalPages)
         : (book.currentPage > 0 ? book.currentPage.clamp(0, totalPages) : 0);
 
-    final double progressFraction = totalPages > 0 ? (currentPage / totalPages).clamp(0.0, 1.0) : 0.0;
+    final double progressFraction =
+        totalPages > 0 ? (currentPage / totalPages).clamp(0.0, 1.0) : 0.0;
     final int progressPct = (progressFraction * 100).round();
 
     // Start date & days spent reading
@@ -64,7 +69,8 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
     final daysSpent = now.difference(startDate).inDays.clamp(1, 9999);
 
     // Average pages per day
-    final double avgPagesPerDay = daysSpent > 0 ? (currentPage / daysSpent) : 0.0;
+    final double avgPagesPerDay =
+        daysSpent > 0 ? (currentPage / daysSpent) : 0.0;
     final int remainingPages = (totalPages - currentPage).clamp(0, totalPages);
 
     // Estimated remaining days
@@ -79,10 +85,12 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
     }
 
     // Format label
-    final isAudio = book.formats.contains(BookFormat.audiobook) && !book.formats.contains(BookFormat.ebook);
+    final isAudio = book.formats.contains(BookFormat.audiobook) &&
+        !book.formats.contains(BookFormat.ebook);
     final formatLabel = isAudio ? 'Audiobook' : 'eBook';
 
     return ClayCard(
+      color: const Color(0xFFF8EFDC),
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -100,7 +108,6 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
                 hasHeart: (book.rating ?? 0) >= 4.0,
               ),
               const SizedBox(width: 14),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -135,11 +142,15 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
                       runSpacing: 4,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 3.5),
                           decoration: BoxDecoration(
-                            color: ClayColors.pastelMutedViolet.withValues(alpha: 0.5),
+                            color: ClayColors.pastelMutedViolet
+                                .withValues(alpha: 0.5),
                             borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: ClayColors.clayBorder.withValues(alpha: 0.6)),
+                            border: Border.all(
+                                color: ClayColors.clayBorder
+                                    .withValues(alpha: 0.6)),
                           ),
                           child: Text(
                             book.genre,
@@ -151,17 +162,22 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 3.5),
                           decoration: BoxDecoration(
                             color: ClayColors.sageMint.withValues(alpha: 0.25),
                             borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: ClayColors.sageMint.withValues(alpha: 0.6)),
+                            border: Border.all(
+                                color:
+                                    ClayColors.sageMint.withValues(alpha: 0.6)),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                isAudio ? Icons.headphones_rounded : Icons.menu_book_rounded,
+                                isAudio
+                                    ? Icons.headphones_rounded
+                                    : Icons.menu_book_rounded,
                                 size: 12,
                                 color: const Color(0xFF236B61),
                               ),
@@ -226,7 +242,8 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
             data: SliderTheme.of(context).copyWith(
               trackHeight: 6,
               activeTrackColor: ClayColors.creamsicleCoral,
-              inactiveTrackColor: ClayColors.pastelMutedViolet.withValues(alpha: 0.45),
+              inactiveTrackColor:
+                  ClayColors.pastelMutedViolet.withValues(alpha: 0.45),
               thumbColor: ClayColors.creamsicleCoral,
               overlayColor: ClayColors.creamsicleCoral.withValues(alpha: 0.2),
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
@@ -245,7 +262,8 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
               IconButton.filledTonal(
                 icon: const Icon(Icons.remove, size: 16),
                 style: IconButton.styleFrom(
-                  backgroundColor: ClayColors.pastelMutedViolet.withValues(alpha: 0.4),
+                  backgroundColor:
+                      ClayColors.pastelMutedViolet.withValues(alpha: 0.4),
                   foregroundColor: ClayColors.deepLavender,
                   minimumSize: const Size(36, 36),
                 ),
@@ -256,7 +274,8 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
               ),
               const SizedBox(width: 14),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 decoration: BoxDecoration(
                   color: ClayColors.cardSurface,
                   borderRadius: BorderRadius.circular(999),
@@ -282,7 +301,8 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
               IconButton.filledTonal(
                 icon: const Icon(Icons.add, size: 16),
                 style: IconButton.styleFrom(
-                  backgroundColor: ClayColors.pastelMutedViolet.withValues(alpha: 0.4),
+                  backgroundColor:
+                      ClayColors.pastelMutedViolet.withValues(alpha: 0.4),
                   foregroundColor: ClayColors.deepLavender,
                   minimumSize: const Size(36, 36),
                 ),
@@ -295,7 +315,8 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
           ),
 
           const SizedBox(height: 14),
-          Divider(height: 1, color: ClayColors.clayBorder.withValues(alpha: 0.5)),
+          Divider(
+              height: 1, color: ClayColors.clayBorder.withValues(alpha: 0.5)),
           const SizedBox(height: 12),
 
           // 5. Reading statistics: Start Date, Days Spent, Avg pages/day, Estimated remaining
@@ -304,22 +325,26 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
             decoration: BoxDecoration(
               color: ClayColors.background,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: ClayColors.clayBorder.withValues(alpha: 0.4)),
+              border: Border.all(
+                  color: ClayColors.clayBorder.withValues(alpha: 0.4)),
             ),
             child: Column(
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _buildMetaItem('Started', DateFormat.yMMMd().format(startDate)),
-                    _buildMetaItem('Days Spent', '$daysSpent ${daysSpent == 1 ? 'day' : 'days'}'),
+                    _buildMetaItem(
+                        'Started', DateFormat.yMMMd().format(startDate)),
+                    _buildMetaItem('Days Spent',
+                        '$daysSpent ${daysSpent == 1 ? 'day' : 'days'}'),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _buildMetaItem('Average', '${avgPagesPerDay.toStringAsFixed(1)} pages/day'),
+                    _buildMetaItem('Average',
+                        '${avgPagesPerDay.toStringAsFixed(1)} pages/day'),
                     _buildMetaItem('Estimated Remaining', remainingDaysText),
                   ],
                 ),
@@ -331,7 +356,8 @@ class _EnhancedCurrentlyReadingCardState extends ConsumerState<EnhancedCurrently
           if (book.description.isNotEmpty) ...[
             const SizedBox(height: 12),
             InkWell(
-              onTap: () => setState(() => _isDescriptionExpanded = !_isDescriptionExpanded),
+              onTap: () => setState(
+                  () => _isDescriptionExpanded = !_isDescriptionExpanded),
               borderRadius: BorderRadius.circular(8),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),

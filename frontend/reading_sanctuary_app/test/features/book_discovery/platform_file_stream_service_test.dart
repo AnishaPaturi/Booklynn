@@ -102,7 +102,7 @@ void main() {
     expect(String.fromCharCodes(bytes), 'Reading Sanctuary Desktop Streaming Test');
   });
 
-  test('Web compatibility: provides in-memory bytes or stream without dart:io access', () async {
+  test('Web discovery requires the source file instead of uploading its header', () async {
     final file = DiscoveredFile(
       id: 'web-1',
       name: 'web_book.pdf',
@@ -118,8 +118,7 @@ void main() {
 
     expect(selected.name, 'web_book.pdf');
     expect(selected.size, 100);
-    expect(selected.hasBytes, isTrue);
-    expect(selected.bytes, isNotNull);
-    expect(selected.bytes!.length, 4);
+    expect(selected.hasBytes, isFalse);
+    await expectLater(selected.readStream, emitsError(isA<StateError>()));
   });
 }

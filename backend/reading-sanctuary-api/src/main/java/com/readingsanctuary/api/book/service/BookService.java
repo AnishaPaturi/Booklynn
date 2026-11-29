@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -148,6 +151,21 @@ public class BookService {
                 .toList();
     }
 
+    // Get paginated active books for large libraries
+    @Transactional(readOnly = true)
+    public Page<BookResponse> getAllBooksPaged(UUID userId, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 200);
+        PageRequest pageable = PageRequest.of(
+                safePage,
+                safeSize,
+                Sort.by(Sort.Direction.DESC, "createdAt")
+        );
+        return bookRepository
+                .findAllByCreatedBy_IdAndReadingStatusNot(userId, ReadingStatus.DELETED, pageable)
+                .map(this::mapToResponse);
+    }
+
     // Get deleted books belonging to the authenticated user
     @Transactional(readOnly = true)
     public List<BookResponse> getDeletedBooks(UUID userId) {
@@ -184,6 +202,7 @@ public class BookService {
         book.setDescription(request.description());
         book.setLanguage(request.language());
         book.setPublisher(request.publisher());
+        if (request.series() != null) book.setSeries(request.series().isBlank() ? null : request.series().trim());
         book.setPublicationDate(request.publicationDate());
         book.setIsbn(request.isbn());
         if (request.rating() != null) {
@@ -390,7 +409,8 @@ public class BookService {
                 book.getCompletedAt(),
                 hasCover,
                 coverUrl,
-                coverUpdatedAt
+                coverUpdatedAt,
+                book.getSeries()
         );
     }
 }

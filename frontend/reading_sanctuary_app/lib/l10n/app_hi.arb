@@ -53,5 +53,18 @@
   "errorFolderNotFound": "चयनित फ़ोल्डर मौजूद नहीं है।",
   "errorUnsupportedAudio": "असमर्थित ऑडियो प्रारूप या फ़ाइल दूषित है।",
   "permissionStorageRequired": "ऑडियोबुक फ़ाइलों को पढ़ने के लिए स्टोरेज अनुमति आवश्यक है।",
-  "noAudiobooksFound": "आपकी लाइब्रेरी में कोई ऑडियोबुक नहीं मिली।"
+  "noAudiobooksFound": "आपकी लाइब्रेरी में कोई ऑडियोबुक नहीं मिली।",
+  "settingsTitle": "सेटिंग्स",
+  "languageLabel": "भाषा",
+  "systemDefault": "सिस्टम डिफ़ॉल्ट",
+  "navHome": "होम",
+  "navLibrary": "लाइब्रेरी",
+  "navBookshelves": "बुकशेल्फ़",
+  "navAudiobooks": "ऑडियोबुक्स",
+  "navProfile": "प्रोफ़ाइल",
+  "continueWithoutAccount": "बिना खाते के जारी रखें",
+  "signIn": "साइन इन",
+  "logOut": "लॉग आउट",
+  "themeAndDisplay": "थीम और डिस्प्ले",
+  "preferencesTitle": "प्राथमिकताएं"
 }

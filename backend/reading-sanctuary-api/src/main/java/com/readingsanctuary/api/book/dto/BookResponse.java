@@ -63,7 +63,9 @@ public record BookResponse(
 
     String coverUrl,
 
-    OffsetDateTime coverUpdatedAt
+    OffsetDateTime coverUpdatedAt,
+
+    String series
 
 ) {
     public BookResponse(
@@ -122,6 +124,7 @@ public record BookResponse(
                 startedAt,
                 completedAt,
                 false,
+                null,
                 null,
                 null
         );

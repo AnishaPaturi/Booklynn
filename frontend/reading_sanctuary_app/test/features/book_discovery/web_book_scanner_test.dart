@@ -14,7 +14,7 @@ void main() {
     expect(scanner.platformCapabilitiesDescription, contains('Downloads'));
   });
 
-  test('scanFolder returns in-memory discovered files matching extensions', () async {
+  test('scanFolder reports a folder that needs to be reconnected', () async {
     const folder = ScanFolder(
       id: 'web-1',
       name: 'Web Session',
@@ -22,8 +22,7 @@ void main() {
     );
 
     // Initial empty scan
-    final initial = await scanner.scanFolder(folder);
-    expect(initial, isEmpty);
+    await expectLater(scanner.scanFolder(folder), throwsStateError);
     expect(await scanner.verifyPermission(folder), isFalse);
   });
 }

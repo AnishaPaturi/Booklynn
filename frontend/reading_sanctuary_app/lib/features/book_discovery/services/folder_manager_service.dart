@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/scan_folder.dart';
+import 'platform/android_book_scanner.dart';
 import 'platform/platform_book_scanner.dart';
 
 class FolderManagerService extends ChangeNotifier {
@@ -20,7 +21,8 @@ class FolderManagerService extends ChangeNotifier {
   }) : _prefs = prefs;
 
   List<ScanFolder> get folders => List.unmodifiable(_folders);
-  List<ScanFolder> get activeFolders => _folders.where((f) => f.isAccessible).toList();
+  List<ScanFolder> get activeFolders =>
+      _folders.where((f) => f.isAccessible).toList();
   bool get isInitialized => _isInitialized;
 
   /// Loads folders from persistence and verifies permissions.
@@ -52,7 +54,9 @@ class FolderManagerService extends ChangeNotifier {
     final updated = <ScanFolder>[];
     for (final folder in _folders) {
       final isGranted = await scanner.verifyPermission(folder);
-      final newStatus = isGranted ? FolderAccessStatus.active : FolderAccessStatus.permissionRevoked;
+      final newStatus = isGranted
+          ? FolderAccessStatus.active
+          : FolderAccessStatus.permissionRevoked;
       updated.add(folder.copyWith(status: newStatus));
     }
     _folders = updated;
@@ -60,9 +64,22 @@ class FolderManagerService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Returns true if a removable external storage volume (SD card) is present.
+  Future<bool> hasRemovableStorage() async {
+    final currentScanner = scanner;
+    if (currentScanner is! AndroidBookScanner) return false;
+    final volumes = await currentScanner.getStorageVolumes();
+    return volumes.any((v) => v.isRemovable);
+  }
+
   /// Prompts user to pick a folder and registers it.
-  Future<ScanFolder?> pickAndRegisterFolder() async {
-    final folder = await scanner.pickFolder();
+  Future<ScanFolder?> pickAndRegisterFolder({
+    bool preferRemovable = false,
+  }) async {
+    final currentScanner = scanner;
+    final folder = preferRemovable && currentScanner is AndroidBookScanner
+        ? await currentScanner.pickFolder(preferRemovable: true)
+        : await currentScanner.pickFolder();
     if (folder == null) return null;
 
     final existingIndex = _folders.indexWhere(
@@ -122,7 +139,10 @@ class FolderManagerService extends ChangeNotifier {
     final picked = await scanner.pickFolder();
     if (picked == null) return false;
 
-    _folders[index] = _folders[index].copyWith(
+    final previous = _folders[index];
+    if (previous.pathOrUri != picked.pathOrUri)
+      await scanner.releasePermission(previous);
+    _folders[index] = previous.copyWith(
       pathOrUri: picked.pathOrUri,
       name: picked.name,
       status: FolderAccessStatus.active,
@@ -133,7 +153,8 @@ class FolderManagerService extends ChangeNotifier {
   }
 
   /// Updates scan statistics (e.g. books discovered count)
-  Future<void> updateFolderScanStats(String folderId, int discoveredCount) async {
+  Future<void> updateFolderScanStats(
+      String folderId, int discoveredCount) async {
     final index = _folders.indexWhere((f) => f.id == folderId);
     if (index < 0) return;
 

@@ -53,7 +53,8 @@ class BookScannerService extends ChangeNotifier {
     FolderManagerService? customFolderManager,
   }) {
     final effectiveScanner = customScanner ?? createDefaultPlatformScanner();
-    final effectiveFolderManager = customFolderManager ?? FolderManagerService(scanner: effectiveScanner);
+    final effectiveFolderManager =
+        customFolderManager ?? FolderManagerService(scanner: effectiveScanner);
     return BookScannerService(
       scanner: effectiveScanner,
       folderManager: effectiveFolderManager,
@@ -77,18 +78,20 @@ class BookScannerService extends ChangeNotifier {
 
   bool get isScanning => _isScanning;
   String? get currentFolderName => _currentFolderName;
-  List<DiscoveredFile> get discoveredFiles => List.unmodifiable(_discoveredFiles);
+  List<DiscoveredFile> get discoveredFiles =>
+      List.unmodifiable(_discoveredFiles);
   String? get lastError => _lastError;
 
   ScanProgress get progress => ScanProgress(
-    isScanning: _isScanning,
-    currentFolderName: _currentFolderName,
-    filesDiscovered: _discoveredFiles.length,
-    error: _lastError,
-  );
+        isScanning: _isScanning,
+        currentFolderName: _currentFolderName,
+        filesDiscovered: _discoveredFiles.length,
+        error: _lastError,
+      );
 
   /// Scans all active registered folders and aggregates discovered books.
-  Future<List<DiscoveredFile>> scanAllFolders() async {
+  Future<List<DiscoveredFile>> scanAllFolders(
+      {bool useBackgroundSnapshot = false}) async {
     if (_isScanning) return _discoveredFiles;
 
     _isScanning = true;
@@ -109,10 +112,18 @@ class BookScannerService extends ChangeNotifier {
         notifyListeners();
 
         try {
-          final files = await scanner.scanFolder(
-            folder,
-            supportedExtensions: supportedExtensions,
-          );
+          final platformScanner = scanner;
+          final files =
+              useBackgroundSnapshot && platformScanner is AndroidBookScanner
+                  ? await platformScanner.scanTree(
+                      folder,
+                      supportedExtensions: supportedExtensions,
+                      useBackgroundSnapshot: true,
+                    )
+                  : await platformScanner.scanFolder(
+                      folder,
+                      supportedExtensions: supportedExtensions,
+                    );
 
           for (final f in files) {
             allDiscovered[f.pathOrUri] = f;

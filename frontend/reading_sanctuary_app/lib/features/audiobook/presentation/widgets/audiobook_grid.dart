@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../app/theme/app_colors.dart';
+
 import '../../data/models/audiobook.dart';
 import '../../data/models/playback_progress.dart';
 import 'audiobook_cover.dart';
@@ -13,83 +13,148 @@ class AudiobookGridCard extends StatelessWidget {
   const AudiobookGridCard({
     super.key,
     required this.audiobook,
-    this.progress,
+    required this.progress,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final primary = isDark ? AppColors.gold : AppColors.brown;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ink = dark ? const Color(0xFFF5E9FF) : const Color(0xFF281744);
+    final subtitle = dark ? const Color(0xFFDBBFF4) : const Color(0xFF725883);
+    final total = audiobook.totalDurationMs;
+    final ratio = progress?.completed == true
+        ? 1.0
+        : total > 0
+            ? ((progress?.positionMs ?? 0) / total).clamp(0.0, 1.0)
+            : 0.0;
+    final radius = BorderRadius.circular(22);
 
-    final posMs = progress?.positionMs ?? 0;
-    final totalMs = audiobook.totalDurationMs;
-    final ratio = totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.card : AppColors.parchment,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.06),
+    return Stack(
+      clipBehavior: Clip.none,
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? const [Color(0xFF59426A), Color(0xFF3D2E4C)]
+                  : const [
+                      Color(0xFFFFF6DE),
+                      Color(0xFFF6E5C7),
+                      Color(0xFFFFF1D7)
+                    ],
+            ),
+            border: Border.all(color: const Color(0x70FFFFFF)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x77553A65),
+                blurRadius: 17,
+                offset: Offset(-4, 8),
+              ),
+              BoxShadow(
+                color: Color(0x60FFF7EA),
+                blurRadius: 8,
+                offset: Offset(1, -2),
+              ),
+            ],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: radius,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 160;
+                  return Padding(
+                    padding: EdgeInsets.all(compact ? 10 : 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              color: const Color(0xFF9176B1),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x6C543459),
+                                  offset: Offset(0, 5),
+                                  blurRadius: 9,
+                                ),
+                              ],
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 7),
+                              child: AudiobookCover(
+                                coverPath: audiobook.coverPath,
+                                title: audiobook.title,
+                                author: audiobook.author,
+                                width: double.infinity,
+                                height: double.infinity,
+                                borderRadius: 11,
+                                showShadow: false,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          audiobook.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.nunito(
+                            fontSize: compact ? 15 : 21,
+                            fontWeight: FontWeight.w900,
+                            color: ink,
+                          ),
+                        ),
+                        Text(
+                          audiobook.author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: compact ? 12 : 15,
+                            color: subtitle,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: ratio,
+                            minHeight: 6,
+                            backgroundColor: dark
+                                ? const Color(0xFF69527E)
+                                : const Color(0xFFE6DAEC),
+                            color: dark
+                                ? const Color(0xFFCEB2F3)
+                                : const Color(0xFF9C77C2),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
         ),
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Center(
-                child: AudiobookCover(
-                  coverPath: audiobook.coverPath,
-                  title: audiobook.title,
-                  author: audiobook.author,
-                  width: double.infinity,
-                  height: double.infinity,
-                  borderRadius: 8,
-                ),
-              ),
+        const Positioned(
+          right: -13,
+          top: -7,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: Icon(Icons.auto_awesome_rounded,
+                  size: 19, color: Color(0xFFE6AA94)),
             ),
-            const SizedBox(height: 8),
-            Text(
-              audiobook.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: isDark ? AppColors.ivory : AppColors.textDark,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              audiobook.author,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                fontSize: 11,
-                color: isDark ? AppColors.gold.withValues(alpha: 0.8) : AppColors.brown,
-              ),
-            ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: ratio,
-                minHeight: 3,
-                backgroundColor: isDark
-                    ? Colors.white.withValues(alpha: 0.1)
-                    : Colors.black.withValues(alpha: 0.1),
-                valueColor: AlwaysStoppedAnimation<Color>(primary),
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

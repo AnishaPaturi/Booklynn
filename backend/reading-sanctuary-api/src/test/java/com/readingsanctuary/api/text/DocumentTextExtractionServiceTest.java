@@ -1,10 +1,18 @@
 package com.readingsanctuary.api.text;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.FileSystemResource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -69,6 +77,34 @@ class DocumentTextExtractionServiceTest {
 
         assertThat(chunks).isNotEmpty();
         assertThat(chunks).contains("First paragraph here.", "Second paragraph here.", "Third paragraph.");
+    }
+
+    @Test
+    void extractText_ReadsPdfTextWithInstalledPdfBox(@TempDir Path tempDir) throws Exception {
+        Path pdfPath = tempDir.resolve("read-aloud.pdf");
+        try (PDDocument pdf = new PDDocument()) {
+            PDPage page = new PDPage();
+            pdf.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(pdf, page)) {
+                content.beginText();
+                content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(50, 720);
+                content.showText("A document for read aloud.");
+                content.endText();
+            }
+            pdf.save(pdfPath.toFile());
+        }
+        BookFile pdfFile = new BookFile();
+        pdfFile.setBook(book);
+        pdfFile.setFileFormat("PDF");
+        pdfFile.setStorageKey("read-aloud.pdf");
+        when(bookRepository.findByIdAndCreatedBy_Id(bookId, userId)).thenReturn(Optional.of(book));
+        when(bookFileRepository.findByIdAndBook_Id(fileId, bookId)).thenReturn(Optional.of(pdfFile));
+        when(storageService.load("read-aloud.pdf")).thenReturn(new FileSystemResource(pdfPath));
+
+        var extracted = textExtractionService.extractText(userId, bookId, fileId, 1);
+        assertThat(extracted.chunks()).singleElement()
+                .satisfies(chunk -> assertThat(chunk.text()).isEqualTo("A document for read aloud."));
     }
 
     @Test

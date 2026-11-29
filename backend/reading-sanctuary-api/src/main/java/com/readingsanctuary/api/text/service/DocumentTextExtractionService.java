@@ -11,6 +11,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.tika.Tika;
 import org.apache.tika.exception.TikaException;
 import org.springframework.core.io.Resource;
@@ -77,7 +80,7 @@ public class DocumentTextExtractionService {
             if (documentChunksCache.size() > CACHE_LIMIT) {
                 documentChunksCache.clear();
             }
-            return extractAndChunkDocument(file);
+            return extractAndChunkDocument(file, format);
         });
 
         int requestedChapter = Math.max(1, chapter);
@@ -134,7 +137,7 @@ public class DocumentTextExtractionService {
         documentChunksCache.remove(fileId);
     }
 
-    private List<String> extractAndChunkDocument(BookFile file) {
+    private List<String> extractAndChunkDocument(BookFile file, String format) {
         Resource resource;
         try {
             resource = storageService.load(file.getStorageKey());
@@ -143,8 +146,16 @@ public class DocumentTextExtractionService {
         }
 
         String rawText;
-        try (InputStream is = resource.getInputStream()) {
-            rawText = tika.parseToString(is);
+        try {
+            if ("pdf".equals(format)) {
+                try (PDDocument document = Loader.loadPDF(resource.getFile())) {
+                    rawText = new PDFTextStripper().getText(document);
+                }
+            } else {
+                try (InputStream stream = resource.getInputStream()) {
+                    rawText = tika.parseToString(stream);
+                }
+            }
         } catch (TikaException | IOException e) {
             throw new ResponseStatusException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
@@ -156,7 +167,11 @@ public class DocumentTextExtractionService {
             return Collections.emptyList();
         }
 
-        // Sanitize: normalize carriage returns, strip control characters
+        if (rawText.length() > MAX_STRING_LENGTH) {
+            rawText = rawText.substring(0, MAX_STRING_LENGTH);
+        }
+
+        // Normalize carriage returns and strip control characters.
         String sanitized = rawText.replace("\r\n", "\n")
                 .replace("\r", "\n")
                 .replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]", "");

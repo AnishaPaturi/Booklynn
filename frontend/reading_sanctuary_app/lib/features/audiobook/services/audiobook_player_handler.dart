@@ -1,3 +1,4 @@
+import 'browser_audiobook_files.dart';
 import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -10,7 +11,8 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   List<AudioTrack> _tracks = [];
   int _currentTrackIndex = 0;
 
-  AudiobookPlayerHandler({AudioPlayer? player}) : _player = player ?? AudioPlayer() {
+  AudiobookPlayerHandler({AudioPlayer? player})
+      : _player = player ?? AudioPlayer() {
     _initStreams();
   }
 
@@ -21,7 +23,8 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   void _initStreams() {
     _player.playbackEventStream.listen((event) {
       final playing = _player.playing;
-      final hasNext = _player.hasNext || _currentTrackIndex < _tracks.length - 1;
+      final hasNext =
+          _player.hasNext || _currentTrackIndex < _tracks.length - 1;
       final hasPrev = _player.hasPrevious || _currentTrackIndex > 0;
 
       playbackState.add(playbackState.value.copyWith(
@@ -128,6 +131,15 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  final Set<Uri> _browserUrls = {};
+
+  void _releaseBrowserUrls() {
+    for (final url in _browserUrls) {
+      releaseBrowserAudio(url);
+    }
+    _browserUrls.clear();
+  }
+
   Future<void> loadTracks({
     required List<AudioTrack> tracks,
     required String bookTitle,
@@ -138,9 +150,14 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
     double initialSpeed = 1.0,
   }) async {
     _tracks = List.from(tracks);
-    _currentTrackIndex = initialTrackIndex.clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
+    _currentTrackIndex =
+        initialTrackIndex.clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
 
     if (tracks.isEmpty) return;
+    if (_browserUrls.isNotEmpty) {
+      await _player.stop();
+      _releaseBrowserUrls();
+    }
 
     final audioSources = <AudioSource>[];
     final mediaItems = <MediaItem>[];
@@ -159,7 +176,11 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
       );
       mediaItems.add(tag);
 
-      if (t.filePath.startsWith('http://') ||
+      if (kIsWeb && t.filePath.startsWith(browserAudioPrefix)) {
+        final url = await openBrowserAudio(t.filePath);
+        _browserUrls.add(url);
+        audioSources.add(AudioSource.uri(url, tag: tag));
+      } else if (t.filePath.startsWith('http://') ||
           t.filePath.startsWith('https://') ||
           kIsWeb) {
         audioSources.add(AudioSource.uri(Uri.parse(t.filePath), tag: tag));
@@ -264,5 +285,6 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> dispose() async {
     await _player.dispose();
+    _releaseBrowserUrls();
   }
 }

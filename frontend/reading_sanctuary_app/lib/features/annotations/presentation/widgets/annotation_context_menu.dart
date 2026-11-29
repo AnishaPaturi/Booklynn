@@ -22,6 +22,8 @@ class AnnotationContextMenu extends StatefulWidget {
   final VoidCallback onAddNote;
   final VoidCallback? onSaveQuote;
   final VoidCallback? onCopy;
+  final VoidCallback? onDefine;
+  final VoidCallback? onTranslate;
   final VoidCallback? onMore;
   final VoidCallback? onDismiss;
 
@@ -34,6 +36,8 @@ class AnnotationContextMenu extends StatefulWidget {
     required this.onAddNote,
     this.onSaveQuote,
     this.onCopy,
+    this.onDefine,
+    this.onTranslate,
     this.onMore,
     this.onDismiss,
   });
@@ -76,7 +80,8 @@ class AnnotationContextMenu extends StatefulWidget {
             top = targetRect.top - toolbarHeight - 12.0;
           } else {
             top = targetRect.bottom + 12.0;
-            if (top + toolbarHeight > screenSize.height - padding.bottom - 16.0) {
+            if (top + toolbarHeight >
+                screenSize.height - padding.bottom - 16.0) {
               top = (screenSize.height - toolbarHeight) / 2;
             }
           }
@@ -137,7 +142,8 @@ class AnnotationContextMenu extends StatefulWidget {
         );
       },
       transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutBack);
+        final curved =
+            CurvedAnimation(parent: animation, curve: Curves.easeOutBack);
         return ScaleTransition(
           scale: Tween<double>(begin: 0.9, end: 1.0).animate(curved),
           child: FadeTransition(opacity: animation, child: child),
@@ -199,8 +205,10 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.share_rounded, color: ClayColors.deepPurple),
-              title: Text('Share Passage', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+              leading:
+                  const Icon(Icons.share_rounded, color: ClayColors.deepPurple),
+              title: Text('Share Passage',
+                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
               onTap: () {
                 Navigator.of(ctx).pop();
                 Clipboard.setData(ClipboardData(text: widget.selectedText));
@@ -210,13 +218,23 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.search_rounded, color: ClayColors.deepPurple),
-              title: Text('Web Search', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+              leading: const Icon(Icons.menu_book_rounded,
+                  color: ClayColors.deepPurple),
+              title: Text('Define Word',
+                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
               onTap: () {
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Search initiated')),
-                );
+                widget.onDefine?.call();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.translate_rounded,
+                  color: ClayColors.deepPurple),
+              title: Text('Translate Passage',
+                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                widget.onTranslate?.call();
               },
             ),
           ],
@@ -285,9 +303,11 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
                 ),
                 if (widget.onDismiss != null)
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 18, color: ClayColors.textMuted),
+                    icon: const Icon(Icons.close_rounded,
+                        size: 18, color: ClayColors.textMuted),
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    constraints:
+                        const BoxConstraints(minWidth: 28, minHeight: 28),
                     onPressed: widget.onDismiss,
                   ),
               ],
@@ -299,7 +319,9 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
           // Body: Either Compact Palette or Main Toolbar Actions
           AnimatedCrossFade(
             duration: const Duration(milliseconds: 200),
-            crossFadeState: _showPalette ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            crossFadeState: _showPalette
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
             firstChild: _buildMainToolbar(),
             secondChild: _buildPaletteView(),
           ),
@@ -311,8 +333,9 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
   Widget _buildMainToolbar() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      child: Wrap(
+        alignment: WrapAlignment.spaceEvenly,
+        runSpacing: 4,
         children: [
           // 1. Highlight
           _buildToolItem(
@@ -347,14 +370,22 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
               color: ClayColors.coral,
               onTap: widget.onSaveQuote!,
             ),
-          // 5. Copy
+          // 5. Define
+          if (widget.onDefine != null)
+            _buildToolItem(
+              icon: Icons.menu_book_rounded,
+              label: 'Define',
+              color: ClayColors.deepPurple,
+              onTap: widget.onDefine!,
+            ),
+          // 6. Copy
           _buildToolItem(
             icon: Icons.content_copy_rounded,
             label: 'Copy',
             color: ClayColors.textDark,
             onTap: _handleCopy,
           ),
-          // 6. More
+          // 7. More
           _buildToolItem(
             icon: Icons.more_horiz_rounded,
             label: 'More',
@@ -372,8 +403,10 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.center,
+            spacing: 8,
             children: [
               TextButton.icon(
                 onPressed: () {
@@ -381,7 +414,8 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
                     _showPalette = false;
                   });
                 },
-                icon: const Icon(Icons.arrow_back_rounded, size: 16, color: ClayColors.deepPurple),
+                icon: const Icon(Icons.arrow_back_rounded,
+                    size: 16, color: ClayColors.deepPurple),
                 label: Text(
                   'Back',
                   style: GoogleFonts.inter(
@@ -391,7 +425,8 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
                   ),
                 ),
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -404,19 +439,24 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
                   color: ClayColors.textDark,
                 ),
               ),
-              const SizedBox(width: 48), // spacer balance
             ],
           ),
           const SizedBox(height: 8),
           HighlightColorPicker(
             selectedHex: _selectedColor?.hex,
             selectedStyle: _selectedStyle,
-            showStyles: true,
+            showStyles: widget.onUnderline != null,
+            styles: const [HighlightStyle.solid, HighlightStyle.underline],
             onColorSelected: (option) {
               setState(() {
                 _selectedColor = option;
               });
-              widget.onHighlight(option);
+              if (_selectedStyle == HighlightStyle.underline &&
+                  widget.onUnderline != null) {
+                widget.onUnderline!(option);
+              } else {
+                widget.onHighlight(option);
+              }
             },
             onStyleSelected: (style) {
               setState(() {

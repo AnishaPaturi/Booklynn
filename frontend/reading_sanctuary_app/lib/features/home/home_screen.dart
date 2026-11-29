@@ -53,7 +53,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: ClayColors.canvasBackground,
+          backgroundColor: const Color(0xFFDFDDF4),
           drawer: isWide
               ? null
               : Drawer(
@@ -66,77 +66,91 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     onItemTapped: () => Navigator.of(context).pop(),
                   ),
                 ),
-          body: SafeArea(
-            bottom: false,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Left 3D Reader Sidebar on Desktop/Tablet
-                if (isWide) const ReaderSidebar(activeRoute: '/home'),
+          body: CustomPaint(
+            painter: const _DashboardBackdrop(),
+            child: SafeArea(
+              bottom: false,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Left 3D Reader Sidebar on Desktop/Tablet
+                  if (isWide)
+                    ReaderSidebar(
+                        width: constraints.maxWidth >= 1200 ? 244 : 210,
+                        activeRoute: '/home'),
 
-                // Main Reader Panel Content
-                Expanded(
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: isWide ? 24 : 16,
-                          vertical: isWide ? 16 : 12,
-                        ),
-                        child: ReaderPanelHeader(
-                          showMenuButton: !isWide,
-                          onMenuPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                        ),
-                      ),
-                      Expanded(
-                        child: booksAsync.when(
-                          loading: () => const Center(
-                            child: CircularProgressIndicator(color: ClayColors.primaryPurple),
+                  // Main Reader Panel Content
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isWide ? 24 : 16,
+                            vertical: isWide ? 16 : 12,
                           ),
-                          error: (e, _) => Center(
-                            child: Text(
-                              'Failed to load library',
-                              style: GoogleFonts.inter(color: ClayColors.textMuted),
+                          child: ReaderPanelHeader(
+                            showMenuButton: !isWide,
+                            onMenuPressed: () =>
+                                _scaffoldKey.currentState?.openDrawer(),
+                          ),
+                        ),
+                        Expanded(
+                          child: booksAsync.when(
+                            loading: () => const Center(
+                              child: CircularProgressIndicator(
+                                  color: ClayColors.primaryPurple),
                             ),
-                          ),
-                          data: (books) => Scrollbar(
-                            controller: _mainScrollController,
-                            thumbVisibility: isWide,
-                            child: RefreshIndicator(
-                              color: ClayColors.primaryPurple,
-                              onRefresh: () async {
-                                ref.invalidate(homeReadingProgressProvider);
-                                ref.invalidate(booksProvider);
-                                await ref.read(booksProvider.future);
-                                await ref.read(homeReadingProgressProvider.future);
-                              },
-                              child: SingleChildScrollView(
-                                controller: _mainScrollController,
-                                physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                                padding: EdgeInsets.fromLTRB(
-                                  isWide ? 24 : 16,
-                                  8,
-                                  isWide ? 24 : 16,
-                                  isWide ? 24 : 20,
-                                ),
-                                child: _buildDashboardBody(
-                                  context,
-                                  contentWidth: isWide
-                                      ? constraints.maxWidth - 234
-                                      : constraints.maxWidth - 32,
-                                  books: books,
-                                  progressMap: progressMap,
-                                  isWide: isWide,
+                            error: (e, _) => Center(
+                              child: Text(
+                                'Failed to load library',
+                                style: GoogleFonts.inter(
+                                    color: ClayColors.textMuted),
+                              ),
+                            ),
+                            data: (books) => Scrollbar(
+                              controller: _mainScrollController,
+                              thumbVisibility: isWide,
+                              child: RefreshIndicator(
+                                color: ClayColors.primaryPurple,
+                                onRefresh: () async {
+                                  ref.invalidate(homeReadingProgressProvider);
+                                  ref.invalidate(booksProvider);
+                                  await ref.read(booksProvider.future);
+                                  await ref
+                                      .read(homeReadingProgressProvider.future);
+                                },
+                                child: SingleChildScrollView(
+                                  controller: _mainScrollController,
+                                  physics: const AlwaysScrollableScrollPhysics(
+                                      parent: BouncingScrollPhysics()),
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 24 : 16,
+                                    8,
+                                    isWide ? 24 : 16,
+                                    isWide ? 24 : 20,
+                                  ),
+                                  child: _buildDashboardBody(
+                                    context,
+                                    contentWidth: isWide
+                                        ? constraints.maxWidth -
+                                            (constraints.maxWidth >= 1200
+                                                ? 292
+                                                : 258)
+                                        : constraints.maxWidth - 32,
+                                    books: books,
+                                    progressMap: progressMap,
+                                    isWide: isWide,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           bottomNavigationBar: isWide
@@ -192,7 +206,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _buildCurrentlyReadingSection(context, effectiveReading, progressMap),
+                child: _buildCurrentlyReadingSection(
+                    context, effectiveReading, progressMap,
+                    stacked: true),
               ),
               const SizedBox(width: 24),
               Expanded(
@@ -223,8 +239,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _buildCurrentlyReadingSection(
     BuildContext context,
     List<Book> books,
-    Map<String, ReadingProgress> progressMap,
-  ) {
+    Map<String, ReadingProgress> progressMap, {
+    bool stacked = false,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -238,7 +255,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: ClayColors.pastelMutedViolet.withValues(alpha: 0.5),
+                      color:
+                          ClayColors.pastelMutedViolet.withValues(alpha: 0.5),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Icon(
@@ -280,11 +298,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4.5),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4.5),
               decoration: BoxDecoration(
                 color: ClayColors.pastelMutedViolet.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: ClayColors.clayBorder.withValues(alpha: 0.8), width: 1),
+                border: Border.all(
+                    color: ClayColors.clayBorder.withValues(alpha: 0.8),
+                    width: 1),
               ),
               child: Text(
                 '${books.length} ${books.length == 1 ? 'Book' : 'Books'}',
@@ -302,12 +323,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         // List of Currently Reading Cards
         if (books.isEmpty)
           ClayCard(
+            color: const Color(0xFFF8EFDC),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.menu_book_rounded, color: ClayColors.royalLilac, size: 36),
+                  const Icon(Icons.menu_book_rounded,
+                      color: ClayColors.royalLilac, size: 36),
                   const SizedBox(height: 10),
                   Text(
                     'No books currently in progress',
@@ -320,19 +343,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   const SizedBox(height: 4),
                   Text(
                     'Explore your library to start reading!',
-                    style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: ClayColors.dustyPlum),
+                    style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5, color: ClayColors.dustyPlum),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: () => context.go('/library'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: ClayColors.royalLilac,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 10),
                     ),
                     child: Text(
                       'Browse Library',
-                      style: GoogleFonts.plusJakartaSans(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                      style: GoogleFonts.plusJakartaSans(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
@@ -341,9 +370,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           )
         else
           CurrentlyReadingCarousel(
+            stacked: stacked,
             books: books,
             progressMap: progressMap,
-            onContinueReading: (book, progress) => _continueReading(context, book, progress),
+            onContinueReading: (book, progress) =>
+                _continueReading(context, book, progress),
           ),
       ],
     );
@@ -410,11 +441,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4.5),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4.5),
               decoration: BoxDecoration(
                 color: ClayColors.sunnyButtercup.withValues(alpha: 0.22),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: ClayColors.sunnyButtercup.withValues(alpha: 0.8), width: 1),
+                border: Border.all(
+                    color: ClayColors.sunnyButtercup.withValues(alpha: 0.8),
+                    width: 1),
               ),
               child: Text(
                 '${books.length} ${books.length == 1 ? 'Audiobook' : 'Audiobooks'}',
@@ -432,12 +466,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         // Scrollable List of Currently Listening Audiobooks
         if (books.isEmpty)
           ClayCard(
+            color: const Color(0xFFF8EFDC),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.headphones_rounded, color: Color(0xFF236B61), size: 36),
+                  const Icon(Icons.headphones_rounded,
+                      color: Color(0xFF236B61), size: 36),
                   const SizedBox(height: 10),
                   Text(
                     'No audiobooks currently in progress',
@@ -450,19 +486,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   const SizedBox(height: 4),
                   Text(
                     'Browse audiobooks in your library to start listening!',
-                    style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: ClayColors.dustyPlum),
+                    style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5, color: ClayColors.dustyPlum),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: () => context.go('/library'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: ClayColors.royalLilac,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 10),
                     ),
                     child: Text(
                       'Find Audiobooks',
-                      style: GoogleFonts.plusJakartaSans(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                      style: GoogleFonts.plusJakartaSans(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
@@ -498,17 +540,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   ) {
     final palette = BookshelfTheme.paletteForId(book.id);
     final audioProgress = _findListeningProgressForBook(book, progressMap);
-    final double rawPct = audioProgress != null && audioProgress.progressPercentage > 0
-        ? audioProgress.progressPercentage
-        : (book.progress * 100.0);
+    final double rawPct =
+        audioProgress != null && audioProgress.progressPercentage > 0
+            ? audioProgress.progressPercentage
+            : (book.progress * 100.0);
     final int progressPct = rawPct.round().clamp(0, 100);
     const totalChapters = 14;
     final currentChapter =
         ((progressPct / 100.0) * totalChapters).clamp(1, totalChapters).round();
-    final hoursRemaining =
-        ((1.0 - (progressPct / 100.0)) * 8.0).clamp(0.0, 20.0).toStringAsFixed(1);
+    final hoursRemaining = ((1.0 - (progressPct / 100.0)) * 8.0)
+        .clamp(0.0, 20.0)
+        .toStringAsFixed(1);
 
     return ClayCard(
+      color: const Color(0xFFF8EFDC),
       padding: const EdgeInsets.all(16),
       onTap: () {
         _continueListening(context, book, audioProgress);
@@ -578,8 +623,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         const SizedBox(width: 6),
                         Container(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
                             color: ClayColors.sageMint.withValues(alpha: 0.25),
                             borderRadius: BorderRadius.circular(999),
@@ -647,9 +692,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: LinearProgressIndicator(
                         value: progressPct / 100.0,
                         minHeight: 8,
-                        backgroundColor: ClayColors.pastelMutedViolet.withValues(alpha: 0.45),
-                        valueColor:
-                            const AlwaysStoppedAnimation<Color>(ClayColors.creamsicleCoral),
+                        backgroundColor: const Color(0xFFE3D8EA),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            ClayColors.creamsicleCoral),
                       ),
                     ),
                   ],
@@ -713,7 +758,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final targetFile = book.files.firstWhere(
         (f) => f.id == progress.bookFileId,
         orElse: () => book.files.firstWhere(
-          (f) => f.format == BookFileFormat.pdf || f.format == BookFileFormat.epub,
+          (f) =>
+              f.format == BookFileFormat.pdf || f.format == BookFileFormat.epub,
           orElse: () => book.files.first,
         ),
       );
@@ -759,14 +805,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ReadingProgress? best;
 
     for (final file in book.files) {
-      if (file.format == BookFileFormat.pdf || file.format == BookFileFormat.epub) {
+      if (file.format == BookFileFormat.pdf ||
+          file.format == BookFileFormat.epub) {
         final p = progressMap[file.id];
         if (p != null) {
           if (best == null) {
             best = p;
           } else {
-            final bestTime = best.updatedAt ?? best.lastOpenedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final pTime = p.updatedAt ?? p.lastOpenedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bestTime = best.updatedAt ??
+                best.lastOpenedAt ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final pTime = p.updatedAt ??
+                p.lastOpenedAt ??
+                DateTime.fromMillisecondsSinceEpoch(0);
             if (pTime.isAfter(bestTime)) {
               best = p;
             }
@@ -815,7 +866,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   ) {
     final progress = _findListeningProgressForBook(book, progressMap);
     if (progress == null) return false;
-    return (progress.progressPercentage > 0 && progress.progressPercentage < 100) ||
+    return (progress.progressPercentage > 0 &&
+            progress.progressPercentage < 100) ||
         (progress.audioPositionMs != null && progress.audioPositionMs! > 0);
   }
+}
+
+class _DashboardBackdrop extends CustomPainter {
+  const _DashboardBackdrop();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()..color = const Color(0xFFCFCCE9);
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * .61, 0)
+        ..cubicTo(w * .67, h * .35, w * .49, h * .57, w * .61, h)
+        ..lineTo(w, h)
+        ..lineTo(w, 0)
+        ..close(),
+      paint,
+    );
+    paint.color = const Color(0xFFECE9FA);
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * .64, h)
+        ..cubicTo(w * .79, h * .8, w * .65, h * .55, w * .85, h * .46)
+        ..quadraticBezierTo(w * .92, h * .42, w, h * .53)
+        ..lineTo(w, h)
+        ..close(),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DashboardBackdrop oldDelegate) => false;
 }

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../app/theme/app_colors.dart';
 import '../../data/models/audiobook.dart';
 import '../../data/models/playback_progress.dart';
 import '../../utils/audiobook_duration_utils.dart';
@@ -24,7 +23,7 @@ class AudiobookListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final primary = isDark ? AppColors.gold : AppColors.brown;
+    final primary = isDark ? const Color(0xFFD2B6F4) : const Color(0xFF78559A);
 
     final posMs = progress?.positionMs ?? 0;
     final totalMs = audiobook.totalDurationMs;
@@ -32,14 +31,28 @@ class AudiobookListTile extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.card : AppColors.parchment,
-          borderRadius: BorderRadius.circular(12),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? const [Color(0xFF59426A), Color(0xFF3D2E4C)]
+                : const [Color(0xFFFFF6DE), Color(0xFFF6E6CC)],
+          ),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x51553A65),
+                blurRadius: 10,
+                offset: Offset(-2, 4)),
+          ],
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.06),
+            color: isDark
+                ? Colors.white.withOpacity(0.06)
+                : Colors.black.withOpacity(0.06),
           ),
         ),
         child: Row(
@@ -64,7 +77,9 @@ class AudiobookListTile extends StatelessWidget {
                     style: GoogleFonts.inter(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: isDark ? AppColors.ivory : AppColors.textDark,
+                      color: isDark
+                          ? const Color(0xFFF5E9FF)
+                          : const Color(0xFF281744),
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -74,7 +89,7 @@ class AudiobookListTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.inter(
                       fontSize: 12,
-                      color: isDark ? AppColors.gold.withValues(alpha: 0.8) : AppColors.brown,
+                      color: primary,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -87,8 +102,8 @@ class AudiobookListTile extends StatelessWidget {
                             value: ratio,
                             minHeight: 4,
                             backgroundColor: isDark
-                                ? Colors.white.withValues(alpha: 0.1)
-                                : Colors.black.withValues(alpha: 0.1),
+                                ? Colors.white.withOpacity(0.1)
+                                : Colors.black.withOpacity(0.1),
                             valueColor: AlwaysStoppedAnimation<Color>(primary),
                           ),
                         ),
@@ -110,7 +125,9 @@ class AudiobookListTile extends StatelessWidget {
             ),
             if (onMoreOptions != null)
               IconButton(
-                icon: const Icon(Icons.more_vert_rounded, size: 20, color: Colors.grey),
+                icon: const Icon(Icons.more_vert_rounded,
+                    size: 20, color: Colors.grey),
+                tooltip: 'Audiobook options',
                 onPressed: onMoreOptions,
               ),
           ],

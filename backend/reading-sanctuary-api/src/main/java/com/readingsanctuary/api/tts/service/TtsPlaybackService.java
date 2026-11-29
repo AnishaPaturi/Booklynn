@@ -86,11 +86,20 @@ public class TtsPlaybackService {
                     return p;
                 });
 
-        position.setChapterIndex(request.chapterIndex());
-        position.setChunkIndex(request.chunkIndex());
-        position.setCharacterOffset(request.characterOffset());
-        position.setProgressPercentage(request.progressPercentage());
-        position.setUpdatedAt(OffsetDateTime.now());
+        boolean pdfPage = request.pageNumber() != null;
+        if (pdfPage) {
+            if (!"PDF".equalsIgnoreCase(file.getFileFormat()) || request.pageNumber() < 1) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page positions require a PDF");
+            }
+            position.setPdfPosition(request.pageNumber(), request.chunkIndex(),
+                    request.characterOffset(), request.progressPercentage());
+        } else {
+            position.setChapterIndex(request.chapterIndex());
+            position.setChunkIndex(request.chunkIndex());
+            position.setCharacterOffset(request.characterOffset());
+            position.setProgressPercentage(request.progressPercentage());
+            position.setUpdatedAt(OffsetDateTime.now());
+        }
 
         TtsPlaybackPosition saved = positionRepository.save(position);
 
@@ -98,7 +107,7 @@ public class TtsPlaybackService {
         book.setLastReadAt(OffsetDateTime.now());
         bookRepository.save(book);
 
-        TtsPositionResponse response = toResponse(saved);
+        TtsPositionResponse response = toResponse(saved, pdfPage);
         if (changePublisher != null) {
             changePublisher.publishUpdate(userId, "TTS_POSITION", saved.getId().toString(), 1L, response);
         }
@@ -107,12 +116,19 @@ public class TtsPlaybackService {
 
     @Transactional(readOnly = true)
     public Optional<TtsPositionResponse> getPosition(UUID userId, UUID bookId, UUID fileId) {
+        return getPosition(userId, bookId, fileId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<TtsPositionResponse> getPosition(UUID userId, UUID bookId, UUID fileId, boolean pdfPage) {
         getOwnedBook(bookId, userId);
         getBookFile(fileId, bookId);
 
         return positionRepository
                 .findByBook_IdAndBookFile_Id(bookId, fileId)
-                .map(this::toResponse);
+                .filter(position -> pdfPage ? position.getPdfPageNumber() != null
+                        : position.getChapterIndex() > 0 || position.getPdfPageNumber() == null)
+                .map(position -> toResponse(position, pdfPage));
     }
 
     public void resetPosition(UUID userId, UUID bookId, UUID fileId) {
@@ -149,16 +165,17 @@ public class TtsPlaybackService {
         }
     }
 
-    private TtsPositionResponse toResponse(TtsPlaybackPosition p) {
+    private TtsPositionResponse toResponse(TtsPlaybackPosition p, boolean pdfPage) {
         return new TtsPositionResponse(
                 p.getId(),
                 p.getBook().getId(),
                 p.getBookFile().getId(),
-                p.getChapterIndex(),
-                p.getChunkIndex(),
-                p.getCharacterOffset(),
-                p.getProgressPercentage(),
-                p.getUpdatedAt()
+                pdfPage ? p.getPdfPageNumber() : p.getChapterIndex(),
+                pdfPage ? p.getPdfChunkIndex() : p.getChunkIndex(),
+                pdfPage ? p.getPdfCharacterOffset() : p.getCharacterOffset(),
+                pdfPage ? p.getPdfProgressPercentage() : p.getProgressPercentage(),
+                pdfPage ? p.getPdfUpdatedAt() : p.getUpdatedAt(),
+                pdfPage ? p.getPdfPageNumber() : null
         );
     }
 }

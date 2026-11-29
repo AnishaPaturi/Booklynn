@@ -55,67 +55,94 @@ class BookshelfDecoration extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        // Plant leaves
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Transform.rotate(
-              angle: -0.2,
-              child: const Icon(
-                Icons.eco_rounded,
-                color: Color(0xFF6ECB98),
-                size: 20,
+        // 3D Sage Leaves
+        SizedBox(
+          width: 48,
+          height: 28,
+          child: Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              Positioned(
+                left: 2,
+                bottom: 0,
+                child: Transform.rotate(
+                  angle: -0.45,
+                  child: Container(
+                    width: 18,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(99),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF9BE0B6), Color(0xFF62B886)],
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 1),
-            const Icon(
-              Icons.spa_rounded,
-              color: Color(0xFF52B788),
-              size: 26,
-            ),
-            const SizedBox(width: 1),
-            Transform.rotate(
-              angle: 0.2,
-              child: const Icon(
-                Icons.eco_rounded,
-                color: Color(0xFF6ECB98),
-                size: 18,
+              Positioned(
+                right: 2,
+                bottom: 0,
+                child: Transform.rotate(
+                  angle: 0.45,
+                  child: Container(
+                    width: 18,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(99),
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF9BE0B6), Color(0xFF62B886)],
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ],
+              Positioned(
+                bottom: 3,
+                child: Container(
+                  width: 14,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(99),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF8CD9AA), Color(0xFF4CA873)],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        // Clay pot
+        // 3D Rounded Peach Clay Pot
         Container(
-          width: 30,
-          height: 22,
+          width: 34,
+          height: 24,
           decoration: BoxDecoration(
-            color: ClayColors.peach,
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFFFFB28E),
+                Color(0xFFF3895E),
+              ],
+            ),
             borderRadius: const BorderRadius.only(
-              bottomLeft: Radius.circular(8),
-              bottomRight: Radius.circular(8),
-              topLeft: Radius.circular(3),
-              topRight: Radius.circular(3),
+              bottomLeft: Radius.circular(12),
+              bottomRight: Radius.circular(12),
+              topLeft: Radius.circular(5),
+              topRight: Radius.circular(5),
             ),
             boxShadow: [
               BoxShadow(
-                color: ClayColors.peachDark.withValues(alpha: 0.4),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
+                color: const Color(0xFFD96D43).withValues(alpha: 0.35),
+                blurRadius: 6,
+                offset: const Offset(0, 3),
               ),
             ],
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.5),
+              color: Colors.white.withValues(alpha: 0.55),
               width: 1,
-            ),
-          ),
-          child: Center(
-            child: Container(
-              width: 14,
-              height: 2,
-              decoration: BoxDecoration(
-                color: ClayColors.peachDark.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(1),
-              ),
             ),
           ),
         ),
@@ -224,51 +251,57 @@ class BookshelfDecoration extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        // Top book
+        // Top peach book
         Container(
-          width: 34,
-          height: 9,
-          margin: const EdgeInsets.only(bottom: 2),
-          decoration: BoxDecoration(
-            color: ClayColors.coral,
-            borderRadius: BorderRadius.circular(2.5),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.1),
-                blurRadius: 2,
-                offset: const Offset(0, 1),
-              ),
-            ],
-          ),
-        ),
-        // Middle book
-        Container(
-          width: 40,
+          width: 38,
           height: 10,
           margin: const EdgeInsets.only(bottom: 2),
           decoration: BoxDecoration(
-            color: ClayColors.mint,
-            borderRadius: BorderRadius.circular(2.5),
+            gradient: const LinearGradient(
+              colors: [Color(0xFFFFB28E), Color(0xFFEB845A)],
+            ),
+            borderRadius: BorderRadius.circular(99),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.1),
-                blurRadius: 2,
-                offset: const Offset(0, 1),
+                color: Colors.black.withValues(alpha: 0.14),
+                blurRadius: 3,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
         ),
-        // Bottom book
+        // Middle sage book
         Container(
           width: 44,
           height: 11,
+          margin: const EdgeInsets.only(bottom: 2),
           decoration: BoxDecoration(
-            color: ClayColors.skyBlue,
-            borderRadius: BorderRadius.circular(3),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF9DD9BC), Color(0xFF72B896)],
+            ),
+            borderRadius: BorderRadius.circular(99),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.15),
+                color: Colors.black.withValues(alpha: 0.14),
                 blurRadius: 3,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+        ),
+        // Bottom sage book
+        Container(
+          width: 48,
+          height: 11,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF8CCFB0), Color(0xFF61A886)],
+            ),
+            borderRadius: BorderRadius.circular(99),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.16),
+                blurRadius: 4,
                 offset: const Offset(0, 2),
               ),
             ],

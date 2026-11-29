@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:reading_sanctuary_app/features/audiobook/data/datasources/audiobook_local_datasource.dart';
 import 'package:reading_sanctuary_app/features/audiobook/data/datasources/audiobook_storage.dart';
 import 'package:reading_sanctuary_app/features/audiobook/data/models/audiobook.dart';
@@ -8,6 +9,7 @@ import 'package:reading_sanctuary_app/features/audiobook/data/models/audio_track
 import 'package:reading_sanctuary_app/features/audiobook/presentation/pages/audiobook_library_page.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/providers/audiobook_providers.dart';
+import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_sidebar.dart';
 
 class _InMemoryPersistentStorageBackend implements AudiobookStorageBackend {
   final Map<String, String> stores;
@@ -229,6 +231,32 @@ void main() {
 
       expect(find.text('Audiobooks'), findsOneWidget);
       expect(find.text('Dune'), findsWidgets);
+      expect(find.byType(ClayBottomNav), findsOneWidget);
+    });
+
+    testWidgets('AudiobookLibraryPage renders ReaderSidebar on wide layout', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final storage = _InMemoryPersistentStorageBackend();
+      final datasource = AudiobookLocalDatasource(storageBackend: storage);
+      await datasource.init();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            audiobookLocalDatasourceProvider.overrideWithValue(datasource),
+          ],
+          child: const MaterialApp(
+            home: AudiobookLibraryPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ReaderSidebar), findsOneWidget);
+      expect(find.byType(ClayBottomNav), findsNothing);
     });
   });
 }

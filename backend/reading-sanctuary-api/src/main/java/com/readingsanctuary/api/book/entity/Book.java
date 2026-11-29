@@ -201,6 +201,13 @@ public class Book {
         this.language = language;
     }
 
+    @Column(name = "series", length = 255)
+    private String series;
+
+    public String getSeries() { return series; }
+
+    public void setSeries(String series) { this.series = series; }
+
     public String getPublisher() {
         return publisher;
     }

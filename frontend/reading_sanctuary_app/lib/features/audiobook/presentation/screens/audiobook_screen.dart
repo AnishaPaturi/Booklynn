@@ -17,6 +17,7 @@ class AudiobookScreen extends ConsumerStatefulWidget {
   final String? author;
   final String? format;
   final bool isTtsMode;
+  final int? ttsStartPage;
 
   const AudiobookScreen({
     super.key,
@@ -26,6 +27,7 @@ class AudiobookScreen extends ConsumerStatefulWidget {
     this.author,
     this.format,
     this.isTtsMode = false,
+    this.ttsStartPage,
   });
 
   @override
@@ -67,6 +69,8 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
         bookId: widget.bookId,
         fileId: widget.fileId,
         bookTitle: widget.bookTitle,
+        fileFormat: widget.format,
+        initialPage: widget.ttsStartPage,
       );
     }
 
@@ -117,9 +121,8 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
     final currentTitle = widget.bookTitle ??
         audioState.currentTrack?.title ??
         'The Silent Patient';
-    final currentAuthor = widget.author ??
-        audioState.currentTrack?.author ??
-        'Alex Michaelides';
+    final currentAuthor =
+        widget.author ?? audioState.currentTrack?.author ?? 'Alex Michaelides';
     final chapterTitle = audioState.currentChapter?.title ??
         (audioState.chapters.isNotEmpty
             ? 'Chapter ${(audioState.currentChapterIndex + 1).toString().padLeft(2, '0')}'

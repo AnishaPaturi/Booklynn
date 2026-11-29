@@ -5,20 +5,23 @@ import 'package:flutter/services.dart';
 import '../../library/data/models/selected_book_file.dart';
 import '../models/discovered_file.dart';
 import 'stream/platform_stream.dart';
+import 'platform/web_book_scanner.dart';
 
 class PlatformFileStreamService {
-  static const MethodChannel _androidChannel = MethodChannel('reading_sanctuary/saf');
+  static const MethodChannel _androidChannel =
+      MethodChannel('reading_sanctuary/saf');
 
   final MethodChannel? _channelOverride;
 
-  PlatformFileStreamService({MethodChannel? channel}) : _channelOverride = channel;
+  PlatformFileStreamService({MethodChannel? channel})
+      : _channelOverride = channel;
 
   MethodChannel get _channel => _channelOverride ?? _androidChannel;
 
   /// Creates a SelectedBookFile configured for low-RAM streaming upload:
   /// - Android Content URIs: streamed through native ContentResolver chunks.
   /// - Desktop files: streamed through File.openRead().
-  /// - Web files: in-memory bytes.
+  /// - Web files: streamed from the browser-selected file.
   Future<SelectedBookFile> createSelectedBookFile(DiscoveredFile file) async {
     // 1. Android Content URI
     if (!kIsWeb && file.pathOrUri.startsWith('content://')) {
@@ -44,13 +47,13 @@ class PlatformFileStreamService {
       );
     }
 
-    // 3. Web in-memory fallback
+    // 3. Browser-selected file
     return SelectedBookFile(
       name: file.name,
       extension: file.extension,
       size: file.sizeBytes,
       path: null,
-      bytes: file.headerBytes ?? Uint8List(0),
+      readStream: WebBookScanner.openFile(file.pathOrUri),
     );
   }
 
@@ -63,7 +66,8 @@ class PlatformFileStreamService {
   }) async* {
     String? sessionId;
     try {
-      final dynamic sessionResult = await _channel.invokeMethod('openDocumentStream', {
+      final dynamic sessionResult =
+          await _channel.invokeMethod('openDocumentStream', {
         'uri': uri,
       });
       sessionId = sessionResult?.toString();
@@ -74,7 +78,8 @@ class PlatformFileStreamService {
       var totalRead = 0;
       while (totalRead < totalSizeBytes) {
         final toRead = (totalSizeBytes - totalRead).clamp(0, chunkSize);
-        final dynamic raw = await _channel.invokeMethod('readDocumentStreamChunk', {
+        final dynamic raw =
+            await _channel.invokeMethod('readDocumentStreamChunk', {
           'sessionId': sessionId,
           'length': toRead,
         });
@@ -83,7 +88,8 @@ class PlatformFileStreamService {
           break;
         }
 
-        final bytes = raw is Uint8List ? raw : Uint8List.fromList(List<int>.from(raw));
+        final bytes =
+            raw is Uint8List ? raw : Uint8List.fromList(List<int>.from(raw));
         totalRead += bytes.length;
         yield bytes;
       }

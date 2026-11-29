@@ -53,5 +53,18 @@
   "errorFolderNotFound": "Selected folder does not exist.",
   "errorUnsupportedAudio": "Unsupported audio format or file is corrupt.",
   "permissionStorageRequired": "Storage access is required to read audiobook files.",
-  "noAudiobooksFound": "No audiobooks found in your library."
+  "noAudiobooksFound": "No audiobooks found in your library.",
+  "settingsTitle": "設定",
+  "languageLabel": "言語",
+  "systemDefault": "システム設定",
+  "navHome": "ホーム",
+  "navLibrary": "ライブラリ",
+  "navBookshelves": "本棚",
+  "navAudiobooks": "オーディオブック",
+  "navProfile": "プロフィール",
+  "continueWithoutAccount": "アカウントなしで続ける",
+  "signIn": "サインイン",
+  "logOut": "ログアウト",
+  "themeAndDisplay": "テーマと表示",
+  "preferencesTitle": "設定"
 }

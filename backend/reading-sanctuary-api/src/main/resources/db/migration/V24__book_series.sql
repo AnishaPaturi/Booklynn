@@ -1,0 +1,2 @@
+ALTER TABLE books ADD COLUMN series VARCHAR(255);
+ALTER TABLE pending_book_uploads ADD COLUMN series VARCHAR(255);

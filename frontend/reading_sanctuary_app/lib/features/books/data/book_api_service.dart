@@ -2,6 +2,16 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 
+class BookUploadException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const BookUploadException(this.message, {this.statusCode});
+
+  @override
+  String toString() => message;
+}
+
 class BookApiService {
   final Dio dio;
 
@@ -90,12 +100,23 @@ class BookApiService {
       debugPrint('RESPONSE: ${e.response?.data}');
       debugPrint('REQUEST URL: ${e.requestOptions.uri}');
 
-      String? serverMessage;
-      if (e.response?.data is Map<String, dynamic>) {
-        final data = e.response!.data as Map<String, dynamic>;
-        serverMessage = data['message']?.toString() ??
-            data['detail']?.toString() ??
-            data['error']?.toString();
+      final data = e.response?.data;
+      final serverMessage = data is Map
+          ? [data['detail'], data['message'], data['error']]
+              .whereType<String>()
+              .map((message) => message.trim())
+              .where((message) =>
+                  message.isNotEmpty && message.toLowerCase() != 'conflict')
+              .firstOrNull
+          : null;
+      final statusCode = e.response?.statusCode;
+      if (statusCode == 409) {
+        final message = serverMessage ??
+            'This file is already in your library, in Deleted Books, or pending import.';
+        throw BookUploadException(
+          '$message If you deleted the book, restore it from Deleted Books.',
+          statusCode: statusCode,
+        );
       }
       String friendlyError = e.message ?? 'Book upload failed';
       if (friendlyError.contains('XMLHttpRequest onError')) {

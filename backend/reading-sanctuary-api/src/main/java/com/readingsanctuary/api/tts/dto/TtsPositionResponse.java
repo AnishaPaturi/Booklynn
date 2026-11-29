@@ -12,5 +12,6 @@ public record TtsPositionResponse(
     Integer chunkIndex,
     Integer characterOffset,
     BigDecimal progressPercentage,
-    OffsetDateTime updatedAt
+    OffsetDateTime updatedAt,
+    Integer pageNumber
 ) {}

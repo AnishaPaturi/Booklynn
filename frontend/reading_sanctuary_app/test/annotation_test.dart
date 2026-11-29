@@ -351,6 +351,38 @@ void main() {
       expect(noteClicked, isTrue);
     });
 
+    testWidgets('choosing Underline in the palette saves an underline', (tester) async {
+      HighlightColorOption? highlighted;
+      HighlightColorOption? underlined;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 288,
+              child: AnnotationContextMenu(
+                selectedText: 'Selected passage',
+                onHighlight: (color) => highlighted = color,
+                onUnderline: (color) => underlined = color,
+                onAddNote: () {},
+              ),
+            ),
+          ),
+        ),
+      ));
+
+      await tester.tap(find.text('Highlight'));
+      await tester.pumpAndSettle();
+      final palette = find.byType(HighlightColorPicker);
+      await tester.tap(find.descendant(of: palette, matching: find.text('Underline')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Mint'));
+      await tester.pumpAndSettle();
+
+      expect(underlined?.name, 'Mint');
+      expect(highlighted, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('BookAnnotationsPanel renders tabs and items', (tester) async {
       final fakeApi = FakeAnnotationApi();
       fakeApi.serverStore.addAll([

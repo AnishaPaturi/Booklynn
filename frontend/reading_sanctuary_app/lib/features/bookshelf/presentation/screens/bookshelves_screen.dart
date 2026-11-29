@@ -378,239 +378,319 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                     onItemTapped: () => Navigator.of(context).pop(),
                   ),
                 ),
-          body: SafeArea(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (isWide) ReaderSidebar(activeRoute: widget.activeRoute),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: CustomScrollView(
-                          physics: const AlwaysScrollableScrollPhysics(
-                            parent: BouncingScrollPhysics(),
-                          ),
-                          slivers: [
-                            // 1. Library Header ("My Library - A little world of stories")
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                isWide ? 32 : 18,
-                                16,
-                                isWide ? 32 : 18,
-                                8,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: LibraryHeader(
-                                  title: 'My Library',
-                                  subtitle: 'A little world of stories',
-                                  showMenuButton: !isWide,
-                                  onMenuTap: () => _scaffoldKey.currentState?.openDrawer(),
-                                  onTrashTap: () => context.push('/library/deleted'),
-                                ),
-                              ),
-                            ),
-
-                            // 2. Library Statistics (Total Books, Read, Reading)
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                isWide ? 32 : 18,
-                                8,
-                                isWide ? 32 : 18,
-                                16,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: LibraryStatistics(
-                                  totalBooks: allBooks.length,
-                                  readCount: completedBooks.length,
-                                  readingCount: currentlyReadingBooks.length,
-                                  totalShelves: allShelves.length,
-                                  allBooks: allBooks,
-                                ),
-                              ),
-                            ),
-
-                            // 3. Library Toolbar (Search + "Your Bookshelves" + Manage + New Shelf)
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                isWide ? 32 : 18,
-                                4,
-                                isWide ? 32 : 18,
-                                12,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: LibraryToolbar(
-                                  searchController: _searchController,
-                                  title: 'Your Bookshelves',
-                                  subtitle: 'Curated corners for your collection',
-                                  onSearchChanged: (v) => setState(() => _searchQuery = v.trim()),
-                                  onClearSearch: () {
-                                    _searchController.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                  onManageTap: () => _openManageShelvesSheet(allShelves),
-                                  onCreateShelfTap: _openCreateShelf,
-                                  onAddBookTap: () => _openAddBooks(null),
-                                ),
-                              ),
-                            ),
-
-                            // 3.5 Bookshelf Controls (Covers/Spines switcher, Adjust Sizes, Scan Spines, Smart categories)
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                isWide ? 32 : 18,
-                                0,
-                                isWide ? 32 : 18,
-                                14,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: _buildShelfViewControls(bookSizeState),
-                              ),
-                            ),
-
-                            // 4. Bookshelf Sections: Built-in + Custom Shelves OR Smart Shelves
-                            if (!hasAnyMatchingShelf)
-                              SliverPadding(
-                                padding: EdgeInsets.symmetric(horizontal: isWide ? 32 : 18),
-                                sliver: SliverToBoxAdapter(
-                                  child: EmptyLibraryState(
-                                    onCreateTap: _openCreateShelf,
-                                    onImportTap: () => _openAddBooks(null),
-                                    isSearch: _searchQuery.isNotEmpty,
-                                  ),
-                                ),
-                              )
-                            else
-                              SliverPadding(
-                                padding: EdgeInsets.symmetric(horizontal: isWide ? 32 : 18),
-                                sliver: SliverList(
-                                  delegate: SliverChildListDelegate([
-                                    if (_selectedSmartCategory == SmartShelfCategory.all) ...[
-                                      // Shelf: Currently Reading
-                                      if (_matchesShelfOrBooks('Currently Reading', currentlyReadingBooks) &&
-                                          (_searchQuery.isNotEmpty || showCurrentlyReading))
-                                        BookshelfSection(
-                                          title: 'Currently Reading',
-                                          bookCount: currentlyReadingBooks.length,
-                                          books: _filterBooks(currentlyReadingBooks),
-                                          icon: Icons.auto_stories_rounded,
-                                          accentColor: ClayColors.primaryPurple,
-                                          decorationType: BookshelfDecorationType.pottedPlant,
-                                          onBookTap: _showBookPreview,
-                                          onAddBooksTap: () => context.push('/library/add'),
-                                        ),
-
-                                      // Shelf: Want to Read
-                                      if (_matchesShelfOrBooks('Want to Read', wantToReadBooks) &&
-                                          (_searchQuery.isNotEmpty || showWantToRead))
-                                        BookshelfSection(
-                                          title: 'Want to Read',
-                                          bookCount: wantToReadBooks.length,
-                                          books: _filterBooks(wantToReadBooks),
-                                          icon: Icons.bookmark_rounded,
-                                          accentColor: ClayColors.amberDark,
-                                          decorationType: BookshelfDecorationType.stackedBooks,
-                                          onBookTap: _showBookPreview,
-                                          onAddBooksTap: () => context.push('/library/add'),
-                                        ),
-
-                                      // Shelf: Completed
-                                      if (_matchesShelfOrBooks('Completed', completedBooks) &&
-                                          (_searchQuery.isNotEmpty || showCompleted))
-                                        BookshelfSection(
-                                          title: 'Completed',
-                                          bookCount: completedBooks.length,
-                                          books: _filterBooks(completedBooks),
-                                          icon: Icons.emoji_events_rounded,
-                                          accentColor: ClayColors.mintDark,
-                                          decorationType: BookshelfDecorationType.cozyLamp,
-                                          onBookTap: _showBookPreview,
-                                          onAddBooksTap: () => context.push('/library/add'),
-                                        ),
-
-                                      // Shelf: Did Not Finish (DNF Sanctuary)
-                                      if (_matchesShelfOrBooks('Did Not Finish', dnfBooks) &&
-                                          (_searchQuery.isNotEmpty || showDnf))
-                                        BookshelfSection(
-                                          title: 'Did Not Finish',
-                                          bookCount: dnfBooks.length,
-                                          books: _filterBooks(dnfBooks),
-                                          icon: Icons.local_fire_department_rounded,
-                                          accentColor: const Color(0xFFC5A059),
-                                          decorationType: BookshelfDecorationType.candle,
-                                          onBookTap: _showBookPreview,
-                                          onHeaderTap: () => context.push('/tracker/dnf'),
-                                          onAddBooksTap: () => context.push('/tracker/dnf'),
-                                        ),
-
-                                      // Custom Bookshelves
-                                      for (var i = 0; i < filteredShelves.length; i++) ...[
-                                        () {
-                                          final shelf = filteredShelves[i];
-                                          final idsSet = shelf.bookIds.toSet();
-                                          final shelfBooks = allBooks.where((b) => idsSet.contains(b.id)).toList();
-                                          final filteredShelfBooks = _filterBooks(shelfBooks);
-
-                                          return BookshelfSection.fromModel(
-                                            shelf: shelf,
-                                            books: filteredShelfBooks,
-                                            decorationSeed: i + 3,
-                                            onBookTap: _showBookPreview,
-                                            onHeaderTap: () => _openShelfDetail(shelf),
-                                            onAddBooksTap: () => _openAddBooks(shelf),
-                                          );
-                                        }(),
-                                      ],
-                                    ] else ...[
-                                      // Automatic Smart Shelves (Genre, Author, Status, Page Count, Rating, Spice, Mood, etc.)
-                                      for (var i = 0; i < filteredSmartShelves.length; i++) ...[
-                                        () {
-                                          final shelf = filteredSmartShelves[i];
-                                          final shelfBooks = _filterBooks(shelf.books);
-                                          return BookshelfSection(
-                                            title: shelf.title,
-                                            bookCount: shelf.bookCount,
-                                            books: shelfBooks,
-                                            subtitle: shelf.subtitle,
-                                            icon: shelf.icon,
-                                            accentColor: shelf.accentColor,
-                                            decorationType: shelf.decorationType,
-                                            onBookTap: _showBookPreview,
-                                            onAddBooksTap: () => context.push('/library/add'),
-                                          );
-                                        }(),
-                                      ],
-                                    ],
-                                  ]),
-                                ),
-                              ),
-
-                            // 5. Bottom Create Shelf Banner Card
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                isWide ? 32 : 18,
-                                12,
-                                isWide ? 32 : 18,
-                                32,
-                              ),
-                              sliver: SliverToBoxAdapter(
-                                child: _buildCreateCornerCard(),
-                              ),
-                            ),
-
-                            // Spacing to keep clear of bottom navigation
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 70),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!isWide) ClayBottomNav(activeRoute: widget.activeRoute),
-                    ],
+          body: Stack(
+            children: [
+              // Soft pastel lavender gradient canvas
+              Positioned.fill(
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFF5F0FD),
+                        Color(0xFFEEE6FA),
+                        Color(0xFFEBE2F9),
+                      ],
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: _LibrarySparkles(),
+                ),
+              ),
+              SafeArea(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isWide) ReaderSidebar(activeRoute: widget.activeRoute),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: CustomScrollView(
+                              physics: const AlwaysScrollableScrollPhysics(
+                                parent: BouncingScrollPhysics(),
+                              ),
+                              slivers: [
+                                // 1. Library Header ("My Library - A little world of stories")
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 32 : 18,
+                                    14,
+                                    isWide ? 32 : 18,
+                                    6,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child: LibraryHeader(
+                                      title: 'My Library',
+                                      subtitle: 'A little world of stories',
+                                      showMenuButton: !isWide,
+                                      onMenuTap: () =>
+                                          _scaffoldKey.currentState?.openDrawer(),
+                                      onTrashTap: () =>
+                                          context.push('/library/deleted'),
+                                    ),
+                                  ),
+                                ),
+
+                                // 2. Library Statistics (Total Books, Read, Reading)
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 32 : 18,
+                                    8,
+                                    isWide ? 32 : 18,
+                                    16,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child: LibraryStatistics(
+                                      totalBooks: allBooks.length,
+                                      readCount: completedBooks.length,
+                                      readingCount: currentlyReadingBooks.length,
+                                      totalShelves: allShelves.length,
+                                      allBooks: allBooks,
+                                    ),
+                                  ),
+                                ),
+
+                                // 3. Library Toolbar (Search + "Your Bookshelves" + Manage + New Shelf)
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 32 : 18,
+                                    4,
+                                    isWide ? 32 : 18,
+                                    12,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child: LibraryToolbar(
+                                      searchController: _searchController,
+                                      title: 'Your Bookshelves',
+                                      subtitle:
+                                          'Curated corners for your collection',
+                                      onSearchChanged: (v) => setState(
+                                          () => _searchQuery = v.trim()),
+                                      onClearSearch: () {
+                                        _searchController.clear();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                      onManageTap: () =>
+                                          _openManageShelvesSheet(allShelves),
+                                      onCreateShelfTap: _openCreateShelf,
+                                      onAddBookTap: () => _openAddBooks(null),
+                                    ),
+                                  ),
+                                ),
+
+                                // 3.5 Bookshelf Controls (Covers/Spines switcher, Adjust Sizes, Scan Spines, Smart categories)
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 32 : 18,
+                                    0,
+                                    isWide ? 32 : 18,
+                                    14,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child:
+                                        _buildShelfViewControls(bookSizeState),
+                                  ),
+                                ),
+
+                                // 4. Bookshelf Sections: Built-in + Custom Shelves OR Smart Shelves
+                                if (!hasAnyMatchingShelf)
+                                  SliverPadding(
+                                    padding: EdgeInsets.symmetric(
+                                        horizontal: isWide ? 32 : 18),
+                                    sliver: SliverToBoxAdapter(
+                                      child: EmptyLibraryState(
+                                        onCreateTap: _openCreateShelf,
+                                        onImportTap: () => _openAddBooks(null),
+                                        isSearch: _searchQuery.isNotEmpty,
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  SliverPadding(
+                                    padding: EdgeInsets.symmetric(
+                                        horizontal: isWide ? 32 : 18),
+                                    sliver: SliverList(
+                                      delegate: SliverChildListDelegate([
+                                        if (_selectedSmartCategory ==
+                                            SmartShelfCategory.all) ...[
+                                          // Shelf: Currently Reading
+                                          if (_matchesShelfOrBooks(
+                                                  'Currently Reading',
+                                                  currentlyReadingBooks) &&
+                                              (_searchQuery.isNotEmpty ||
+                                                  showCurrentlyReading))
+                                            BookshelfSection(
+                                              title: 'Currently Reading',
+                                              bookCount:
+                                                  currentlyReadingBooks.length,
+                                              books: _filterBooks(
+                                                  currentlyReadingBooks),
+                                              icon: Icons.auto_stories_rounded,
+                                              accentColor:
+                                                  ClayColors.primaryPurple,
+                                              decorationType:
+                                                  BookshelfDecorationType
+                                                      .pottedPlant,
+                                              onBookTap: _showBookPreview,
+                                              onAddBooksTap: () =>
+                                                  context.push('/library/add'),
+                                            ),
+
+                                          // Shelf: Want to Read
+                                          if (_matchesShelfOrBooks(
+                                                  'Want to Read',
+                                                  wantToReadBooks) &&
+                                              (_searchQuery.isNotEmpty ||
+                                                  showWantToRead))
+                                            BookshelfSection(
+                                              title: 'Want to Read',
+                                              bookCount: wantToReadBooks.length,
+                                              books:
+                                                  _filterBooks(wantToReadBooks),
+                                              icon: Icons.bookmark_rounded,
+                                              accentColor: ClayColors.amberDark,
+                                              decorationType:
+                                                  BookshelfDecorationType
+                                                      .stackedBooks,
+                                              onBookTap: _showBookPreview,
+                                              onAddBooksTap: () =>
+                                                  context.push('/library/add'),
+                                            ),
+
+                                          // Shelf: Completed
+                                          if (_matchesShelfOrBooks(
+                                                  'Completed', completedBooks) &&
+                                              (_searchQuery.isNotEmpty ||
+                                                  showCompleted))
+                                            BookshelfSection(
+                                              title: 'Completed',
+                                              bookCount: completedBooks.length,
+                                              books:
+                                                  _filterBooks(completedBooks),
+                                              icon: Icons.emoji_events_rounded,
+                                              accentColor: ClayColors.mintDark,
+                                              decorationType:
+                                                  BookshelfDecorationType
+                                                      .cozyLamp,
+                                              onBookTap: _showBookPreview,
+                                              onAddBooksTap: () =>
+                                                  context.push('/library/add'),
+                                            ),
+
+                                          // Shelf: Did Not Finish (DNF Sanctuary)
+                                          if (_matchesShelfOrBooks(
+                                                  'Did Not Finish', dnfBooks) &&
+                                              (_searchQuery.isNotEmpty ||
+                                                  showDnf))
+                                            BookshelfSection(
+                                              title: 'Did Not Finish',
+                                              bookCount: dnfBooks.length,
+                                              books: _filterBooks(dnfBooks),
+                                              icon: Icons
+                                                  .local_fire_department_rounded,
+                                              accentColor:
+                                                  const Color(0xFFC5A059),
+                                              decorationType:
+                                                  BookshelfDecorationType
+                                                      .candle,
+                                              onBookTap: _showBookPreview,
+                                              onHeaderTap: () =>
+                                                  context.push('/tracker/dnf'),
+                                              onAddBooksTap: () =>
+                                                  context.push('/tracker/dnf'),
+                                            ),
+
+                                          // Custom Bookshelves
+                                          for (var i = 0;
+                                              i < filteredShelves.length;
+                                              i++) ...[
+                                            () {
+                                              final shelf = filteredShelves[i];
+                                              final idsSet =
+                                                  shelf.bookIds.toSet();
+                                              final shelfBooks = allBooks
+                                                  .where((b) =>
+                                                      idsSet.contains(b.id))
+                                                  .toList();
+                                              final filteredShelfBooks =
+                                                  _filterBooks(shelfBooks);
+
+                                              return BookshelfSection.fromModel(
+                                                shelf: shelf,
+                                                books: filteredShelfBooks,
+                                                decorationSeed: i + 3,
+                                                onBookTap: _showBookPreview,
+                                                onHeaderTap: () =>
+                                                    _openShelfDetail(shelf),
+                                                onAddBooksTap: () =>
+                                                    _openAddBooks(shelf),
+                                              );
+                                            }(),
+                                          ],
+                                        ] else ...[
+                                          // Automatic Smart Shelves
+                                          for (var i = 0;
+                                              i < filteredSmartShelves.length;
+                                              i++) ...[
+                                            () {
+                                              final shelf =
+                                                  filteredSmartShelves[i];
+                                              final shelfBooks =
+                                                  _filterBooks(shelf.books);
+                                              return BookshelfSection(
+                                                title: shelf.title,
+                                                bookCount: shelf.bookCount,
+                                                books: shelfBooks,
+                                                subtitle: shelf.subtitle,
+                                                icon: shelf.icon,
+                                                accentColor: shelf.accentColor,
+                                                decorationType:
+                                                    shelf.decorationType,
+                                                onBookTap: _showBookPreview,
+                                                onAddBooksTap: () => context
+                                                    .push('/library/add'),
+                                              );
+                                            }(),
+                                          ],
+                                        ],
+                                      ]),
+                                    ),
+                                  ),
+
+                                // 5. Bottom Create Shelf Banner Card
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 32 : 18,
+                                    16,
+                                    isWide ? 32 : 18,
+                                    32,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child: _buildCreateCornerCard(),
+                                  ),
+                                ),
+
+                                // Spacing to keep clear of bottom navigation
+                                const SliverToBoxAdapter(
+                                  child: SizedBox(height: 70),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!isWide)
+                            ClayBottomNav(activeRoute: widget.activeRoute),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -629,13 +709,30 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
           runSpacing: 10,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            // View Mode Switcher [ Covers | Spines ]
+            // 3D Clay View Mode Switcher [ Covers | Spines ]
             Container(
-              padding: const EdgeInsets.all(3),
+              padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: ClayColors.softLilac, width: 1.2),
+                borderRadius: BorderRadius.circular(999),
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFFEFCFF),
+                    Color(0xFFEDE6F8),
+                  ],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.94),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF8C7AB8).withValues(alpha: 0.22),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -664,44 +761,61 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
               ),
             ),
 
-            // Adjust Sizes button
-            InkWell(
+            // 3D Clay Adjust Sizes pill
+            GestureDetector(
               onTap: () => ref.read(bookSizeProvider.notifier).toggleResizeMode(),
-              borderRadius: BorderRadius.circular(14),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                 decoration: BoxDecoration(
-                  color: isResize ? ClayColors.amberDark : Colors.white,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: isResize
+                        ? const [Color(0xFFFFC164), Color(0xFFE59835)]
+                        : const [
+                            Color(0xFFFFFFFF),
+                            Color(0xFFEDE6FA),
+                            Color(0xFFE0D5F5),
+                          ],
+                  ),
                   border: Border.all(
-                    color: isResize ? ClayColors.amberDark : ClayColors.softLilac,
+                    color: Colors.white.withValues(alpha: 0.94),
                     width: 1.2,
                   ),
-                  boxShadow: isResize
-                      ? [
-                          BoxShadow(
-                            color: ClayColors.amberDark.withValues(alpha: 0.25),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          )
-                        ]
-                      : null,
+                  boxShadow: [
+                    BoxShadow(
+                      color: (isResize
+                              ? ClayColors.amberDark
+                              : const Color(0xFF8C7AB8))
+                          .withValues(alpha: 0.24),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isResize ? Icons.check_circle_rounded : Icons.photo_size_select_large_rounded,
+                      isResize
+                          ? Icons.check_circle_rounded
+                          : Icons.photo_size_select_large_rounded,
                       size: 15,
-                      color: isResize ? Colors.white : ClayColors.deepPurple,
+                      color: isResize
+                          ? Colors.white
+                          : const Color(0xFF281A45),
                     ),
                     const SizedBox(width: 6),
                     Text(
                       isResize ? 'Done Resizing' : 'Adjust Sizes',
                       style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: isResize ? Colors.white : ClayColors.deepPurple,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: isResize
+                            ? Colors.white
+                            : const Color(0xFF281A45),
                       ),
                     ),
                   ],
@@ -709,16 +823,34 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
               ),
             ),
 
-            // Scan Spines button
-            InkWell(
+            // 3D Clay Scan Spines pill
+            GestureDetector(
               onTap: _openScanSpines,
-              borderRadius: BorderRadius.circular(14),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                 decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: ClayColors.softLilac, width: 1.2),
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFFFFFFFF),
+                      Color(0xFFEDE6FA),
+                      Color(0xFFE0D5F5),
+                    ],
+                  ),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.94),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -726,15 +858,15 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                     const Icon(
                       Icons.document_scanner_outlined,
                       size: 15,
-                      color: ClayColors.primaryPurple,
+                      color: Color(0xFF472B7A),
                     ),
                     const SizedBox(width: 6),
                     Text(
                       'Scan Spines',
                       style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: ClayColors.primaryPurple,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF281A45),
                       ),
                     ),
                   ],
@@ -749,47 +881,84 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         ],
         const SizedBox(height: 14),
 
-        // Smart Shelves horizontal categories bar
+        // 3D Clay Smart Shelves horizontal categories bar
         SizedBox(
-          height: 38,
+          height: 44,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(vertical: 3),
             itemCount: _smartCategories.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            separatorBuilder: (_, __) => const SizedBox(width: 9),
             itemBuilder: (ctx, index) {
               final cat = _smartCategories[index];
               final isSelected = _selectedSmartCategory == cat.$1;
-              return ChoiceChip(
-                selected: isSelected,
-                showCheckmark: false,
-                avatar: Icon(
-                  cat.$3,
-                  size: 15,
-                  color: isSelected ? Colors.white : ClayColors.deepPurple,
-                ),
-                label: Text(
-                  cat.$2,
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    color: isSelected ? Colors.white : ClayColors.textDark,
-                  ),
-                ),
-                selectedColor: ClayColors.deepPurple,
-                backgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(
-                    color: isSelected ? ClayColors.deepPurple : ClayColors.softLilac,
-                    width: 1.1,
-                  ),
-                ),
-                onSelected: (_) {
+              return GestureDetector(
+                onTap: () {
                   setState(() {
                     _selectedSmartCategory = cat.$1;
                   });
                 },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: isSelected
+                          ? const [
+                              Color(0xFF4F3486),
+                              Color(0xFF331F5D),
+                            ]
+                          : const [
+                              Color(0xFFFEFCFF),
+                              Color(0xFFEDE6F8),
+                              Color(0xFFE0D5F4),
+                            ],
+                    ),
+                    border: Border.all(
+                      color: isSelected
+                          ? Colors.white.withValues(alpha: 0.25)
+                          : Colors.white.withValues(alpha: 0.94),
+                      width: 1.1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: isSelected
+                            ? const Color(0xFF331F5D).withValues(alpha: 0.34)
+                            : const Color(0xFF8C7AB8).withValues(alpha: 0.2),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        cat.$3,
+                        size: 14,
+                        color: isSelected
+                            ? Colors.white
+                            : const Color(0xFF472B7A),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        cat.$2,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w600,
+                          color: isSelected
+                              ? Colors.white
+                              : const Color(0xFF281A45),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               );
             },
           ),
@@ -806,11 +975,21 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   }) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected ? ClayColors.deepPurple : Colors.transparent,
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(999),
+          gradient: isSelected
+              ? const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFF4F3486),
+                    Color(0xFF331F5D),
+                  ],
+                )
+              : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -818,15 +997,15 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
             Icon(
               icon,
               size: 14,
-              color: isSelected ? Colors.white : ClayColors.textMuted,
+              color: isSelected ? Colors.white : const Color(0xFF281A45),
             ),
             const SizedBox(width: 5),
             Text(
               title,
               style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : ClayColors.textMuted,
+                fontSize: 12.5,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                color: isSelected ? Colors.white : const Color(0xFF281A45),
               ),
             ),
           ],
@@ -836,38 +1015,49 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   }
 
   Widget _buildCreateCornerCard() {
-    return InkWell(
+    return GestureDetector(
       onTap: _openCreateShelf,
-      borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFFFCF9EA),
+              Color(0xFFF5EED8),
+            ],
+          ),
           border: Border.all(
-            color: ClayColors.clayBorder,
-            width: 1.5,
+            color: Colors.white.withValues(alpha: 0.94),
+            width: 1.4,
           ),
           boxShadow: [
             BoxShadow(
-              color: ClayColors.deepPurple.withValues(alpha: 0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+              color: const Color(0xFF8C7AB8).withValues(alpha: 0.22),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(10),
+              width: 46,
+              height: 46,
               decoration: BoxDecoration(
-                color: ClayColors.lightLilac.withValues(alpha: 0.5),
+                color: const Color(0xFFD8ECFA),
                 shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  width: 1.0,
+                ),
               ),
               child: const Icon(
                 Icons.add_circle_outline_rounded,
-                color: ClayColors.primaryPurple,
-                size: 24,
+                color: Color(0xFF4B8EC8),
+                size: 26,
               ),
             ),
             const SizedBox(width: 14),
@@ -878,29 +1068,108 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                   Text(
                     'Create a new bookshelf',
                     style: GoogleFonts.inter(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                      color: ClayColors.textDark,
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF1B142C),
                     ),
                   ),
+                  const SizedBox(height: 2),
                   Text(
                     'Make another little corner for your books',
                     style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: ClayColors.textMuted,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF342C47),
                     ),
                   ),
                 ],
               ),
             ),
             const Icon(
-              Icons.arrow_forward_ios_rounded,
-              size: 14,
-              color: ClayColors.primaryPurple,
+              Icons.chevron_right_rounded,
+              size: 22,
+              color: Color(0xFF3D3450),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+class _LibrarySparkles extends StatelessWidget {
+  const _LibrarySparkles();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Stack(
+      children: [
+        Positioned(
+          top: 86,
+          right: 84,
+          child: _LibraryStar(size: 13, color: Color(0xFFC7B8EB)),
+        ),
+        Positioned(
+          top: 108,
+          right: 70,
+          child: _LibraryStar(size: 10, color: Color(0xFF5D42A6)),
+        ),
+        Positioned(
+          top: 416,
+          right: 16,
+          child: _LibraryStar(size: 14, color: Color(0xFFF6CB46)),
+        ),
+        Positioned(
+          top: 632,
+          left: 12,
+          child: _LibraryStar(size: 11, color: Color(0xFFF6CB46)),
+        ),
+        Positioned(
+          top: 644,
+          right: 16,
+          child: _LibraryStar(size: 15, color: Color(0xFFF6CB46)),
+        ),
+      ],
+    );
+  }
+}
+
+class _LibraryStar extends StatelessWidget {
+  final double size;
+  final Color color;
+
+  const _LibraryStar({required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _LibraryStarPainter(color: color),
+    );
+  }
+}
+
+class _LibraryStarPainter extends CustomPainter {
+  final Color color;
+
+  _LibraryStarPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final path = Path()
+      ..moveTo(cx, 0)
+      ..quadraticBezierTo(cx, cy, size.width, cy)
+      ..quadraticBezierTo(cx, cy, cx, size.height)
+      ..quadraticBezierTo(cx, cy, 0, cy)
+      ..quadraticBezierTo(cx, cy, cx, 0)
+      ..close();
+
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LibraryStarPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

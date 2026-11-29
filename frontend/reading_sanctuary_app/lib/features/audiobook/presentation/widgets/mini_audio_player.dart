@@ -145,6 +145,8 @@ class MiniAudioPlayer extends ConsumerWidget {
           if (isAudio && audioState.currentTrack != null) {
             final track = audioState.currentTrack!;
             context.push('/listen/${track.bookId}/${track.fileId}');
+          } else if (!isAudio && ref.read(ttsProvider.notifier).savedSourceId != null) {
+            context.push('/audiobooks/read-aloud/${ref.read(ttsProvider.notifier).savedSourceId}');
           } else if (!isAudio && ttsState.bookId != null && ttsState.fileId != null) {
             context.push('/listen/${ttsState.bookId}/${ttsState.fileId}?mode=tts');
           }

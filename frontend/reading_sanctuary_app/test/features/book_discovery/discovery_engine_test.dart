@@ -54,7 +54,7 @@ class ThrowingScannerService extends BookScannerService {
   ThrowingScannerService({required super.scanner, required super.folderManager});
 
   @override
-  Future<List<DiscoveredFile>> scanAllFolders({Set<String>? supportedExtensions}) async {
+  Future<List<DiscoveredFile>> scanAllFolders({Set<String>? supportedExtensions, bool useBackgroundSnapshot = false}) async {
     throw Exception('Storage service crashed');
   }
 }

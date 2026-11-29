@@ -53,5 +53,18 @@
   "errorFolderNotFound": "La carpeta seleccionada no existe.",
   "errorUnsupportedAudio": "Formato de audio no compatible o archivo dañado.",
   "permissionStorageRequired": "Se requiere acceso de almacenamiento para leer audiolibros.",
-  "noAudiobooksFound": "No se encontraron audiolibros en tu biblioteca."
+  "noAudiobooksFound": "No se encontraron audiolibros en tu biblioteca.",
+  "settingsTitle": "Ajustes",
+  "languageLabel": "Idioma",
+  "systemDefault": "Predeterminado del sistema",
+  "navHome": "Inicio",
+  "navLibrary": "Biblioteca",
+  "navBookshelves": "Estanterías",
+  "navAudiobooks": "Audiolibros",
+  "navProfile": "Perfil",
+  "continueWithoutAccount": "Continuar sin cuenta",
+  "signIn": "Iniciar sesión",
+  "logOut": "Cerrar sesión",
+  "themeAndDisplay": "Tema y pantalla",
+  "preferencesTitle": "Preferencias"
 }

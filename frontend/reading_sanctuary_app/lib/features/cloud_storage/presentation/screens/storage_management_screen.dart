@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../core/sync/providers/sync_providers.dart';
+import '../../../offline/services/download_manager.dart';
 
 class StorageManagementScreen extends ConsumerWidget {
   const StorageManagementScreen({super.key});
@@ -135,6 +136,65 @@ class StorageManagementScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Storage Location Selector (Internal / External SD Card)
+                FutureBuilder<List<OfflineStorageLocation>>(
+                  future: manager.getAvailableStorageLocations(),
+                  builder: (context, snapshot) {
+                    final locations = snapshot.data ?? const [];
+                    if (locations.isEmpty) return const SizedBox.shrink();
+                    final activePath = manager.preferredStorageRoot ?? locations.first.path;
+                    return ClayCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Offline Storage Location',
+                            style: GoogleFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: ClayColors.textDark,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final loc in locations)
+                            RadioListTile<String>(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              value: loc.path,
+                              groupValue: activePath,
+                              activeColor: ClayColors.deepPurple,
+                              title: Text(
+                                loc.label,
+                                style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: ClayColors.textDark,
+                                ),
+                              ),
+                              subtitle: Text(
+                                loc.path,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 11,
+                                  color: ClayColors.textMuted,
+                                ),
+                              ),
+                              onChanged: (val) async {
+                                if (val != null) {
+                                  await manager.setPreferredStorageRoot(val);
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
 
                 const SizedBox(height: 24),

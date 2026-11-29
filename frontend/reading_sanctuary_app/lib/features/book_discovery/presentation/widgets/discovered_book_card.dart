@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../models/classified_book.dart';
@@ -19,7 +20,8 @@ class DiscoveredBookCard extends StatelessWidget {
   String _formatSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (bytes < 1024 * 1024 * 1024)
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
@@ -29,7 +31,8 @@ class DiscoveredBookCard extends StatelessWidget {
     final fileExt = book.file.extension.toUpperCase();
     final isAudio = book.file.isAudiobook;
 
-    final (badgeBg, badgeText, badgeLabel, badgeIcon) = switch (book.classification) {
+    final (badgeBg, badgeText, badgeLabel, badgeIcon) =
+        switch (book.classification) {
       DuplicateClassification.newBook => (
           const Color(0xFFE8F8F5),
           const Color(0xFF1E8449),
@@ -80,7 +83,9 @@ class DiscoveredBookCard extends StatelessWidget {
           border: Border.all(
             color: isSelected
                 ? ClayColors.deepPurple
-                : (isImportable ? const Color(0xFFEADBFA) : const Color(0xFFEDE8F5)),
+                : (isImportable
+                    ? const Color(0xFFEADBFA)
+                    : const Color(0xFFEDE8F5)),
             width: isSelected ? 2.0 : 1.0,
           ),
           boxShadow: [
@@ -104,7 +109,8 @@ class DiscoveredBookCard extends StatelessWidget {
                   value: isSelected,
                   onChanged: onSelectChanged,
                   activeColor: ClayColors.deepPurple,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(5)),
                 )
               else
                 Tooltip(
@@ -144,8 +150,12 @@ class DiscoveredBookCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
-                      isAudio ? Icons.headphones_rounded : Icons.menu_book_rounded,
-                      color: isAudio ? const Color(0xFF8B3A1A) : ClayColors.deepPurple,
+                      isAudio
+                          ? Icons.headphones_rounded
+                          : Icons.menu_book_rounded,
+                      color: isAudio
+                          ? const Color(0xFF8B3A1A)
+                          : ClayColors.deepPurple,
                       size: 20,
                     ),
                     const SizedBox(height: 2),
@@ -154,7 +164,9 @@ class DiscoveredBookCard extends StatelessWidget {
                       style: GoogleFonts.inter(
                         fontSize: 9.5,
                         fontWeight: FontWeight.w800,
-                        color: isAudio ? const Color(0xFF8B3A1A) : ClayColors.deepPurple,
+                        color: isAudio
+                            ? const Color(0xFF8B3A1A)
+                            : ClayColors.deepPurple,
                         letterSpacing: 0.3,
                       ),
                     ),
@@ -189,7 +201,9 @@ class DiscoveredBookCard extends StatelessWidget {
                             color: ClayColors.textMuted,
                           ),
                         ),
-                        Text(' • ', style: GoogleFonts.inter(fontSize: 11.5, color: ClayColors.textMuted)),
+                        Text(' • ',
+                            style: GoogleFonts.inter(
+                                fontSize: 11.5, color: ClayColors.textMuted)),
                         Expanded(
                           child: Text(
                             book.file.pathOrUri,
@@ -205,9 +219,46 @@ class DiscoveredBookCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
 
+                    TextButton.icon(
+                      icon: const Icon(Icons.folder_open_outlined, size: 16),
+                      label: const Text('File location'),
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: Text(book.file.name),
+                          content: SingleChildScrollView(
+                            child: SelectableText(book.file.pathOrUri),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: book.file.pathOrUri),
+                                );
+                                if (dialogContext.mounted) {
+                                  Navigator.of(dialogContext).pop();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content: Text('Location copied')),
+                                  );
+                                }
+                              },
+                              child: const Text('Copy location'),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(),
+                              child: const Text('Close'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
                     // Classification badge
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: badgeBg,
                         borderRadius: BorderRadius.circular(8),

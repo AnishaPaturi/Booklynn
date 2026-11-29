@@ -41,6 +41,14 @@ class TtsDocument {
     required this.hasNextChapter,
   });
 
+  bool get hasReadableText =>
+      chunks.any((chunk) => containsReadableText(chunk.text));
+
+  static final _readableCharacter = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+  static bool containsReadableText(String text) =>
+      _readableCharacter.hasMatch(text);
+
   factory TtsDocument.fromJson(Map<String, dynamic> json) {
     final rawChunks = json['chunks'] as List<dynamic>? ?? [];
     return TtsDocument(
@@ -59,6 +67,7 @@ class TtsDocument {
 
 class TtsPosition {
   final int chapterIndex;
+  final int? pageNumber;
   final int chunkIndex;
   final int characterOffset;
   final double progressPercentage;
@@ -66,6 +75,7 @@ class TtsPosition {
 
   const TtsPosition({
     this.chapterIndex = 0,
+    this.pageNumber,
     this.chunkIndex = 0,
     this.characterOffset = 0,
     this.progressPercentage = 0.0,
@@ -75,6 +85,7 @@ class TtsPosition {
   factory TtsPosition.fromJson(Map<String, dynamic> json) {
     return TtsPosition(
       chapterIndex: (json['chapterIndex'] as num?)?.toInt() ?? 0,
+      pageNumber: (json['pageNumber'] as num?)?.toInt(),
       chunkIndex: (json['chunkIndex'] as num?)?.toInt() ?? 0,
       characterOffset: (json['characterOffset'] as num?)?.toInt() ?? 0,
       progressPercentage:
@@ -88,6 +99,7 @@ class TtsPosition {
   Map<String, dynamic> toJson() {
     return {
       'chapterIndex': chapterIndex,
+      if (pageNumber != null) 'pageNumber': pageNumber,
       'chunkIndex': chunkIndex,
       'characterOffset': characterOffset,
       'progressPercentage': progressPercentage,
@@ -104,6 +116,7 @@ class TtsPosition {
   }) {
     return TtsPosition(
       chapterIndex: chapterIndex ?? this.chapterIndex,
+      pageNumber: pageNumber,
       chunkIndex: chunkIndex ?? this.chunkIndex,
       characterOffset: characterOffset ?? this.characterOffset,
       progressPercentage: progressPercentage ?? this.progressPercentage,

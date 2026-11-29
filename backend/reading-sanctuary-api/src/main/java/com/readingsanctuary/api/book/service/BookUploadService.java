@@ -189,6 +189,7 @@ public class BookUploadService {
             pending.setDurationSeconds(metadata.durationSeconds());
             pending.setLanguage(metadata.language() != null ? metadata.language() : "en");
             pending.setCoverBase64(metadata.coverBase64());
+            pending.setSeries(metadata.series());
             pending.setCreatedAt(OffsetDateTime.now());
             pending.setExpiresAt(OffsetDateTime.now().plusHours(24));
 
@@ -323,6 +324,7 @@ public class BookUploadService {
             book.setDescription(metadata.description());
             book.setLanguage(metadata.language() != null ? metadata.language() : "en");
             book.setIsbn(metadata.isbn());
+            book.setSeries(metadata.series());
             if (metadata.pages() != null && metadata.pages() > 0) {
                 book.setTotalPages(metadata.pages());
             }
@@ -480,6 +482,7 @@ public class BookUploadService {
             book.setDescription(request.description() != null ? request.description().trim() : pending.getDescription());
             book.setLanguage(pending.getLanguage() != null ? pending.getLanguage() : "en");
             book.setIsbn(pending.getIsbn());
+            book.setSeries(pending.getSeries());
 
             if (request.pages() != null && request.pages() > 0) {
                 book.setTotalPages(request.pages());
@@ -804,7 +807,8 @@ public class BookUploadService {
                 book.getCompletedAt(),
                 hasCover,
                 coverUrl,
-                coverUpdatedAt
+                coverUpdatedAt,
+                book.getSeries()
         );
     }
 

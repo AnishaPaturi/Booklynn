@@ -108,20 +108,35 @@ class BookshelfSection extends ConsumerWidget {
             children: [
               if (icon != null) ...[
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
-                    color: ClayColors.lightLilac.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      width: 1,
+                    borderRadius: BorderRadius.circular(12),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFEBE3FA),
+                        Color(0xFFDAD0F2),
+                      ],
                     ),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      width: 1.1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
                   child: Icon(
                     icon,
                     size: 18,
-                    color: ClayColors.primaryPurple,
+                    color: const Color(0xFF6B53CE),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -139,26 +154,25 @@ class BookshelfSection extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
                               fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: ClayColors.textDark,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFF1E1532),
                               height: 1.1,
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: ClayColors.clayBorder),
+                            color: const Color(0xFFE1D8F4),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             '$count ${count == 1 ? 'book' : 'books'}',
                             style: GoogleFonts.inter(
-                              fontSize: 11,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w600,
-                              color: ClayColors.textMuted,
+                              color: const Color(0xFF472B7A),
                             ),
                           ),
                         ),
@@ -354,53 +368,32 @@ class BookshelfSection extends ConsumerWidget {
   }
 
   Widget _buildLilacShelfPlank() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
-          child: Container(
-            height: 10,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xFFE4DAF5),
-                  Color(0xFFD6C7EE),
-                ],
-              ),
-              border: Border(
-                top: BorderSide(color: Colors.white.withValues(alpha: 0.7), width: 1.0),
-                left: const BorderSide(color: Color(0xFFC7B8E8), width: 0.5),
-                right: const BorderSide(color: Color(0xFFC7B8E8), width: 0.5),
-              ),
-            ),
-          ),
+    return Container(
+      height: 16,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFFD9C9F7),
+            Color(0xFFB79FE5),
+            Color(0xFF9378C8),
+          ],
+          stops: [0.0, 0.52, 1.0],
         ),
-        Container(
-          height: 8,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color(0xFFBCAAE2),
-                Color(0xFFA58FD4),
-              ],
-            ),
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(5)),
-            boxShadow: [
-              BoxShadow(
-                color: Color(0x334B3869),
-                blurRadius: 10,
-                offset: Offset(0, 5),
-              ),
-            ],
-          ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.65),
+          width: 1.0,
         ),
-      ],
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF6B53A8).withValues(alpha: 0.28),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
     );
   }
 }

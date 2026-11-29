@@ -6,6 +6,31 @@ import '../../models/discovered_file.dart';
 import '../../models/scan_folder.dart';
 import 'platform_book_scanner.dart';
 
+class StorageVolumeInfo {
+  final String label;
+  final bool isRemovable;
+  final bool isPrimary;
+  final String? path;
+  final String? uuid;
+
+  const StorageVolumeInfo({
+    required this.label,
+    required this.isRemovable,
+    required this.isPrimary,
+    this.path,
+    this.uuid,
+  });
+
+  factory StorageVolumeInfo.fromMap(Map<String, dynamic> map) =>
+      StorageVolumeInfo(
+        label: map['label']?.toString() ?? 'Storage',
+        isRemovable: map['isRemovable'] == true,
+        isPrimary: map['isPrimary'] == true,
+        path: map['path']?.toString(),
+        uuid: map['uuid']?.toString(),
+      );
+}
+
 class AndroidBookScanner implements PlatformBookScanner {
   static const MethodChannel _channel = MethodChannel('reading_sanctuary/saf');
   static const Uuid _uuid = Uuid();
@@ -19,10 +44,28 @@ class AndroidBookScanner implements PlatformBookScanner {
       'Android Storage Access Framework (SAF) provides secure, persistent folder access '
       'that survives application restarts without requiring broad storage permissions.';
 
-  @override
-  Future<ScanFolder?> pickFolder() async {
+  Future<List<StorageVolumeInfo>> getStorageVolumes() async {
     try {
-      final dynamic raw = await channel.invokeMethod('openDocumentTree');
+      final raw = await channel.invokeMethod('getStorageVolumes');
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((m) => StorageVolumeInfo.fromMap(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Future<ScanFolder?> pickFolder({bool preferRemovable = false}) async {
+    try {
+      final dynamic raw = preferRemovable
+          ? await channel.invokeMethod(
+              'openDocumentTree',
+              {'preferRemovable': true},
+            )
+          : await channel.invokeMethod('openDocumentTree');
       if (raw == null || raw is! Map) return null;
 
       final map = Map<String, dynamic>.from(raw);
@@ -50,12 +93,27 @@ class AndroidBookScanner implements PlatformBookScanner {
   @override
   Future<List<DiscoveredFile>> scanFolder(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = const {
+      'pdf',
+      'epub',
+      'docx',
+      'mp3',
+      'm4b',
+      'm4a'
+    },
+  }) =>
+      scanTree(folder, supportedExtensions: supportedExtensions);
+
+  Future<List<DiscoveredFile>> scanTree(
+    ScanFolder folder, {
+    required Set<String> supportedExtensions,
+    bool useBackgroundSnapshot = false,
   }) async {
     try {
       final dynamic rawList = await channel.invokeMethod('listFiles', {
         'uri': folder.pathOrUri,
         'extensions': supportedExtensions.toList(),
+        if (useBackgroundSnapshot) 'useBackgroundSnapshot': true,
       });
 
       if (rawList == null || rawList is! List) return [];
@@ -96,9 +154,17 @@ class AndroidBookScanner implements PlatformBookScanner {
   @override
   Stream<DiscoveredFile> scanFolderStream(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = const {
+      'pdf',
+      'epub',
+      'docx',
+      'mp3',
+      'm4b',
+      'm4a'
+    },
   }) async* {
-    final files = await scanFolder(folder, supportedExtensions: supportedExtensions);
+    final files =
+        await scanFolder(folder, supportedExtensions: supportedExtensions);
     for (final file in files) {
       yield file;
     }
@@ -107,7 +173,8 @@ class AndroidBookScanner implements PlatformBookScanner {
   @override
   Future<bool> verifyPermission(ScanFolder folder) async {
     try {
-      final dynamic granted = await channel.invokeMethod('isUriPermissionGranted', {
+      final dynamic granted =
+          await channel.invokeMethod('isUriPermissionGranted', {
         'uri': folder.pathOrUri,
       });
       return granted == true;
@@ -119,7 +186,8 @@ class AndroidBookScanner implements PlatformBookScanner {
   @override
   Future<bool> releasePermission(ScanFolder folder) async {
     try {
-      final dynamic released = await channel.invokeMethod('releasePersistableUriPermission', {
+      final dynamic released =
+          await channel.invokeMethod('releasePersistableUriPermission', {
         'uri': folder.pathOrUri,
       });
       return released == true;
@@ -129,7 +197,8 @@ class AndroidBookScanner implements PlatformBookScanner {
   }
 
   @override
-  Future<Uint8List?> readFileHeader(String pathOrUri, {int maxBytes = 12}) async {
+  Future<Uint8List?> readFileHeader(String pathOrUri,
+      {int maxBytes = 12}) async {
     try {
       final dynamic bytes = await channel.invokeMethod('readFileHeader', {
         'uri': pathOrUri,

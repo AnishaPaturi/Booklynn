@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:reading_sanctuary_app/app/locale_provider.dart';
 import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
 
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
+import 'package:reading_sanctuary_app/l10n/app_localizations.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_sidebar.dart';
 import 'package:reading_sanctuary_app/features/library/widgets/clay_decorations.dart';
@@ -22,6 +24,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _nightMode = false;
   bool _autoSync = true;
   int _activeTab = 0; // 0: Settings, 1: Preferences & Support
+
+  bool _deletingAccount = false;
+
+  Future<void> _confirmAccountDeletion() async {
+    if (_deletingAccount) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Account'),
+        content: const Text(
+          'This permanently deletes your Reading Sanctuary account and its '
+          'server-stored library and reading data. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(dialogContext).colorScheme.error),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Permanently delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    setState(() => _deletingAccount = true);
+    try {
+      await ref.read(authNotifierProvider.notifier).deleteAccount();
+      if (mounted) context.go('/login');
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not delete your account. Please try again.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _deletingAccount = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,14 +119,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
                           // Segmented Tabs: [ Settings | Preferences ]
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 6),
                             child: _buildTabs(),
                           ),
 
                           // Main Scrollable Area
                           Expanded(
                             child: SingleChildScrollView(
-                              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                              physics: const AlwaysScrollableScrollPhysics(
+                                  parent: BouncingScrollPhysics()),
                               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                               child: _activeTab == 0
                                   ? _buildSettingsTab()
@@ -106,11 +153,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _buildHeader(bool isWide) {
+    final l10n = AppLocalizations.of(context);
     return Row(
       children: [
         if (!isWide) ...[
           IconButton(
-            icon: const Icon(Icons.menu_rounded, color: ClayColors.deepPurple, size: 24),
+            icon: const Icon(Icons.menu_rounded,
+                color: ClayColors.deepPurple, size: 24),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             onPressed: () => _scaffoldKey.currentState?.openDrawer(),
@@ -119,7 +168,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
         Expanded(
           child: Text(
-            _activeTab == 0 ? 'Settings' : 'Preferences',
+            _activeTab == 0
+                ? (l10n?.settingsTitle ?? 'Settings')
+                : (l10n?.preferencesTitle ?? 'Preferences'),
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
               fontSize: 22,
@@ -148,7 +199,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 decoration: BoxDecoration(
-                  color: _activeTab == 0 ? ClayColors.deepPurple : Colors.transparent,
+                  color: _activeTab == 0
+                      ? ClayColors.deepPurple
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(18),
                 ),
                 alignment: Alignment.center,
@@ -156,8 +209,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   'Account & Security',
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
-                    fontWeight: _activeTab == 0 ? FontWeight.w700 : FontWeight.w500,
-                    color: _activeTab == 0 ? Colors.white : const Color(0xFF6B558F),
+                    fontWeight:
+                        _activeTab == 0 ? FontWeight.w700 : FontWeight.w500,
+                    color: _activeTab == 0
+                        ? Colors.white
+                        : const Color(0xFF6B558F),
                   ),
                 ),
               ),
@@ -169,7 +225,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 decoration: BoxDecoration(
-                  color: _activeTab == 1 ? ClayColors.deepPurple : Colors.transparent,
+                  color: _activeTab == 1
+                      ? ClayColors.deepPurple
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(18),
                 ),
                 alignment: Alignment.center,
@@ -177,8 +235,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   'Preferences & Support',
                   style: GoogleFonts.inter(
                     fontSize: 13.5,
-                    fontWeight: _activeTab == 1 ? FontWeight.w700 : FontWeight.w500,
-                    color: _activeTab == 1 ? Colors.white : const Color(0xFF6B558F),
+                    fontWeight:
+                        _activeTab == 1 ? FontWeight.w700 : FontWeight.w500,
+                    color: _activeTab == 1
+                        ? Colors.white
+                        : const Color(0xFF6B558F),
                   ),
                 ),
               ),
@@ -217,7 +278,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               fit: BoxFit.cover,
             ),
           ),
-          trailing: const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white70, size: 16),
+          trailing: const Icon(Icons.arrow_forward_ios_rounded,
+              color: Colors.white70, size: 16),
           onTap: () => context.go('/profile'),
         ),
         const SizedBox(height: 12),
@@ -281,17 +343,88 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: 12),
 
         ClayTile(
-          title: 'Language',
-          subtitle: 'English (US)',
+          title: AppLocalizations.of(context)?.languageLabel ?? 'Language',
+          subtitle: LocaleController.labelFor(ref.watch(localeProvider)),
           color: ClayColors.peach,
           icon: Icons.language_rounded,
-          onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Language selected: English')),
-            );
-          },
+          onTap: () => _showLanguagePicker(context),
         ),
       ],
+    );
+  }
+
+  Future<void> _showLanguagePicker(BuildContext context) async {
+    final currentLocale = ref.read(localeProvider);
+    final l10n = AppLocalizations.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFFFAF6EE),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: FractionallySizedBox(
+          heightFactor: 0.72,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      l10n?.languageLabel ?? 'Language',
+                      style: GoogleFonts.inter(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: ClayColors.textDark,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView(
+                  children: [
+                    RadioListTile<String>(
+                      value: '',
+                      groupValue: currentLocale?.languageCode ?? '',
+                      activeColor: ClayColors.deepPurple,
+                      title: Text(l10n?.systemDefault ?? 'System Default'),
+                      onChanged: (_) async {
+                        await ref
+                            .read(localeProvider.notifier)
+                            .setLocale(null);
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      },
+                    ),
+                    for (final entry
+                        in LocaleController.languageDisplayNames.entries)
+                      RadioListTile<String>(
+                        value: entry.key,
+                        groupValue: currentLocale?.languageCode ?? '',
+                        activeColor: ClayColors.deepPurple,
+                        title: Text(entry.value),
+                        onChanged: (_) async {
+                          await ref
+                              .read(localeProvider.notifier)
+                              .setLocale(Locale(entry.key));
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -316,7 +449,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              const Icon(Icons.alarm_rounded, color: Color(0xFF4C2A1E), size: 28),
+              const Icon(Icons.alarm_rounded,
+                  color: Color(0xFF4C2A1E), size: 28),
               const SizedBox(width: 14),
               Expanded(
                 child: Text(
@@ -343,7 +477,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Expanded(
               child: ClayCard(
                 color: ClayColors.lavender,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -357,7 +492,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                     ),
-                    const Icon(Icons.nightlight_round, color: Colors.white, size: 22),
+                    const Icon(Icons.nightlight_round,
+                        color: Colors.white, size: 22),
                   ],
                 ),
                 onTap: () => setState(() => _nightMode = !_nightMode),
@@ -367,7 +503,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Expanded(
               child: ClayCard(
                 color: ClayColors.skyBlue,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -381,7 +518,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                     ),
-                    const Icon(Icons.sync_rounded, color: Color(0xFF244463), size: 22),
+                    const Icon(Icons.sync_rounded,
+                        color: Color(0xFF244463), size: 22),
                   ],
                 ),
                 onTap: () => setState(() => _autoSync = !_autoSync),
@@ -422,7 +560,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: Icons.mail_outline_rounded,
                 onTap: () {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Contact support: support@readingsanctuary.com')),
+                    const SnackBar(
+                        content: Text(
+                            'Contact support: support@readingsanctuary.com')),
                   );
                 },
               ),
@@ -445,20 +585,56 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
         const SizedBox(height: 16),
 
-        // Log Out Button (Coral)
+        if (ref.watch(authNotifierProvider).isAuthenticated) ...[
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _deletingAccount ? null : _confirmAccountDeletion,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              icon: const Icon(Icons.person_remove_outlined),
+              label: Text(
+                  _deletingAccount ? 'Deleting account?' : 'Delete Account'),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // Log Out / Guest Sign-In Button (Coral)
         SizedBox(
           width: double.infinity,
           height: 48,
           child: ElevatedButton.icon(
-            onPressed: () async {
-              await ref.read(authNotifierProvider.notifier).logout();
-              if (mounted) {
-                context.go('/login');
-              }
-            },
-            icon: const Icon(Icons.logout_rounded, color: Colors.white, size: 20),
+            onPressed: _deletingAccount
+                ? null
+                : () async {
+                    if (!ref.read(authNotifierProvider).isAuthenticated &&
+                        ref.read(guestModeProvider)) {
+                      if (mounted) {
+                        context.go('/login');
+                      }
+                      return;
+                    }
+                    await ref.read(authNotifierProvider.notifier).logout();
+                    if (mounted) {
+                      context.go('/login');
+                    }
+                  },
+            icon: Icon(
+              (!ref.watch(authNotifierProvider).isAuthenticated &&
+                      ref.watch(guestModeProvider))
+                  ? Icons.login_rounded
+                  : Icons.logout_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
             label: Text(
-              'Log Out',
+              (!ref.watch(authNotifierProvider).isAuthenticated &&
+                      ref.watch(guestModeProvider))
+                  ? (AppLocalizations.of(context)?.signIn ?? 'Sign In')
+                  : (AppLocalizations.of(context)?.logOut ?? 'Log Out'),
               style: GoogleFonts.inter(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -467,7 +643,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: ClayColors.coral,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24)),
               elevation: 4,
             ),
           ),

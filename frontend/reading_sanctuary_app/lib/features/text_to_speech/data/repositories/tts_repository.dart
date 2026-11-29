@@ -14,6 +14,7 @@ abstract class TtsRepository {
   Future<TtsPosition?> getPosition({
     required String bookId,
     required String fileId,
+    bool pdfPage = false,
   });
 
   Future<TtsPosition> savePosition({
@@ -69,12 +70,16 @@ class HttpTtsRepository implements TtsRepository {
   Future<TtsPosition?> getPosition({
     required String bookId,
     required String fileId,
+    bool pdfPage = false,
   }) async {
     try {
-      final res = await http.get(
-        Uri.parse('$baseUrl/books/$bookId/files/$fileId/tts-position'),
-        headers: _headers(),
-      );
+      final res = await http
+          .get(
+            Uri.parse(
+                '$baseUrl/books/$bookId/files/$fileId/tts-position${pdfPage ? '?pdfPage=true' : ''}'),
+            headers: _headers(),
+          )
+          .timeout(const Duration(seconds: 5));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         return TtsPosition.fromJson(data);
@@ -94,15 +99,18 @@ class HttpTtsRepository implements TtsRepository {
   }) async {
     final payload = {
       'chapterIndex': position.chapterIndex,
+      if (position.pageNumber != null) 'pageNumber': position.pageNumber,
       'chunkIndex': position.chunkIndex,
       'characterOffset': position.characterOffset,
       'progressPercentage': position.progressPercentage,
     };
-    final res = await http.put(
-      Uri.parse('$baseUrl/books/$bookId/files/$fileId/tts-position'),
-      headers: _headers(),
-      body: jsonEncode(payload),
-    );
+    final res = await http
+        .put(
+          Uri.parse('$baseUrl/books/$bookId/files/$fileId/tts-position'),
+          headers: _headers(),
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 8));
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       return TtsPosition.fromJson(data);

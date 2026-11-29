@@ -122,6 +122,14 @@ public class BookStorageService {
         }
     }
 
+    public void deleteAccountFile(String storageKey) throws IOException {
+        Path path = rootDir.resolve(storageKey).normalize();
+        if (!path.startsWith(rootDir) || path.equals(rootDir)) {
+            throw new IOException("Invalid book storage key");
+        }
+        Files.deleteIfExists(path);
+    }
+
     /**
      * Cleans up pending files older than maxAgeMillis.
      */

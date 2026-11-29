@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import '../../../../core/widgets/clay_components.dart';
 
 class AddNoteDialog extends StatefulWidget {
@@ -25,11 +26,13 @@ class AddNoteDialog extends StatefulWidget {
   }) {
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AddNoteDialog(
-        selectedText: selectedText,
-        pageNumber: pageNumber,
-        initialNote: initialNote,
-        isEditing: isEditing,
+      builder: (ctx) => PointerInterceptor(
+        child: AddNoteDialog(
+          selectedText: selectedText,
+          pageNumber: pageNumber,
+          initialNote: initialNote,
+          isEditing: isEditing,
+        ),
       ),
     );
   }
@@ -55,7 +58,8 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final hasPassage = widget.selectedText != null && widget.selectedText!.trim().isNotEmpty;
+    final hasPassage =
+        widget.selectedText != null && widget.selectedText!.trim().isNotEmpty;
 
     return AlertDialog(
       backgroundColor: Colors.white,
@@ -68,7 +72,8 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
               color: const Color(0xFFECE5FA),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.edit_note_rounded, color: ClayColors.deepPurple, size: 22),
+            child: const Icon(Icons.edit_note_rounded,
+                color: ClayColors.deepPurple, size: 22),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -86,7 +91,8 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
                 if (widget.pageNumber != null)
                   Text(
                     'Page ${widget.pageNumber}',
-                    style: GoogleFonts.inter(fontSize: 12, color: ClayColors.textMuted),
+                    style: GoogleFonts.inter(
+                        fontSize: 12, color: ClayColors.textMuted),
                   ),
               ],
             ),
@@ -125,12 +131,14 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
               controller: _controller,
               maxLines: 5,
               autofocus: true,
-              style: GoogleFonts.inter(fontSize: 14, color: ClayColors.textDark),
+              style:
+                  GoogleFonts.inter(fontSize: 14, color: ClayColors.textDark),
               decoration: InputDecoration(
                 hintText: hasPassage
                     ? 'Write your thoughts about this passage...'
                     : 'Write a note for this page...',
-                hintStyle: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 13.5),
+                hintStyle: GoogleFonts.inter(
+                    color: ClayColors.textMuted, fontSize: 13.5),
                 filled: true,
                 fillColor: const Color(0xFFFAF7FE),
                 contentPadding: const EdgeInsets.all(14),
@@ -144,7 +152,8 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: ClayColors.deepPurple, width: 1.5),
+                  borderSide: const BorderSide(
+                      color: ClayColors.deepPurple, width: 1.5),
                 ),
               ),
             ),
@@ -156,7 +165,8 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
           onPressed: () => Navigator.of(context).pop(null),
           child: Text(
             'Cancel',
-            style: GoogleFonts.inter(color: ClayColors.textMuted, fontWeight: FontWeight.w600),
+            style: GoogleFonts.inter(
+                color: ClayColors.textMuted, fontWeight: FontWeight.w600),
           ),
         ),
         ElevatedButton(
@@ -169,7 +179,8 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
           style: ElevatedButton.styleFrom(
             backgroundColor: ClayColors.deepPurple,
             foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
           ),
           child: Text(

@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import '../../../text_to_speech/presentation/screens/reading_assistant_screen.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_epub_viewer/flutter_epub_viewer.dart' show EpubSearchResult;
+import 'package:flutter_epub_viewer/flutter_epub_viewer.dart'
+    show EpubSearchResult;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
@@ -12,8 +15,10 @@ import '../../../annotations/domain/book_annotation.dart';
 import '../../../annotations/presentation/screens/book_annotations_panel.dart';
 import '../../../annotations/presentation/widgets/add_note_dialog.dart';
 import '../../../annotations/presentation/widgets/annotation_context_menu.dart';
+import '../../../annotations/presentation/widgets/highlight_color_picker.dart';
 import '../../../annotations/providers/annotation_providers.dart';
 import '../../../home/presentation/providers/home_reading_progress_provider.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
 import '../../../tracker/application/quotes_highlights_provider.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
 import '../../data/models/reader_annotations.dart';
@@ -21,10 +26,13 @@ import '../../data/models/reader_chapter.dart';
 import '../../data/models/reader_document.dart';
 import '../../data/models/reader_position.dart';
 import '../../data/models/reader_settings.dart';
+import '../../data/services/dictionary_service.dart';
 import '../../domain/enums/reader_file_type.dart';
+import '../../domain/services/reader_navigation_history.dart';
 import '../providers/reader_provider.dart';
 import '../providers/reader_settings_provider.dart';
 import '../providers/reading_progress_provider.dart';
+import '../widgets/dictionary_lookup_sheet.dart';
 import '../widgets/docx_reader_view.dart';
 import '../widgets/epub_reader_view.dart';
 import '../widgets/pdf_reader_view.dart';
@@ -35,6 +43,11 @@ import '../widgets/reader_search_bar.dart';
 import '../widgets/reader_settings_panel.dart';
 import '../widgets/reader_sidebar.dart';
 import '../widgets/reader_toolbar.dart';
+
+final _readingHistoryProvider =
+    Provider.family<ReaderNavigationHistory, (String?, String, String)>(
+  (ref, document) => ReaderNavigationHistory(),
+);
 
 class ReaderTextSelectionState {
   final String selectedText;
@@ -72,10 +85,37 @@ class ReaderScreen extends ConsumerStatefulWidget {
   ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
 }
 
-class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBindingObserver {
+class _ReaderScreenState extends ConsumerState<ReaderScreen>
+    with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey<PdfReaderViewState> _pdfKey = GlobalKey<PdfReaderViewState>();
-  final GlobalKey<EpubReaderViewState> _epubKey = GlobalKey<EpubReaderViewState>();
+  final GlobalKey<EpubReaderViewState> _epubKey =
+      GlobalKey<EpubReaderViewState>();
+  final _docxKey = GlobalKey<DocxReaderViewState>();
+  late final ReaderNavigationHistory _navigationHistory;
+  Timer? _historyDebounce;
+  ReaderPosition? _pendingHistoryPosition;
+
+  final _screenDim = ValueNotifier<double>(0);
+  final _readerOrientation = ValueNotifier<String>('Automatic');
+
+  Future<void> _setReaderOrientation(String value) async {
+    if (!mounted) return;
+    final orientations = switch (value) {
+      'Portrait' => [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown
+        ],
+      'Landscape' => [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight
+        ],
+      _ => <DeviceOrientation>[],
+    };
+    await SystemChrome.setPreferredOrientations(orientations);
+    if (mounted) _readerOrientation.value = value;
+  }
+
   bool _sessionClosed = false;
 
   Timer? _bookProgressDebounce;
@@ -105,6 +145,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   @override
   void initState() {
     super.initState();
+    final account = ref.read(authNotifierProvider).user?.id;
+    _navigationHistory = ref
+        .read(_readingHistoryProvider((account, widget.bookId, widget.fileId)));
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -149,13 +192,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         bookFileId: widget.fileId,
         format: widget.fileFormat,
       );
-      await ref.read(readingProgressNotifierProvider(progressParams).notifier).saveImmediately();
+      await ref
+          .read(readingProgressNotifierProvider(progressParams).notifier)
+          .saveImmediately();
     } catch (_) {}
     await ref.read(activityTrackingServiceProvider).closeSession();
   }
 
   @override
   void dispose() {
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        _readerOrientation.value != 'Automatic') {
+      unawaited(SystemChrome.setPreferredOrientations([]));
+    }
+    _readerOrientation.dispose();
+    _screenDim.dispose();
+    _historyDebounce?.cancel();
+    _saveHistoryPosition();
     _bookProgressDebounce?.cancel();
     _searchController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -243,7 +297,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
       return;
     } else if (_epubSearchResults.isNotEmpty) {
-      final prevIdx = (_searchMatchIndex - 1 + _epubSearchResults.length) % _epubSearchResults.length;
+      final prevIdx = (_searchMatchIndex - 1 + _epubSearchResults.length) %
+          _epubSearchResults.length;
       setState(() => _searchMatchIndex = prevIdx);
       _epubKey.currentState?.jumpToSearchResult(_epubSearchResults[prevIdx]);
     }
@@ -261,7 +316,68 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     });
   }
 
+  void _saveHistoryPosition() {
+    final position = _pendingHistoryPosition;
+    if (position == null) return;
+    _navigationHistory.record(position);
+    _pendingHistoryPosition = null;
+  }
+
+  Future<void> _openReadingHistory() async {
+    _saveHistoryPosition();
+    final positions = _navigationHistory.recent;
+    final position = await showModalBottomSheet<ReaderPosition>(
+      context: context,
+      builder: (context) => PointerInterceptor(
+        intercepting: _epubKey.currentState != null,
+        child: SafeArea(
+          child: Column(
+            children: [
+              const ListTile(title: Text('Reading History')),
+              Expanded(
+                child: positions.isEmpty
+                    ? const Center(child: Text('No reading positions yet'))
+                    : ListView.builder(
+                        itemCount: positions.length,
+                        itemBuilder: (context, index) {
+                          final position = positions[index];
+                          final progress =
+                              '${position.progressPercentage.toStringAsFixed(1)}%';
+                          final page = position.pageNumber;
+                          return ListTile(
+                            leading: const Icon(Icons.history_rounded),
+                            title: Text(page == null
+                                ? progress
+                                : position.locationType == 'EPUB_CFI'
+                                    ? 'Chapter page $page'
+                                    : 'Page $page'),
+                            subtitle: page == null ? null : Text(progress),
+                            trailing: index == 0 ? const Text('Latest') : null,
+                            onTap: () => Navigator.of(context).pop(position),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || position == null) return;
+    if (position.locationType == 'EPUB_CFI') {
+      _epubKey.currentState?.toCfi(position.locationValue);
+    } else if (position.locationType == 'DOCX_ANCHOR') {
+      _docxKey.currentState?.jumpToPosition(position);
+    } else if (position.pageNumber case final page?) {
+      _pdfKey.currentState?.goToPage(page);
+    }
+  }
+
   void _onPositionChanged(ReaderPosition position) {
+    _pendingHistoryPosition = position;
+    _historyDebounce?.cancel();
+    _historyDebounce =
+        Timer(const Duration(milliseconds: 650), _saveHistoryPosition);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
 
@@ -351,7 +467,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     }
   }
 
-  Future<void> _handleToggleBookmark(List<ReaderBookmark> existingBookmarks) async {
+  Future<void> _handleToggleBookmark(
+      List<ReaderBookmark> existingBookmarks) async {
     final currentPos = ref.read(readerCurrentPositionProvider);
     final repo = ref.read(readerRepositoryProvider);
 
@@ -371,7 +488,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         locationType: currentPos?.locationType ?? 'PDF_PAGE',
         locationValue: currentPos?.locationValue ?? 'page=1',
         pageNumber: currentPos?.pageNumber,
-        label: currentPos?.pageNumber != null ? 'Page ${currentPos!.pageNumber}' : 'Bookmark',
+        label: currentPos?.pageNumber != null
+            ? 'Page ${currentPos!.pageNumber}'
+            : 'Bookmark',
       );
     }
     ref.invalidate(readerBookmarksProvider(widget.bookId));
@@ -405,6 +524,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     });
   }
 
+  Future<void> _savePassageMark(
+    ReaderTextSelectionState selection,
+    HighlightColorOption color, {
+    required bool underline,
+    required bool epub,
+  }) async {
+    if (!identical(_activeSelection, selection)) return;
+    final location = <String, dynamic>{
+      'startLocation': selection.startLocation,
+      'endLocation': selection.endLocation,
+      if (epub) 'cfi': selection.startLocation,
+      if (underline) 'style': 'underline',
+      if (selection.rectangles.isNotEmpty)
+        'rectangles':
+            selection.rectangles.map((rect) => rect.toJson()).toList(),
+    };
+    setState(() => _activeSelection = null);
+    _epubKey.currentState?.clearSelection();
+    _pdfKey.currentState?.clearSelection();
+    await ref
+        .read(bookFileAnnotationsProvider(_annotationParams).notifier)
+        .addHighlight(
+          selectedText: selection.selectedText,
+          pageNumber: selection.pageNumber,
+          color: color.hex,
+          locationData: location,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(
+          underline ? 'Underlined passage' : 'Highlighted in ${color.name}'),
+      duration: const Duration(seconds: 2),
+    ));
+  }
+
   Widget _buildFloatingAnnotationToolbarOverlay([ReaderFileType? fileType]) {
     final selection = _activeSelection;
     if (selection == null) return const SizedBox.shrink();
@@ -413,7 +567,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     final screenSize = mediaQuery.size;
     final padding = mediaQuery.padding;
 
-    const double toolbarWidth = 350.0;
+    final toolbarWidth = (screenSize.width - 32).clamp(0.0, 350.0);
     const double toolbarHeight = 175.0;
 
     double left;
@@ -464,88 +618,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               child: AnnotationContextMenu(
                 selectedText: selection.selectedText,
                 pageNumber: selection.pageNumber,
-                onHighlight: (colorOption) async {
-                  final startLoc = selection.startLocation;
-                  final endLoc = selection.endLocation;
-                  final locationData = <String, dynamic>{
-                    'startLocation': startLoc,
-                    'endLocation': endLoc,
-                    if (selection.rectangles.isNotEmpty)
-                      'rectangles': selection.rectangles.map((r) => r.toJson()).toList(),
-                  };
-                  if (startLoc.contains('/6/') || startLoc.contains('epubcfi') || startLoc.contains(':')) {
-                    locationData['cfi'] = startLoc;
-                  }
-
-                  await ref.read(bookFileAnnotationsProvider(_annotationParams).notifier).addHighlight(
-                        selectedText: selection.selectedText,
-                        pageNumber: selection.pageNumber,
-                        color: colorOption.hex,
-                        locationData: locationData,
-                      );
-
-                  if (startLoc.isNotEmpty && _epubKey.currentState != null) {
-                    await _epubKey.currentState?.addHighlight(
-                      cfi: startLoc,
-                      color: colorOption.color,
-                    );
-                  }
-
-                  setState(() {
-                    _activeSelection = null;
-                  });
-                  _epubKey.currentState?.clearSelection();
-                  _pdfKey.currentState?.clearSelection();
-
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Highlighted in ${colorOption.name}'),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  }
-                },
-                onUnderline: (colorOption) async {
-                  final startLoc = selection.startLocation;
-                  final endLoc = selection.endLocation;
-                  final locationData = <String, dynamic>{
-                    'startLocation': startLoc,
-                    'endLocation': endLoc,
-                    'style': 'underline',
-                    if (selection.rectangles.isNotEmpty)
-                      'rectangles': selection.rectangles.map((r) => r.toJson()).toList(),
-                  };
-                  if (startLoc.contains('/6/') || startLoc.contains('epubcfi') || startLoc.contains(':')) {
-                    locationData['cfi'] = startLoc;
-                  }
-
-                  await ref.read(bookFileAnnotationsProvider(_annotationParams).notifier).addHighlight(
-                        selectedText: selection.selectedText,
-                        pageNumber: selection.pageNumber,
-                        color: colorOption.hex,
-                        locationData: locationData,
-                      );
-
-                  if (startLoc.isNotEmpty && _epubKey.currentState != null) {
-                    await _epubKey.currentState?.addUnderline(cfi: startLoc);
-                  }
-
-                  setState(() {
-                    _activeSelection = null;
-                  });
-                  _epubKey.currentState?.clearSelection();
-                  _pdfKey.currentState?.clearSelection();
-
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Underlined passage'),
-                        duration: Duration(seconds: 2),
-                      ),
-                    );
-                  }
-                },
+                onHighlight: (color) => _savePassageMark(selection, color,
+                    underline: false, epub: fileType == ReaderFileType.epub),
+                onUnderline: (color) => _savePassageMark(selection, color,
+                    underline: true, epub: fileType == ReaderFileType.epub),
                 onAddNote: () async {
                   final selText = selection.selectedText;
                   final pageNum = selection.pageNumber;
@@ -570,11 +646,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                       if (rects.isNotEmpty)
                         'rectangles': rects.map((r) => r.toJson()).toList(),
                     };
-                    if (startLoc.contains('/6/') || startLoc.contains('epubcfi') || startLoc.contains(':')) {
+                    if (startLoc.contains('/6/') ||
+                        startLoc.contains('epubcfi') ||
+                        startLoc.contains(':')) {
                       locationData['cfi'] = startLoc;
                     }
 
-                    await ref.read(bookFileAnnotationsProvider(_annotationParams).notifier).addNote(
+                    await ref
+                        .read(bookFileAnnotationsProvider(_annotationParams)
+                            .notifier)
+                        .addNote(
                           noteText: note.trim(),
                           selectedText: selText,
                           pageNumber: pageNum,
@@ -610,11 +691,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     if (rects.isNotEmpty)
                       'rectangles': rects.map((r) => r.toJson()).toList(),
                   };
-                  if (startLoc.contains('/6/') || startLoc.contains('epubcfi') || startLoc.contains(':')) {
+                  if (startLoc.contains('/6/') ||
+                      startLoc.contains('epubcfi') ||
+                      startLoc.contains(':')) {
                     locationData['cfi'] = startLoc;
                   }
 
-                  await ref.read(bookFileAnnotationsProvider(_annotationParams).notifier).addQuote(
+                  await ref
+                      .read(bookFileAnnotationsProvider(_annotationParams)
+                          .notifier)
+                      .addQuote(
                         selectedText: selText,
                         pageNumber: pageNum,
                         locationData: locationData,
@@ -624,7 +710,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     ref.read(quotesHighlightsProvider.notifier).addItem(
                           text: selText,
                           source: widget.bookTitle,
-                          chapter: pageNum != null ? 'Page $pageNum' : 'Passage',
+                          chapter:
+                              pageNum != null ? 'Page $pageNum' : 'Passage',
                           isQuote: true,
                         );
                   } catch (_) {}
@@ -644,8 +731,39 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     );
                   }
                 },
+                onDefine: () {
+                  final text = selection.selectedText;
+                  setState(() {
+                    _activeSelection = null;
+                  });
+                  _epubKey.currentState?.clearSelection();
+                  _pdfKey.currentState?.clearSelection();
+                  DictionaryLookupSheet.show(
+                    context,
+                    selectedText: text,
+                    bookTitle: widget.bookTitle,
+                  );
+                },
+                onTranslate: () async {
+                  final text = selection.selectedText;
+                  setState(() {
+                    _activeSelection = null;
+                  });
+                  _epubKey.currentState?.clearSelection();
+                  _pdfKey.currentState?.clearSelection();
+                  final res =
+                      await DictionaryService().translateInInstalledApp(text);
+                  if (!res.launched && mounted) {
+                    DictionaryLookupSheet.show(
+                      context,
+                      selectedText: text,
+                      bookTitle: widget.bookTitle,
+                    );
+                  }
+                },
                 onCopy: () {
-                  Clipboard.setData(ClipboardData(text: selection.selectedText));
+                  Clipboard.setData(
+                      ClipboardData(text: selection.selectedText));
                   setState(() {
                     _activeSelection = null;
                   });
@@ -704,7 +822,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       if (_pdfKey.currentState != null) {
         _pdfKey.currentState!.goToPage(1);
       }
-      ref.read(readerCurrentPositionProvider.notifier).state = const ReaderPosition(
+      ref.read(readerCurrentPositionProvider.notifier).state =
+          const ReaderPosition(
         locationType: 'PDF_PAGE',
         locationValue: 'page=1',
         pageNumber: 1,
@@ -712,7 +831,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reading progress reset to the beginning.')),
+          const SnackBar(
+              content: Text('Reading progress reset to the beginning.')),
         );
       }
     }
@@ -727,14 +847,82 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         builder: (context, ref, _) {
           final settings = ref.watch(readerSettingsProvider);
           final notifier = ref.read(readerSettingsProvider.notifier);
+          final isEpub = widget.fileFormat.toLowerCase() == 'epub';
           return ReaderSettingsPanel(
             settings: settings,
             onThemeChanged: notifier.updateTheme,
+            onFontChanged: widget.fileFormat.toLowerCase() == 'epub'
+                ? notifier.updateFont
+                : null,
+            onCustomFontChanged: widget.fileFormat.toLowerCase() != 'pdf'
+                ? notifier.updateCustomFontFamily
+                : null,
+            onWritingSystemChanged: widget.fileFormat.toLowerCase() != 'pdf'
+                ? notifier.updateWritingSystem
+                : null,
+            onBoldChanged: notifier.updateBold,
+            onAlignmentChanged: notifier.updateTextAlign,
+            onParagraphSpacingChanged:
+                isEpub ? notifier.updateParagraphSpacing : null,
+            onParagraphIndentChanged:
+                isEpub ? notifier.updateParagraphIndent : null,
+            onHyphenationChanged: isEpub ? notifier.updateHyphenation : null,
             onFontSizeChanged: notifier.updateFontSize,
             onLineSpacingChanged: notifier.updateLineSpacing,
             onMarginChanged: notifier.updateMargin,
             onPageLayoutChanged: notifier.updatePageLayout,
             onResetProgress: _handleResetProgress,
+            displayControls: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ValueListenableBuilder<double>(
+                  valueListenable: _screenDim,
+                  builder: (_, dim, __) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Reader brightness'),
+                      Slider(
+                        min: 0.15,
+                        max: 1,
+                        divisions: 17,
+                        value: 1 - dim,
+                        label: '${((1 - dim) * 100).round()}%',
+                        onChanged: (brightness) =>
+                            _screenDim.value = 1 - brightness,
+                      ),
+                      if (dim > 0)
+                        TextButton(
+                            onPressed: () => _screenDim.value = 0,
+                            child: const Text('Use device brightness')),
+                    ],
+                  ),
+                ),
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                  ValueListenableBuilder<String>(
+                    valueListenable: _readerOrientation,
+                    builder: (_, mode, __) => DropdownButtonFormField<String>(
+                      initialValue: mode,
+                      decoration: const InputDecoration(
+                          labelText: 'Screen orientation'),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'Automatic', child: Text('Automatic')),
+                        DropdownMenuItem(
+                            value: 'Portrait', child: Text('Portrait')),
+                        DropdownMenuItem(
+                            value: 'Landscape', child: Text('Landscape')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) _setReaderOrientation(value);
+                      },
+                    ),
+                  ),
+              ],
+            ),
+            onOpenHistory: () {
+              Navigator.of(ctx).pop();
+              _openReadingHistory();
+            },
           );
         },
       ),
@@ -753,7 +941,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     final currentPosition = ref.watch(readerCurrentPositionProvider);
     final settings = ref.watch(readerSettingsProvider);
     final bookmarksAsync = ref.watch(readerBookmarksProvider(widget.bookId));
-    final annotationsAsync = ref.watch(bookFileAnnotationsProvider(_annotationParams));
+    final annotationsAsync =
+        ref.watch(bookFileAnnotationsProvider(_annotationParams));
 
     final bookmarks = bookmarksAsync.value ?? [];
     final annotations = annotationsAsync.value ?? [];
@@ -791,7 +980,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                   bookFileId: widget.fileId,
                   format: widget.fileFormat,
                 );
-                ref.read(readingProgressNotifierProvider(progressParams).notifier).saveImmediately();
+                ref
+                    .read(readingProgressNotifierProvider(progressParams)
+                        .notifier)
+                    .saveImmediately();
               } catch (_) {}
             }
             ref.invalidate(booksProvider);
@@ -808,7 +1000,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                   title: doc.bookTitle,
                   format: doc.fileFormat,
                   isBookmarked: isCurrentBookmarked,
-                  onOpenTableOfContents: () => _scaffoldKey.currentState?.openDrawer(),
+                  onOpenTableOfContents: () =>
+                      _scaffoldKey.currentState?.openDrawer(),
                   onBack: () async {
                     final navigator = Navigator.of(context);
                     await _teardownSessionAndSave();
@@ -819,12 +1012,61 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     }
                   },
                   onToggleBookmark: () => _handleToggleBookmark(bookmarks),
-                  onSearch: () => setState(() => _isSearchOpen = !_isSearchOpen),
+                  onSearch: () =>
+                      setState(() => _isSearchOpen = !_isSearchOpen),
                   onOpenSettings: _openSettingsPanel,
-                  onOpenAnnotations: () => _scaffoldKey.currentState?.openEndDrawer(),
+                  onOpenAnnotations: () =>
+                      _scaffoldKey.currentState?.openEndDrawer(),
+                  onAskPage: !kIsWeb &&
+                          defaultTargetPlatform == TargetPlatform.android &&
+                          fileType == ReaderFileType.pdf
+                      ? () async {
+                          try {
+                            final result =
+                                await _pdfKey.currentState?.currentPageText();
+                            if (!context.mounted) return;
+                            if (result == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text(
+                                        'This page has no readable text.')),
+                              );
+                              return;
+                            }
+                            await Navigator.of(context)
+                                .push(MaterialPageRoute<void>(
+                              builder: (_) => ReadingAssistantScreen(
+                                title: doc.bookTitle,
+                                location: 'PDF page ${result.page}',
+                                excerpt: result.text,
+                                loadDocumentText: () async =>
+                                    await _pdfKey.currentState
+                                        ?.documentText(limit: 96000) ??
+                                    (text: '', truncated: false),
+                              ),
+                            ));
+                          } catch (_) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text(
+                                        'Unable to read text from this PDF page.')),
+                              );
+                            }
+                          }
+                        }
+                      : null,
                   onListenTts: () {
+                    final page = !kIsWeb &&
+                            defaultTargetPlatform == TargetPlatform.android &&
+                            fileType == ReaderFileType.pdf
+                        ? currentPosition?.pageNumber ??
+                            doc.initialPosition?.pageNumber ??
+                            1
+                        : null;
+                    final start = page == null ? '' : '&page=$page';
                     context.push(
-                      '/listen/${widget.bookId}/${widget.fileId}?mode=tts&title=${Uri.encodeComponent(doc.bookTitle)}&format=${doc.fileFormat}',
+                      '/listen/${widget.bookId}/${widget.fileId}?mode=tts&title=${Uri.encodeComponent(doc.bookTitle)}&format=${doc.fileFormat}$start',
                     );
                   },
                 ),
@@ -835,9 +1077,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               bookmarks: bookmarks,
               currentPage: currentPosition?.pageNumber,
               onSelectChapter: (chapter) {
-                if (chapter.pageNumber != null && _pdfKey.currentState != null) {
+                if (chapter.pageNumber != null &&
+                    _pdfKey.currentState != null) {
                   _pdfKey.currentState!.goToPage(chapter.pageNumber!);
-                } else if (chapter.href != null && _epubKey.currentState != null) {
+                } else if (chapter.href != null &&
+                    _epubKey.currentState != null) {
                   _epubKey.currentState!.toCfi(chapter.href!);
                 }
               },
@@ -861,35 +1105,64 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
             ),
             endDrawer: Drawer(
               width: 380,
-              child: BookAnnotationsPanel(
-                bookId: widget.bookId,
-                bookFileId: widget.fileId,
-                bookTitle: widget.bookTitle,
-                currentPage: currentPosition?.pageNumber,
-                onSelectAnnotation: (annotation) {
-                  Navigator.of(context).pop();
-                  if (annotation.pageNumber != null && _pdfKey.currentState != null) {
-                    _pdfKey.currentState!.jumpToAnnotation(annotation);
-                  } else if (annotation.epubCfi != null && _epubKey.currentState != null) {
-                    _epubKey.currentState!.toCfi(annotation.epubCfi!);
-                  }
-                },
-                onSelectBookmark: (b) {
-                  Navigator.of(context).pop();
-                  if (b.pageNumber != null && _pdfKey.currentState != null) {
-                    _pdfKey.currentState!.goToPage(b.pageNumber!);
-                  } else if ((b.locationType == 'EPUB_CFI' ||
-                          b.locationValue.contains('epubcfi') ||
-                          b.locationValue.contains('/6/')) &&
-                      _epubKey.currentState != null) {
-                    _epubKey.currentState!.toCfi(b.locationValue);
-                  }
-                },
+              child: PointerInterceptor(
+                intercepting: fileType == ReaderFileType.epub,
+                child: BookAnnotationsPanel(
+                  bookId: widget.bookId,
+                  bookFileId: widget.fileId,
+                  bookTitle: widget.bookTitle,
+                  currentPage: currentPosition?.pageNumber,
+                  onSelectAnnotation: (annotation) {
+                    Navigator.of(context).pop();
+                    if (annotation.pageNumber != null &&
+                        _pdfKey.currentState != null) {
+                      _pdfKey.currentState!.jumpToAnnotation(annotation);
+                    } else if (annotation.epubCfi != null &&
+                        _epubKey.currentState != null) {
+                      _epubKey.currentState!.toCfi(annotation.epubCfi!);
+                    }
+                  },
+                  onSelectBookmark: (b) {
+                    Navigator.of(context).pop();
+                    if (b.pageNumber != null && _pdfKey.currentState != null) {
+                      _pdfKey.currentState!.goToPage(b.pageNumber!);
+                    } else if ((b.locationType == 'EPUB_CFI' ||
+                            b.locationValue.contains('epubcfi') ||
+                            b.locationValue.contains('/6/')) &&
+                        _epubKey.currentState != null) {
+                      _epubKey.currentState!.toCfi(b.locationValue);
+                    }
+                  },
+                ),
               ),
             ),
             body: Stack(
               children: [
                 _buildReaderBody(fileType, doc, settings, annotations),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _screenDim,
+                      builder: (_, dim, __) => ColoredBox(
+                          color: Colors.black.withValues(alpha: dim)),
+                    ),
+                  ),
+                ),
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 18,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onVerticalDragUpdate: (details) {
+                        _screenDim.value =
+                            (_screenDim.value + details.delta.dy / 280)
+                                .clamp(0, .85);
+                      },
+                    ),
+                  ),
                 if (_isSearchOpen)
                   Positioned(
                     top: 0,
@@ -928,8 +1201,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                         _epubKey.currentState?.toProgressPercentage(percentage);
                       }
                     : null,
+                onShowThumbnails: fileType == ReaderFileType.pdf
+                    ? () => _pdfKey.currentState?.showPageThumbnails()
+                    : null,
                 onPageSelected: (page) {
-                  if (fileType == ReaderFileType.pdf && _pdfKey.currentState != null) {
+                  if (fileType == ReaderFileType.pdf &&
+                      _pdfKey.currentState != null) {
                     _pdfKey.currentState!.goToPage(page);
                   }
                 },
@@ -972,6 +1249,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         return PdfReaderView(
           key: _pdfKey,
           fileBytes: doc.fileBytes,
+          localFilePath: doc.localFilePath,
           initialPosition: doc.initialPosition,
           settings: settings,
           annotations: annotations,
@@ -998,6 +1276,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         return EpubReaderView(
           key: _epubKey,
           fileBytes: doc.fileBytes,
+          localFilePath: doc.localFilePath,
           initialPosition: doc.initialPosition,
           settings: settings,
           annotations: annotations,
@@ -1021,6 +1300,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         );
       case ReaderFileType.docx:
         return DocxReaderView(
+          key: _docxKey,
           fileBytes: doc.fileBytes,
           initialPosition: doc.initialPosition,
           settings: settings,

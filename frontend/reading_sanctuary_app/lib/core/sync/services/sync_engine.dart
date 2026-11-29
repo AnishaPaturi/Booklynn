@@ -15,6 +15,9 @@ class SyncEngine extends ChangeNotifier {
   String? _lastErrorMessage;
   bool _isSyncing = false;
   bool _isDisposed = false;
+  int _libraryRevision = 0;
+
+  int get libraryRevision => _libraryRevision;
   Future<bool>? _activeSyncFuture;
   Timer? _autoSyncTimer;
 
@@ -69,7 +72,8 @@ class SyncEngine extends ChangeNotifier {
       return deviceId;
     }
 
-    String deviceName = localDb.getDeviceName() ?? '$devicePlatform Device ${Random().nextInt(9000) + 1000}';
+    String deviceName = localDb.getDeviceName() ??
+        '$devicePlatform Device ${Random().nextInt(9000) + 1000}';
     try {
       final registered = await syncApi.registerDevice(
         deviceName: deviceName,
@@ -80,8 +84,10 @@ class SyncEngine extends ChangeNotifier {
       await localDb.setDeviceName(registered.deviceName);
       return deviceId;
     } catch (e) {
-      debugPrint('SyncEngine device registration failed, generating fallback local ID: $e');
-      final fallbackId = 'dev_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}';
+      debugPrint(
+          'SyncEngine device registration failed, generating fallback local ID: $e');
+      final fallbackId =
+          'dev_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}';
       await localDb.setDeviceId(fallbackId);
       await localDb.setDeviceName(deviceName);
       return fallbackId;
@@ -142,7 +148,9 @@ class SyncEngine extends ChangeNotifier {
       final token = syncApi.tokenProvider();
       if (token == null || token.isEmpty) {
         // In offline or guest state
-        _status = localDb.outboxCount > 0 ? SyncStatus.pendingChanges : SyncStatus.offline;
+        _status = localDb.outboxCount > 0
+            ? SyncStatus.pendingChanges
+            : SyncStatus.offline;
         _isSyncing = false;
         _safeNotifyListeners();
         return false;
@@ -189,6 +197,7 @@ class SyncEngine extends ChangeNotifier {
       // 2. Pull remote changes
       int cursor = localDb.getLastSyncCursor();
       bool hasMore = true;
+      var libraryChanged = false;
 
       while (hasMore) {
         final pullResult = await syncApi.pull(
@@ -198,6 +207,7 @@ class SyncEngine extends ChangeNotifier {
         );
 
         for (final change in pullResult.changes) {
+          if (change.entityType == "BOOK") libraryChanged = true;
           // Apply change to local entity cache
           localDb.saveOfflineEntity('${change.entityType}:${change.entityId}', {
             'operation': change.operation,
@@ -222,6 +232,7 @@ class SyncEngine extends ChangeNotifier {
       }
 
       await localDb.setLastSyncTime(DateTime.now());
+      if (libraryChanged) _libraryRevision++;
 
       if (_isDisposed) {
         _isSyncing = false;
@@ -240,7 +251,9 @@ class SyncEngine extends ChangeNotifier {
       debugPrint('SyncEngine syncNow error: $e');
       _lastErrorMessage = e.toString();
       if (!_isDisposed) {
-        _status = localDb.outboxCount > 0 ? SyncStatus.pendingChanges : SyncStatus.error;
+        _status = localDb.outboxCount > 0
+            ? SyncStatus.pendingChanges
+            : SyncStatus.error;
       }
       _isSyncing = false;
       _safeNotifyListeners();
@@ -248,8 +261,11 @@ class SyncEngine extends ChangeNotifier {
     }
   }
 
-  Future<void> resolveConflict(String clientChangeId, ConflictResolution resolution) async {
-    final conflict = localDb.getConflicts().firstWhere((c) => c.clientChangeId == clientChangeId);
+  Future<void> resolveConflict(
+      String clientChangeId, ConflictResolution resolution) async {
+    final conflict = localDb
+        .getConflicts()
+        .firstWhere((c) => c.clientChangeId == clientChangeId);
 
     switch (resolution) {
       case ConflictResolution.keepLocal:
@@ -275,7 +291,8 @@ class SyncEngine extends ChangeNotifier {
       case ConflictResolution.keepBoth:
         // Create duplicate with note
         if (conflict.localPayload != null) {
-          final map = jsonDecode(conflict.localPayload!) as Map<String, dynamic>;
+          final map =
+              jsonDecode(conflict.localPayload!) as Map<String, dynamic>;
           final currentTitle = map['title']?.toString() ?? 'Note';
           map['title'] = '$currentTitle (Conflicting copy)';
           await enqueueChange(

@@ -61,6 +61,8 @@ class EpubMetadataExtractorTest {
                         <dc:identifier>urn:isbn:9781250076960</dc:identifier>
                         <dc:description>A fantasy heist novel.</dc:description>
                         <dc:subject>Fantasy</dc:subject>
+                        <meta property="belongs-to-collection" id="series">Six of Crows</meta>
+                        <meta refines="#series" property="collection-type">series</meta>
                       </metadata>
                       <manifest>
                         <item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>
@@ -82,6 +84,7 @@ class EpubMetadataExtractorTest {
 
         ExtractedBookMetadata metadata = extractor.extract(epubFile, "sample.epub");
 
+        assertThat(metadata.series()).isEqualTo("Six of Crows");
         assertThat(metadata.title()).isEqualTo("Six of Crows");
         assertThat(metadata.author()).isEqualTo("Leigh Bardugo");
         assertThat(metadata.isbn()).contains("9781250076960");

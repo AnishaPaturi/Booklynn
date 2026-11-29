@@ -173,4 +173,43 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get noAudiobooksFound =>
       'No se encontraron audiolibros en tu biblioteca.';
+
+  @override
+  String get settingsTitle => 'Ajustes';
+
+  @override
+  String get languageLabel => 'Idioma';
+
+  @override
+  String get systemDefault => 'Predeterminado del sistema';
+
+  @override
+  String get navHome => 'Inicio';
+
+  @override
+  String get navLibrary => 'Biblioteca';
+
+  @override
+  String get navBookshelves => 'Estanterías';
+
+  @override
+  String get navAudiobooks => 'Audiolibros';
+
+  @override
+  String get navProfile => 'Perfil';
+
+  @override
+  String get continueWithoutAccount => 'Continuar sin cuenta';
+
+  @override
+  String get signIn => 'Iniciar sesión';
+
+  @override
+  String get logOut => 'Cerrar sesión';
+
+  @override
+  String get themeAndDisplay => 'Tema y pantalla';
+
+  @override
+  String get preferencesTitle => 'Preferencias';
 }

@@ -1,11 +1,15 @@
-import 'dart:io';
+import 'dart:io' hide BytesBuilder;
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../../core/network/api_config.dart';
 import '../../../offline/services/download_manager.dart';
 
 class ReaderFileService {
+  static const MethodChannel _safChannel = MethodChannel('reading_sanctuary/saf');
+
   final String baseUrl;
   final String? Function() tokenProvider;
   final DownloadManager? downloadManager;
@@ -17,6 +21,31 @@ class ReaderFileService {
   }) : baseUrl = baseUrl ?? ApiConfig.baseUrl;
 
   static final Map<String, Future<Uint8List>> _activeDownloads = {};
+
+  /// Returns an existing local filesystem path if the document is already stored
+  /// on disk (downloaded offline or linked in-place in an original device folder),
+  /// allowing PDF/EPUB readers to stream pages directly without loading full bytes into RAM.
+  Future<String?> resolveLocalFilePath({
+    required String bookId,
+    required String fileId,
+  }) async {
+    if (kIsWeb) return null;
+    if (downloadManager != null) {
+      final path = downloadManager!.getLocalFilePath(fileId);
+      if (path != null && await File(path).exists()) {
+        return path;
+      }
+    }
+    if (!fileId.startsWith('content://')) {
+      try {
+        final directFile = File(fileId);
+        if (await directFile.exists()) {
+          return directFile.path;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
 
   Future<Uint8List> loadFileBytes({
     required String bookId,
@@ -62,16 +91,25 @@ class ReaderFileService {
     }
 
     // 1b. Check direct physical file on disk (e.g. if fileId is a path or local file)
-    try {
-      final directFile = File(fileId);
-      if (await directFile.exists()) {
-        final bytes = await directFile.readAsBytes();
-        if (bytes.isNotEmpty) {
-          debugPrint('ReaderFileService: Loaded direct file from disk ($fileId)');
-          return bytes;
+    if (!fileId.startsWith('content://')) {
+      try {
+        final directFile = File(fileId);
+        if (await directFile.exists()) {
+          final bytes = await directFile.readAsBytes();
+          if (bytes.isNotEmpty) {
+            debugPrint('ReaderFileService: Loaded direct file from disk ($fileId)');
+            return bytes;
+          }
         }
+      } catch (_) {}
+    } else {
+      // 1c. Read Android SAF content:// URI directly without duplicating the file
+      final safBytes = await _readSafUriBytes(fileId);
+      if (safBytes != null && safBytes.isNotEmpty) {
+        debugPrint('ReaderFileService: Streamed SAF URI directly ($fileId)');
+        return safBytes;
       }
-    } catch (_) {}
+    }
 
     // 2. Retrieve authentication token.
     final token = tokenProvider();
@@ -140,5 +178,35 @@ class ReaderFileService {
       'Failed to download document. '
       'HTTP ${response.statusCode}: ${response.body}',
     );
+  }
+
+  Future<Uint8List?> _readSafUriBytes(String uri) async {
+    if (kIsWeb || !Platform.isAndroid) return null;
+    String? sessionId;
+    try {
+      sessionId = await _safChannel.invokeMethod<String>(
+        'openDocumentStream',
+        {'uri': uri},
+      );
+      if (sessionId == null || sessionId.isEmpty) return null;
+      final builder = BytesBuilder(copy: false);
+      while (true) {
+        final chunk = await _safChannel.invokeMethod<Uint8List>(
+          'readDocumentStreamChunk',
+          {'sessionId': sessionId, 'length': 65536},
+        );
+        if (chunk == null || chunk.isEmpty) break;
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
+    } catch (_) {
+      return null;
+    } finally {
+      if (sessionId != null && sessionId.isNotEmpty) {
+        try {
+          await _safChannel.invokeMethod('closeDocumentStream', {'sessionId': sessionId});
+        } catch (_) {}
+      }
+    }
   }
 }

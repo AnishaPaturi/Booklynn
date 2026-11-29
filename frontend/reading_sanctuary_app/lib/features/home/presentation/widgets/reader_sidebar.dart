@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/widgets/clay_components.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 
 class ReaderSidebar extends ConsumerWidget {
@@ -25,9 +26,28 @@ class ReaderSidebar extends ConsumerWidget {
 
     return Container(
       width: width ?? 210,
-      decoration: const BoxDecoration(
-        color: ClayColors.deepLavender,
-        borderRadius: BorderRadius.only(
+      decoration: BoxDecoration(
+        color: activeRoute == '/home' ? null : ClayColors.deepLavender,
+        gradient: activeRoute == '/home'
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF6A51CC),
+                  Color(0xFF4E37A4),
+                  Color(0xFF6048BC)
+                ],
+              )
+            : null,
+        boxShadow: activeRoute == '/home'
+            ? const [
+                BoxShadow(
+                    color: Color(0x66523A76),
+                    blurRadius: 13,
+                    offset: Offset(4, 3))
+              ]
+            : null,
+        borderRadius: const BorderRadius.only(
           topRight: Radius.circular(32),
           bottomRight: Radius.circular(32),
         ),
@@ -48,7 +68,8 @@ class ReaderSidebar extends ConsumerWidget {
                     context.go('/profile');
                   },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(20),
@@ -66,7 +87,8 @@ class ReaderSidebar extends ConsumerWidget {
                               height: 64,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: 2),
+                                border:
+                                    Border.all(color: Colors.white, width: 2),
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.12),
@@ -91,7 +113,8 @@ class ReaderSidebar extends ConsumerWidget {
                                 decoration: BoxDecoration(
                                   color: ClayColors.sageMint,
                                   shape: BoxShape.circle,
-                                  border: Border.all(color: Colors.white, width: 2),
+                                  border:
+                                      Border.all(color: Colors.white, width: 2),
                                 ),
                               ),
                             ),
@@ -109,7 +132,8 @@ class ReaderSidebar extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(12),
@@ -117,7 +141,8 @@ class ReaderSidebar extends ConsumerWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.person_outline_rounded, color: Colors.white, size: 12),
+                              const Icon(Icons.person_outline_rounded,
+                                  color: Colors.white, size: 12),
                               const SizedBox(width: 4),
                               Text(
                                 'Profile',
@@ -146,8 +171,9 @@ class ReaderSidebar extends ConsumerWidget {
                   children: [
                     _SidebarNavItem(
                       icon: Icons.home_rounded,
-                      label: 'Home',
-                      isActive: activeRoute == '/home' || activeRoute == '/dashboard',
+                      label: AppLocalizations.of(context)?.navHome ?? 'Home',
+                      isActive:
+                          activeRoute == '/home' || activeRoute == '/dashboard',
                       onTap: () {
                         onItemTapped?.call();
                         context.go('/home');
@@ -156,7 +182,7 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.auto_stories_rounded,
-                      label: 'Library',
+                      label: AppLocalizations.of(context)?.navLibrary ?? 'Library',
                       isActive: activeRoute == '/library',
                       onTap: () {
                         onItemTapped?.call();
@@ -176,7 +202,7 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.shelves,
-                      label: 'Bookshelves',
+                      label: AppLocalizations.of(context)?.navBookshelves ?? 'Bookshelves',
                       isActive: activeRoute == '/bookshelves',
                       onTap: () {
                         onItemTapped?.call();
@@ -187,7 +213,8 @@ class ReaderSidebar extends ConsumerWidget {
                     _SidebarNavItem(
                       icon: Icons.edit_note_rounded,
                       label: 'Journal',
-                      isActive: activeRoute == '/journal' || activeRoute == '/journal/new',
+                      isActive: activeRoute == '/journal' ||
+                          activeRoute == '/journal/new',
                       onTap: () {
                         onItemTapped?.call();
                         context.go('/journal');
@@ -206,7 +233,7 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.headphones_rounded,
-                      label: 'Audiobooks',
+                      label: AppLocalizations.of(context)?.navAudiobooks ?? 'Audiobooks',
                       isActive: activeRoute == '/audiobooks',
                       onTap: () {
                         onItemTapped?.call();
@@ -216,7 +243,7 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.person_rounded,
-                      label: 'Profile',
+                      label: AppLocalizations.of(context)?.navProfile ?? 'Profile',
                       isActive: activeRoute == '/profile',
                       onTap: () {
                         onItemTapped?.call();
@@ -226,8 +253,9 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.settings_rounded,
-                      label: 'Settings',
-                      isActive: activeRoute == '/settings' || activeRoute == '/sync/settings',
+                      label: AppLocalizations.of(context)?.settingsTitle ?? 'Settings',
+                      isActive: activeRoute == '/settings' ||
+                          activeRoute == '/sync/settings',
                       onTap: () {
                         onItemTapped?.call();
                         context.go('/settings');
@@ -252,10 +280,12 @@ class ReaderSidebar extends ConsumerWidget {
                   }
                 },
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
                   child: Row(
                     children: [
-                      const Icon(Icons.logout_rounded, color: Colors.white70, size: 18),
+                      const Icon(Icons.logout_rounded,
+                          color: Colors.white70, size: 18),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(

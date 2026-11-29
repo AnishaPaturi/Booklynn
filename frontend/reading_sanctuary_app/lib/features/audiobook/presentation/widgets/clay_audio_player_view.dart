@@ -1,3 +1,5 @@
+import '../../services/browser_audiobook_files.dart';
+import 'audiobook_cover.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
@@ -134,7 +136,8 @@ class ClayAudioPlayerView extends StatelessWidget {
               children: [
                 // 1. Top Bar
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -284,9 +287,10 @@ class ClayAudioPlayerView extends StatelessWidget {
 
                         // Sleep Timer Pill
                         ClayActionPill(
-                          label: isSleepTimerActive && sleepTimerRemaining != null
-                              ? '${sleepTimerRemaining!.inMinutes}m'
-                              : 'Sleep Timer',
+                          label:
+                              isSleepTimerActive && sleepTimerRemaining != null
+                                  ? '${sleepTimerRemaining!.inMinutes}m'
+                                  : 'Sleep Timer',
                           icon: Icons.nightlight_round,
                           color: const Color(0xFFDDD7F7), // Soft lavender
                           onTap: onSleepTimer,
@@ -329,7 +333,10 @@ class ClayAudioPlayerView extends StatelessWidget {
                   ),
                 ),
 
-                SizedBox(height: mediaQuery.padding.bottom > 0 ? mediaQuery.padding.bottom : 8),
+                SizedBox(
+                    height: mediaQuery.padding.bottom > 0
+                        ? mediaQuery.padding.bottom
+                        : 8),
               ],
             ),
           ],
@@ -408,11 +415,14 @@ class Clay3DBookCover extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasRealCover = coverPath != null &&
         coverPath!.isNotEmpty &&
-        (coverPath!.startsWith('http') || (!kIsWeb && File(coverPath!).existsSync()));
+        (coverPath!.startsWith(browserCoverPrefix) ||
+            coverPath!.startsWith('http') ||
+            (!kIsWeb && File(coverPath!).existsSync()));
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : 260.0;
+        final maxH =
+            constraints.maxHeight.isFinite ? constraints.maxHeight : 260.0;
         final bookHeight = (maxH * 0.94).clamp(180.0, 270.0);
         final bookWidth = bookHeight * 0.76;
 
@@ -451,7 +461,8 @@ class Clay3DBookCover extends StatelessWidget {
                       bottomRight: Radius.circular(14),
                       bottomLeft: Radius.circular(10),
                     ),
-                    border: Border.all(color: const Color(0xFFE2D6BB), width: 1),
+                    border:
+                        Border.all(color: const Color(0xFFE2D6BB), width: 1),
                   ),
                 ),
               ),
@@ -524,7 +535,14 @@ class Clay3DBookCover extends StatelessWidget {
                         Positioned.fill(
                           left: 22,
                           child: hasRealCover
-                              ? _buildImageCover(coverPath!)
+                              ? (coverPath!.startsWith(browserCoverPrefix)
+                                  ? AudiobookCover(
+                                      coverPath: coverPath,
+                                      title: title,
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                      showShadow: false)
+                                  : _buildImageCover(coverPath!))
                               : _buildProcedural3DCover(bookWidth, bookHeight),
                         ),
                       ],
@@ -642,8 +660,12 @@ class _ClayKeyholeArtPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
-    _drawBranch(canvas, cx - 22, cy, isLeft: true, leafPaint: leafPaint, highlightPaint: leafHighlightPaint);
-    _drawBranch(canvas, cx + 22, cy, isLeft: false, leafPaint: leafPaint, highlightPaint: leafHighlightPaint);
+    _drawBranch(canvas, cx - 22, cy,
+        isLeft: true, leafPaint: leafPaint, highlightPaint: leafHighlightPaint);
+    _drawBranch(canvas, cx + 22, cy,
+        isLeft: false,
+        leafPaint: leafPaint,
+        highlightPaint: leafHighlightPaint);
 
     // Keyhole 3D Peach Motif
     final keyholePath = Path();
@@ -652,7 +674,8 @@ class _ClayKeyholeArtPainter extends CustomPainter {
     const keyholeBottomY = 66.0;
 
     // Top circle of keyhole
-    keyholePath.addOval(Rect.fromCircle(center: Offset(cx, cy - 8), radius: topR));
+    keyholePath
+        .addOval(Rect.fromCircle(center: Offset(cx, cy - 8), radius: topR));
 
     // Trapezoid trunk of keyhole
     final trunk = Path()
@@ -699,7 +722,8 @@ class _ClayKeyholeArtPainter extends CustomPainter {
       ..lineTo(cx + 5, keyholeBottomY - 10)
       ..lineTo(cx - 5, keyholeBottomY - 10)
       ..close();
-    final fullInner = Path.combine(PathOperation.union, innerAperture, innerTrunk);
+    final fullInner =
+        Path.combine(PathOperation.union, innerAperture, innerTrunk);
 
     canvas.drawPath(
       fullInner,
@@ -762,7 +786,8 @@ class ClayRecessedProgressBar extends StatefulWidget {
   });
 
   @override
-  State<ClayRecessedProgressBar> createState() => _ClayRecessedProgressBarState();
+  State<ClayRecessedProgressBar> createState() =>
+      _ClayRecessedProgressBarState();
 }
 
 class _ClayRecessedProgressBarState extends State<ClayRecessedProgressBar> {
@@ -801,7 +826,8 @@ class _ClayRecessedProgressBarState extends State<ClayRecessedProgressBar> {
               },
               onHorizontalDragEnd: (details) {
                 if (_dragRatio != null) {
-                  final target = Duration(milliseconds: (_dragRatio! * totalMs).toInt());
+                  final target =
+                      Duration(milliseconds: (_dragRatio! * totalMs).toInt());
                   _dragRatio = null;
                   widget.onSeek(target);
                 }

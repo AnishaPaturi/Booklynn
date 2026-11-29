@@ -7,6 +7,8 @@ import java.util.UUID;
 import com.readingsanctuary.api.book.entity.Book;
 import com.readingsanctuary.api.book.enums.ReadingStatus;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -27,6 +29,12 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
     List<Book> findAllByCreatedBy_IdAndReadingStatusNot(
         UUID userId,
         ReadingStatus readingStatus
+    );
+
+    Page<Book> findAllByCreatedBy_IdAndReadingStatusNot(
+        UUID userId,
+        ReadingStatus readingStatus,
+        Pageable pageable
     );
 
     List<Book> findAllByCoverStorageKeyIsNull();

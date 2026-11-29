@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../core/widgets/clay_components.dart';
 
 class LibraryToolbar extends StatelessWidget {
   final TextEditingController searchController;
@@ -29,146 +28,212 @@ class LibraryToolbar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: GoogleFonts.inter(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: ClayColors.textDark,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: ClayColors.textMuted,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (onManageTap != null)
-                    OutlinedButton.icon(
-                      onPressed: onManageTap,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: ClayColors.primaryPurple,
-                        side: const BorderSide(color: ClayColors.softLilac, width: 1.2),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      icon: const Icon(Icons.tune_rounded, size: 16),
-                      label: Text(
-                        'Manage',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  if (onAddBookTap != null)
-                    ElevatedButton.icon(
-                      onPressed: onAddBookTap,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: ClayColors.deepPurple,
-                        foregroundColor: Colors.white,
-                        elevation: 2,
-                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: const BorderSide(color: ClayColors.softLilac, width: 1),
-                        ),
-                      ),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: Text(
-                        'Add Book',
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ElevatedButton.icon(
-                    onPressed: onCreateShelfTap,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: ClayColors.primaryPurple,
-                      foregroundColor: Colors.white,
-                      elevation: 2,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        side: const BorderSide(color: ClayColors.softLilac, width: 1),
-                      ),
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(
-                      'New Shelf',
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+        Text(
+          title,
+          style: GoogleFonts.inter(
+            fontSize: 21,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF1E1532),
+            letterSpacing: -0.2,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.inter(
+            fontSize: 12.5,
+            color: const Color(0xFF3D3450),
+            fontWeight: FontWeight.w500,
           ),
         ),
         const SizedBox(height: 12),
 
-        // Search Bar
+        // 3D Clay Action Pills Row
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            if (onManageTap != null)
+              GestureDetector(
+                onTap: onManageTap,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFEDE6FA),
+                        Color(0xFFE0D5F5),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      width: 1.2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.tune_rounded,
+                        size: 16,
+                        color: Color(0xFF472B7A),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Manage',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF281A45),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (onAddBookTap != null)
+              _ClayPlumActionPill(
+                label: 'Add Book',
+                onTap: onAddBookTap!,
+              ),
+            _ClayPlumActionPill(
+              label: 'New Shelf',
+              onTap: onCreateShelfTap,
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // 3D Clay Search Pill
         Container(
-          height: 44,
+          height: 46,
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: ClayColors.clayBorder),
+            borderRadius: BorderRadius.circular(999),
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xFFFEFCFF),
+                Color(0xFFEDE6F8),
+              ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.94),
+              width: 1.2,
+            ),
             boxShadow: [
               BoxShadow(
-                color: ClayColors.deepPurple.withValues(alpha: 0.04),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+                color: const Color(0xFF8C7AB8).withValues(alpha: 0.22),
+                blurRadius: 14,
+                offset: const Offset(0, 6),
               ),
             ],
           ),
           child: TextField(
             controller: searchController,
             onChanged: onSearchChanged,
-            style: GoogleFonts.inter(fontSize: 13.5, color: ClayColors.textDark),
+            style: GoogleFonts.inter(
+              fontSize: 13.5,
+              color: const Color(0xFF1E1532),
+            ),
             decoration: InputDecoration(
               hintText: 'Search shelves or titles...',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
-              prefixIcon: const Icon(Icons.search_rounded, color: ClayColors.primaryPurple, size: 20),
+              hintStyle: GoogleFonts.inter(
+                fontSize: 13.5,
+                color: const Color(0xFF473E5C),
+                fontWeight: FontWeight.w500,
+              ),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                color: Color(0xFF6B6082),
+                size: 20,
+              ),
               suffixIcon: searchController.text.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 18, color: ClayColors.textMuted),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: Color(0xFF6B6082),
+                      ),
                       onPressed: onClearSearch,
                     )
                   : null,
               border: InputBorder.none,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              contentPadding: const EdgeInsets.symmetric(vertical: 11),
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ClayPlumActionPill extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _ClayPlumActionPill({
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF5A3F97),
+              Color(0xFF392366),
+            ],
+          ),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.26),
+            width: 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF392366).withValues(alpha: 0.36),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.add_rounded, size: 17, color: Colors.white),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

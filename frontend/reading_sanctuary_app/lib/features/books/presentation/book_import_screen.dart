@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:go_router/go_router.dart';
 import '../providers/book_import_provider.dart';
 
 class BookImportScreen extends ConsumerStatefulWidget {
@@ -33,9 +34,7 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
         ? filename.substring(0, filename.lastIndexOf('.'))
         : filename;
 
-    final cleanTitle = title
-        .replaceAll(RegExp(r'[_\-]+'), ' ')
-        .trim();
+    final cleanTitle = title.replaceAll(RegExp(r'[_\-]+'), ' ').trim();
 
     titleController = TextEditingController(text: cleanTitle);
     authorController = TextEditingController();
@@ -82,7 +81,7 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
     final book = await notifier.importBook(
       file: widget.selectedFile,
       title: title,
-      author: author.isNotEmpty ? author : 'Unknown Author',
+      author: author,
       readingStatus: _mapReadingStatusToApi(readingStatus),
       shelfId: widget.shelfId,
     );
@@ -90,7 +89,8 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
     if (book != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('"${book.title}" successfully added to your Sanctuary!'),
+          content:
+              Text('"${book.title}" successfully added to your Sanctuary!'),
           backgroundColor: const Color(0xFF2E9E67),
           behavior: SnackBarBehavior.floating,
         ),
@@ -130,10 +130,12 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                color: theme.colorScheme.surfaceContainerHighest
+                    .withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+                  color:
+                      theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
                 ),
               ),
               child: Column(
@@ -165,11 +167,13 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
                   ),
                   const SizedBox(height: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.surface,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: theme.colorScheme.outlineVariant),
+                      border:
+                          Border.all(color: theme.colorScheme.outlineVariant),
                     ),
                     child: Text(
                       '$format • ${formatSize(widget.selectedFile.size)}',
@@ -228,7 +232,8 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
                             : importState.uploadProgress,
                         minHeight: 8,
                         backgroundColor: const Color(0xFFE2DCF0),
-                        valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF6550C7)),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFF6550C7)),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -257,7 +262,8 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.error_outline_rounded, color: Color(0xFFC81E1E), size: 20),
+                    const Icon(Icons.error_outline_rounded,
+                        color: Color(0xFFC81E1E), size: 20),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -271,6 +277,15 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
                   ],
                 ),
               ),
+              if (importState.hasUploadConflict)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => context.push('/library/deleted'),
+                    icon: const Icon(Icons.restore_rounded),
+                    label: const Text('Open Deleted Books'),
+                  ),
+                ),
               const SizedBox(height: 18),
             ],
 

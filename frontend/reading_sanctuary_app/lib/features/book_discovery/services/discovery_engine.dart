@@ -32,6 +32,14 @@ class DiscoveryEngineProgress {
 }
 
 class DiscoveryEngine extends ChangeNotifier {
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   final BookScannerService scannerService;
   final DuplicateDetectionService duplicateDetectionService;
 
@@ -48,26 +56,33 @@ class DiscoveryEngine extends ChangeNotifier {
   });
 
   DiscoveryEngineProgress get progress => _progress;
-  List<ClassifiedBook> get classifiedBooks => List.unmodifiable(_classifiedBooks);
+  List<ClassifiedBook> get classifiedBooks =>
+      List.unmodifiable(_classifiedBooks);
 
-  List<ClassifiedBook> get newBooks =>
-      _classifiedBooks.where((b) => b.classification == DuplicateClassification.newBook).toList();
+  List<ClassifiedBook> get newBooks => _classifiedBooks
+      .where((b) => b.classification == DuplicateClassification.newBook)
+      .toList();
 
-  List<ClassifiedBook> get alreadyImportedBooks =>
-      _classifiedBooks.where((b) => b.classification == DuplicateClassification.alreadyImported).toList();
+  List<ClassifiedBook> get alreadyImportedBooks => _classifiedBooks
+      .where((b) => b.classification == DuplicateClassification.alreadyImported)
+      .toList();
 
-  List<ClassifiedBook> get duplicateInScanBooks =>
-      _classifiedBooks.where((b) => b.classification == DuplicateClassification.duplicateInScan).toList();
+  List<ClassifiedBook> get duplicateInScanBooks => _classifiedBooks
+      .where((b) => b.classification == DuplicateClassification.duplicateInScan)
+      .toList();
 
-  List<ClassifiedBook> get unverifiedBooks =>
-      _classifiedBooks.where((b) => b.classification == DuplicateClassification.verificationFailed).toList();
+  List<ClassifiedBook> get unverifiedBooks => _classifiedBooks
+      .where(
+          (b) => b.classification == DuplicateClassification.verificationFailed)
+      .toList();
 
   List<ClassifiedBook> get invalidOrErrorBooks =>
       _classifiedBooks.where((b) => b.hasError).toList();
 
   /// Runs the full end-to-end discovery and classification pipeline.
   /// IMPORTANT: No files are uploaded or imported during discovery.
-  Future<List<ClassifiedBook>> runDiscovery() async {
+  Future<List<ClassifiedBook>> runDiscovery(
+      {bool useBackgroundSnapshot = false}) async {
     try {
       // 0. Start a new discovery session to invalidate any stale session-scoped caches
       duplicateDetectionService.checksumService.startNewSession();
@@ -79,7 +94,8 @@ class DiscoveryEngine extends ChangeNotifier {
         percent: 0.1,
       );
 
-      final discovered = await scannerService.scanAllFolders();
+      final discovered = await scannerService.scanAllFolders(
+          useBackgroundSnapshot: useBackgroundSnapshot);
 
       if (discovered.isEmpty) {
         _classifiedBooks = [];
@@ -120,14 +136,14 @@ class DiscoveryEngine extends ChangeNotifier {
 
       _updateProgress(
         phase: DiscoveryEnginePhase.complete,
-        message: 'Discovery complete! Discovered ${classified.length} files (${newBooks.length} new, ${alreadyImportedBooks.length} already in library, ${unverifiedBooks.length} unverified).',
+        message:
+            'Discovery complete! Discovered ${classified.length} files (${newBooks.length} new, ${alreadyImportedBooks.length} already in library, ${unverifiedBooks.length} unverified).',
         total: classified.length,
         processed: classified.length,
         percent: 1.0,
       );
 
       return _classifiedBooks;
-
     } catch (e) {
       _updateProgress(
         phase: DiscoveryEnginePhase.error,
@@ -147,7 +163,8 @@ class DiscoveryEngine extends ChangeNotifier {
     try {
       _updateProgress(
         phase: DiscoveryEnginePhase.checkingDuplicates,
-        message: 'Retrying backend duplicate verification for ${unverified.length} unverified books...',
+        message:
+            'Retrying backend duplicate verification for ${unverified.length} unverified books...',
         total: unverified.length,
         processed: 0,
         percent: 0.5,
@@ -161,7 +178,8 @@ class DiscoveryEngine extends ChangeNotifier {
 
       _updateProgress(
         phase: DiscoveryEnginePhase.complete,
-        message: 'Verification retry complete! Discovered ${_classifiedBooks.length} files (${newBooks.length} new, ${alreadyImportedBooks.length} already in library, ${unverifiedBooks.length} unverified).',
+        message:
+            'Verification retry complete! Discovered ${_classifiedBooks.length} files (${newBooks.length} new, ${alreadyImportedBooks.length} already in library, ${unverifiedBooks.length} unverified).',
         total: _classifiedBooks.length,
         processed: _classifiedBooks.length,
         percent: 1.0,
@@ -192,7 +210,7 @@ class DiscoveryEngine extends ChangeNotifier {
       processedFiles: processed ?? _progress.processedFiles,
       progressPercent: percent ?? _progress.progressPercent,
     );
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   void reset() {
@@ -201,6 +219,6 @@ class DiscoveryEngine extends ChangeNotifier {
       phase: DiscoveryEnginePhase.idle,
       statusMessage: 'Ready to discover books',
     );
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 }

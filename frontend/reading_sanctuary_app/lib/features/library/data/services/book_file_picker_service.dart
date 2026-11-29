@@ -7,6 +7,7 @@ class BookFilePickerService {
   static const supportedExtensions = [
     'pdf',
     'epub',
+    'docx',
     'mp3',
     'm4b',
   ];
@@ -31,7 +32,7 @@ class BookFilePickerService {
 
       if (extension == null || !supportedExtensions.contains(extension)) {
         throw Exception(
-          'Unsupported format. Please select PDF, EPUB, MP3 or M4B.',
+          'Unsupported format. Please select PDF, EPUB, DOCX, MP3 or M4B.',
         );
       }
 

@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 import '../../../../core/widgets/clay_components.dart';
@@ -11,6 +13,7 @@ import '../../data/models/reader_settings.dart';
 
 class PdfReaderView extends StatefulWidget {
   final Uint8List fileBytes;
+  final String? localFilePath;
   final ReaderPosition? initialPosition;
   final ReaderSettings settings;
   final List<BookAnnotation> annotations;
@@ -29,6 +32,7 @@ class PdfReaderView extends StatefulWidget {
   const PdfReaderView({
     super.key,
     required this.fileBytes,
+    this.localFilePath,
     this.initialPosition,
     required this.settings,
     this.annotations = const [],
@@ -44,6 +48,7 @@ class PdfReaderView extends StatefulWidget {
 
 class PdfReaderViewState extends State<PdfReaderView> {
   late final PdfViewerController _controller;
+  PdfDocument? _document;
   PdfTextSearcher? _textSearcher;
   String? _pendingSearchQuery;
   int _pageNumber = 1;
@@ -65,6 +70,103 @@ class PdfReaderViewState extends State<PdfReaderView> {
   }
 
   PdfTextSearcher? get textSearcher => _textSearcher;
+
+  Future<({String text, bool truncated})> documentText(
+      {required int limit}) async {
+    final document = _document;
+    if (document == null) return (text: '', truncated: false);
+    final content = StringBuffer();
+    for (final page in document.pages) {
+      if (!mounted) return (text: content.toString(), truncated: true);
+      final text = (await page.loadText())?.fullText.trim() ?? '';
+      if (text.isEmpty) continue;
+      if (content.length + text.length + 2 > limit) {
+        final remaining = limit - content.length;
+        if (remaining > 0)
+          content.write(text.substring(0, remaining.clamp(0, text.length)));
+        return (text: content.toString(), truncated: true);
+      }
+      content.writeln(text);
+      content.writeln();
+    }
+    return (text: content.toString(), truncated: false);
+  }
+
+  Future<({int page, String text})?> currentPageText() async {
+    final document = _document;
+    if (document == null || document.pages.isEmpty) return null;
+    final page = _pageNumber.clamp(1, document.pages.length);
+    final text =
+        (await document.pages[page - 1].loadText())?.fullText.trim() ?? '';
+    return text.isEmpty ? null : (page: page, text: text);
+  }
+
+  Future<void> showPageThumbnails() async {
+    final document = _document;
+    if (document == null || document.pages.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Page previews are still loading.')),
+      );
+      return;
+    }
+
+    final selectedPage = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: .75,
+        child: Column(
+          children: [
+            Text('Page thumbnails',
+                style: Theme.of(sheetContext).textTheme.titleLarge),
+            Expanded(
+              child: GridView.builder(
+                padding: const EdgeInsets.all(16),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 150,
+                  mainAxisExtent: 170,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                ),
+                itemCount: document.pages.length,
+                itemBuilder: (context, index) {
+                  final page = index + 1;
+                  return OutlinedButton(
+                    style: page == _pageNumber
+                        ? OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 2,
+                            ),
+                          )
+                        : null,
+                    onPressed: () => Navigator.of(sheetContext).pop(page),
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: ExcludeSemantics(
+                            child: PdfPageView(
+                              document: document,
+                              pageNumber: page,
+                              maximumDpi: 72,
+                            ),
+                          ),
+                        ),
+                        Text('Page $page'),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && selectedPage != null) goToPage(selectedPage);
+  }
 
   void startSearch(String query) {
     final cleanQuery = query.trim();
@@ -135,7 +237,9 @@ class PdfReaderViewState extends State<PdfReaderView> {
           ? annotation.normalizedRects
           : (_resolvedAnnotationRects[annotation.id] ?? const []);
 
-      if (rects.isNotEmpty && _controller.isReady && targetPage <= _controller.pages.length) {
+      if (rects.isNotEmpty &&
+          _controller.isReady &&
+          targetPage <= _controller.pages.length) {
         final pdfPage = _controller.pages[targetPage - 1];
         try {
           final first = rects.first;
@@ -171,7 +275,8 @@ class PdfReaderViewState extends State<PdfReaderView> {
     setState(() {
       _pageNumber = page;
     });
-    final progress = _pageCount > 0 ? ((page / _pageCount) * 100).clamp(0.0, 100.0) : 0.0;
+    final progress =
+        _pageCount > 0 ? ((page / _pageCount) * 100).clamp(0.0, 100.0) : 0.0;
     widget.onPositionChanged(
       ReaderPosition(
         locationType: 'PDF_PAGE',
@@ -188,7 +293,8 @@ class PdfReaderViewState extends State<PdfReaderView> {
     if (!_controller.isReady || widget.annotations.isEmpty) return;
 
     for (final a in widget.annotations) {
-      if ((a.type == AnnotationType.highlight || a.type == AnnotationType.quote) &&
+      if ((a.type == AnnotationType.highlight ||
+              a.type == AnnotationType.quote) &&
           a.normalizedRects.isEmpty &&
           a.pageNumber != null &&
           a.selectedText != null &&
@@ -245,7 +351,9 @@ class PdfReaderViewState extends State<PdfReaderView> {
     PdfTextSelectionAnchor? b,
   }) async {
     final rectangles = <NormalizedRect>[];
-    if (!_controller.isReady || pageNum < 1 || pageNum > _controller.pages.length) {
+    if (!_controller.isReady ||
+        pageNum < 1 ||
+        pageNum > _controller.pages.length) {
       return rectangles;
     }
     final pdfPage = _controller.pages[pageNum - 1];
@@ -346,9 +454,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
       final ranges = await selection.getSelectedTextRanges();
       if (seq != _selectionSeq || !mounted) return;
 
-      final pageNum = ranges.isNotEmpty
-          ? ranges.first.pageNumber
-          : _pageNumber;
+      final pageNum = ranges.isNotEmpty ? ranges.first.pageNumber : _pageNumber;
 
       final rectangles = await _extractRectangles(
         text: text.trim(),
@@ -358,7 +464,9 @@ class PdfReaderViewState extends State<PdfReaderView> {
       if (seq != _selectionSeq || !mounted) return;
 
       Rect? targetRect;
-      if (rectangles.isNotEmpty && _controller.isReady && pageNum <= _controller.pages.length) {
+      if (rectangles.isNotEmpty &&
+          _controller.isReady &&
+          pageNum <= _controller.pages.length) {
         try {
           final pdfPage = _controller.pages[pageNum - 1];
           double minLeft = rectangles.first.left;
@@ -382,7 +490,8 @@ class PdfReaderViewState extends State<PdfReaderView> {
             pageNumber: pageNum,
             rect: pdfRect,
           );
-          targetRect = _controller.doc2local.rectToLocal(context, docRect) ?? docRect;
+          targetRect =
+              _controller.doc2local.rectToLocal(context, docRect) ?? docRect;
         } catch (_) {}
       }
 
@@ -403,203 +512,242 @@ class PdfReaderViewState extends State<PdfReaderView> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: ClayColors.background,
-      child: PdfViewer.data(
-        widget.fileBytes,
-        sourceName: 'Reading Sanctuary Document',
-        controller: _controller,
-        initialPageNumber: widget.initialPosition?.pageNumber ?? 1,
-        params: PdfViewerParams(
-          layoutPages: widget.settings.pageLayout == Axis.horizontal
-              ? (pages, params) {
-                  final height = pages.fold(0.0, (prev, page) => math.max(prev, page.height)) + params.margin * 2;
-                  final pageLayouts = <Rect>[];
-                  double x = params.margin;
-                  for (final page in pages) {
-                    pageLayouts.add(
-                      Rect.fromLTWH(
-                        x,
-                        (height - page.height) / 2,
-                        page.width,
-                        page.height,
-                      ),
-                    );
-                    x += page.width + params.margin;
-                  }
-                  return PdfPageLayout(pageLayouts: pageLayouts, documentSize: Size(x, height));
-                }
-              : null,
-          onPageChanged: _handlePageChanged,
-          textSelectionParams: PdfTextSelectionParams(
-            onTextSelectionChange: _handleTextSelectionChange,
-          ),
-          pagePaintCallbacks: [
-            (canvas, pageRect, page) {
-              final searcher = _textSearcher;
-              if (searcher != null) {
-                searcher.pageTextMatchPaintCallback(canvas, pageRect, page);
-              }
-              final pageHighlights = widget.annotations.where(
-                (a) => a.pageNumber == page.pageNumber &&
-                    (a.type == AnnotationType.highlight || a.type == AnnotationType.quote),
-              );
-              for (final highlight in pageHighlights) {
-                final isEmphasized = _emphasizedAnnotationId == highlight.id;
-                final isQuote = highlight.type == AnnotationType.quote;
-                final baseColor = highlight.displayColor;
-                final paint = Paint()
-                  ..color = isEmphasized
-                      ? (isQuote ? ClayColors.softLilac.withValues(alpha: 0.85) : baseColor.withValues(alpha: 0.70))
-                      : (isQuote ? ClayColors.softLilac.withValues(alpha: 0.45) : baseColor.withValues(alpha: 0.40))
-                  ..style = PaintingStyle.fill;
+    final useLocalFile = !kIsWeb &&
+        widget.localFilePath != null &&
+        widget.localFilePath!.isNotEmpty &&
+        File(widget.localFilePath!).existsSync();
 
-                final borderPaint = isEmphasized
+    final params = PdfViewerParams(
+      layoutPages: widget.settings.pageLayout == Axis.horizontal
+          ? (pages, params) {
+              final height =
+                  pages.fold(0.0, (prev, page) => math.max(prev, page.height)) +
+                      params.margin * 2;
+              final pageLayouts = <Rect>[];
+              double x = params.margin;
+              for (final page in pages) {
+                pageLayouts.add(
+                  Rect.fromLTWH(
+                    x,
+                    (height - page.height) / 2,
+                    page.width,
+                    page.height,
+                  ),
+                );
+                x += page.width + params.margin;
+              }
+              return PdfPageLayout(
+                  pageLayouts: pageLayouts, documentSize: Size(x, height));
+            }
+          : null,
+      onPageChanged: _handlePageChanged,
+      textSelectionParams: PdfTextSelectionParams(
+        onTextSelectionChange: _handleTextSelectionChange,
+      ),
+      pagePaintCallbacks: [
+        (canvas, pageRect, page) {
+          final searcher = _textSearcher;
+          if (searcher != null) {
+            searcher.pageTextMatchPaintCallback(canvas, pageRect, page);
+          }
+          final pageHighlights = widget.annotations.where(
+            (a) =>
+                a.pageNumber == page.pageNumber &&
+                (a.type == AnnotationType.highlight ||
+                    a.type == AnnotationType.quote),
+          );
+          for (final highlight in pageHighlights) {
+            final isEmphasized = _emphasizedAnnotationId == highlight.id;
+            final isQuote = highlight.type == AnnotationType.quote;
+            final baseColor = highlight.displayColor;
+            final paint = Paint()
+              ..color = isEmphasized
+                  ? (isQuote
+                      ? ClayColors.softLilac.withValues(alpha: 0.85)
+                      : baseColor.withValues(alpha: 0.70))
+                  : (isQuote
+                      ? ClayColors.softLilac.withValues(alpha: 0.45)
+                      : baseColor.withValues(alpha: 0.40))
+              ..style = PaintingStyle.fill;
+
+            final borderPaint = isEmphasized
+                ? (Paint()
+                  ..color =
+                      isQuote ? ClayColors.primaryPurple : ClayColors.deepPurple
+                  ..strokeWidth = 2.0
+                  ..style = PaintingStyle.stroke)
+                : (isQuote
                     ? (Paint()
-                        ..color = isQuote ? ClayColors.primaryPurple : ClayColors.deepPurple
-                        ..strokeWidth = 2.0
-                        ..style = PaintingStyle.stroke)
-                    : (isQuote
-                        ? (Paint()
-                            ..color = ClayColors.primaryPurple.withValues(alpha: 0.6)
-                            ..strokeWidth = 1.0
-                            ..style = PaintingStyle.stroke)
-                        : null);
+                      ..color = ClayColors.primaryPurple.withValues(alpha: 0.6)
+                      ..strokeWidth = 1.0
+                      ..style = PaintingStyle.stroke)
+                    : null);
 
-                final rects = highlight.normalizedRects.isNotEmpty
-                    ? highlight.normalizedRects
-                    : (_resolvedAnnotationRects[highlight.id] ?? const []);
+            final rects = highlight.normalizedRects.isNotEmpty
+                ? highlight.normalizedRects
+                : (_resolvedAnnotationRects[highlight.id] ?? const []);
 
-                for (final r in rects) {
-                  final absRect = r.toAbsoluteRect(pageRect);
-                  final rrect = RRect.fromRectAndRadius(absRect, const Radius.circular(3));
-                  canvas.drawRRect(rrect, paint);
-                  if (borderPaint != null) {
-                    canvas.drawRRect(rrect, borderPaint);
-                  }
-                }
+            for (final r in rects) {
+              final absRect = r.toAbsoluteRect(pageRect);
+              if (highlight.locationData['style'] == 'underline') {
+                final linePaint = Paint()
+                  ..color = baseColor
+                  ..strokeWidth = isEmphasized ? 3 : 2
+                  ..strokeCap = StrokeCap.round;
+                canvas.drawLine(
+                    absRect.bottomLeft, absRect.bottomRight, linePaint);
+                continue;
               }
-            },
-          ],
-          pageOverlaysBuilder: (context, pageRect, page) {
-            final notes = widget.annotations.where(
-              (a) => a.pageNumber == page.pageNumber && a.type == AnnotationType.note,
-            ).toList();
-            if (notes.isEmpty) return const [];
+              final rrect =
+                  RRect.fromRectAndRadius(absRect, const Radius.circular(3));
+              canvas.drawRRect(rrect, paint);
+              if (borderPaint != null) {
+                canvas.drawRRect(rrect, borderPaint);
+              }
+            }
+          }
+        },
+      ],
+      pageOverlaysBuilder: (context, pageRect, page) {
+        final notes = widget.annotations
+            .where(
+              (a) =>
+                  a.pageNumber == page.pageNumber &&
+                  a.type == AnnotationType.note,
+            )
+            .toList();
+        if (notes.isEmpty) return const [];
 
-            return [
-              Positioned(
-                right: 12,
-                top: 12,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () {
-                      if (notes.isNotEmpty && widget.onAnnotationTap != null) {
-                        widget.onAnnotationTap!(notes.first);
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: ClayColors.deepPurple.withValues(alpha: 0.90),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black26,
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
+        return [
+          Positioned(
+            right: 12,
+            top: 12,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  if (notes.isNotEmpty && widget.onAnnotationTap != null) {
+                    widget.onAnnotationTap!(notes.first);
+                  }
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: ClayColors.deepPurple.withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black26,
+                        blurRadius: 4,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.sticky_note_2_rounded,
+                          size: 14, color: Colors.white),
+                      if (notes.length > 1) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          '${notes.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
                           ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.sticky_note_2_rounded, size: 14, color: Colors.white),
-                          if (notes.length > 1) ...[
-                            const SizedBox(width: 4),
-                            Text(
-                              '${notes.length}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
-            ];
-          },
-          customizeContextMenuItems: (params, items) {
-            // Native actions (Copy, Select All) are preserved.
-            // The floating annotation toolbar is displayed automatically via onTextSelectionChange.
-          },
-          onViewerReady: (document, controller) {
-            _textSearcher?.dispose();
-            _textSearcher = PdfTextSearcher(controller);
+            ),
+          ),
+        ];
+      },
+      customizeContextMenuItems: (params, items) {
+        // Native actions (Copy, Select All) are preserved.
+        // The floating annotation toolbar is displayed automatically via onTextSelectionChange.
+      },
+      onViewerReady: (document, controller) {
+        _document = document;
+        _textSearcher?.dispose();
+        _textSearcher = PdfTextSearcher(controller);
 
-            final pendingQuery = _pendingSearchQuery;
-            _pendingSearchQuery = null;
+        final pendingQuery = _pendingSearchQuery;
+        _pendingSearchQuery = null;
 
-            if (pendingQuery != null && pendingQuery.isNotEmpty) {
-              _textSearcher!.startTextSearch(pendingQuery);
+        if (pendingQuery != null && pendingQuery.isNotEmpty) {
+          _textSearcher!.startTextSearch(pendingQuery);
+        }
+
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) return;
+
+          final pageCount = document.pages.length;
+
+          setState(() {
+            _pageCount = pageCount;
+          });
+
+          if (pageCount == 0) return;
+
+          final safePage = _pageNumber.clamp(1, pageCount);
+
+          if (safePage > 1) {
+            controller.goToPage(pageNumber: safePage);
+          }
+
+          _handlePageChanged(safePage);
+          _resolveMissingAnnotationGeometries();
+
+          if (widget.onChaptersLoaded != null) {
+            try {
+              final outlineNodes = await document.loadOutline();
+
+              if (!mounted || outlineNodes.isEmpty) return;
+
+              ReaderChapter convertNode(PdfOutlineNode node) {
+                return ReaderChapter(
+                  title: node.title.trim().isNotEmpty
+                      ? node.title.trim()
+                      : 'Section',
+                  pageNumber: node.dest?.pageNumber,
+                  subchapters: node.children.map(convertNode).toList(),
+                );
+              }
+
+              widget.onChaptersLoaded!(
+                outlineNodes.map(convertNode).toList(),
+              );
+            } catch (e) {
+              debugPrint('Failed to load PDF outline: $e');
             }
+          }
+        });
+      },
+    );
 
-            WidgetsBinding.instance.addPostFrameCallback((_) async {
-              if (!mounted) return;
-
-              final pageCount = document.pages.length;
-
-              setState(() {
-                _pageCount = pageCount;
-              });
-
-              if (pageCount == 0) return;
-
-              final safePage = _pageNumber.clamp(1, pageCount);
-
-              if (safePage > 1) {
-                controller.goToPage(pageNumber: safePage);
-              }
-
-              _handlePageChanged(safePage);
-              _resolveMissingAnnotationGeometries();
-
-              if (widget.onChaptersLoaded != null) {
-                try {
-                  final outlineNodes = await document.loadOutline();
-
-                  if (!mounted || outlineNodes.isEmpty) return;
-
-                  ReaderChapter convertNode(PdfOutlineNode node) {
-                    return ReaderChapter(
-                      title: node.title.trim().isNotEmpty
-                          ? node.title.trim()
-                          : 'Section',
-                      pageNumber: node.dest?.pageNumber,
-                      subchapters: node.children
-                          .map(convertNode)
-                          .toList(),
-                    );
-                  }
-
-                  widget.onChaptersLoaded!(
-                    outlineNodes.map(convertNode).toList(),
-                  );
-                } catch (e) {
-                  debugPrint('Failed to load PDF outline: $e');
-                }
-              }
-            });
-          },
-        ),
-      ),
+    return Container(
+      color: ClayColors.background,
+      child: useLocalFile
+          ? PdfViewer.file(
+              widget.localFilePath!,
+              controller: _controller,
+              initialPageNumber: widget.initialPosition?.pageNumber ?? 1,
+              params: params,
+            )
+          : PdfViewer.data(
+              widget.fileBytes,
+              sourceName: 'Reading Sanctuary Document',
+              controller: _controller,
+              initialPageNumber: widget.initialPosition?.pageNumber ?? 1,
+              params: params,
+            ),
     );
   }
 }

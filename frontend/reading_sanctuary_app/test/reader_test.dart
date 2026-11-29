@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reading_sanctuary_app/features/reader/presentation/widgets/reader_toolbar.dart';
 import 'package:reading_sanctuary_app/features/reader/data/models/reader_annotations.dart';
 import 'package:reading_sanctuary_app/features/reader/data/models/reader_position.dart';
 import 'package:reading_sanctuary_app/features/reader/data/models/reader_settings.dart';
 import 'package:reading_sanctuary_app/features/reader/data/repositories/reader_repository.dart';
+import 'package:reading_sanctuary_app/features/reader/domain/services/reader_navigation_history.dart';
 import 'package:reading_sanctuary_app/features/reader/domain/enums/reader_file_type.dart';
 import 'package:reading_sanctuary_app/features/reader/domain/services/reader_position_service.dart';
 import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_settings_provider.dart';
@@ -25,7 +27,8 @@ class FakeReaderRepository implements ReaderRepository {
   }
 
   @override
-  Future<ReaderPosition?> getPosition({required String bookId, required String fileId}) async {
+  Future<ReaderPosition?> getPosition(
+      {required String bookId, required String fileId}) async {
     return savedPosition ?? localPosition;
   }
 
@@ -40,12 +43,14 @@ class FakeReaderRepository implements ReaderRepository {
   }
 
   @override
-  Future<void> resetPosition({required String bookId, required String fileId}) async {
+  Future<void> resetPosition(
+      {required String bookId, required String fileId}) async {
     savedPosition = null;
   }
 
   @override
-  Future<List<ReaderBookmark>> getBookmarks({required String bookId}) async => bookmarks;
+  Future<List<ReaderBookmark>> getBookmarks({required String bookId}) async =>
+      bookmarks;
 
   @override
   Future<ReaderBookmark> createBookmark({
@@ -73,12 +78,14 @@ class FakeReaderRepository implements ReaderRepository {
   }
 
   @override
-  Future<void> deleteBookmark({required String bookId, required String bookmarkId}) async {
+  Future<void> deleteBookmark(
+      {required String bookId, required String bookmarkId}) async {
     bookmarks.removeWhere((b) => b.id == bookmarkId);
   }
 
   @override
-  Future<List<ReaderHighlight>> getHighlights({required String bookId}) async => highlights;
+  Future<List<ReaderHighlight>> getHighlights({required String bookId}) async =>
+      highlights;
 
   @override
   Future<ReaderHighlight> createHighlight({
@@ -110,12 +117,14 @@ class FakeReaderRepository implements ReaderRepository {
   }
 
   @override
-  Future<void> deleteHighlight({required String bookId, required String highlightId}) async {
+  Future<void> deleteHighlight(
+      {required String bookId, required String highlightId}) async {
     highlights.removeWhere((h) => h.id == highlightId);
   }
 
   @override
-  Future<List<ReaderBookNote>> getNotes({required String bookId}) async => notes;
+  Future<List<ReaderBookNote>> getNotes({required String bookId}) async =>
+      notes;
 
   @override
   Future<ReaderBookNote> createNote({
@@ -136,12 +145,73 @@ class FakeReaderRepository implements ReaderRepository {
   }
 
   @override
-  Future<void> deleteNote({required String bookId, required String noteId}) async {
+  Future<void> deleteNote(
+      {required String bookId, required String noteId}) async {
     notes.removeWhere((n) => n.id == noteId);
   }
 }
 
 void main() {
+  test('reading history is bounded and revisiting a page moves it to the top',
+      () {
+    final history = ReaderNavigationHistory();
+    ReaderPosition page(int n) => ReaderPosition(
+          locationType: 'PDF_PAGE',
+          locationValue: 'page=$n',
+          pageNumber: n,
+          progressPercentage: n.toDouble(),
+        );
+    for (var n = 1; n <= 56; n++) {
+      history.record(page(n));
+    }
+    history.record(page(12));
+    expect(history.recent.length, 50);
+    expect(history.recent.first.pageNumber, 12);
+    expect(history.recent.where((position) => position.pageNumber == 12),
+        hasLength(1));
+    expect(history.recent.last.pageNumber, 7);
+  });
+
+  test('reader typography remains set when other preferences change', () {
+    final notifier = ReaderSettingsNotifier();
+    addTearDown(notifier.dispose);
+    notifier.updateFont(ReaderFont.monospace);
+    notifier.updateBold(true);
+    notifier.updateTextAlign(TextAlign.justify);
+    notifier.updatePageLayout(Axis.horizontal);
+    expect(notifier.state.font, ReaderFont.monospace);
+    expect(notifier.state.bold, isTrue);
+    expect(notifier.state.textAlign, TextAlign.justify);
+    expect(notifier.state.pageLayout, Axis.horizontal);
+  });
+
+  testWidgets('reader toolbar fits all actions at phone widths',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    void action() {}
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(useMaterial3: true),
+      home: Scaffold(
+          appBar: ReaderToolbar(
+        title: 'A long book title',
+        format: 'EPUB',
+        isBookmarked: false,
+        onBack: action,
+        onOpenTableOfContents: action,
+        onToggleBookmark: action,
+        onOpenSettings: action,
+        onOpenAnnotations: action,
+        onSearch: action,
+        onListenTts: action,
+      )),
+    ));
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('Table of Contents').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Annotations & Notes').hitTestable(), findsOneWidget);
+  });
+
   group('ReaderFileType', () {
     test('resolves known formats', () {
       expect(ReaderFileType.fromFormat('pdf'), ReaderFileType.pdf);

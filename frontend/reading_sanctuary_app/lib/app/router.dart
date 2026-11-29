@@ -6,6 +6,8 @@ import '../features/analytics/presentation/screens/reading_goals_screen.dart';
 import '../features/analytics/presentation/screens/yearly_wrap_up_screen.dart';
 import '../features/audiobook/presentation/screens/audiobook_screen.dart';
 import '../features/audiobook/presentation/pages/audiobook_library_page.dart';
+import '../features/text_to_speech/presentation/screens/narration_sources_screen.dart';
+import '../features/text_to_speech/presentation/screens/tts_screen.dart';
 import '../features/audiobook/presentation/pages/audiobook_import_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_details_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_player_page.dart';
@@ -44,7 +46,8 @@ import '../features/shell/app_shell.dart';
 import '../features/splash/splash_screen.dart';
 import '../shared/services/providers.dart';
 
-Page<void> _page(GoRouterState s, Widget w) => NoTransitionPage(key: s.pageKey, child: w);
+Page<void> _page(GoRouterState s, Widget w) =>
+    NoTransitionPage(key: s.pageKey, child: w);
 
 const _publicAuthPaths = {'/', '/landing', '/login', '/signup'};
 
@@ -57,7 +60,8 @@ bool _isProtectedPath(String path) {
 String? _sanitizeRedirectTarget(String? raw) {
   if (raw == null || raw.isEmpty) return null;
   if (!raw.startsWith('/')) return null;
-  if (raw == '/' || raw.startsWith('/login') || raw.startsWith('/signup')) return null;
+  if (raw == '/' || raw.startsWith('/login') || raw.startsWith('/signup'))
+    return null;
   return raw;
 }
 
@@ -71,15 +75,20 @@ class _RouterAuthRefreshNotifier extends ChangeNotifier {
         notifyListeners();
       }
     });
+    _subGuest = ref.listen<bool>(guestModeProvider, (_, __) {
+      notifyListeners();
+    });
   }
 
   late final ProviderSubscription<bool> _subRestored;
   late final ProviderSubscription<AuthState> _subAuth;
+  late final ProviderSubscription<bool> _subGuest;
 
   @override
   void dispose() {
     _subRestored.close();
     _subAuth.close();
+    _subGuest.close();
     super.dispose();
   }
 }
@@ -89,7 +98,8 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(refreshNotifier.dispose);
 
   // Trigger session restoration once on startup before protected routes run API calls.
-  Future.microtask(() => ref.read(authNotifierProvider.notifier).restoreSession());
+  Future.microtask(
+      () => ref.read(authNotifierProvider.notifier).restoreSession());
 
   return GoRouter(
     initialLocation: '/',
@@ -99,9 +109,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!isRestored) return null;
 
       final isAuthenticated = ref.read(authNotifierProvider).isAuthenticated;
+      final isGuestMode = ref.read(guestModeProvider);
+      final hasAccess = isAuthenticated || isGuestMode;
       final path = state.uri.path;
 
-      if (!isAuthenticated && _isProtectedPath(path)) {
+      if (!hasAccess && _isProtectedPath(path)) {
         final expired = ref.read(authSessionExpiredProvider);
         final redirectParam = Uri.encodeComponent(state.uri.toString());
         return expired
@@ -110,7 +122,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
 
       if (isAuthenticated && (path == '/login' || path == '/signup')) {
-        return _sanitizeRedirectTarget(state.uri.queryParameters['redirect']) ?? '/home';
+        return _sanitizeRedirectTarget(state.uri.queryParameters['redirect']) ??
+            '/home';
       }
 
       return null;
@@ -121,14 +134,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/login',
         builder: (_, s) => LoginScreen(
-          redirectTo: _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+          redirectTo:
+              _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
           sessionExpired: s.uri.queryParameters['expired'] == '1',
         ),
       ),
       GoRoute(
         path: '/signup',
         builder: (_, s) => SignUpScreen(
-          redirectTo: _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+          redirectTo:
+              _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
         ),
       ),
       GoRoute(
@@ -141,7 +156,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                 final isRestored = ref.watch(authSessionRestoredProvider);
                 final isAuthenticated =
                     ref.watch(authNotifierProvider).isAuthenticated;
-                if (!isRestored || !isAuthenticated) {
+                final isGuest = ref.watch(guestModeProvider);
+                if (!isRestored || (!isAuthenticated && !isGuest)) {
                   return const Scaffold(
                     body: Center(child: CircularProgressIndicator()),
                   );
@@ -185,6 +201,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                 author: state.uri.queryParameters['author'],
                 format: state.uri.queryParameters['format'],
                 isTtsMode: isTts,
+                ttsStartPage:
+                    int.tryParse(state.uri.queryParameters['page'] ?? ''),
               );
             },
           );
@@ -203,8 +221,9 @@ final routerProvider = Provider<GoRouter>((ref) {
             final isRestored = ref.watch(authSessionRestoredProvider);
             final isAuthenticated =
                 ref.watch(authNotifierProvider).isAuthenticated;
+            final isGuest = ref.watch(guestModeProvider);
             if (_isProtectedPath(state.uri.path) &&
-                (!isRestored || !isAuthenticated)) {
+                (!isRestored || (!isAuthenticated && !isGuest))) {
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
@@ -213,18 +232,49 @@ final routerProvider = Provider<GoRouter>((ref) {
           },
         ),
         routes: [
-          GoRoute(path: '/home', pageBuilder: (c, s) => _page(s, const HomeScreen())),
-          GoRoute(path: '/dashboard', pageBuilder: (c, s) => _page(s, const HomeScreen())),
-          GoRoute(path: '/calendar', pageBuilder: (c, s) => _page(s, const ReadingCalendarScreen())),
-          GoRoute(path: '/library', pageBuilder: (c, s) => _page(s, const LibraryScreen())),
-          GoRoute(path: '/audiobooks', pageBuilder: (c, s) => _page(s, const AudiobookLibraryPage())),
-          GoRoute(path: '/audiobooks/import', pageBuilder: (c, s) => _page(s, const AudiobookImportPage())),
-          GoRoute(path: '/audiobooks/bookmarks', pageBuilder: (c, s) => _page(s, const AudiobookBookmarksPage())),
-          GoRoute(path: '/audiobooks/history', pageBuilder: (c, s) => _page(s, const AudiobookHistoryPage())),
-          GoRoute(path: '/audiobooks/settings', pageBuilder: (c, s) => _page(s, const AudiobookSettingsPage())),
+          GoRoute(
+              path: '/home',
+              pageBuilder: (c, s) => _page(s, const HomeScreen())),
+          GoRoute(
+              path: '/dashboard',
+              pageBuilder: (c, s) => _page(s, const HomeScreen())),
+          GoRoute(
+              path: '/calendar',
+              pageBuilder: (c, s) => _page(s, const ReadingCalendarScreen())),
+          GoRoute(
+              path: '/library',
+              pageBuilder: (c, s) => _page(s, const LibraryScreen())),
+          GoRoute(
+              path: '/audiobooks',
+              pageBuilder: (c, s) => _page(s, const AudiobookLibraryPage())),
+          GoRoute(
+              path: '/audiobooks/read-aloud',
+              pageBuilder: (c, s) => _page(s, const NarrationSourcesScreen())),
+          GoRoute(
+              path: '/audiobooks/read-aloud/:sourceId',
+              pageBuilder: (c, s) => _page(
+                  s,
+                  TtsScreen(
+                    bookId: '',
+                    fileId: '',
+                    sourceId: s.pathParameters['sourceId'],
+                  ))),
+          GoRoute(
+              path: '/audiobooks/import',
+              pageBuilder: (c, s) => _page(s, const AudiobookImportPage())),
+          GoRoute(
+              path: '/audiobooks/bookmarks',
+              pageBuilder: (c, s) => _page(s, const AudiobookBookmarksPage())),
+          GoRoute(
+              path: '/audiobooks/history',
+              pageBuilder: (c, s) => _page(s, const AudiobookHistoryPage())),
+          GoRoute(
+              path: '/audiobooks/settings',
+              pageBuilder: (c, s) => _page(s, const AudiobookSettingsPage())),
           GoRoute(
             path: '/audiobooks/:id',
-            pageBuilder: (c, s) => _page(s, AudiobookDetailsPage(audiobookId: s.pathParameters['id']!)),
+            pageBuilder: (c, s) => _page(
+                s, AudiobookDetailsPage(audiobookId: s.pathParameters['id']!)),
           ),
           GoRoute(
             path: '/library/deleted',
@@ -267,13 +317,28 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ),
           ),
-          GoRoute(path: '/favorites', pageBuilder: (c, s) => _page(s, const FavoritesScreen())),
-          GoRoute(path: '/discover', pageBuilder: (c, s) => _page(s, const DiscoverScreen())),
-          GoRoute(path: '/reading', pageBuilder: (c, s) => _page(s, const ReadingScreen())),
-          GoRoute(path: '/profile', pageBuilder: (c, s) => _page(s, const ProfileScreen())),
-          GoRoute(path: '/settings', pageBuilder: (c, s) => _page(s, const SettingsScreen())),
-          GoRoute(path: '/journal', pageBuilder: (c, s) => _page(s, const JournalScreen())),
-          GoRoute(path: '/journal/new', pageBuilder: (c, s) => _page(s, const JournalScreen(openNew: true))),
+          GoRoute(
+              path: '/favorites',
+              pageBuilder: (c, s) => _page(s, const FavoritesScreen())),
+          GoRoute(
+              path: '/discover',
+              pageBuilder: (c, s) => _page(s, const DiscoverScreen())),
+          GoRoute(
+              path: '/reading',
+              pageBuilder: (c, s) => _page(s, const ReadingScreen())),
+          GoRoute(
+              path: '/profile',
+              pageBuilder: (c, s) => _page(s, const ProfileScreen())),
+          GoRoute(
+              path: '/settings',
+              pageBuilder: (c, s) => _page(s, const SettingsScreen())),
+          GoRoute(
+              path: '/journal',
+              pageBuilder: (c, s) => _page(s, const JournalScreen())),
+          GoRoute(
+              path: '/journal/new',
+              pageBuilder: (c, s) =>
+                  _page(s, const JournalScreen(openNew: true))),
           GoRoute(
             path: '/book/:id',
             pageBuilder: (c, s) =>
@@ -313,39 +378,52 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/storage/manage',
             pageBuilder: (c, s) => _page(s, const StorageManagementScreen()),
           ),
-          GoRoute(path: '/help', pageBuilder: (c, s) => _page(s, const HelpScreen())),
-          GoRoute(path: '/search', pageBuilder: (c, s) => _page(s, const SearchScreen())),
+          GoRoute(
+              path: '/help',
+              pageBuilder: (c, s) => _page(s, const HelpScreen())),
+          GoRoute(
+              path: '/search',
+              pageBuilder: (c, s) => _page(s, const SearchScreen())),
           GoRoute(
             path: '/tracker/reading',
-            pageBuilder: (c, s) => _page(s, const ReadingTrackerScreen(
-              title: 'Currently Reading',
-              statusFilter: ReadingStatus.currentlyReading,
-            )),
+            pageBuilder: (c, s) => _page(
+                s,
+                const ReadingTrackerScreen(
+                  title: 'Currently Reading',
+                  statusFilter: ReadingStatus.currentlyReading,
+                )),
           ),
           GoRoute(
             path: '/tracker/tbr',
-            pageBuilder: (c, s) => _page(s, const ReadingTrackerScreen(
-              title: 'Want to Read',
-              statusFilter: ReadingStatus.wantToRead,
-            )),
+            pageBuilder: (c, s) => _page(
+                s,
+                const ReadingTrackerScreen(
+                  title: 'Want to Read',
+                  statusFilter: ReadingStatus.wantToRead,
+                )),
           ),
           GoRoute(
             path: '/tracker/completed',
-            pageBuilder: (c, s) => _page(s, const ReadingTrackerScreen(
-              title: 'Completed Books',
-              statusFilter: ReadingStatus.completed,
-            )),
+            pageBuilder: (c, s) => _page(
+                s,
+                const ReadingTrackerScreen(
+                  title: 'Completed Books',
+                  statusFilter: ReadingStatus.completed,
+                )),
           ),
           GoRoute(
             path: '/tracker/dnf',
-            pageBuilder: (c, s) => _page(s, const ReadingTrackerScreen(
-              title: 'Did Not Finish',
-              statusFilter: ReadingStatus.dnf,
-            )),
+            pageBuilder: (c, s) => _page(
+                s,
+                const ReadingTrackerScreen(
+                  title: 'Did Not Finish',
+                  statusFilter: ReadingStatus.dnf,
+                )),
           ),
           GoRoute(
             path: '/bookshelves',
-            pageBuilder: (c, s) => _page(s, const BookshelvesScreen(activeRoute: '/bookshelves')),
+            pageBuilder: (c, s) =>
+                _page(s, const BookshelvesScreen(activeRoute: '/bookshelves')),
           ),
           GoRoute(
             path: '/bookshelf/:id',
@@ -356,11 +434,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/highlights',
-            pageBuilder: (c, s) => _page(s, const ReadingTrackerScreen(title: 'Saved Highlights', isHighlightsMode: true)),
+            pageBuilder: (c, s) => _page(
+                s,
+                const ReadingTrackerScreen(
+                    title: 'Saved Highlights', isHighlightsMode: true)),
           ),
           GoRoute(
             path: '/quotes',
-            pageBuilder: (c, s) => _page(s, const ReadingTrackerScreen(title: 'Favorite Quotes', isQuotesMode: true)),
+            pageBuilder: (c, s) => _page(
+                s,
+                const ReadingTrackerScreen(
+                    title: 'Favorite Quotes', isQuotesMode: true)),
           ),
         ],
       ),

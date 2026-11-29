@@ -115,10 +115,13 @@ void main() {
     expect(find.text('Disappointing Plot'), findsOneWidget);
 
     // Initial selected reason is 'PACING' which corresponds to 'Pacing Dragged'
-    final initialChip = tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'Pacing Dragged'),
+    final initialChipSemantics = tester.widget<Semantics>(
+      find.ancestor(
+        of: find.text('Pacing Dragged'),
+        matching: find.byType(Semantics),
+      ).first,
     );
-    expect(initialChip.selected, isTrue);
+    expect(initialChipSemantics.properties.selected, isTrue);
 
     // Tap another chip: 'Not My Vibe' (key 'NOT_MY_VIBE')
     await tester.ensureVisible(find.text('Not My Vibe'));

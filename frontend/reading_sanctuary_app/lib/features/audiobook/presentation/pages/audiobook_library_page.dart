@@ -1,25 +1,29 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../../core/widgets/clay_components.dart';
+import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../data/models/audiobook.dart';
 import '../providers/audiobook_library_provider.dart';
 import '../providers/audiobook_providers.dart';
-import '../widgets/audiobook_card.dart';
 import '../widgets/audiobook_cover.dart';
-import '../widgets/audiobook_empty_state.dart';
+import '../widgets/audiobook_grid.dart';
 import '../widgets/audiobook_list_tile.dart';
-import '../widgets/audiobook_section.dart';
+import '../../utils/audiobook_duration_utils.dart';
 
 class AudiobookLibraryPage extends ConsumerStatefulWidget {
   const AudiobookLibraryPage({super.key});
 
   @override
-  ConsumerState<AudiobookLibraryPage> createState() => _AudiobookLibraryPageState();
+  ConsumerState<AudiobookLibraryPage> createState() =>
+      _AudiobookLibraryPageState();
 }
 
 class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -32,202 +36,287 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final primary = isDark ? ClayColors.softLilac : ClayColors.primaryPurple;
+    final primary = isDark ? const Color(0xFFD8C2FF) : const Color(0xFF553689);
+    final ink = isDark ? const Color(0xFFF2E8FF) : const Color(0xFF2C1649);
+    final lilac = isDark ? const Color(0xFF493761) : const Color(0xFFDDD2F1);
 
     final filter = ref.watch(audiobookLibraryFilterProvider);
     final filterNotifier = ref.read(audiobookLibraryFilterProvider.notifier);
-    final libState = ref.watch(audiobookLibraryProvider);
     final books = ref.watch(filteredAudiobooksProvider);
-    final currentBooks = ref.watch(currentAudiobooksProvider);
-    final notStartedBooks = ref.watch(notStartedAudiobooksProvider);
-    final completedBooks = ref.watch(completedAudiobooksProvider);
     final localDb = ref.watch(audiobookLocalDatasourceProvider);
     final resumeSuggestion = ref.watch(audiobookResumeSuggestionProvider);
 
-    final isDefaultSectionView = filter.status == null && filter.query.trim().isEmpty;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 850;
+        final wide = constraints.maxWidth >= 950;
+        final gutter = wide ? 20.0 : 16.0;
 
-    return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF1B1527) : ClayColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: Text(
-          'Audiobooks',
-          style: GoogleFonts.inter(
-            fontWeight: FontWeight.w800,
-            fontSize: 22,
-            color: isDark ? Colors.white : ClayColors.textDark,
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.bookmark_outline_rounded),
-            tooltip: 'All Bookmarks',
-            color: isDark ? Colors.white70 : ClayColors.deepPurple,
-            onPressed: () => context.push('/audiobooks/bookmarks'),
-          ),
-          IconButton(
-            icon: const Icon(Icons.history_rounded),
-            tooltip: 'Listening History',
-            color: isDark ? Colors.white70 : ClayColors.deepPurple,
-            onPressed: () => context.push('/audiobooks/history'),
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Audiobook Settings',
-            color: isDark ? Colors.white70 : ClayColors.deepPurple,
-            onPressed: () => context.push('/audiobooks/settings'),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: ClayColors.primaryPurple,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Import'),
-        onPressed: () => context.push('/audiobooks/import'),
-      ),
-      body: RefreshIndicator(
-        onRefresh: () => ref.read(audiobookLibraryProvider.notifier).refresh(),
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-          slivers: [
-            // Search Bar
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF271E38) : ClayColors.cardBg,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: isDark ? Colors.white12 : ClayColors.clayBorder,
-                            width: 1,
+        return Scaffold(
+          key: _scaffoldKey,
+          backgroundColor:
+              isDark ? const Color(0xFF282036) : const Color(0xFFDAD9F0),
+          drawer: isWide
+              ? null
+              : Drawer(
+                  width: 220,
+                  backgroundColor: Colors.transparent,
+                  elevation: 0,
+                  child: ReaderSidebar(
+                    width: 220,
+                    activeRoute: '/audiobooks',
+                    onItemTapped: () => Navigator.of(context).pop(),
+                  ),
+                ),
+          floatingActionButton: DecoratedBox(
+            decoration: _raised(const Color(0xFF744ED0), 24),
+            child: SizedBox(
+              height: wide ? 76 : 56,
+              width: wide ? 164 : null,
+              child: FloatingActionButton.extended(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24)),
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                highlightElevation: 0,
+                extendedPadding: const EdgeInsets.symmetric(horizontal: 25),
+                icon: const Icon(Icons.add_rounded, size: 26),
+                label:
+                    Text('Import', style: TextStyle(fontSize: wide ? 19 : 15)),
+                onPressed: () async {
+                  final route = await showModalBottomSheet<String>(
+                    context: context,
+                    builder: (sheetContext) => SafeArea(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ListTile(
+                            leading: const Icon(Icons.headphones),
+                            title: const Text('Import audiobook files'),
+                            onTap: () => Navigator.pop(sheetContext, '/audiobooks/import'),
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: ClayColors.deepPurple.withValues(alpha: 0.04),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
+                          ListTile(
+                            leading: const Icon(Icons.record_voice_over_outlined),
+                            title: const Text('Import text for read-aloud'),
+                            onTap: () => Navigator.pop(sheetContext, '/audiobooks/read-aloud'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (context.mounted && route != null) context.push(route);
+                },
+              ),
+            ),
+          ),
+          bottomNavigationBar: isWide
+              ? null
+              : const SafeArea(
+                  top: false,
+                  child: ClayBottomNav(activeRoute: '/audiobooks'),
+                ),
+          body: CustomPaint(
+            painter: _LibraryBackdrop(isDark),
+            child: SafeArea(
+              bottom: false,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isWide) const ReaderSidebar(activeRoute: '/audiobooks'),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        // Top Header Bar
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            gutter,
+                            wide ? 16 : 10,
+                            gutter,
+                            6,
+                          ),
+                          child: Row(
+                            children: [
+                              if (!isWide) ...[
+                                _headerAction(
+                                  Icons.menu_rounded,
+                                  'Menu',
+                                  lilac,
+                                  primary,
+                                  () => _scaffoldKey.currentState?.openDrawer(),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  'Audiobooks',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.nunito(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: wide ? 43 : 29,
+                                    letterSpacing: -0.8,
+                                    color: ink,
+                                    shadows: const [
+                                      Shadow(
+                                          color: Color(0x44331C57),
+                                          blurRadius: 5,
+                                          offset: Offset(0, 3)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              _headerAction(
+                                  Icons.bookmark_rounded,
+                                  'All Bookmarks',
+                                  lilac,
+                                  primary,
+                                  () => context.push('/audiobooks/bookmarks')),
+                              _headerAction(
+                                  Icons.history_rounded,
+                                  'Listening History',
+                                  lilac,
+                                  primary,
+                                  () => context.push('/audiobooks/history')),
+                              _headerAction(
+                                  Icons.settings_rounded,
+                                  'Audiobook Settings',
+                                  lilac,
+                                  primary,
+                                  () => context.push('/audiobooks/settings')),
+                            ],
+                          ),
                         ),
+                        Expanded(
+                          child: RefreshIndicator(
+                            onRefresh: () => ref
+                                .read(audiobookLibraryProvider.notifier)
+                                .refresh(),
+                            child: CustomScrollView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 15),
+                    child: DecoratedBox(
+                      decoration: _raised(lilac, 36),
+                      child: Padding(
+                        padding: const EdgeInsets.all(5),
                         child: TextField(
                           controller: _searchController,
-                          onChanged: (val) => filterNotifier.setQuery(val),
-                          style: GoogleFonts.inter(
-                            fontSize: 14,
-                            color: isDark ? Colors.white : ClayColors.textDark,
-                          ),
+                          onChanged: filterNotifier.setQuery,
+                          style:
+                              TextStyle(color: ink, fontSize: wide ? 22 : 16),
                           decoration: InputDecoration(
-                            hintText: 'Search audiobooks and authors...',
-                            hintStyle: GoogleFonts.inter(
-                              fontSize: 14,
-                              color: isDark ? Colors.white38 : ClayColors.textMuted,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              size: 20,
-                              color: isDark ? Colors.white54 : ClayColors.textMuted,
-                            ),
+                            hintText: 'Search books and authors...',
+                            hintStyle:
+                                TextStyle(color: ink.withValues(alpha: .62)),
+                            prefixIcon: Icon(Icons.search_rounded,
+                                size: wide ? 27 : 22, color: primary),
                             suffixIcon: _searchController.text.isNotEmpty
                                 ? IconButton(
-                                    icon: const Icon(Icons.clear_rounded, size: 18),
+                                    tooltip: 'Clear search',
+                                    icon: const Icon(Icons.clear_rounded,
+                                        size: 18),
                                     onPressed: () {
                                       _searchController.clear();
                                       filterNotifier.setQuery('');
                                     },
                                   )
                                 : null,
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            filled: true,
+                            fillColor: isDark
+                                ? const Color(0xFF352944)
+                                : const Color(0xFFF0EBFC),
+                            contentPadding:
+                                EdgeInsets.symmetric(vertical: wide ? 17 : 12),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(31),
+                              borderSide: BorderSide.none,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Status Filter Tabs
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  child: Row(
-                    children: [
-                      _buildStatusFilterChip(
-                        label: 'All Sections',
-                        isSelected: filter.status == null,
-                        onSelected: () => filterNotifier.setStatus(null),
-                        primary: primary,
-                        isDark: isDark,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildStatusFilterChip(
-                        label: 'Current (${currentBooks.length})',
-                        isSelected: filter.status == AudiobookStatus.current,
-                        onSelected: () => filterNotifier.setStatus(AudiobookStatus.current),
-                        primary: primary,
-                        isDark: isDark,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildStatusFilterChip(
-                        label: 'Not started (${notStartedBooks.length})',
-                        isSelected: filter.status == AudiobookStatus.notStarted,
-                        onSelected: () => filterNotifier.setStatus(AudiobookStatus.notStarted),
-                        primary: primary,
-                        isDark: isDark,
-                      ),
-                      const SizedBox(width: 8),
-                      _buildStatusFilterChip(
-                        label: 'Completed (${completedBooks.length})',
-                        isSelected: filter.status == AudiobookStatus.completed,
-                        onSelected: () => filterNotifier.setStatus(AudiobookStatus.completed),
-                        primary: primary,
-                        isDark: isDark,
-                      ),
-                    ],
                   ),
                 ),
-              ),
-            ),
 
-            // Continue Listening Resume Banner
-            if (resumeSuggestion != null && filter.query.isEmpty && filter.status == null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Builder(
-                    builder: (context) {
-                      final resumeTotalMs = resumeSuggestion.audiobook.totalDurationMs;
-                      final resumeRatio = resumeTotalMs > 0
-                          ? (resumeSuggestion.positionMs / resumeTotalMs).clamp(0.0, 1.0)
-                          : 0.0;
-                      final resumePercentage = (resumeRatio * 100).round();
+                // Status Filter Tabs
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: gutter, vertical: 4),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          _buildStatusFilterChip(
+                            label: 'All',
+                            face: isDark ? lilac : const Color(0xFF6845A8),
+                            isSelected: filter.status == null,
+                            onSelected: () => filterNotifier.setStatus(null),
+                            primary: primary,
+                            isDark: isDark,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildStatusFilterChip(
+                            label: 'Current',
+                            face: isDark ? lilac : const Color(0xFFF8B992),
+                            isSelected:
+                                filter.status == AudiobookStatus.current,
+                            onSelected: () => filterNotifier
+                                .setStatus(AudiobookStatus.current),
+                            primary: primary,
+                            isDark: isDark,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildStatusFilterChip(
+                            label: 'Not started',
+                            face: isDark ? lilac : const Color(0xFFE3D5F1),
+                            isSelected:
+                                filter.status == AudiobookStatus.notStarted,
+                            onSelected: () => filterNotifier
+                                .setStatus(AudiobookStatus.notStarted),
+                            primary: primary,
+                            isDark: isDark,
+                          ),
+                          const SizedBox(width: 8),
+                          _buildStatusFilterChip(
+                            label: 'Completed',
+                            face: isDark ? lilac : const Color(0xFFFFEED1),
+                            isSelected:
+                                filter.status == AudiobookStatus.completed,
+                            onSelected: () => filterNotifier
+                                .setStatus(AudiobookStatus.completed),
+                            primary: primary,
+                            isDark: isDark,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
 
-                      return Container(
+                // Continue Listening Resume Banner
+                if (resumeSuggestion != null &&
+                    filter.query.isEmpty &&
+                    filter.status == null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 12),
+                      child: Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF271E38) : ClayColors.cardBg,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: ClayColors.softLilac.withValues(alpha: 0.5),
-                            width: 1.2,
+                          gradient: LinearGradient(
+                            colors: isDark
+                                ? [const Color(0xFF2C1810), AppColors.card]
+                                : [AppColors.parchment, Colors.white],
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: ClayColors.deepPurple.withValues(alpha: 0.08),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
+                          borderRadius: BorderRadius.circular(14),
+                          border:
+                              Border.all(color: primary.withValues(alpha: 0.3)),
                         ),
                         child: Row(
                           children: [
@@ -235,9 +324,9 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                               coverPath: resumeSuggestion.audiobook.coverPath,
                               title: resumeSuggestion.audiobook.title,
                               author: resumeSuggestion.audiobook.author,
-                              width: 64,
-                              height: 64,
-                              borderRadius: 12,
+                              width: 56,
+                              height: 56,
+                              borderRadius: 8,
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -245,313 +334,273 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
+                                    'CONTINUE LISTENING',
+                                    style: GoogleFonts.inter(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: primary,
+                                      letterSpacing: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
                                     resumeSuggestion.audiobook.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.inter(
                                       fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: isDark ? Colors.white : ClayColors.textDark,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? AppColors.ivory
+                                          : AppColors.textDark,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
                                   Text(
-                                    resumeSuggestion.audiobook.author,
+                                    resumeSuggestion.chapterTitle ??
+                                        'Position: ${AudiobookDurationUtils.formatDuration(Duration(milliseconds: resumeSuggestion.positionMs))}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.inter(
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: isDark ? Colors.white70 : ClayColors.textMuted,
+                                      color: Colors.grey,
                                     ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Row(
-                                    children: [
-                                      Text(
-                                        '$resumePercentage% completed',
-                                        style: GoogleFonts.inter(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: ClayColors.primaryPurple,
-                                        ),
-                                      ),
-                                    ],
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: ClayColors.primaryPurple,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                elevation: 2,
+                            IconButton.filled(
+                              style: IconButton.styleFrom(
+                                backgroundColor: primary,
+                                foregroundColor: isDark
+                                    ? AppColors.espresso
+                                    : AppColors.ivory,
                               ),
-                              icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                              label: Text(
-                                'Resume',
-                                style: GoogleFonts.inter(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                              icon: const Icon(Icons.play_arrow_rounded),
                               onPressed: () {
-                                _openPlayer(context, resumeSuggestion.audiobook, autoPlay: true);
+                                _openPlayer(context, resumeSuggestion.audiobook,
+                                    autoPlay: true);
                               },
                             ),
                           ],
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
-              ),
 
-            // Storage Error State
-            if (libState.errorMessage != null && libState.allBooks.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
+                // Controls Bar: View mode toggle & Sort by dropdown
+                SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                    padding:
+                        EdgeInsets.fromLTRB(gutter, wide ? 22 : 10, gutter, 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Icon(
-                          Icons.storage_rounded,
-                          size: 48,
-                          color: Colors.redAccent,
-                        ),
-                        const SizedBox(height: 12),
                         Text(
-                          'Unable to load audiobook storage',
+                          'All Audiobooks (${books.length})',
                           style: GoogleFonts.inter(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: isDark ? Colors.white : ClayColors.textDark,
+                            fontSize: wide ? 21 : 16,
+                            fontWeight: FontWeight.w800,
+                            color: ink,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          libState.errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: ClayColors.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        ElevatedButton(
-                          onPressed: () =>
-                              ref.read(audiobookLibraryProvider.notifier).refresh(),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: ClayColors.primaryPurple,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Text('Retry'),
+                        Row(
+                          children: [
+                            PopupMenuButton<String>(
+                              initialValue: filter.sortBy,
+                              tooltip: 'Sort by',
+                              icon: Icon(Icons.sort_rounded,
+                                  size: 27, color: primary),
+                              onSelected: (val) =>
+                                  filterNotifier.setSortBy(val),
+                              itemBuilder: (context) => [
+                                const PopupMenuItem(
+                                  value: 'recentlyPlayed',
+                                  child: Text('Recently Played'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'recentlyAdded',
+                                  child: Text('Recently Added'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'title',
+                                  child: Text('Title (A-Z)'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'author',
+                                  child: Text('Author (A-Z)'),
+                                ),
+                              ],
+                            ),
+                            IconButton(
+                              icon: Icon(
+                                filter.gridView
+                                    ? Icons.format_list_bulleted_rounded
+                                    : Icons.grid_view_rounded,
+                                size: 26,
+                                color: primary,
+                              ),
+                              tooltip: filter.gridView
+                                  ? 'Switch to List'
+                                  : 'Switch to Grid',
+                              onPressed: () => filterNotifier.toggleGridView(),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
                 ),
-              )
-            // Empty State
-            else if (libState.allBooks.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: AudiobookEmptyState(
-                  onImport: () => context.push('/audiobooks/import'),
-                ),
-              )
-            // Default 3 Sections View (Current, Not Started, Completed)
-            else if (isDefaultSectionView) ...[
-              // Current Section
-              SliverToBoxAdapter(
-                child: AudiobookSection(
-                  title: 'Current',
-                  badgeColor: ClayColors.primaryPurple,
-                  audiobooks: currentBooks,
-                  localDb: localDb,
-                  onBookTap: (book) => _openDetailsOrPlayer(context, book),
-                  onBookPlay: (book) => _openPlayer(context, book, autoPlay: true),
-                  onBookDelete: (book) => _confirmDelete(context, book),
-                ),
-              ),
 
-              // Not Started Section
-              SliverToBoxAdapter(
-                child: AudiobookSection(
-                  title: 'Not Started',
-                  badgeColor: ClayColors.textMuted,
-                  audiobooks: notStartedBooks,
-                  localDb: localDb,
-                  onBookTap: (book) => _openDetailsOrPlayer(context, book),
-                  onBookPlay: (book) => _openPlayer(context, book, autoPlay: true),
-                  onBookDelete: (book) => _confirmDelete(context, book),
-                ),
-              ),
-
-              // Completed Section
-              SliverToBoxAdapter(
-                child: AudiobookSection(
-                  title: 'Completed',
-                  badgeColor: const Color(0xFF43A047),
-                  audiobooks: completedBooks,
-                  localDb: localDb,
-                  onBookTap: (book) => _openDetailsOrPlayer(context, book),
-                  onBookPlay: (book) => _openPlayer(context, book, autoPlay: true),
-                  onBookDelete: (book) => _confirmDelete(context, book),
-                ),
-              ),
-            ]
-            // Filtered or Search View
-            else ...[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Found (${books.length})',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: isDark ? Colors.white : ClayColors.textDark,
+                // Book List or Grid
+                if (books.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.headphones_rounded,
+                              size: 64,
+                              color: isDark ? Colors.white24 : Colors.black26,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'No audiobooks found',
+                              style: GoogleFonts.inter(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? AppColors.ivory
+                                    : AppColors.textDark,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Import audio files or folders to start listening.\nSupported formats: MP3, M4B, M4A, OGG, OPUS.',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                color: Colors.grey,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: primary,
+                                foregroundColor: isDark
+                                    ? AppColors.espresso
+                                    : AppColors.ivory,
+                              ),
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Import Audiobook'),
+                              onPressed: () =>
+                                  context.push('/audiobooks/import'),
+                            ),
+                          ],
                         ),
                       ),
-                      Row(
-                        children: [
-                          PopupMenuButton<String>(
-                            initialValue: filter.sortBy,
-                            tooltip: 'Sort by',
-                            icon: Icon(Icons.sort_rounded, size: 20, color: primary),
-                            onSelected: (val) => filterNotifier.setSortBy(val),
-                            itemBuilder: (context) => [
-                              const PopupMenuItem(
-                                value: 'recentlyAdded',
-                                child: Text('Recently Added'),
+                    ),
+                  )
+                else if (filter.gridView)
+                  SliverLayoutBuilder(builder: (context, constraints) {
+                    final targetWidth = wide ? 224.0 : 170.0;
+                    final spacing = wide ? 27.0 : 16.0;
+                    final available = constraints.crossAxisExtent - gutter * 2;
+                    final columns =
+                        ((available + spacing) / (targetWidth + spacing))
+                            .round()
+                            .clamp(1, 40);
+                    final cardWidth =
+                        ((available - (columns - 1) * spacing) / columns)
+                            .clamp(110.0, targetWidth);
+                    return SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                          gutter, wide ? 15 : 8, gutter, 18),
+                      sliver: SliverGrid(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: 23,
+                          crossAxisSpacing: spacing,
+                          mainAxisExtent: cardWidth * 1.47,
+                        ),
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final book = books[index];
+                            final prog = localDb.getProgress(book.id);
+                            return Align(
+                              alignment: Alignment.centerLeft,
+                              child: SizedBox(
+                                width: cardWidth,
+                                height: double.infinity,
+                                child: AudiobookGridCard(
+                                  audiobook: book,
+                                  progress: prog,
+                                  onTap: () =>
+                                      _openDetailsOrPlayer(context, book),
+                                ),
                               ),
-                              const PopupMenuItem(
-                                value: 'title',
-                                child: Text('Title (A-Z)'),
-                              ),
-                              const PopupMenuItem(
-                                value: 'author',
-                                child: Text('Author (A-Z)'),
-                              ),
-                            ],
-                          ),
-                          IconButton(
-                            icon: Icon(
-                              filter.gridView ? Icons.view_list_rounded : Icons.grid_view_rounded,
-                              size: 20,
-                              color: primary,
-                            ),
-                            tooltip: filter.gridView ? 'Switch to List' : 'Switch to Grid',
-                            onPressed: () => filterNotifier.toggleGridView(),
-                          ),
-                        ],
+                            );
+                          },
+                          childCount: books.length,
+                        ),
                       ),
-                    ],
+                    );
+                  })
+                else
+                  SliverPadding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final book = books[index];
+                          final prog = localDb.getProgress(book.id);
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: AudiobookListTile(
+                              audiobook: book,
+                              progress: prog,
+                              onTap: () => _openDetailsOrPlayer(context, book),
+                              onMoreOptions: () =>
+                                  _showBookOptions(context, book),
+                            ),
+                          );
+                        },
+                        childCount: books.length,
+                      ),
+                    ),
                   ),
-                ),
+
+                const SliverToBoxAdapter(child: SizedBox(height: 100)),
+              ],
+            ),
+          ),
+        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
-              if (books.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.search_off_rounded,
-                            size: 56,
-                            color: isDark ? Colors.white24 : ClayColors.textMuted.withValues(alpha: 0.5),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'No matching audiobooks',
-                            style: GoogleFonts.inter(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: isDark ? Colors.white : ClayColors.textDark,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Try a different title or author search.',
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              color: ClayColors.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else if (filter.gridView)
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  sliver: SliverGrid(
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 180,
-                      mainAxisSpacing: 14,
-                      crossAxisSpacing: 14,
-                      childAspectRatio: 0.65,
-                    ),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final book = books[index];
-                        final prog = localDb.getProgress(book.id);
-                        return AudiobookCard(
-                          audiobook: book,
-                          progress: prog,
-                          width: double.infinity,
-                          onTap: () => _openDetailsOrPlayer(context, book),
-                          onPlay: () => _openPlayer(context, book, autoPlay: true),
-                          onDelete: () => _confirmDelete(context, book),
-                        );
-                      },
-                      childCount: books.length,
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final book = books[index];
-                        final prog = localDb.getProgress(book.id);
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: AudiobookListTile(
-                            audiobook: book,
-                            progress: prog,
-                            onTap: () => _openDetailsOrPlayer(context, book),
-                            onMoreOptions: () => _showBookOptions(context, book),
-                          ),
-                        );
-                      },
-                      childCount: books.length,
-                    ),
-                  ),
-                ),
-            ],
-
-            const SliverToBoxAdapter(child: SizedBox(height: 80)),
-          ],
+  Widget _headerAction(IconData icon, String tooltip, Color face, Color ink,
+      VoidCallback onPressed) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: DecoratedBox(
+        decoration: _raised(face, 16),
+        child: IconButton(
+          icon: Icon(icon, color: ink),
+          tooltip: tooltip,
+          onPressed: onPressed,
         ),
       ),
     );
@@ -563,34 +612,76 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
     required VoidCallback onSelected,
     required Color primary,
     required bool isDark,
+    required Color face,
   }) {
-    return ChoiceChip(
-      label: Text(label),
+    final ink = isSelected || isDark
+        ? const Color(0xFFFFF2FF)
+        : const Color(0xFF301D45);
+    final radius = BorderRadius.circular(13);
+    return Semantics(
+      button: true,
       selected: isSelected,
-      selectedColor: ClayColors.primaryPurple,
-      labelStyle: GoogleFonts.inter(
-        fontSize: 12,
-        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-        color: isSelected
-            ? Colors.white
-            : (isDark ? Colors.white70 : ClayColors.textDark),
+      child: DecoratedBox(
+        decoration: _raised(isSelected ? const Color(0xFF4C3083) : face, 13)
+            .copyWith(
+                border: Border.all(color: primary.withValues(alpha: .34))),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onSelected,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isSelected) ...[
+                    Icon(Icons.check_rounded, color: ink, size: 17),
+                    const SizedBox(width: 7),
+                  ],
+                  Text(label,
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: ink)),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
-      backgroundColor: isDark ? const Color(0xFF271E38) : ClayColors.cardBg,
-      side: BorderSide(
-        color: isSelected
-            ? ClayColors.primaryPurple
-            : (isDark ? Colors.white12 : ClayColors.clayBorder),
-      ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      onSelected: (_) => onSelected(),
     );
   }
+
+  BoxDecoration _raised(Color face, double radius) => BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.alphaBlend(const Color(0x36FFFFFF), face),
+            face,
+            Color.alphaBlend(const Color(0x301F103C), face),
+          ],
+        ),
+        boxShadow: const [
+          BoxShadow(
+              color: Color(0x5D4C326C), blurRadius: 13, offset: Offset(-2, 5)),
+          BoxShadow(
+              color: Color(0x87FFFFFF), blurRadius: 6, offset: Offset(0, -2)),
+        ],
+      );
 
   void _openDetailsOrPlayer(BuildContext context, Audiobook book) {
     context.push('/audiobooks/${book.id}');
   }
 
-  void _openPlayer(BuildContext context, Audiobook book, {bool autoPlay = false}) async {
+  void _openPlayer(BuildContext context, Audiobook book,
+      {bool autoPlay = false}) async {
+    if (kIsWeb) {
+      context.push('/audiobooks/${book.id}/player');
+      return;
+    }
     final playbackService = ref.read(audiobookPlaybackServiceProvider);
     await playbackService.loadAudiobook(book: book, autoPlay: autoPlay);
     if (context.mounted) {
@@ -598,75 +689,44 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
     }
   }
 
-  void _confirmDelete(BuildContext context, Audiobook book) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        backgroundColor: ClayColors.cardBg,
-        title: Text(
-          'Remove Audiobook?',
-          style: GoogleFonts.inter(fontWeight: FontWeight.w700, color: ClayColors.textDark),
-        ),
-        content: Text(
-          'Are you sure you want to remove this audiobook from your library?',
-          style: GoogleFonts.inter(fontSize: 14, color: ClayColors.textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: Text('Cancel', style: GoogleFonts.inter(color: ClayColors.textMuted, fontWeight: FontWeight.w600)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            onPressed: () async {
-              Navigator.of(dialogContext).pop();
-              await ref.read(audiobookLibraryProvider.notifier).deleteAudiobook(book.id);
-            },
-            child: Text('Remove', style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showBookOptions(BuildContext context, Audiobook book) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  void _showBookOptions(BuildContext pageContext, Audiobook book) {
+    final isDark = Theme.of(pageContext).brightness == Brightness.dark;
     showModalBottomSheet(
-      context: context,
-      backgroundColor: isDark ? const Color(0xFF271E38) : ClayColors.cardBg,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      context: pageContext,
+      backgroundColor: isDark ? AppColors.espresso : AppColors.ivory,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (context) {
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.info_outline_rounded, color: ClayColors.primaryPurple),
-                title: Text('View Details', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('View Details'),
                 onTap: () {
                   Navigator.pop(context);
-                  context.push('/audiobooks/${book.id}');
+                  pageContext.push('/audiobooks/${book.id}');
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.play_circle_outline_rounded, color: ClayColors.primaryPurple),
-                title: Text('Play Audiobook', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                leading: const Icon(Icons.play_circle_outline_rounded),
+                title: const Text('Play Audiobook'),
                 onTap: () {
                   Navigator.pop(context);
-                  _openPlayer(context, book, autoPlay: true);
+                  _openPlayer(pageContext, book, autoPlay: true);
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-                title: Text('Remove from Library', style: GoogleFonts.inter(fontWeight: FontWeight.w600, color: Colors.redAccent)),
-                onTap: () {
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: Colors.redAccent),
+                title: const Text('Remove from Library',
+                    style: TextStyle(color: Colors.redAccent)),
+                onTap: () async {
                   Navigator.pop(context);
-                  _confirmDelete(context, book);
+                  await ref
+                      .read(audiobookLibraryProvider.notifier)
+                      .deleteAudiobook(book.id);
                 },
               ),
             ],
@@ -675,4 +735,69 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
       },
     );
   }
+}
+
+class _LibraryBackdrop extends CustomPainter {
+  const _LibraryBackdrop(this.dark);
+
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final bounds = Offset.zero & size;
+    canvas.drawRect(
+        bounds,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? const [
+                    Color(0xFF372C49),
+                    Color(0xFF262036),
+                    Color(0xFF30243F)
+                  ]
+                : const [
+                    Color(0xFFE0DDF5),
+                    Color(0xFFD3D2EE),
+                    Color(0xFFE0DDF4)
+                  ],
+          ).createShader(bounds));
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * .54, 0)
+        ..cubicTo(w * .58, h * .07, w * .51, h * .12, w * .59, h * .24)
+        ..cubicTo(w * .71, h * .46, w * .81, h * .49, w, h * .45)
+        ..lineTo(w, 0)
+        ..close(),
+      Paint()..color = dark ? const Color(0x334C3764) : const Color(0x3CABA9D9),
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(w * .61, h)
+        ..cubicTo(w * .73, h * .85, w * .64, h * .75, w * .68, h * .56)
+        ..cubicTo(w * .72, h * .38, w * .88, h * .41, w, h * .49)
+        ..lineTo(w, h)
+        ..close(),
+      Paint()..color = dark ? const Color(0x2B8B6AAD) : const Color(0x61F6F0FF),
+    );
+    final center = Offset(w - 105, h - 106);
+    final sparkle = Path()
+      ..moveTo(center.dx, center.dy - 20)
+      ..quadraticBezierTo(
+          center.dx + 6, center.dy - 6, center.dx + 20, center.dy)
+      ..quadraticBezierTo(
+          center.dx + 6, center.dy + 6, center.dx, center.dy + 20)
+      ..quadraticBezierTo(
+          center.dx - 6, center.dy + 6, center.dx - 20, center.dy)
+      ..quadraticBezierTo(
+          center.dx - 6, center.dy - 6, center.dx, center.dy - 20)
+      ..close();
+    canvas.drawPath(sparkle, Paint()..color = const Color(0x66FFFFFF));
+  }
+
+  @override
+  bool shouldRepaint(_LibraryBackdrop oldDelegate) => dark != oldDelegate.dark;
 }

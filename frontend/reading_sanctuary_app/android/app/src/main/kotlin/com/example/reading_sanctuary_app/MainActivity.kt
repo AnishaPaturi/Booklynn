@@ -1,19 +1,23 @@
 package com.example.reading_sanctuary_app
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import androidx.annotation.NonNull
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
-import java.util.ArrayDeque
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -26,6 +30,10 @@ class MainActivity : AudioServiceActivity() {
         private const val REQUEST_CODE_OPEN_DOCUMENT_TREE = 4242
     }
 
+    private var pendingDictation: MethodChannel.Result? = null
+    private var pendingOcr: MethodChannel.Result? = null
+    private var captureFile: java.io.File? = null
+
     private var pendingFolderPickerResult: MethodChannel.Result? = null
     private val backgroundExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -33,11 +41,95 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        BookScanJob.updateSchedule(this)
+        val speechChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "reading_sanctuary/reader_speech"
+        )
+        ReaderSpeechService.sendAction = { action -> speechChannel.invokeMethod("transport", action) }
+        speechChannel.setMethodCallHandler { call, result ->
+            val intent = Intent(this, ReaderSpeechService::class.java)
+            when (call.method) {
+                "update" -> {
+                    val playing = call.argument<Boolean>("playing") == true
+                    intent.setAction(ReaderSpeechService.UPDATE)
+                        .putExtra("playing", playing)
+                        .putExtra("title", call.argument<String>("title"))
+                    try {
+                        if (playing && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            startForegroundService(intent)
+                        } else {
+                            startService(intent)
+                        }
+                        result.success(null)
+                    } catch (e: IllegalStateException) {
+                        result.error("BACKGROUND_START", e.message, null)
+                    }
+                }
+                "dictateQuestion" -> {
+                    if (pendingDictation != null) {
+                        result.error("DICTATION_BUSY", "Speech recognition is already open.", null)
+                    } else {
+                        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                        try {
+                            pendingDictation = result
+                            startActivityForResult(intent, 4245)
+                        } catch (error: android.content.ActivityNotFoundException) {
+                            pendingDictation = null
+                            result.error("DICTATION_UNAVAILABLE", error.message, null)
+                        }
+                    }
+                }
+                "identifySpeechLanguage" -> {
+                    val sample = call.argument<String>("text").orEmpty().take(3000)
+                    val identifier = com.google.mlkit.nl.languageid.LanguageIdentification.getClient(
+                        com.google.mlkit.nl.languageid.LanguageIdentificationOptions.Builder()
+                            .setConfidenceThreshold(0.85f).build()
+                    )
+                    identifier.identifyLanguage(sample).addOnCompleteListener { task ->
+                        identifier.close()
+                        result.success(if (task.isSuccessful) task.result.takeUnless { it == "und" } else null)
+                    }
+                }
+                "recognizeImage" -> openOcrImage(call.argument<Boolean>("camera") == true, result)
+                "installVoiceData" -> {
+                    val engine = call.argument<String>("engine")
+                    val installer = Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                    if (!engine.isNullOrBlank()) installer.setPackage(engine)
+                    try {
+                        startActivity(installer)
+                        result.success(true)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
+                "openSpeechSettings" -> {
+                    try {
+                        startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                        result.success(true)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.success(false)
+                    }
+                }
+                "stop" -> {
+                    stopService(intent)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
             .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
                 when (call.method) {
-                    "openDocumentTree" -> handleOpenDocumentTree(result)
+                    "openDocumentTree" -> handleOpenDocumentTree(call, result)
+                    "getStorageVolumes" -> handleGetStorageVolumes(result)
+                    "getSystemFonts" -> handleGetSystemFonts(result)
+                    "lookupDictionary" -> handleProcessTextLookup(call, result, isTranslation = false)
+                    "translateText" -> handleProcessTextLookup(call, result, isTranslation = true)
                     "getPersistedUriPermissions" -> handleGetPersistedUriPermissions(result)
                     "isUriPermissionGranted" -> handleIsUriPermissionGranted(call, result)
                     "releasePersistableUriPermission" -> handleReleasePersistableUriPermission(call, result)
@@ -53,30 +145,197 @@ class MainActivity : AudioServiceActivity() {
             }
     }
 
-    private fun handleOpenDocumentTree(result: MethodChannel.Result) {
+    private fun handleOpenDocumentTree(call: MethodCall, result: MethodChannel.Result) {
         if (pendingFolderPickerResult != null) {
             result.error("BUSY", "Another folder picker session is already active", null)
             return
         }
 
+        val preferRemovable = call.argument<Boolean>("preferRemovable") == true
         pendingFolderPickerResult = result
         try {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            var intent: Intent? = null
+            if (preferRemovable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val storageManager = getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+                val removableVolume = storageManager?.storageVolumes?.firstOrNull {
+                    it.isRemovable && it.state == Environment.MEDIA_MOUNTED
+                }
+                intent = removableVolume?.createOpenDocumentTreeIntent()
+            }
+            val launchIntent = (intent ?: Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)).apply {
                 addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
                     Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
                 )
             }
-            startActivityForResult(intent, REQUEST_CODE_OPEN_DOCUMENT_TREE)
+            startActivityForResult(launchIntent, REQUEST_CODE_OPEN_DOCUMENT_TREE)
         } catch (e: Exception) {
             pendingFolderPickerResult = null
             result.error("SAF_ERROR", "Could not launch folder picker: ${e.message}", null)
         }
     }
 
+    private fun handleGetStorageVolumes(result: MethodChannel.Result) {
+        try {
+            val volumes = mutableListOf<Map<String, Any?>>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val storageManager = getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+                val list = storageManager?.storageVolumes ?: emptyList()
+                for (vol in list) {
+                    if (vol.state != Environment.MEDIA_MOUNTED && vol.state != Environment.MEDIA_MOUNTED_READ_ONLY) {
+                        continue
+                    }
+                    val path = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        vol.directory?.absolutePath
+                    } else {
+                        null
+                    }
+                    volumes.add(
+                        mapOf(
+                            "label" to vol.getDescription(this),
+                            "isRemovable" to vol.isRemovable,
+                            "isPrimary" to vol.isPrimary,
+                            "path" to path,
+                            "uuid" to vol.uuid
+                        )
+                    )
+                }
+            }
+            if (volumes.isEmpty()) {
+                val dirs = getExternalFilesDirs(null)
+                dirs.forEachIndexed { idx, dir ->
+                    if (dir != null) {
+                        volumes.add(
+                            mapOf(
+                                "label" to if (idx == 0) "Internal Storage" else "External Storage $idx",
+                                "isRemovable" to (idx > 0),
+                                "isPrimary" to (idx == 0),
+                                "path" to dir.absolutePath,
+                                "uuid" to null
+                            )
+                        )
+                    }
+                }
+            }
+            result.success(volumes)
+        } catch (e: Exception) {
+            result.error("STORAGE_ERROR", e.message, null)
+        }
+    }
+
+    private fun handleGetSystemFonts(result: MethodChannel.Result) {
+        backgroundExecutor.execute {
+            try {
+                val fontDirs = listOf(File("/system/fonts"), File("/product/fonts"))
+                val families = linkedSetOf("sans-serif", "serif", "monospace")
+                for (dir in fontDirs) {
+                    if (!dir.exists() || !dir.isDirectory) continue
+                    val files = dir.listFiles() ?: continue
+                    for (f in files) {
+                        val name = f.name
+                        if (!name.endsWith(".ttf", true) && !name.endsWith(".otf", true)) continue
+                        val base = name.substringBeforeLast('.')
+                            .replace(Regex("-(Regular|Bold|Italic|Medium|Light|Thin|Black|SemiBold|ExtraBold|Condensed|VF)$", RegexOption.IGNORE_CASE), "")
+                            .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+                            .trim()
+                        if (base.isNotEmpty() && !base.contains("Emoji", true)) {
+                            families.add(base)
+                        }
+                    }
+                }
+                val sorted = families.toList().sortedWith(String.CASE_INSENSITIVE_ORDER)
+                mainHandler.post { result.success(sorted) }
+            } catch (e: Exception) {
+                mainHandler.post { result.success(listOf("sans-serif", "serif", "monospace")) }
+            }
+        }
+    }
+
+    private fun handleProcessTextLookup(
+        call: MethodCall,
+        result: MethodChannel.Result,
+        isTranslation: Boolean
+    ) {
+        val text = (call.argument<String>("text") ?: call.argument<String>("word") ?: "").trim()
+        if (text.isEmpty()) {
+            result.success(mapOf("launched" to false))
+            return
+        }
+        try {
+            val pm = packageManager
+            val processIntent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_PROCESS_TEXT, text)
+                putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+            }
+            val matches = pm.queryIntentActivities(processIntent, 0)
+                .filter { it.activityInfo.packageName != packageName }
+
+            val target = if (isTranslation) {
+                matches.firstOrNull {
+                    it.activityInfo.packageName.contains("translate", ignoreCase = true) ||
+                        it.loadLabel(pm).toString().contains("translate", ignoreCase = true)
+                }
+            } else {
+                matches.firstOrNull {
+                    val pkg = it.activityInfo.packageName.lowercase(Locale.ROOT)
+                    val lbl = it.loadLabel(pm).toString().lowercase(Locale.ROOT)
+                    pkg.contains("dict") || pkg.contains("goldendict") || pkg.contains("colordict") ||
+                        lbl.contains("dict") || lbl.contains("define")
+                } ?: matches.firstOrNull()
+            }
+
+            if (target != null) {
+                val targetedIntent = Intent(processIntent).apply {
+                    setClassName(target.activityInfo.packageName, target.activityInfo.name)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(targetedIntent)
+                result.success(
+                    mapOf(
+                        "launched" to true,
+                        "app" to target.loadLabel(pm).toString()
+                    )
+                )
+                return
+            }
+
+            if (!isTranslation) {
+                val defineIntent = Intent("colordict.intent.action.SEARCH").apply {
+                    putExtra("EXTRA_QUERY", text)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (pm.queryIntentActivities(defineIntent, 0).isNotEmpty()) {
+                    startActivity(defineIntent)
+                    result.success(mapOf("launched" to true, "app" to "Dictionary"))
+                    return
+                }
+            }
+
+            result.success(mapOf("launched" to false))
+        } catch (_: Exception) {
+            result.success(mapOf("launched" to false))
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == 4245) {
+            val result = pendingDictation
+            pendingDictation = null
+            val question = if (resultCode == Activity.RESULT_OK) {
+                data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            } else null
+            result?.success(question)
+            return
+        }
+
+        if (requestCode == 4243 || requestCode == 4244) {
+            finishOcrImage(resultCode, data)
+            return
+        }
 
         if (requestCode == REQUEST_CODE_OPEN_DOCUMENT_TREE) {
             val result = pendingFolderPickerResult ?: return
@@ -89,6 +348,7 @@ class MainActivity : AudioServiceActivity() {
                     // Take persistable permission that survives application restarts
                     val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION
                     contentResolver.takePersistableUriPermission(treeUri, takeFlags)
+                    BookScanJob.updateSchedule(this)
 
                     val folderName = getDocumentDisplayName(treeUri) ?: getFallbackFolderName(treeUri)
 
@@ -105,6 +365,77 @@ class MainActivity : AudioServiceActivity() {
             } else {
                 // User cancelled folder selection
                 result.success(null)
+            }
+        }
+    }
+
+    private fun openOcrImage(camera: Boolean, result: MethodChannel.Result) {
+        if (pendingOcr != null) {
+            result.error("OCR_BUSY", "Image recognition is already running.", null)
+            return
+        }
+        pendingOcr = result
+        try {
+            val intent = if (camera) {
+                val directory = java.io.File(cacheDir, "reader_capture").apply { mkdirs() }
+                val file = java.io.File.createTempFile("page-", ".jpg", directory)
+                captureFile = file
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this, "$packageName.reader_capture", file
+                )
+                Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                    clipData = android.content.ClipData.newRawUri("Page photo", uri)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } else {
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+            }
+            startActivityForResult(intent, if (camera) 4243 else 4244)
+        } catch (error: Exception) {
+            captureFile?.delete()
+            captureFile = null
+            pendingOcr = null
+            result.error("IMAGE_OPEN", error.localizedMessage, null)
+        }
+    }
+
+    private fun finishOcrImage(resultCode: Int, data: Intent?) {
+        val result = pendingOcr ?: return
+        val photo = captureFile
+        captureFile = null
+        val uri = photo?.let(Uri::fromFile) ?: data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            photo?.delete()
+            pendingOcr = null
+            result.success(null)
+            return
+        }
+        backgroundExecutor.execute {
+            try {
+                val image = com.google.mlkit.vision.common.InputImage.fromFilePath(this, uri)
+                val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
+                )
+                recognizer.process(image).addOnCompleteListener { task ->
+                    recognizer.close()
+                    photo?.delete()
+                    pendingOcr = null
+                    if (task.isSuccessful) {
+                        result.success(task.result.text)
+                    } else {
+                        result.error("OCR_FAILED", task.exception?.localizedMessage, null)
+                    }
+                }
+            } catch (error: Exception) {
+                photo?.delete()
+                mainHandler.post {
+                    pendingOcr = null
+                    result.error("OCR_FAILED", error.localizedMessage, null)
+                }
             }
         }
     }
@@ -183,6 +514,8 @@ class MainActivity : AudioServiceActivity() {
                 uriObj,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
+            BookScanJob.removeSnapshot(this, uriObj)
+            BookScanJob.updateSchedule(this)
             result.success(true)
         } catch (e: Exception) {
             result.error("SAF_ERROR", "Failed to release permission: ${e.message}", null)
@@ -191,7 +524,8 @@ class MainActivity : AudioServiceActivity() {
 
     private fun handleListFiles(call: MethodCall, result: MethodChannel.Result) {
         val treeUriStr = call.argument<String>("uri")
-        val rawExtensions = call.argument<List<String>>("extensions") ?: listOf("pdf", "epub", "docx", "mp3", "m4b", "m4a")
+        val rawExtensions = call.argument<List<String>>("extensions") ?: SafBookFiles.extensions.toList()
+        val useBackgroundSnapshot = call.argument<Boolean>("useBackgroundSnapshot") == true
 
         if (treeUriStr.isNullOrBlank()) {
             result.error("INVALID_ARG", "Tree URI is required", null)
@@ -203,86 +537,11 @@ class MainActivity : AudioServiceActivity() {
         backgroundExecutor.execute {
             try {
                 val treeUri = Uri.parse(treeUriStr)
-                val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-
-                val fileList = mutableListOf<Map<String, Any>>()
-                val folderQueue = ArrayDeque<String>()
-                folderQueue.add(rootDocId)
-
-                val visitedDocIds = HashSet<String>()
-                val maxDepth = 20
-                var currentDepth = 0
-
-                while (folderQueue.isNotEmpty() && currentDepth < maxDepth) {
-                    val batchSize = folderQueue.size
-                    for (i in 0 until batchSize) {
-                        val currentDocId = folderQueue.poll() ?: continue
-                        if (!visitedDocIds.add(currentDocId)) continue
-
-                        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
-
-                        try {
-                            contentResolver.query(
-                                childrenUri,
-                                arrayOf(
-                                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                                    DocumentsContract.Document.COLUMN_MIME_TYPE,
-                                    DocumentsContract.Document.COLUMN_SIZE,
-                                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
-                                ),
-                                null,
-                                null,
-                                null
-                            )?.use { cursor ->
-                                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-
-                                while (cursor.moveToNext()) {
-                                    val childDocId = if (idIdx >= 0) cursor.getString(idIdx) else null ?: continue
-                                    val displayName = if (nameIdx >= 0) cursor.getString(nameIdx) else null ?: ""
-                                    val mimeType = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null ?: ""
-                                    val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx) else 0L
-                                    val lastModified = if (modIdx >= 0) cursor.getLong(modIdx) else 0L
-
-                                    if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                        // Skip hidden directories (starting with '.')
-                                        if (!displayName.startsWith(".")) {
-                                            folderQueue.add(childDocId)
-                                        }
-                                    } else {
-                                        // Check supported extension
-                                        val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                                        if (ext.isNotEmpty() && extensions.contains(ext)) {
-                                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId)
-                                            fileList.add(
-                                                mapOf(
-                                                    "uri" to docUri.toString(),
-                                                    "name" to displayName,
-                                                    "size" to size,
-                                                    "lastModified" to lastModified,
-                                                    "mimeType" to mimeType,
-                                                    "extension" to ext,
-                                                    "parentFolderUri" to treeUriStr
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } catch (e: SecurityException) {
-                            // Subfolder inaccessible - skip individually without aborting
-                        } catch (e: Exception) {
-                            // Inaccessible directory - skip individually
-                        }
-                    }
-                    currentDepth++
-                }
-
-                mainHandler.post { result.success(fileList) }
+                val fileList = if (useBackgroundSnapshot) {
+                    BookScanJob.readSnapshot(this, treeUri, extensions)
+                } else null
+                val files = fileList ?: SafBookFiles.list(contentResolver, treeUri, extensions)
+                mainHandler.post { result.success(files) }
 
             } catch (e: Exception) {
                 mainHandler.post {

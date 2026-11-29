@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_epub_viewer/flutter_epub_viewer.dart';
+
+import 'epub_local_source_stub.dart'
+    if (dart.library.io) 'epub_local_source_io.dart';
 
 import '../../../../core/widgets/clay_components.dart';
 import '../../../annotations/domain/annotation_type.dart';
@@ -12,6 +16,7 @@ import '../../data/models/reader_settings.dart';
 
 class EpubReaderView extends StatefulWidget {
   final Uint8List fileBytes;
+  final String? localFilePath;
   final ReaderPosition? initialPosition;
   final ReaderSettings settings;
   final List<BookAnnotation> annotations;
@@ -31,6 +36,7 @@ class EpubReaderView extends StatefulWidget {
   const EpubReaderView({
     super.key,
     required this.fileBytes,
+    this.localFilePath,
     this.initialPosition,
     required this.settings,
     this.annotations = const [],
@@ -45,7 +51,12 @@ class EpubReaderView extends StatefulWidget {
 }
 
 class EpubReaderViewState extends State<EpubReaderView> {
-  late final EpubController _controller;
+  late EpubController _controller;
+  Timer? _loadTimer;
+  bool _loadFailed = false;
+  bool _ignoreSavedPosition = false;
+  int _attempt = 0;
+  final _renderedAnnotations = <(String, bool), (Color, double)>{};
 
   bool _isEpubLoaded = false;
   bool _locationsReady = false;
@@ -58,9 +69,40 @@ class EpubReaderViewState extends State<EpubReaderView> {
     super.initState();
 
     _controller = EpubController();
+    _watchLoad();
 
-    _lastProgress =
-        widget.initialPosition?.progressPercentage ?? 0.0;
+    _lastProgress = widget.initialPosition?.progressPercentage ?? 0.0;
+  }
+
+  String? get _savedCfi {
+    final position = widget.initialPosition;
+    final cfi = position?.locationValue.trim();
+    return position?.locationType == 'EPUB_CFI' &&
+            cfi != null &&
+            cfi.startsWith('epubcfi(') &&
+            cfi.endsWith(')')
+        ? cfi
+        : null;
+  }
+
+  void _watchLoad() {
+    _loadTimer?.cancel();
+    _loadTimer = Timer(const Duration(seconds: 25), () {
+      if (mounted && !_isEpubLoaded) setState(() => _loadFailed = true);
+    });
+  }
+
+  void _retry({bool fromBeginning = false}) {
+    setState(() {
+      _attempt++;
+      _renderedAnnotations.clear();
+      _controller = EpubController();
+      _ignoreSavedPosition = fromBeginning;
+      _loadFailed = false;
+      _isEpubLoaded = false;
+      _locationsReady = false;
+    });
+    _watchLoad();
   }
 
   bool get isLoaded => _isEpubLoaded;
@@ -106,8 +148,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
       return;
     }
 
-    final safePercentage =
-        percentage.clamp(0.0, 100.0) / 100.0;
+    final safePercentage = percentage.clamp(0.0, 100.0) / 100.0;
 
     debugPrint(
       'EPUB seek requested: ${(safePercentage * 100).toStringAsFixed(1)}%',
@@ -176,51 +217,6 @@ class EpubReaderViewState extends State<EpubReaderView> {
   // ANNOTATIONS
   // ---------------------------------------------------------
 
-  Future<void> addHighlight({
-    required String cfi,
-    required Color color,
-  }) async {
-    if (!_isEpubLoaded || _isDisposed || cfi.isEmpty) return;
-
-    try {
-      _controller.addHighlight(
-        cfi: cfi,
-        color: color,
-        opacity: 0.40,
-      );
-
-      await clearSelection();
-    } catch (error, stackTrace) {
-      debugPrint('EPUB highlight failed: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
-  }
-
-  Future<void> addUnderline({
-    required String cfi,
-  }) async {
-    if (!_isEpubLoaded || _isDisposed || cfi.isEmpty) return;
-
-    try {
-      _controller.addUnderline(cfi: cfi);
-      await clearSelection();
-    } catch (error) {
-      debugPrint('EPUB underline failed: $error');
-    }
-  }
-
-  Future<void> removeHighlight({
-    required String cfi,
-  }) async {
-    if (!_isEpubLoaded || _isDisposed || cfi.isEmpty) return;
-
-    try {
-      _controller.removeHighlight(cfi: cfi);
-    } catch (error) {
-      debugPrint('EPUB highlight removal failed: $error');
-    }
-  }
-
   // ---------------------------------------------------------
   // PROGRESS
   // ---------------------------------------------------------
@@ -229,8 +225,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     if (_isDisposed) return;
 
     if (_locationsReady) {
-      _lastProgress =
-          (location.progress * 100).clamp(0.0, 100.0);
+      _lastProgress = (location.progress * 100).clamp(0.0, 100.0);
     }
 
     widget.onPositionChanged(
@@ -252,8 +247,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     debugPrint('EPUB locations generated successfully.');
 
     try {
-      final location =
-          await _controller.getCurrentLocation();
+      final location = await _controller.getCurrentLocation();
 
       if (!_isDisposed) {
         _emitPosition(location);
@@ -267,33 +261,55 @@ class EpubReaderViewState extends State<EpubReaderView> {
   // RESTORE HIGHLIGHTS
   // ---------------------------------------------------------
 
-  Future<void> _applyHighlights() async {
+  void _syncAnnotations() {
     if (!_isEpubLoaded || _isDisposed) return;
 
+    final desired = <(String, bool), (Color, double)>{};
     for (final annotation in widget.annotations) {
-      if (_isDisposed) return;
-
       final cfi = annotation.epubCfi;
+      if (cfi == null || cfi.isEmpty || annotation.isDeletedLocally) continue;
+      final underline = annotation.type == AnnotationType.highlight &&
+          annotation.locationData['style'] == 'underline';
+      final key = (cfi, underline);
+      switch (annotation.type) {
+        case AnnotationType.highlight:
+          desired[key] = underline
+              ? (Colors.transparent, 0)
+              : (annotation.displayColor, .38);
+        case AnnotationType.quote:
+          desired.putIfAbsent(key, () => (ClayColors.softLilac, .45));
+        case AnnotationType.note:
+          desired.putIfAbsent(key, () => (ClayColors.amber, .30));
+      }
+    }
 
-      if (cfi == null || cfi.isEmpty) continue;
-
+    for (final key in _renderedAnnotations.keys.toList()) {
+      if (_renderedAnnotations[key] == desired[key]) continue;
       try {
-        if (annotation.type == AnnotationType.highlight ||
-            annotation.type == AnnotationType.quote) {
-          _controller.addHighlight(
-            cfi: cfi,
-            color: annotation.type == AnnotationType.quote
-                ? ClayColors.softLilac
-                : annotation.displayColor,
-            opacity: annotation.type == AnnotationType.quote
-                ? 0.45
-                : 0.38,
-          );
+        if (key.$2) {
+          _controller.removeUnderline(cfi: key.$1);
+        } else {
+          _controller.removeHighlight(cfi: key.$1);
         }
+        _renderedAnnotations.remove(key);
       } catch (error) {
-        debugPrint(
-          'Could not restore annotation ${annotation.id}: $error',
-        );
+        debugPrint('Could not remove EPUB annotation: $error');
+      }
+    }
+
+    for (final entry in desired.entries) {
+      final (cfi, underline) = entry.key;
+      if (_renderedAnnotations.containsKey(entry.key)) continue;
+      try {
+        if (underline) {
+          _controller.addUnderline(cfi: cfi);
+        } else {
+          final (color, opacity) = entry.value;
+          _controller.addHighlight(cfi: cfi, color: color, opacity: opacity);
+        }
+        _renderedAnnotations[entry.key] = entry.value;
+      } catch (error) {
+        debugPrint('Could not render EPUB annotation: $error');
       }
     }
   }
@@ -303,28 +319,69 @@ class EpubReaderViewState extends State<EpubReaderView> {
   // ---------------------------------------------------------
 
   EpubTheme _getTheme() {
+    String cssColor(Color color) =>
+        '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+    final theme = widget.settings.themeMode;
+    final ws = widget.settings.writingSystem;
+    final cssDirection = switch (ws) {
+      ReaderWritingSystem.ltr => 'ltr',
+      ReaderWritingSystem.rtl => 'rtl',
+      _ => null,
+    };
+    final cssWritingMode =
+        ws == ReaderWritingSystem.verticalRl ? 'vertical-rl' : 'horizontal-tb';
+
     final customCss = <String, dynamic>{
       'html': {
         'max-width': '100% !important',
-        'overflow-x': 'hidden !important',
+        if (widget.settings.pageLayout == Axis.vertical &&
+            ws != ReaderWritingSystem.verticalRl)
+          'overflow-x': 'hidden !important',
         'box-sizing': 'border-box !important',
         'user-select': 'text !important',
         '-webkit-user-select': 'text !important',
+        if (cssDirection != null) 'direction': '$cssDirection !important',
+        'writing-mode': '$cssWritingMode !important',
+        if (ws == ReaderWritingSystem.verticalRl)
+          'text-orientation': 'mixed !important',
       },
       'body': {
+        'background-color': cssColor(theme.backgroundColor),
+        'color': cssColor(theme.textColor),
         'max-width': '100% !important',
-        'overflow-x': 'hidden !important',
+        if (widget.settings.pageLayout == Axis.vertical &&
+            ws != ReaderWritingSystem.verticalRl)
+          'overflow-x': 'hidden !important',
         'box-sizing': 'border-box !important',
         'user-select': 'text !important',
         '-webkit-user-select': 'text !important',
         'line-height': '${widget.settings.lineSpacing} !important',
         'padding': '0 ${widget.settings.margin.horizontalPadding}px !important',
+        if (cssDirection != null) 'direction': '$cssDirection !important',
+        if (ws == ReaderWritingSystem.auto) 'unicode-bidi': 'plaintext !important',
       },
       'body *': {
         'user-select': 'text !important',
         '-webkit-user-select': 'text !important',
       },
+      'body, p, li, blockquote': {
+        'font-family':
+            '${widget.settings.effectiveCssFontFamily ?? 'revert'} !important',
+        'font-weight': '${widget.settings.bold ? 'bold' : 'revert'} !important',
+      },
+      'p, li, blockquote': {
+        'text-align': '${widget.settings.textAlign.name} !important',
+      },
       'p': {
+        'margin-bottom': widget.settings.paragraphSpacing == 0
+            ? 'revert !important'
+            : '${widget.settings.paragraphSpacing}px !important',
+        'text-indent': widget.settings.paragraphIndent == 0
+            ? 'revert !important'
+            : '${widget.settings.paragraphIndent}px !important',
+        'hyphens': widget.settings.hyphenation
+            ? 'auto !important'
+            : 'revert !important',
         'line-height': '${widget.settings.lineSpacing} !important',
       },
       'img, svg, video, table': {
@@ -334,8 +391,9 @@ class EpubReaderViewState extends State<EpubReaderView> {
     };
 
     return EpubTheme.custom(
-      backgroundDecoration: const BoxDecoration(color: ClayColors.background),
-      foregroundColor: ClayColors.textDark,
+      backgroundDecoration:
+          BoxDecoration(color: widget.settings.themeMode.backgroundColor),
+      foregroundColor: widget.settings.themeMode.textColor,
       customCss: customCss,
     );
   }
@@ -347,15 +405,45 @@ class EpubReaderViewState extends State<EpubReaderView> {
   @override
   void didUpdateWidget(covariant EpubReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
-
     if (_isEpubLoaded &&
-        widget.annotations != oldWidget.annotations) {
-      _applyHighlights();
+        (widget.settings.themeMode != oldWidget.settings.themeMode ||
+            widget.settings.margin != oldWidget.settings.margin ||
+            widget.settings.lineSpacing != oldWidget.settings.lineSpacing ||
+            widget.settings.font != oldWidget.settings.font ||
+            widget.settings.customFontFamily !=
+                oldWidget.settings.customFontFamily ||
+            widget.settings.bold != oldWidget.settings.bold ||
+            widget.settings.textAlign != oldWidget.settings.textAlign ||
+            widget.settings.paragraphSpacing !=
+                oldWidget.settings.paragraphSpacing ||
+            widget.settings.paragraphIndent !=
+                oldWidget.settings.paragraphIndent ||
+            widget.settings.hyphenation != oldWidget.settings.hyphenation ||
+            widget.settings.writingSystem !=
+                oldWidget.settings.writingSystem ||
+            widget.settings.pageLayout != oldWidget.settings.pageLayout)) {
+      unawaited(_controller.updateTheme(theme: _getTheme()));
+    }
+    if (_isEpubLoaded &&
+        widget.settings.pageLayout != oldWidget.settings.pageLayout) {
+      unawaited(_controller.setFlow(
+          flow: widget.settings.pageLayout == Axis.horizontal
+              ? EpubFlow.paginated
+              : EpubFlow.scrolled));
+    }
+    if (_isEpubLoaded &&
+        widget.settings.fontSize != oldWidget.settings.fontSize) {
+      unawaited(_controller.setFontSize(fontSize: widget.settings.fontSize));
+    }
+
+    if (_isEpubLoaded && widget.annotations != oldWidget.annotations) {
+      _syncAnnotations();
     }
   }
 
   @override
   void dispose() {
+    _loadTimer?.cancel();
     _isDisposed = true;
     super.dispose();
   }
@@ -370,117 +458,150 @@ class EpubReaderViewState extends State<EpubReaderView> {
         ? EpubFlow.paginated
         : EpubFlow.scrolled;
 
-    return Container(
-      color: ClayColors.background,
-      child: EpubViewer(
-        epubController: _controller,
-
-        epubSource: EpubSource.fromData(widget.fileBytes),
-
-        initialCfi:
-            widget.initialPosition?.locationType == 'EPUB_CFI'
-                ? widget.initialPosition?.locationValue
-                : null,
-
-        displaySettings: EpubDisplaySettings(
-          fontSize: widget.settings.fontSize.round(),
-          flow: flow,
-
-          // Snap must not disable vertical scrolling.
-          snap: flow == EpubFlow.paginated,
-
-          theme: _getTheme(),
+    final attempt = _attempt;
+    if (_loadFailed) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Could not open this EPUB.',
+                  textAlign: TextAlign.center),
+              TextButton(onPressed: () => _retry(), child: const Text('Retry')),
+              if (_savedCfi != null)
+                TextButton(
+                  onPressed: () => _retry(fromBeginning: true),
+                  child: const Text('Open from beginning'),
+                ),
+            ],
+          ),
         ),
+      );
+    }
 
-        // ---------------------------------------------------
-        // LOADING
-        // ---------------------------------------------------
+    final localSource = openLocalEpub(widget.localFilePath);
 
-        onEpubLoaded: () async {
-          if (_isDisposed) return;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        EpubViewer(
+          key: ValueKey(attempt),
+          epubController: _controller,
+          epubSource: localSource ?? EpubSource.fromData(widget.fileBytes),
+          initialCfi: _ignoreSavedPosition ? null : _savedCfi,
+          useLocalServer: attempt.isEven,
 
-          _isEpubLoaded = true;
+          displaySettings: EpubDisplaySettings(
+            fontSize: widget.settings.fontSize.round(),
+            flow: flow,
 
-          debugPrint('EPUB successfully loaded.');
+            // Snap must not disable vertical scrolling.
+            snap: flow == EpubFlow.paginated,
 
-          await _applyHighlights();
-        },
+            theme: _getTheme(),
+          ),
 
-        onLoadError: (error) {
-          debugPrint('EPUB loading error: ${error.message}');
-        },
+          // ---------------------------------------------------
+          // LOADING
+          // ---------------------------------------------------
 
-        onChaptersLoaded: (rawChapters) {
-          if (_isDisposed) return;
-          final chapters = rawChapters.map(_convertEpubChapter).toList();
-          widget.onChaptersLoaded?.call(chapters);
-        },
+          onEpubLoaded: () {
+            if (_isDisposed || attempt != _attempt || _loadFailed) return;
+            _loadTimer?.cancel();
+            if (!_isEpubLoaded) setState(() => _isEpubLoaded = true);
 
-        onLocationLoaded: _onLocationsLoaded,
+            debugPrint('EPUB successfully loaded.');
 
-        // ---------------------------------------------------
-        // PAGE NAVIGATION / PROGRESS
-        // ---------------------------------------------------
+            _syncAnnotations();
+          },
 
-        onRelocated: (location) {
-          _emitPosition(location);
-        },
+          onLoadError: (error) {
+            if (_isDisposed || attempt != _attempt) return;
+            _loadTimer?.cancel();
+            debugPrint('EPUB loading error: ${error.message}');
+            setState(() => _loadFailed = true);
+          },
 
-        // ---------------------------------------------------
-        // TEXT SELECTION
-        // ---------------------------------------------------
+          onChaptersLoaded: (rawChapters) {
+            if (_isDisposed) return;
+            final chapters = rawChapters.map(_convertEpubChapter).toList();
+            widget.onChaptersLoaded?.call(chapters);
+          },
 
-        suppressNativeContextMenu: true,
+          onLocationLoaded: _onLocationsLoaded,
 
-        onTextSelected: (selection) {
-          final selectedText = selection.selectedText.trim();
-          final cfiRange = selection.selectionCfi;
+          // ---------------------------------------------------
+          // PAGE NAVIGATION / PROGRESS
+          // ---------------------------------------------------
 
-          if (selectedText.isEmpty || cfiRange.isEmpty) {
-            return;
-          }
+          onRelocated: (location) {
+            _emitPosition(location);
+          },
 
-          debugPrint('EPUB selection detected.');
-          debugPrint('Selected text: $selectedText');
-          debugPrint('Selection CFI: $cfiRange');
+          // ---------------------------------------------------
+          // TEXT SELECTION
+          // ---------------------------------------------------
 
-          widget.onTextSelected?.call(
-            selectedText,
-            cfiRange,
-            cfiRange,
-            null,
-          );
-        },
+          suppressNativeContextMenu: true,
 
-        // ---------------------------------------------------
-        // SELECTION LIFECYCLE
-        // ---------------------------------------------------
+          onTextSelected: (selection) {
+            final selectedText = selection.selectedText.trim();
+            final cfiRange = selection.selectionCfi;
 
-        onSelectionChanging: () {
-          debugPrint('EPUB selection is changing.');
-        },
+            if (selectedText.isEmpty || cfiRange.isEmpty) {
+              return;
+            }
 
-        onDeselection: () {
-          debugPrint('EPUB text selection cleared.');
-        },
+            debugPrint('EPUB selection detected.');
+            debugPrint('Selected text: $selectedText');
+            debugPrint('Selection CFI: $cfiRange');
 
-        // Clear selection when navigating to another page.
-        clearSelectionOnPageChange: true,
+            widget.onTextSelected?.call(
+              selectedText,
+              cfiRange,
+              cfiRange,
+              null,
+            );
+          },
 
-        // ---------------------------------------------------
-        // ANNOTATION CLICK
-        // ---------------------------------------------------
+          // ---------------------------------------------------
+          // SELECTION LIFECYCLE
+          // ---------------------------------------------------
 
-        onAnnotationClicked: (cfi, rect) {
-          final match = widget.annotations.where(
-            (annotation) => annotation.epubCfi == cfi,
-          );
+          onSelectionChanging: () {
+            debugPrint('EPUB selection is changing.');
+          },
 
-          if (match.isNotEmpty) {
-            widget.onAnnotationTap?.call(match.first);
-          }
-        },
-      ),
+          onDeselection: () {
+            debugPrint('EPUB text selection cleared.');
+          },
+
+          // Clear selection when navigating to another page.
+          clearSelectionOnPageChange: true,
+
+          // ---------------------------------------------------
+          // ANNOTATION CLICK
+          // ---------------------------------------------------
+
+          onAnnotationClicked: (cfi, rect) {
+            final match = widget.annotations.where(
+              (annotation) => annotation.epubCfi == cfi,
+            );
+
+            if (match.isNotEmpty) {
+              widget.onAnnotationTap?.call(match.first);
+            }
+          },
+        ),
+        if (!_isEpubLoaded)
+          const ColoredBox(
+            color: ClayColors.background,
+            child: Center(
+                child:
+                    CircularProgressIndicator(semanticsLabel: 'Opening EPUB')),
+          ),
+      ],
     );
   }
 }

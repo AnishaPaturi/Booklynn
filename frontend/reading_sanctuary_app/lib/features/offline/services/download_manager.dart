@@ -5,16 +5,34 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../domain/models/download_task.dart';
 import '../../../core/sync/services/local_storage_db.dart';
 import '../../cloud_storage/data/services/cloud_storage_api_service.dart';
 
+class OfflineStorageLocation {
+  final String id;
+  final String label;
+  final String path;
+  final bool isRemovable;
+
+  const OfflineStorageLocation({
+    required this.id,
+    required this.label,
+    required this.path,
+    required this.isRemovable,
+  });
+}
+
 class DownloadManager extends ChangeNotifier {
+  static const String _storageRootPrefKey = 'sanctuary_offline_storage_root';
+
   final LocalStorageDb localDb;
   final CloudStorageApiService? storageApi;
   final http.Client _httpClient;
   final String? customDownloadDirPath;
 
+  String? _preferredStorageRoot;
   final Map<String, DownloadTask> _tasks = {};
   final Map<String, bool> _cancelledMap = {};
   final Map<String, bool> _pausedMap = {};
@@ -27,9 +45,16 @@ class DownloadManager extends ChangeNotifier {
     this.customDownloadDirPath,
   }) : _httpClient = httpClient ?? http.Client();
 
+  String? get preferredStorageRoot => _preferredStorageRoot;
+
   Future<void> init() async {
     if (_initialized) return;
     await localDb.init();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _preferredStorageRoot = prefs.getString(_storageRootPrefKey);
+    } catch (_) {}
 
     final saved = localDb.getAllDownloads();
     _tasks.addAll(saved);
@@ -198,9 +223,75 @@ class DownloadManager extends ChangeNotifier {
     return total;
   }
 
+  Future<void> setPreferredStorageRoot(String? rootPath) async {
+    _preferredStorageRoot = rootPath;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (rootPath == null || rootPath.isEmpty) {
+        await prefs.remove(_storageRootPrefKey);
+      } else {
+        await prefs.setString(_storageRootPrefKey, rootPath);
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  /// Lists available internal and external/SD-card offline storage locations.
+  Future<List<OfflineStorageLocation>> getAvailableStorageLocations() async {
+    if (kIsWeb) return const [];
+    final locations = <OfflineStorageLocation>[];
+    final seen = <String>{};
+
+    try {
+      final appDir = await getApplicationDocumentsDirectory();
+      final internalRoot = '${appDir.path}/sanctuary_offline';
+      if (seen.add(internalRoot)) {
+        locations.add(
+          OfflineStorageLocation(
+            id: 'internal',
+            label: 'Internal App Storage',
+            path: internalRoot,
+            isRemovable: false,
+          ),
+        );
+      }
+    } catch (_) {}
+
+    if (Platform.isAndroid) {
+      try {
+        final extDirs = await getExternalStorageDirectories();
+        if (extDirs != null) {
+          for (var i = 0; i < extDirs.length; i++) {
+            final dir = extDirs[i];
+            final root = '${dir.path}/sanctuary_offline';
+            if (!seen.add(root)) continue;
+            final isRemovable = i > 0 || !dir.path.contains('/emulated/0');
+            locations.add(
+              OfflineStorageLocation(
+                id: isRemovable ? 'sd_$i' : 'ext_$i',
+                label: isRemovable
+                    ? 'External SD Card ($i)'
+                    : 'Shared External Storage',
+                path: root,
+                isRemovable: isRemovable,
+              ),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    return locations;
+  }
+
   Future<String> _resolveDirectory(String fileId) async {
     if (customDownloadDirPath != null) {
       final dir = Directory('$customDownloadDirPath/$fileId');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      return dir.path;
+    }
+    if (_preferredStorageRoot != null && _preferredStorageRoot!.isNotEmpty) {
+      final dir = Directory('${_preferredStorageRoot!}/$fileId');
       if (!await dir.exists()) await dir.create(recursive: true);
       return dir.path;
     }

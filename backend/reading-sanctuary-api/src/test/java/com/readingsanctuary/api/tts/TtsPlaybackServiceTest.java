@@ -191,4 +191,30 @@ class TtsPlaybackServiceTest {
 
         verify(positionRepository).deleteByBook_IdAndBookFile_Id(bookId, fileId);
     }
+    @Test
+    void pdfPagePositionPreservesLegacyNarrationSection() {
+        epubFile.setFileFormat("PDF");
+        TtsPlaybackPosition stored = new TtsPlaybackPosition();
+        stored.setBook(book);
+        stored.setBookFile(epubFile);
+        stored.setChapterIndex(3);
+        stored.setChunkIndex(6);
+        when(bookRepository.findByIdAndCreatedBy_Id(bookId, userId)).thenReturn(Optional.of(book));
+        when(bookFileRepository.findByIdAndBook_Id(fileId, bookId)).thenReturn(Optional.of(epubFile));
+        when(positionRepository.findByBook_IdAndBookFile_Id(bookId, fileId)).thenReturn(Optional.of(stored));
+        when(positionRepository.save(stored)).thenReturn(stored);
+
+        var saved = ttsPlaybackService.saveOrUpdate(userId, bookId, fileId,
+                new SaveTtsPositionRequest(194, 2, 73, new BigDecimal("53.10"), 194));
+
+        assertThat(saved.pageNumber()).isEqualTo(194);
+        assertThat(saved.characterOffset()).isEqualTo(73);
+        assertThat(ttsPlaybackService.getPosition(userId, bookId, fileId, true).orElseThrow().pageNumber())
+                .isEqualTo(194);
+        var legacy = ttsPlaybackService.getPosition(userId, bookId, fileId).orElseThrow();
+        assertThat(legacy.pageNumber()).isNull();
+        assertThat(legacy.chapterIndex()).isEqualTo(3);
+        assertThat(legacy.chunkIndex()).isEqualTo(6);
+    }
+
 }

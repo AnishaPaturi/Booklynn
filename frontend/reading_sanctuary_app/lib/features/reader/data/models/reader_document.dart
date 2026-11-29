@@ -7,6 +7,7 @@ class ReaderDocument {
   final String bookTitle;
   final String fileFormat;
   final Uint8List fileBytes;
+  final String? localFilePath;
   final ReaderPosition? initialPosition;
 
   const ReaderDocument({
@@ -15,6 +16,7 @@ class ReaderDocument {
     required this.bookTitle,
     required this.fileFormat,
     required this.fileBytes,
+    this.localFilePath,
     this.initialPosition,
   });
 }
