@@ -8,12 +8,36 @@ import '../data/models/audio_track.dart';
 
 class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   final AudioPlayer _player;
+  final AndroidLoudnessEnhancer? _loudness;
   List<AudioTrack> _tracks = [];
   int _currentTrackIndex = 0;
 
-  AudiobookPlayerHandler({AudioPlayer? player})
-      : _player = player ?? AudioPlayer() {
+  factory AudiobookPlayerHandler({AudioPlayer? player}) {
+    final loudness = player == null &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android
+        ? AndroidLoudnessEnhancer()
+        : null;
+    return AudiobookPlayerHandler._(
+      player ??
+          AudioPlayer(
+            audioPipeline: AudioPipeline(
+              androidAudioEffects: [if (loudness != null) loudness],
+            ),
+          ),
+      loudness,
+    );
+  }
+
+  AudiobookPlayerHandler._(this._player, this._loudness) {
     _initStreams();
+  }
+
+  Future<void> setVolumeBoost(bool enabled) async {
+    final loudness = _loudness;
+    if (loudness == null) return;
+    if (enabled) await loudness.setTargetGain(3);
+    await loudness.setEnabled(enabled);
   }
 
   AudioPlayer get player => _player;
@@ -27,14 +51,15 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
           _player.hasNext || _currentTrackIndex < _tracks.length - 1;
       final hasPrev = _player.hasPrevious || _currentTrackIndex > 0;
 
+      final controls = <MediaControl>[
+        MediaControl.rewind,
+        if (hasPrev) MediaControl.skipToPrevious,
+        playing ? MediaControl.pause : MediaControl.play,
+        if (hasNext) MediaControl.skipToNext,
+        MediaControl.fastForward,
+      ];
       playbackState.add(playbackState.value.copyWith(
-        controls: [
-          MediaControl.rewind,
-          if (hasPrev) MediaControl.skipToPrevious,
-          playing ? MediaControl.pause : MediaControl.play,
-          if (hasNext) MediaControl.skipToNext,
-          MediaControl.fastForward,
-        ],
+        controls: controls,
         systemActions: const {
           MediaAction.seek,
           MediaAction.seekForward,
@@ -42,7 +67,7 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
           MediaAction.skipToNext,
           MediaAction.skipToPrevious,
         },
-        androidCompactActionIndices: const [0, 2, 4],
+        androidCompactActionIndices: [0, hasPrev ? 2 : 1, controls.length - 1],
         processingState: _mapProcessingState(_player.processingState),
         playing: playing,
         updatePosition: _player.position,
@@ -205,17 +230,15 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _updateMediaItemForCurrentTrack() {
-    if (_currentTrackIndex >= 0 && _currentTrackIndex < _tracks.length) {
-      final t = _tracks[_currentTrackIndex];
-      final previous = mediaItem.value;
-      mediaItem.add(MediaItem(
-        id: t.id,
-        album: previous?.album ?? 'Audiobook',
-        title: t.chapterTitle ?? t.fileName,
-        artist: t.author ?? previous?.artist ?? 'Unknown Author',
-        artUri: previous?.artUri,
-        duration: t.durationMs > 0
-            ? Duration(milliseconds: t.durationMs)
+    if (_currentTrackIndex >= 0 &&
+        _currentTrackIndex < _tracks.length &&
+        _currentTrackIndex < queue.value.length &&
+        queue.value[_currentTrackIndex].id == _tracks[_currentTrackIndex].id) {
+      final item = queue.value[_currentTrackIndex];
+      final track = _tracks[_currentTrackIndex];
+      mediaItem.add(item.copyWith(
+        duration: track.durationMs > 0
+            ? Duration(milliseconds: track.durationMs)
             : _player.duration,
       ));
     }

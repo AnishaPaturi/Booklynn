@@ -424,7 +424,7 @@ class AudiobookLocalDatasource {
           : (progress.positionMs > 0 || progress.trackIndex > 0
               ? AudiobookStatus.current
               : AudiobookStatus.notStarted);
-      if (book.status != updatedStatus) {
+      if (book.status != updatedStatus && book.metadata['manualStatus'] != 'true') {
         oldBook = book;
         _audiobooks[book.id] = book.copyWith(status: updatedStatus);
       }

@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../data/models/audio_settings.dart';
+import '../providers/audiobook_library_provider.dart';
 import '../providers/audiobook_providers.dart';
 
 class AudiobookSettingsPage extends ConsumerStatefulWidget {
@@ -18,6 +19,49 @@ class AudiobookSettingsPage extends ConsumerStatefulWidget {
 class _AudiobookSettingsPageState extends ConsumerState<AudiobookSettingsPage> {
   static const List<double> _speedOptions = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
   static const List<int> _rewindOptions = [0, 3, 5, 10];
+
+  Future<void> _showHiddenAudiobooks() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => Consumer(
+        builder: (context, ref, _) {
+          final hidden = ref
+              .watch(audiobookLibraryProvider)
+              .allBooks
+              .where((book) => book.metadata['hidden'] == 'true')
+              .toList();
+          return SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const ListTile(title: Text('Hidden audiobooks')),
+                if (hidden.isEmpty)
+                  const ListTile(title: Text('No hidden audiobooks')),
+                for (final book in hidden)
+                  ListTile(
+                    title: Text(book.title),
+                    subtitle: Text(book.author),
+                    trailing: TextButton(
+                      child: const Text('Show'),
+                      onPressed: () async {
+                        final metadata = {...book.metadata}..remove('hidden');
+                        await ref
+                            .read(audiobookLocalDatasourceProvider)
+                            .updateAudiobook(book.copyWith(metadata: metadata));
+                        await ref
+                            .read(audiobookLibraryProvider.notifier)
+                            .refresh();
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -203,7 +247,6 @@ class _AudiobookSettingsPageState extends ConsumerState<AudiobookSettingsPage> {
                                     ),
                                   ],
                                 ),
-
                                 const SizedBox(height: 20),
                                 _buildSectionHeader('Sleep & Night Mode'),
                                 _ClaySettingsGroupCard(
@@ -241,7 +284,6 @@ class _AudiobookSettingsPageState extends ConsumerState<AudiobookSettingsPage> {
                                     ),
                                   ],
                                 ),
-
                                 const SizedBox(height: 20),
                                 _buildSectionHeader('Appearance & Accent'),
                                 _ClaySettingsGroupCard(
@@ -283,45 +325,45 @@ class _AudiobookSettingsPageState extends ConsumerState<AudiobookSettingsPage> {
                                                 colorVal: null,
                                                 label: 'Dynamic',
                                                 color: const Color(0xFF8C7AB8),
-                                                selected:
-                                                    settings.customAccentColor ==
-                                                        null,
+                                                selected: settings
+                                                        .customAccentColor ==
+                                                    null,
                                               ),
                                               _buildColorChoice(
                                                 settings: settings,
                                                 colorVal: 0xFFD4AF37,
                                                 label: 'Gold',
                                                 color: const Color(0xFFD4AF37),
-                                                selected:
-                                                    settings.customAccentColor ==
-                                                        0xFFD4AF37,
+                                                selected: settings
+                                                        .customAccentColor ==
+                                                    0xFFD4AF37,
                                               ),
                                               _buildColorChoice(
                                                 settings: settings,
                                                 colorVal: 0xFF8B5A2B,
                                                 label: 'Bronze',
                                                 color: const Color(0xFF8B5A2B),
-                                                selected:
-                                                    settings.customAccentColor ==
-                                                        0xFF8B5A2B,
+                                                selected: settings
+                                                        .customAccentColor ==
+                                                    0xFF8B5A2B,
                                               ),
                                               _buildColorChoice(
                                                 settings: settings,
                                                 colorVal: 0xFF4A7C59,
                                                 label: 'Sage',
                                                 color: const Color(0xFF4A7C59),
-                                                selected:
-                                                    settings.customAccentColor ==
-                                                        0xFF4A7C59,
+                                                selected: settings
+                                                        .customAccentColor ==
+                                                    0xFF4A7C59,
                                               ),
                                               _buildColorChoice(
                                                 settings: settings,
                                                 colorVal: 0xFF8B0000,
                                                 label: 'Crimson',
                                                 color: const Color(0xFF8B0000),
-                                                selected:
-                                                    settings.customAccentColor ==
-                                                        0xFF8B0000,
+                                                selected: settings
+                                                        .customAccentColor ==
+                                                    0xFF8B0000,
                                               ),
                                             ],
                                           ),
@@ -329,6 +371,12 @@ class _AudiobookSettingsPageState extends ConsumerState<AudiobookSettingsPage> {
                                       ),
                                     ),
                                   ],
+                                ),
+                                ListTile(
+                                  leading:
+                                      const Icon(Icons.visibility_off_outlined),
+                                  title: const Text('Hidden audiobooks'),
+                                  onTap: _showHiddenAudiobooks,
                                 ),
                               ],
                             ),
@@ -402,8 +450,9 @@ class _AudiobookSettingsPageState extends ConsumerState<AudiobookSettingsPage> {
           ),
           boxShadow: [
             BoxShadow(
-              color: (selected ? const Color(0xFF4B2E94) : const Color(0xFF8C7AB8))
-                  .withValues(alpha: 0.22),
+              color:
+                  (selected ? const Color(0xFF4B2E94) : const Color(0xFF8C7AB8))
+                      .withValues(alpha: 0.22),
               blurRadius: 8,
               offset: const Offset(0, 3),
             ),
@@ -580,8 +629,7 @@ class _ClayPillDropdown<T> extends StatelessWidget {
               child: Text(
                 itemLabel(item),
                 style: GoogleFonts.inter(
-                  fontWeight:
-                      item == value ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: item == value ? FontWeight.w800 : FontWeight.w600,
                   color: const Color(0xFF2D194B),
                 ),
               ),
@@ -674,17 +722,14 @@ class _ClaySettingsSwitch extends StatelessWidget {
                     ],
             ),
             border: Border.all(
-              color: value
-                  ? const Color(0xFFC596FA)
-                  : const Color(0xFF3E1F5E),
+              color: value ? const Color(0xFFC596FA) : const Color(0xFF3E1F5E),
               width: value ? 1.2 : 2.2,
             ),
             boxShadow: [
               BoxShadow(
-                color: (value
-                        ? const Color(0xFF9454E8)
-                        : const Color(0xFF8C7AB8))
-                    .withValues(alpha: value ? 0.36 : 0.22),
+                color:
+                    (value ? const Color(0xFF9454E8) : const Color(0xFF8C7AB8))
+                        .withValues(alpha: value ? 0.36 : 0.22),
                 blurRadius: value ? 10 : 6,
                 offset: const Offset(0, 3),
               ),

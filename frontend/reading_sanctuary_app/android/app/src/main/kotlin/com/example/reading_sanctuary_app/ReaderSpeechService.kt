@@ -21,6 +21,8 @@ class ReaderSpeechService : Service() {
         const val UPDATE = "readerSpeech.update"
         const val PLAY = "readerSpeech.play"
         const val PAUSE = "readerSpeech.pause"
+        const val PREVIOUS = "readerSpeech.previous"
+        const val NEXT = "readerSpeech.next"
         const val STOP = "readerSpeech.stop"
         private const val CHANNEL_ID = "reader_speech"
         private const val NOTIFICATION_ID = 42422
@@ -35,6 +37,8 @@ class ReaderSpeechService : Service() {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = dispatch("play")
                 override fun onPause() = dispatch("pause")
+                override fun onSkipToPrevious() = dispatch("previous")
+                override fun onSkipToNext() = dispatch("next")
                 override fun onStop() = dispatch("stop")
             })
             isActive = true
@@ -59,6 +63,8 @@ class ReaderSpeechService : Service() {
             }
             PLAY -> dispatch("play")
             PAUSE -> dispatch("pause")
+            PREVIOUS -> dispatch("previous")
+            NEXT -> dispatch("next")
             STOP -> dispatch("stop")
             else -> stopSelf()
         }
@@ -78,7 +84,8 @@ class ReaderSpeechService : Service() {
             .build())
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
-                PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)
+                PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SKIP_TO_NEXT)
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                 PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f)
             .build())
@@ -99,6 +106,9 @@ class ReaderSpeechService : Service() {
             .setOnlyAlertOnce(true)
             .setOngoing(playing)
             .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+                "Previous passage", actionIntent(PREVIOUS)).build())
+            .addAction(Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(this,
                     if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
                 if (playing) "Pause" else "Resume",
@@ -106,8 +116,11 @@ class ReaderSpeechService : Service() {
             .addAction(Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
                 "Stop", actionIntent(STOP)).build())
+            .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_next),
+                "Next passage", actionIntent(NEXT)).build())
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
-                .setShowActionsInCompactView(0, 1))
+                .setShowActionsInCompactView(0, 1, 3))
             .build()
         startForeground(NOTIFICATION_ID, notification)
         if (!playing) stopForeground(false)

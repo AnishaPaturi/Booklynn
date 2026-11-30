@@ -112,12 +112,22 @@ void main() {
     });
 
     testWidgets('ClayAudioPlayerView renders pause icon when isPlaying is true', (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final actions = <String>[];
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: ClayAudioPlayerView(
               title: 'The Silent Patient',
               chapterTitle: 'Chapter 08',
+              chapterNumberLabel: 'Chapter 8 of 12',
+              bookProgress: .6,
+              onPreviousChapter: () => actions.add('previous'),
+              onNextChapter: () => actions.add('next'),
+              onReturnToPosition: () => actions.add('return'),
               position: Duration.zero,
               duration: const Duration(minutes: 10),
               isPlaying: true,
@@ -143,6 +153,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('Skip silence: OFF'), findsOneWidget);
+      expect(find.text('60% of book'), findsOneWidget);
+      expect(find.textContaining('Chapter 8 of 12'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous chapter'));
+      await tester.tap(find.byTooltip('Next chapter'));
+      await tester.tap(find.text('Back to previous position'));
+      expect(actions, ['previous', 'next', 'return']);
+      expect(tester.takeException(), isNull);
       expect(find.text('1.0x'), findsOneWidget);
     });
   });

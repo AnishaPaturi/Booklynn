@@ -148,6 +148,7 @@ List<Audiobook> filterAndSortAudiobooks(
 
   // Always allocate a fresh mutable list so unmodifiable sources are never sorted in place.
   final list = source.where((b) {
+    if (b.metadata['hidden'] == 'true') return false;
     if (effectiveStatus != null && b.status != effectiveStatus) {
       return false;
     }

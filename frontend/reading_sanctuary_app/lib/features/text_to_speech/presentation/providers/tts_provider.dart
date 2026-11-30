@@ -176,6 +176,10 @@ class TtsNotifier extends StateNotifier<TtsState> {
           if (state.isSpeaking) await pause();
         case 'stop':
           await stop();
+        case 'previous':
+          await previousChunk();
+        case 'next':
+          await nextChunk();
       }
     };
 

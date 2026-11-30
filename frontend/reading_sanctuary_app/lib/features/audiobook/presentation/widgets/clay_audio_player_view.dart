@@ -28,6 +28,11 @@ class ClayAudioPlayerView extends StatelessWidget {
   final VoidCallback onForward30;
   final ValueChanged<Duration> onSeek;
   final VoidCallback onChapters;
+  final VoidCallback? onPreviousChapter;
+  final VoidCallback? onNextChapter;
+  final VoidCallback? onReturnToPosition;
+  final double? bookProgress;
+  final String? chapterNumberLabel;
   final VoidCallback onSleepTimer;
   final VoidCallback onBookmark;
   final VoidCallback onSpeed;
@@ -54,6 +59,11 @@ class ClayAudioPlayerView extends StatelessWidget {
     required this.onForward30,
     required this.onSeek,
     required this.onChapters,
+    this.onPreviousChapter,
+    this.onNextChapter,
+    this.onReturnToPosition,
+    this.bookProgress,
+    this.chapterNumberLabel,
     required this.onSleepTimer,
     required this.onBookmark,
     required this.onSpeed,
@@ -216,18 +226,49 @@ class ClayAudioPlayerView extends StatelessWidget {
 
                           const SizedBox(height: 12),
 
-                          // Chapter Title
-                          Text(
-                            chapterTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.inter(
-                              fontSize: isCompact ? 18 : 22,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF22174B),
+                          if (bookProgress case final progress?) ...[
+                            LinearProgressIndicator(
+                              value: progress.clamp(0.0, 1.0),
+                              semanticsLabel: 'Book progress',
                             ),
-                          ),
+                            Text('${(progress * 100).round()}% of book'),
+                          ],
+                          if (chapterNumberLabel case final label?)
+                            Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Previous chapter',
+                                  onPressed: onPreviousChapter,
+                                  icon: const Icon(Icons.skip_previous_rounded),
+                                ),
+                                Expanded(
+                                  child: TextButton(
+                                    onPressed: onChapters,
+                                    child: Text('$label · $chapterTitle',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Next chapter',
+                                  onPressed: onNextChapter,
+                                  icon: const Icon(Icons.skip_next_rounded),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              chapterTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                fontSize: isCompact ? 18 : 22,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF22174B),
+                              ),
+                            ),
 
                           const SizedBox(height: 12),
 
@@ -238,6 +279,12 @@ class ClayAudioPlayerView extends StatelessWidget {
                             onSeek: onSeek,
                           ),
 
+                          if (onReturnToPosition != null)
+                            TextButton.icon(
+                              onPressed: onReturnToPosition,
+                              icon: const Icon(Icons.undo_rounded),
+                              label: const Text('Back to previous position'),
+                            ),
                           const SizedBox(height: 14),
 
                           // Playback Transport Controls: -15s | PLAY/PAUSE | +30s
@@ -423,7 +470,7 @@ class Clay3DBookCover extends StatelessWidget {
       builder: (context, constraints) {
         final maxH =
             constraints.maxHeight.isFinite ? constraints.maxHeight : 260.0;
-        final bookHeight = (maxH * 0.94).clamp(180.0, 270.0);
+        final bookHeight = (maxH * 0.94).clamp(0.0, 270.0);
         final bookWidth = bookHeight * 0.76;
 
         return Container(
@@ -578,66 +625,73 @@ class Clay3DBookCover extends StatelessWidget {
   Widget _buildProcedural3DCover(double w, double h) {
     return Container(
       color: const Color(0xFF222C5C),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          // 3D Embossed Title
-          Text(
-            title.isNotEmpty ? title : 'The Silent Patient',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.inter(
-              fontSize: 15,
-              fontWeight: FontWeight.w900,
-              color: const Color(0xFFF6EEDB),
-              letterSpacing: 0.5,
-              shadows: const [
-                Shadow(
-                  color: Color(0x99000000),
-                  offset: Offset(0, 2),
-                  blurRadius: 3,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: SizedBox(
+          width: 155,
+          height: 150,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              // 3D Embossed Title
+              Text(
+                title.isNotEmpty ? title : 'The Silent Patient',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFFF6EEDB),
+                  letterSpacing: 0.5,
+                  shadows: const [
+                    Shadow(
+                      color: Color(0x99000000),
+                      offset: Offset(0, 2),
+                      blurRadius: 3,
+                    ),
+                    Shadow(
+                      color: Color(0x66FFFFFF),
+                      offset: Offset(0, -1),
+                      blurRadius: 1,
+                    ),
+                  ],
                 ),
-                Shadow(
-                  color: Color(0x66FFFFFF),
-                  offset: Offset(0, -1),
-                  blurRadius: 1,
-                ),
-              ],
-            ),
-          ),
+              ),
 
-          // Iconic Peach Keyhole with Leaves
-          SizedBox(
-            width: 90,
-            height: 90,
-            child: CustomPaint(
-              painter: _ClayKeyholeArtPainter(),
-            ),
-          ),
-
-          // 3D Embossed Author
-          Text(
-            author?.isNotEmpty == true ? author! : 'Alex Michaelides',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: const Color(0xFFE8DCB8),
-              letterSpacing: 0.3,
-              shadows: const [
-                Shadow(
-                  color: Color(0x99000000),
-                  offset: Offset(0, 1.5),
-                  blurRadius: 2,
+              // Iconic Peach Keyhole with Leaves
+              SizedBox(
+                width: 90,
+                height: 90,
+                child: CustomPaint(
+                  painter: _ClayKeyholeArtPainter(),
                 ),
-              ],
-            ),
+              ),
+
+              // 3D Embossed Author
+              Text(
+                author?.isNotEmpty == true ? author! : 'Alex Michaelides',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFFE8DCB8),
+                  letterSpacing: 0.3,
+                  shadows: const [
+                    Shadow(
+                      color: Color(0x99000000),
+                      offset: Offset(0, 1.5),
+                      blurRadius: 2,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
