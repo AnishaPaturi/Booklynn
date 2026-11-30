@@ -1,3 +1,5 @@
+import '../../../../core/widgets/book_cover.dart';
+import '../../../../shared/models/book.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -7,12 +9,14 @@ import 'audiobook_cover.dart';
 
 class AudiobookGridCard extends StatelessWidget {
   final Audiobook audiobook;
+  final Book? libraryBook;
   final PlaybackProgress? progress;
   final VoidCallback onTap;
 
   const AudiobookGridCard({
     super.key,
     required this.audiobook,
+    this.libraryBook,
     required this.progress,
     required this.onTap,
   });
@@ -90,15 +94,20 @@ class AudiobookGridCard extends StatelessWidget {
                             ),
                             child: Padding(
                               padding: const EdgeInsets.only(left: 7),
-                              child: AudiobookCover(
-                                coverPath: audiobook.coverPath,
-                                title: audiobook.title,
-                                author: audiobook.author,
-                                width: double.infinity,
-                                height: double.infinity,
-                                borderRadius: 11,
-                                showShadow: false,
-                              ),
+                              child: libraryBook != null
+                                  ? BookCover(
+                                      book: libraryBook!,
+                                      borderRadius: 11,
+                                      fit: BoxFit.cover)
+                                  : AudiobookCover(
+                                      coverPath: audiobook.coverPath,
+                                      title: audiobook.title,
+                                      author: audiobook.author,
+                                      width: double.infinity,
+                                      height: double.infinity,
+                                      borderRadius: 11,
+                                      showShadow: false,
+                                    ),
                             ),
                           ),
                         ),

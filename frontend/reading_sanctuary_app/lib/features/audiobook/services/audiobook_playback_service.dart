@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import '../data/datasources/audiobook_local_datasource.dart';
@@ -10,6 +9,7 @@ import '../data/models/playback_progress.dart';
 import '../data/models/audio_settings.dart';
 import '../domain/enums/audio_playback_state.dart';
 import 'audiobook_player_handler.dart';
+import 'audiobook_media_service.dart';
 import 'audiobook_sleep_timer_service.dart';
 import 'audiobook_chapter_service.dart';
 import 'audiobook_history_service.dart';
@@ -97,21 +97,7 @@ class AudiobookPlaybackService {
     await _localDatasource.init();
     _settings = _localDatasource.getSettings();
 
-    try {
-      _handler = await AudioService.init(
-        builder: () => AudiobookPlayerHandler(),
-        config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.readingsanctuary.audiobooks',
-          androidNotificationChannelName: 'Booklynn Audiobook Playback',
-          androidNotificationOngoing: true,
-          androidStopForegroundOnPause: true,
-        ),
-      );
-    } catch (e) {
-      debugPrint(
-          'AudioService.init fallback to local AudiobookPlayerHandler: $e');
-      _handler = AudiobookPlayerHandler();
-    }
+    _handler = AudiobookPlayerHandler();
 
     await _handler?.configureSession(
       onBecomingNoisy: () => pause(),
@@ -227,6 +213,8 @@ class AudiobookPlaybackService {
 
   Future<void> play() async {
     if (_handler == null) return;
+
+    await AudiobookMediaService.activate(_handler!);
 
     // Auto-rewind logic on resume
     if (_lastPauseTime != null && _settings.autoRewindSeconds > 0) {
@@ -472,7 +460,11 @@ class AudiobookPlaybackService {
   Future<void> dispose() async {
     _progressSaveTimer?.cancel();
     _sleepTimerService.dispose();
-    await _handler?.dispose();
+    final handler = _handler;
+    if (handler != null) {
+      await AudiobookMediaService.detach(handler);
+      await handler.dispose();
+    }
     _statusController.close();
     _initialized = false;
   }

@@ -1,3 +1,5 @@
+import '../../../../core/widgets/book_cover.dart';
+import '../../../../shared/models/book.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../data/models/audiobook.dart';
@@ -7,6 +9,7 @@ import 'audiobook_cover.dart';
 
 class AudiobookListTile extends StatelessWidget {
   final Audiobook audiobook;
+  final Book? libraryBook;
   final PlaybackProgress? progress;
   final VoidCallback onTap;
   final VoidCallback? onMoreOptions;
@@ -14,6 +17,7 @@ class AudiobookListTile extends StatelessWidget {
   const AudiobookListTile({
     super.key,
     required this.audiobook,
+    this.libraryBook,
     this.progress,
     required this.onTap,
     this.onMoreOptions,
@@ -51,20 +55,30 @@ class AudiobookListTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: isDark
-                ? Colors.white.withOpacity(0.06)
-                : Colors.black.withOpacity(0.06),
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.06),
           ),
         ),
         child: Row(
           children: [
-            AudiobookCover(
-              coverPath: audiobook.coverPath,
-              title: audiobook.title,
-              author: audiobook.author,
-              width: 54,
-              height: 54,
-              borderRadius: 8,
-            ),
+            libraryBook != null
+                ? SizedBox(
+                    width: 54,
+                    height: 54,
+                    child: BookCover(
+                      book: libraryBook!,
+                      borderRadius: 8,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                : AudiobookCover(
+                    coverPath: audiobook.coverPath,
+                    title: audiobook.title,
+                    author: audiobook.author,
+                    width: 54,
+                    height: 54,
+                    borderRadius: 8,
+                  ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -102,8 +116,8 @@ class AudiobookListTile extends StatelessWidget {
                             value: ratio,
                             minHeight: 4,
                             backgroundColor: isDark
-                                ? Colors.white.withOpacity(0.1)
-                                : Colors.black.withOpacity(0.1),
+                                ? Colors.white.withValues(alpha: 0.1)
+                                : Colors.black.withValues(alpha: 0.1),
                             valueColor: AlwaysStoppedAnimation<Color>(primary),
                           ),
                         ),

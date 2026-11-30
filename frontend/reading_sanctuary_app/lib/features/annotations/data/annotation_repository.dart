@@ -9,13 +9,17 @@ import 'annotation_api.dart';
 abstract class AnnotationRepository {
   Future<List<BookAnnotation>> getAnnotations(String bookFileId);
   Future<BookAnnotation> saveAnnotation(BookAnnotation annotation);
-  Future<BookAnnotation> updateAnnotation(String id, String bookFileId, {String? noteText, String? color});
+  Future<BookAnnotation> updateAnnotation(String id, String bookFileId,
+      {String? noteText, String? color});
   Future<void> deleteAnnotation(String id, String bookFileId);
   Future<void> syncPendingAnnotations();
 }
 
 class DefaultAnnotationRepository implements AnnotationRepository {
   final AnnotationApi _api;
+  bool _isLocalFile(String id) =>
+      id.startsWith('/') || id.startsWith('content://');
+
   static const String _keyPrefix = 'sanctuary_annotations_';
   static const String _pendingSyncKey = 'sanctuary_pending_annotations_queue';
 
@@ -24,6 +28,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
   @override
   Future<List<BookAnnotation>> getAnnotations(String bookFileId) async {
     final local = await _getLocalAnnotations(bookFileId);
+    if (_isLocalFile(bookFileId))
+      return local.where((a) => !a.isDeletedLocally).toList();
     final localMap = {for (final a in local) a.id: a};
 
     try {
@@ -33,7 +39,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
       for (final remote in remoteList) {
         final localItem = localMap[remote.id];
         // If local has pending unsynced changes or is marked deleted locally, keep local
-        if (localItem != null && (localItem.isPendingSync || localItem.isDeletedLocally)) {
+        if (localItem != null &&
+            (localItem.isPendingSync || localItem.isDeletedLocally)) {
           if (!localItem.isDeletedLocally) {
             resultMap[localItem.id] = localItem;
           }
@@ -44,7 +51,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
 
       // Add any local-only records that haven't been uploaded to remote yet
       for (final localItem in local) {
-        if (!resultMap.containsKey(localItem.id) && !localItem.isDeletedLocally) {
+        if (!resultMap.containsKey(localItem.id) &&
+            !localItem.isDeletedLocally) {
           resultMap[localItem.id] = localItem;
         }
       }
@@ -53,7 +61,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
       await _saveLocalList(bookFileId, mergedList);
       return mergedList;
     } catch (e) {
-      debugPrint('AnnotationRepository.getAnnotations remote error ($e). Using local cache.');
+      debugPrint(
+          'AnnotationRepository.getAnnotations remote error ($e). Using local cache.');
     }
 
     return local.where((a) => !a.isDeletedLocally).toList();
@@ -67,7 +76,7 @@ class DefaultAnnotationRepository implements AnnotationRepository {
       id: id,
       createdAt: annotation.createdAt,
       updatedAt: now,
-      isPendingSync: true,
+      isPendingSync: !_isLocalFile(annotation.bookFileId),
     );
 
     // 1. Save locally immediately
@@ -75,6 +84,7 @@ class DefaultAnnotationRepository implements AnnotationRepository {
     localList.removeWhere((a) => a.id == toSave.id);
     localList.add(toSave);
     await _saveLocalList(toSave.bookFileId, localList);
+    if (_isLocalFile(toSave.bookFileId)) return toSave;
     await _markPending(toSave.id, toSave.bookFileId, 'CREATE');
 
     // 2. Try remote sync
@@ -86,7 +96,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
       await _clearPending(toSave.id);
       return remote;
     } catch (e) {
-      debugPrint('AnnotationRepository.saveAnnotation remote failed ($e). Queued offline.');
+      debugPrint(
+          'AnnotationRepository.saveAnnotation remote failed ($e). Queued offline.');
       return toSave;
     }
   }
@@ -109,27 +120,37 @@ class DefaultAnnotationRepository implements AnnotationRepository {
       noteText: noteText ?? current.noteText,
       color: color ?? current.color,
       updatedAt: DateTime.now(),
-      isPendingSync: true,
+      isPendingSync: !_isLocalFile(bookFileId),
     );
 
     localList[index] = updatedLocal;
     await _saveLocalList(bookFileId, localList);
+    if (_isLocalFile(bookFileId)) return updatedLocal;
     await _markPending(id, bookFileId, 'UPDATE');
 
     try {
-      final remote = await _api.updateAnnotation(id, noteText: noteText, color: color);
+      final remote =
+          await _api.updateAnnotation(id, noteText: noteText, color: color);
       localList[index] = remote;
       await _saveLocalList(bookFileId, localList);
       await _clearPending(id);
       return remote;
     } catch (e) {
-      debugPrint('AnnotationRepository.updateAnnotation remote failed ($e). Queued offline.');
+      debugPrint(
+          'AnnotationRepository.updateAnnotation remote failed ($e). Queued offline.');
       return updatedLocal;
     }
   }
 
   @override
   Future<void> deleteAnnotation(String id, String bookFileId) async {
+    if (_isLocalFile(bookFileId)) {
+      final items = await _getLocalAnnotations(bookFileId);
+      items.removeWhere((annotation) => annotation.id == id);
+      await _saveLocalList(bookFileId, items);
+      return;
+    }
+
     final localList = await _getLocalAnnotations(bookFileId);
     final index = localList.indexWhere((a) => a.id == id);
 
@@ -141,7 +162,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
         await _clearPending(id);
       } else {
         // Mark deleted locally
-        localList[index] = existing.copyWith(isDeletedLocally: true, isPendingSync: true);
+        localList[index] =
+            existing.copyWith(isDeletedLocally: true, isPendingSync: true);
         await _markPending(id, bookFileId, 'DELETE');
       }
       await _saveLocalList(bookFileId, localList);
@@ -153,7 +175,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
       await _saveLocalList(bookFileId, localList);
       await _clearPending(id);
     } catch (e) {
-      debugPrint('AnnotationRepository.deleteAnnotation remote failed ($e). Queued offline deletion.');
+      debugPrint(
+          'AnnotationRepository.deleteAnnotation remote failed ($e). Queued offline deletion.');
     }
   }
 
@@ -226,7 +249,8 @@ class DefaultAnnotationRepository implements AnnotationRepository {
     return [];
   }
 
-  Future<void> _saveLocalList(String bookFileId, List<BookAnnotation> list) async {
+  Future<void> _saveLocalList(
+      String bookFileId, List<BookAnnotation> list) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final data = list.map((a) => a.toJson()).toList();

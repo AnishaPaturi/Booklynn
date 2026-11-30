@@ -1,0 +1,255 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:archive/archive_io.dart';
+import 'package:xml/xml.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../../shared/models/book.dart';
+import '../../../audiobook/services/audiobook_metadata_service.dart';
+import '../../../book_discovery/services/local_device_books_service.dart';
+import '../models/book_metadata.dart';
+import '../models/reconcile_response.dart';
+import '../models/selected_book_file.dart';
+import 'book_upload_service.dart';
+
+bool get usesAndroidLocalLibrary => !kIsWeb && Platform.isAndroid;
+
+class LocalBookImportService implements BookUploadService {
+  LocalBookImportService({
+    LocalDeviceBooksService? books,
+    Future<Directory> Function()? directory,
+  })  : _books = books ?? LocalDeviceBooksService(),
+        _directory = directory ?? getApplicationSupportDirectory;
+
+  final LocalDeviceBooksService _books;
+  final Future<Directory> Function() _directory;
+  final _pending = <String, (File, BookFileFormat, String)>{};
+
+  @override
+  Future<BookMetadata> uploadBook(
+    SelectedBookFile file, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final format = BookFileFormat.values
+        .where((format) => format.extensionName == file.extension.toLowerCase())
+        .firstOrNull;
+    if (format == null) throw const FormatException('Unsupported book format.');
+    final root = Directory('${(await _directory()).path}/booklynn-books');
+    await root.create(recursive: true);
+    final id = const Uuid().v4();
+    final staged = File('${root.path}/$id.${format.extensionName}');
+    try {
+      final source = file.hasPath && await File(file.path!).exists()
+          ? File(file.path!).openRead()
+          : file.readStream ??
+              (file.hasBytes ? Stream.value(file.bytes!) : null);
+      if (source == null)
+        throw const FileSystemException('Cannot read the selected file.');
+      var written = 0;
+      final sink = staged.openWrite();
+      try {
+        await sink.addStream(source.map((chunk) {
+          written += chunk.length;
+          onProgress?.call(written, file.size);
+          return chunk;
+        }));
+      } finally {
+        await sink.close();
+      }
+      if (written == 0 || (file.size > 0 && written != file.size)) {
+        throw const FileSystemException(
+            'The selected file could not be copied completely.');
+      }
+      final hash = (await sha256.bind(staged.openRead()).first).toString();
+      final audio = format.isAudio
+          ? await AudiobookMetadataService().readMetadata(staged.path)
+          : null;
+      final title = file.name
+          .substring(0, file.name.length - file.extension.length - 1)
+          .replaceAll(RegExp(r'[_]+'), ' ')
+          .trim();
+      final epub = format == BookFileFormat.epub
+          ? await compute(_readEpubMetadata, staged.path)
+          : null;
+      _pending[id] = (staged, format, hash);
+      return BookMetadata(
+        uploadId: id,
+        fileName: file.name,
+        format: format.label,
+        title: audio?.album ?? audio?.title ?? epub?.title ?? title,
+        author: audio?.albumArtist ?? audio?.artist ?? epub?.author,
+        description: audio?.description ?? epub?.description,
+        language: epub?.language,
+        durationSeconds:
+            audio?.durationMs == null ? null : audio!.durationMs! ~/ 1000,
+        coverBase64: audio?.pictureBytes == null
+            ? epub?.coverBase64
+            : base64Encode(audio!.pictureBytes!),
+      );
+    } catch (_) {
+      if (await staged.exists()) await staged.delete();
+      rethrow;
+    }
+  }
+
+  Future<void> discard(String id) async {
+    final staged = _pending.remove(id)?.$1;
+    if (staged != null && await staged.exists()) await staged.delete();
+  }
+
+  @override
+  Future<Book> confirmBook({
+    required String uploadId,
+    required BookMetadata metadata,
+    required String readingStatus,
+    String? existingBookId,
+  }) async {
+    final pending = _pending[uploadId];
+    if (pending == null) throw StateError('Select the book file again.');
+    final (file, format, hash) = pending;
+    final title = (metadata.title ?? '').trim();
+    final author = (metadata.author ?? '').trim();
+    String key(String value) => value
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+    final stored = await _books.getAllStoredLocalBooks();
+    for (final book in stored) {
+      if (book.files.any((item) => item.storageKey == 'sha256:$hash')) {
+        if (book.status != ReadingStatus.deleted) {
+          await discard(uploadId);
+          return book;
+        }
+        throw StateError(
+            'This file is in Deleted Books. Restore it to read it.');
+      }
+    }
+    final matches = stored
+        .where((book) =>
+            book.status != ReadingStatus.deleted &&
+            (existingBookId == book.id ||
+                (existingBookId == null &&
+                    title.isNotEmpty &&
+                    author.isNotEmpty &&
+                    key(book.title) == key(title) &&
+                    key(book.author) == key(author))))
+        .toList();
+    final existing = matches.length == 1 ? matches.single : null;
+    if (existing?.files.any((item) => item.format == format) ?? false) {
+      throw StateError('${format.label} is already attached to this book.');
+    }
+    final attachment = BookFile(
+      id: file.path,
+      format: format,
+      fileName: metadata.fileName ?? file.uri.pathSegments.last,
+      fileSize: await file.length(),
+      storageKey: 'sha256:$hash',
+      durationSeconds: metadata.durationSeconds,
+    );
+    final bookFormat = format.isAudio ? BookFormat.audiobook : BookFormat.ebook;
+    final cover = metadata.coverBase64;
+    final book = existing?.copyWith(
+          files: [...existing.files, attachment],
+          formats: {...existing.formats, bookFormat}.toList(),
+          coverImageUrl: existing.effectiveCoverUrl ??
+              (cover == null ? null : 'data:image/*;base64,$cover'),
+        ) ??
+        Book(
+          id: 'local_$uploadId',
+          title: title.isEmpty ? 'Untitled Book' : title,
+          author: author,
+          genre: metadata.genre ?? '',
+          description: metadata.description ?? '',
+          isbn: metadata.isbn,
+          status: Book.fromJson({'readingStatus': readingStatus}).status,
+          progress: 0,
+          pages: metadata.pages ?? 0,
+          formats: [bookFormat],
+          addedAt: DateTime.now(),
+          coverColors: const [Color(0xFF6C5CE7), Color(0xFF472B7A)],
+          coverImageUrl: cover == null ? null : 'data:image/*;base64,$cover',
+          files: [attachment],
+        );
+    await _books.saveLocalBook(book);
+    _pending.remove(uploadId);
+    return book;
+  }
+
+  @override
+  Future<ReconcileResponse> reconcileUpload({
+    String? uploadId,
+    required String checksum,
+  }) async {
+    for (final book in await _books.getLocalBooks()) {
+      if (book.files.any((file) => file.storageKey == 'sha256:$checksum')) {
+        return ReconcileResponse(
+            status: ReconcileStatus.alreadyConfirmed, book: book);
+      }
+    }
+    return const ReconcileResponse(status: ReconcileStatus.notFound);
+  }
+}
+
+BookMetadata? _readEpubMetadata(String filePath) {
+  final input = InputFileStream(filePath);
+  try {
+    final archive = ZipDecoder().decodeStream(input);
+    XmlDocument? readXml(String name) {
+      final entry = archive.findFile(name);
+      if (entry == null || entry.size > 2 * 1024 * 1024) return null;
+      return XmlDocument.parse(utf8.decode(entry.content));
+    }
+
+    final container = readXml('META-INF/container.xml');
+    final opfPath = container?.descendants
+        .whereType<XmlElement>()
+        .where((element) => element.name.local == 'rootfile')
+        .firstOrNull
+        ?.getAttribute('full-path');
+    if (opfPath == null) return null;
+    final opf = readXml(opfPath);
+    String? tag(String name) => opf?.descendants
+        .whereType<XmlElement>()
+        .where((element) => element.name.local == name)
+        .firstOrNull
+        ?.innerText
+        .trim();
+    final elements = opf?.descendants.whereType<XmlElement>().toList() ?? [];
+    final coverId = elements
+        .where((element) =>
+            element.name.local == 'meta' &&
+            element.getAttribute('name') == 'cover')
+        .firstOrNull
+        ?.getAttribute('content');
+    final item = elements
+        .where((element) =>
+            element.name.local == 'item' &&
+            ((element.getAttribute('properties') ?? '')
+                    .split(' ')
+                    .contains('cover-image') ||
+                (coverId != null && element.getAttribute('id') == coverId)))
+        .firstOrNull;
+    final href = item?.getAttribute('href');
+    final cover = href == null
+        ? null
+        : archive.findFile(
+            Uri.decodeComponent(Uri.parse(opfPath).resolve(href).path),
+          );
+    return BookMetadata(
+        title: tag('title'),
+        author: tag('creator'),
+        description: tag('description'),
+        language: tag('language'),
+        coverBase64: cover == null || cover.size > 4 * 1024 * 1024
+            ? null
+            : base64Encode(cover.content));
+  } catch (_) {
+    return null;
+  } finally {
+    input.closeSync();
+  }
+}

@@ -1,3 +1,5 @@
+import 'package:reading_sanctuary_app/shared/models/book.dart';
+import 'package:reading_sanctuary_app/shared/services/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,7 +25,8 @@ class _InMemoryPersistentStorageBackend implements AudiobookStorageBackend {
   @override
   Future<void> init() async {
     if (throwOnInit) {
-      throw const AudiobookStorageException('Simulated storage initialization failure');
+      throw const AudiobookStorageException(
+          'Simulated storage initialization failure');
     }
   }
 
@@ -55,8 +58,70 @@ Audiobook _makeBook({
 }
 
 void main() {
+  test(
+      'merges existing audio imports and library attachments without duplicate editions',
+      () async {
+    final datasource = AudiobookLocalDatasource(
+      storageBackend: _InMemoryPersistentStorageBackend(),
+    );
+    await datasource.init();
+    final date = DateTime(2026);
+    Book libraryBook(String id, String title, List<BookFile> files) => Book(
+          id: id,
+          title: title,
+          author: 'L. J. Shen',
+          genre: '',
+          description: '',
+          status: ReadingStatus.wantToRead,
+          progress: 0,
+          pages: 0,
+          formats: const [],
+          addedAt: date,
+          coverColors: const [],
+          files: files,
+        );
+    const m4b = BookFile(
+        id: 'file-1',
+        format: BookFileFormat.m4b,
+        fileName: 'book.m4b',
+        fileSize: 1);
+    final container = ProviderContainer(overrides: [
+      audiobookLocalDatasourceProvider.overrideWithValue(datasource),
+      booksProvider.overrideWith(() => _FixedBooks([
+            libraryBook('hunter', 'The Hunter', [m4b]),
+            libraryBook('other', 'Other title', [m4b]),
+            libraryBook('ebook', 'Ebook only', []),
+          ])),
+    ]);
+    addTearDown(container.dispose);
+    await datasource.saveAudiobook(
+        _makeBook(
+            id: 'ruin',
+            title: 'God of Ruin',
+            author: 'Rina Kent',
+            status: AudiobookStatus.current,
+            dateAdded: date),
+        const []);
+    await datasource.saveAudiobook(
+        _makeBook(
+            id: 'hunter-audio',
+            title: 'Hunter: Boston Belles',
+            author: 'LJ Shen',
+            status: AudiobookStatus.notStarted,
+            dateAdded: date),
+        const []);
+    await container.read(booksProvider.future);
+    await container.read(audiobookLibraryProvider.notifier).refresh();
+
+    expect(container.read(standaloneLibraryAudiobooksProvider).keys,
+        ['local-audio:ruin']);
+    expect(container.read(combinedAudiobooksProvider).map((book) => book.id),
+        unorderedEquals(['ruin', 'hunter-audio', 'library-audio:other']));
+  });
+
   group('AudiobookLibraryProvider Regression Tests', () {
-    test('handles empty audiobook collection without throwing on sort', () async {
+    test('handles empty audiobook collection without throwing on sort',
+        () async {
       final storage = _InMemoryPersistentStorageBackend();
       final datasource = AudiobookLocalDatasource(storageBackend: storage);
 
@@ -76,7 +141,9 @@ void main() {
       expect(container.read(completedAudiobooksProvider), isEmpty);
     });
 
-    test('sorts unmodifiable datasource lists without mutating source collections', () async {
+    test(
+        'sorts unmodifiable datasource lists without mutating source collections',
+        () async {
       final storage = _InMemoryPersistentStorageBackend();
       final datasource = AudiobookLocalDatasource(storageBackend: storage);
       await datasource.init();
@@ -136,32 +203,63 @@ void main() {
       // Verify source collection in provider state was NOT mutated
       expect(stateBooks.map((b) => b.id).toList(), originalOrderIds);
       // Verify source collection remains unmodifiable
-      expect(() => stateBooks.sort((a, b) => a.id.compareTo(b.id)), throwsUnsupportedError);
+      expect(() => stateBooks.sort((a, b) => a.id.compareTo(b.id)),
+          throwsUnsupportedError);
 
       // Sort by title
-      container.read(audiobookLibraryFilterProvider.notifier).setSortBy('title');
+      container
+          .read(audiobookLibraryFilterProvider.notifier)
+          .setSortBy('title');
       final titleSorted = container.read(filteredAudiobooksProvider);
       expect(titleSorted.map((b) => b.id).toList(), ['b-2', 'b-3', 'b-1']);
       expect(stateBooks.map((b) => b.id).toList(), originalOrderIds);
 
       // Sort by author
-      container.read(audiobookLibraryFilterProvider.notifier).setSortBy('author');
+      container
+          .read(audiobookLibraryFilterProvider.notifier)
+          .setSortBy('author');
       final authorSorted = container.read(filteredAudiobooksProvider);
       expect(authorSorted.map((b) => b.id).toList(), ['b-2', 'b-3', 'b-1']);
       expect(stateBooks.map((b) => b.id).toList(), originalOrderIds);
 
       // Derived section providers also work without mutation
-      expect(container.read(currentAudiobooksProvider).map((b) => b.id).toList(), ['b-1']);
-      expect(container.read(notStartedAudiobooksProvider).map((b) => b.id).toList(), ['b-2']);
-      expect(container.read(completedAudiobooksProvider).map((b) => b.id).toList(), ['b-3']);
+      expect(
+          container.read(currentAudiobooksProvider).map((b) => b.id).toList(),
+          ['b-1']);
+      expect(
+          container
+              .read(notStartedAudiobooksProvider)
+              .map((b) => b.id)
+              .toList(),
+          ['b-2']);
+      expect(
+          container.read(completedAudiobooksProvider).map((b) => b.id).toList(),
+          ['b-3']);
     });
 
-    test('filterAndSortAudiobooks is deterministic with tie-breakers on immutable lists', () {
+    test(
+        'filterAndSortAudiobooks is deterministic with tie-breakers on immutable lists',
+        () {
       final sameDate = DateTime(2026, 2, 1);
       final source = List<Audiobook>.unmodifiable([
-        _makeBook(id: 'b-3', title: 'Same', author: 'Same', status: AudiobookStatus.current, dateAdded: sameDate),
-        _makeBook(id: 'b-1', title: 'Same', author: 'Same', status: AudiobookStatus.current, dateAdded: sameDate),
-        _makeBook(id: 'b-2', title: 'Same', author: 'Same', status: AudiobookStatus.current, dateAdded: sameDate),
+        _makeBook(
+            id: 'b-3',
+            title: 'Same',
+            author: 'Same',
+            status: AudiobookStatus.current,
+            dateAdded: sameDate),
+        _makeBook(
+            id: 'b-1',
+            title: 'Same',
+            author: 'Same',
+            status: AudiobookStatus.current,
+            dateAdded: sameDate),
+        _makeBook(
+            id: 'b-2',
+            title: 'Same',
+            author: 'Same',
+            status: AudiobookStatus.current,
+            dateAdded: sameDate),
       ]);
 
       final sorted = filterAndSortAudiobooks(
@@ -173,9 +271,13 @@ void main() {
       expect(source.map((b) => b.id).toList(), ['b-3', 'b-1', 'b-2']);
     });
 
-    test('surfaces storage initialization failure in AudiobookLibraryState instead of crashing', () async {
-      final failingStorage = _InMemoryPersistentStorageBackend(throwOnInit: true);
-      final datasource = AudiobookLocalDatasource(storageBackend: failingStorage);
+    test(
+        'surfaces storage initialization failure in AudiobookLibraryState instead of crashing',
+        () async {
+      final failingStorage =
+          _InMemoryPersistentStorageBackend(throwOnInit: true);
+      final datasource =
+          AudiobookLocalDatasource(storageBackend: failingStorage);
 
       final container = ProviderContainer(
         overrides: [
@@ -189,10 +291,13 @@ void main() {
 
       expect(libState.isLoading, isFalse);
       expect(libState.errorMessage, isNotNull);
-      expect(libState.errorMessage, contains('Simulated storage initialization failure'));
+      expect(libState.errorMessage,
+          contains('Simulated storage initialization failure'));
     });
 
-    testWidgets('AudiobookLibraryPage renders safely with empty and populated unmodifiable lists', (tester) async {
+    testWidgets(
+        'AudiobookLibraryPage renders safely with empty and populated unmodifiable lists',
+        (tester) async {
       final storage = _InMemoryPersistentStorageBackend();
       final datasource = AudiobookLocalDatasource(storageBackend: storage);
       await datasource.init();
@@ -220,6 +325,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            booksProvider.overrideWith(() => _FixedBooks(const [])),
             audiobookLocalDatasourceProvider.overrideWithValue(datasource),
           ],
           child: const MaterialApp(
@@ -234,7 +340,8 @@ void main() {
       expect(find.byType(ClayBottomNav), findsOneWidget);
     });
 
-    testWidgets('AudiobookLibraryPage renders ReaderSidebar on wide layout', (tester) async {
+    testWidgets('AudiobookLibraryPage renders ReaderSidebar on wide layout',
+        (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -246,6 +353,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            booksProvider.overrideWith(() => _FixedBooks(const [])),
             audiobookLocalDatasourceProvider.overrideWithValue(datasource),
           ],
           child: const MaterialApp(
@@ -259,4 +367,11 @@ void main() {
       expect(find.byType(ClayBottomNav), findsNothing);
     });
   });
+}
+
+class _FixedBooks extends BooksNotifier {
+  _FixedBooks(this.books);
+  final List<Book> books;
+  @override
+  Future<List<Book>> build() async => books;
 }

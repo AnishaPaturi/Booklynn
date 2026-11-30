@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../../data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/models/book.dart';
@@ -63,11 +65,13 @@ final bookFilePickerServiceProvider = Provider<BookFilePickerService>((ref) {
 });
 
 final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
+  if (usesAndroidLocalLibrary) return LocalBookImportService();
   final apiClient = ref.watch(apiClientProvider);
   return BookUploadService(apiClient: apiClient);
 });
 
-final bookUploadProvider = StateNotifierProvider<BookUploadNotifier, BookUploadState>((ref) {
+final bookUploadProvider =
+    StateNotifierProvider<BookUploadNotifier, BookUploadState>((ref) {
   final pickerService = ref.watch(bookFilePickerServiceProvider);
   final uploadService = ref.watch(bookUploadServiceProvider);
   return BookUploadNotifier(
@@ -93,7 +97,8 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
 
   Future<void> pickAndScanBook() async {
     try {
-      state = state.copyWith(status: BookUploadStatus.selecting, errorMessage: null);
+      state = state.copyWith(
+          status: BookUploadStatus.selecting, errorMessage: null);
 
       final file = await _pickerService.pickBookFile();
       if (file == null) {
@@ -114,7 +119,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
             final progress = (sent / total).clamp(0.1, 0.95);
             state = state.copyWith(
               uploadProgress: progress,
-              status: progress >= 0.9 ? BookUploadStatus.extracting : BookUploadStatus.uploading,
+              status: progress >= 0.9
+                  ? BookUploadStatus.extracting
+                  : BookUploadStatus.uploading,
             );
           }
         },
@@ -154,7 +161,8 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     }
 
     try {
-      state = state.copyWith(status: BookUploadStatus.saving, errorMessage: null);
+      state =
+          state.copyWith(status: BookUploadStatus.saving, errorMessage: null);
 
       final confirmedBook = await _uploadService.confirmBook(
         uploadId: uploadId,
@@ -184,6 +192,11 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
   }
 
   void reset() {
+    final service = _uploadService;
+    final id = state.uploadId;
+    if (service is LocalBookImportService && id != null) {
+      unawaited(service.discard(id));
+    }
     state = const BookUploadState();
   }
 }

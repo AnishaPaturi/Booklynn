@@ -1,3 +1,4 @@
+import '../library/data/services/local_book_import_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -35,17 +36,6 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
   int? _selectedFormat;
   bool? _readAgain;
   bool? _isFavoriteOverride;
-
-  static String _authorKey(String value) => value
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
-
-  static String _editionTitleKey(String title) => _authorKey(
-        title.split(':').first.trim().replaceFirst(
-              RegExp(r'^the\s+', caseSensitive: false),
-              '',
-            ),
-      );
 
   void _showEnlargedCover(BuildContext context, Book book) {
     showDialog(
@@ -227,15 +217,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
             final attachments =
                 b.files.where((file) => file.id.trim().isNotEmpty);
             final localAudioMatches = ref
-                .watch(audiobookLibraryProvider)
-                .allBooks
-                .where((audio) =>
-                    _editionTitleKey(audio.title) ==
-                        _editionTitleKey(b.title) &&
-                    _authorKey(audio.author).isNotEmpty &&
-                    !{'unknown', 'unknownauthor'}
-                        .contains(_authorKey(audio.author)) &&
-                    _authorKey(audio.author) == _authorKey(b.author))
+                .watch(visibleLocalAudiobooksProvider)
+                .where((audio) => matchesAudiobookEdition(b, audio))
                 .take(2)
                 .toList();
             final localAudio =
@@ -425,7 +408,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                     : file.format == selectedDocument)
                 .firstOrNull;
             final downloadBtn =
-                downloadable == null || b.id.startsWith('local_')
+                usesAndroidLocalLibrary || downloadable == null || b.id.startsWith('local_')
                     ? const SizedBox.shrink()
                     : OfflineDownloadButton(
                         bookId: b.id,
@@ -437,7 +420,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                       );
             final originalLocations = b.id.startsWith('local_')
                 ? attachments
-                    .map((file) => file.storageKey ?? file.id)
+                    .map((file) => file.id)
                     .where(
                         (path) => path.isNotEmpty && !path.startsWith('web://'))
                     .toSet()

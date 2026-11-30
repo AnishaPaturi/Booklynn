@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import '../models/audio_chapter.dart';
@@ -7,6 +6,7 @@ import '../models/audio_track.dart';
 import '../models/audiobook.dart';
 import '../../domain/enums/audio_playback_state.dart';
 import '../../services/audiobook_player_handler.dart';
+import '../../services/audiobook_media_service.dart';
 
 class AudioPlayerService {
   AudiobookPlayerHandler? _handler;
@@ -55,20 +55,7 @@ class AudioPlayerService {
   Future<void> initialize() async {
     if (_initialized && _handler != null) return;
 
-    try {
-      _handler = await AudioService.init(
-        builder: () => AudiobookPlayerHandler(),
-        config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.readingsanctuary.audiobooks',
-          androidNotificationChannelName: 'Booklynn Audiobook Playback',
-          androidNotificationOngoing: true,
-          androidStopForegroundOnPause: true,
-        ),
-      );
-    } catch (e) {
-      debugPrint('AudioService.init fallback to local handler: $e');
-      _handler = AudiobookPlayerHandler();
-    }
+    _handler = AudiobookPlayerHandler();
 
     await _handler?.configureSession();
     _initialized = true;
@@ -85,7 +72,8 @@ class AudioPlayerService {
     _currentTrack = track;
 
     await _handler?.loadTracks(
-      tracks: [track],
+      tracks: [track.copyWith(filePath: audioUrl)],
+      headers: headers,
       bookTitle: track.title,
       author: track.author ?? 'Unknown Author',
       coverPath: track.coverUrl,
@@ -121,7 +109,10 @@ class AudioPlayerService {
   }
 
   Future<void> play() async {
-    await _handler?.play();
+    final handler = _handler;
+    if (handler == null) return;
+    await AudiobookMediaService.activate(handler);
+    await handler.play();
   }
 
   Future<void> pause() async {
@@ -155,7 +146,7 @@ class AudioPlayerService {
       _currentChapterIndex = index;
       final handler = _handler;
       if (handler != null && !handler.player.playing) {
-        unawaited(handler.play().catchError((Object error) {
+        unawaited(play().catchError((Object error) {
           debugPrint('Could not start the selected audiobook chapter: $error');
         }));
       }
@@ -189,7 +180,11 @@ class AudioPlayerService {
   }
 
   Future<void> dispose() async {
-    await _handler?.dispose();
+    final handler = _handler;
+    if (handler != null) {
+      await AudiobookMediaService.detach(handler);
+      await handler.dispose();
+    }
     _initialized = false;
   }
 }

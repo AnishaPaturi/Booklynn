@@ -9,8 +9,11 @@ import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/au
 import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/audiobook_empty_state.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/audiobook_progress_bar.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/audiobook_section.dart';
+import 'package:reading_sanctuary_app/features/audiobook/presentation/pages/audiobook_player_page.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/audiobook_sleep_timer.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/audiobook_speed_selector.dart';
+import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/sleep_timer_sheet.dart';
+import 'package:reading_sanctuary_app/features/audiobook/services/audiobook_sleep_timer_service.dart';
 
 void main() {
   group('Audiobook UI Widget Tests', () {
@@ -217,6 +220,101 @@ void main() {
       expect(find.text('2'), findsOneWidget);
       expect(find.text('Book One'), findsWidgets);
       expect(find.text('Book Two'), findsWidgets);
+    });
+
+    testWidgets('SleepTimerSheet renders clay duration pills, boundaries, and switches',
+        (tester) async {
+      final sleepTimer = AudiobookSleepTimerService();
+      addTearDown(sleepTimer.dispose);
+      bool started = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SleepTimerSheet(
+              sleepTimer: sleepTimer,
+              onTimerStarted: () => started = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sleep Timer'), findsOneWidget);
+      expect(find.text('15 min'), findsOneWidget);
+      expect(find.text('30 min'), findsOneWidget);
+      expect(find.text('45 min'), findsOneWidget);
+      expect(find.text('60 min'), findsOneWidget);
+      expect(find.text('End of chapter'), findsOneWidget);
+      expect(find.text('End of track'), findsOneWidget);
+      expect(find.text('Fade-out volume smoothly'), findsOneWidget);
+      expect(find.text('Shake to extend'), findsOneWidget);
+      expect(find.text('Night appearance'), findsOneWidget);
+
+      await tester.tap(find.text('End of track'));
+      await tester.pumpAndSettle();
+      expect(started, isTrue);
+      expect(sleepTimer.mode, SleepTimerMode.trackEnd);
+    });
+
+    testWidgets('AudiobookOptionsSheet renders clay status pills and actions',
+        (tester) async {
+      AudiobookStatus? selectedStatus;
+      bool? volumeBoost;
+      bool edited = false;
+
+      final book = Audiobook(
+        id: 'book-god',
+        title: 'God of Ruin (Unabridged)',
+        author: 'Rina Kent',
+        totalDurationMs: 120000,
+        totalTracks: 5,
+        status: AudiobookStatus.current,
+        dateAdded: DateTime(2026, 11, 30),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AudiobookOptionsSheet(
+              book: book,
+              initialVolumeBoost: false,
+              onSelectStatus: (s) => selectedStatus = s,
+              onEdit: () => edited = true,
+              onVolumeBoostChanged: (v) => volumeBoost = v,
+              onHide: () {},
+              onDetails: () {},
+              onBookmarks: () {},
+              onHistory: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('God of Ruin (Unabridged)'), findsOneWidget);
+      expect(find.text('Rina Kent'), findsOneWidget);
+      expect(find.text('Not started'), findsOneWidget);
+      expect(find.text('Current'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('Edit audiobook'), findsOneWidget);
+      expect(find.text('Volume boost'), findsOneWidget);
+      expect(find.text('Hide from audiobook library'), findsOneWidget);
+      expect(find.text('Audiobook details, cover & deletion'), findsOneWidget);
+      expect(find.text('Saved Bookmarks'), findsOneWidget);
+      expect(find.text('Listening History'), findsOneWidget);
+
+      await tester.tap(find.text('Volume boost'));
+      await tester.pumpAndSettle();
+      expect(volumeBoost, isTrue);
+
+      await tester.tap(find.text('Completed'));
+      await tester.pumpAndSettle();
+      expect(selectedStatus, AudiobookStatus.completed);
+
+      await tester.tap(find.text('Edit audiobook'));
+      await tester.pumpAndSettle();
+      expect(edited, isTrue);
     });
   });
 }

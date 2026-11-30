@@ -8,11 +8,13 @@ import 'book_repository.dart';
 
 class HttpBookRepository implements BookRepository {
   final ApiClient _apiClient;
+  final bool localOnly;
   final LocalDeviceBooksService _localDeviceBooksService;
   static const String _storageKey = 'sanctuary_dynamic_books';
 
   HttpBookRepository({
     required ApiClient apiClient,
+    this.localOnly = false,
     LocalDeviceBooksService? localDeviceBooksService,
   })  : _apiClient = apiClient,
         _localDeviceBooksService =
@@ -22,6 +24,13 @@ class HttpBookRepository implements BookRepository {
   Future<List<Book>> getBooks() async {
     final cachedBooks = await _loadFromCache();
     final localBooks = await _localDeviceBooksService.getLocalBooks();
+
+    if (localOnly) {
+      return _mergeWithLocalBooks(
+      cachedBooks.where((book) => book.status != ReadingStatus.deleted).toList(),
+      localBooks,
+      );
+    }
 
     try {
       final response = await _apiClient.get(
@@ -405,6 +414,12 @@ class HttpBookRepository implements BookRepository {
 
   @override
   Future<void> addBook(Book book) async {
+    if (localOnly) {
+      await _localDeviceBooksService.saveLocalBook(
+        book.copyWith(id: book.id.startsWith('local_') ? book.id : 'local_${book.id}'),
+      );
+      return;
+    }
     final books = await _loadFromCache();
     final updated = [
       book.copyWith(status: book.status, addedAt: DateTime.now()),
@@ -433,6 +448,12 @@ class HttpBookRepository implements BookRepository {
 
   @override
   Future<List<Book>> getDeletedBooks() async {
+    if (localOnly) {
+      final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
+      final cached = await _loadFromCache();
+      return _mergeWithLocalBooks(cached, locals)
+          .where((book) => book.status == ReadingStatus.deleted).toList();
+    }
     try {
       final response = await _apiClient.get(
         '/books/deleted',

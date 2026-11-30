@@ -45,37 +45,8 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   int get currentTrackIndex => _currentTrackIndex;
 
   void _initStreams() {
-    _player.playbackEventStream.listen((event) {
-      final playing = _player.playing;
-      final hasNext =
-          _player.hasNext || _currentTrackIndex < _tracks.length - 1;
-      final hasPrev = _player.hasPrevious || _currentTrackIndex > 0;
-
-      final controls = <MediaControl>[
-        MediaControl.rewind,
-        if (hasPrev) MediaControl.skipToPrevious,
-        playing ? MediaControl.pause : MediaControl.play,
-        if (hasNext) MediaControl.skipToNext,
-        MediaControl.fastForward,
-      ];
-      playbackState.add(playbackState.value.copyWith(
-        controls: controls,
-        systemActions: const {
-          MediaAction.seek,
-          MediaAction.seekForward,
-          MediaAction.seekBackward,
-          MediaAction.skipToNext,
-          MediaAction.skipToPrevious,
-        },
-        androidCompactActionIndices: [0, hasPrev ? 2 : 1, controls.length - 1],
-        processingState: _mapProcessingState(_player.processingState),
-        playing: playing,
-        updatePosition: _player.position,
-        bufferedPosition: _player.bufferedPosition,
-        speed: _player.speed,
-        queueIndex: _player.currentIndex ?? _currentTrackIndex,
-      ));
-    });
+    _player.playbackEventStream.listen((_) => _publishPlaybackState());
+    _player.playingStream.listen((_) => _publishPlaybackState());
 
     _player.currentIndexStream.listen((index) {
       if (index != null && index >= 0 && index < _tracks.length) {
@@ -90,6 +61,37 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
         mediaItem.add(item.copyWith(duration: duration));
       }
     });
+  }
+
+  void _publishPlaybackState() {
+    final playing = _player.playing;
+    final hasNext = _player.hasNext || _currentTrackIndex < _tracks.length - 1;
+    final hasPrev = _player.hasPrevious || _currentTrackIndex > 0;
+
+    final controls = <MediaControl>[
+      MediaControl.rewind,
+      if (hasPrev) MediaControl.skipToPrevious,
+      playing ? MediaControl.pause : MediaControl.play,
+      if (hasNext) MediaControl.skipToNext,
+      MediaControl.fastForward,
+    ];
+    playbackState.add(playbackState.value.copyWith(
+      controls: controls,
+      systemActions: const {
+        MediaAction.seek,
+        MediaAction.seekForward,
+        MediaAction.seekBackward,
+        MediaAction.skipToNext,
+        MediaAction.skipToPrevious,
+      },
+      androidCompactActionIndices: [0, hasPrev ? 2 : 1, controls.length - 1],
+      processingState: _mapProcessingState(_player.processingState),
+      playing: playing,
+      updatePosition: _player.position,
+      bufferedPosition: _player.bufferedPosition,
+      speed: _player.speed,
+      queueIndex: _player.currentIndex ?? _currentTrackIndex,
+    ));
   }
 
   AudioProcessingState _mapProcessingState(ProcessingState state) {
@@ -173,6 +175,7 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
     int initialTrackIndex = 0,
     Duration initialPosition = Duration.zero,
     double initialSpeed = 1.0,
+    Map<String, String>? headers,
   }) async {
     _tracks = List.from(tracks);
     _currentTrackIndex =
@@ -208,7 +211,8 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
       } else if (t.filePath.startsWith('http://') ||
           t.filePath.startsWith('https://') ||
           kIsWeb) {
-        audioSources.add(AudioSource.uri(Uri.parse(t.filePath), tag: tag));
+        audioSources.add(
+            AudioSource.uri(Uri.parse(t.filePath), headers: headers, tag: tag));
       } else {
         audioSources.add(AudioSource.file(t.filePath, tag: tag));
       }

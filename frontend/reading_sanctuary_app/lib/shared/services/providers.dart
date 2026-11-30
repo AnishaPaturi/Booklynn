@@ -1,3 +1,4 @@
+import '../../features/library/data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/network_providers.dart';
 import '../models/book.dart';
@@ -5,7 +6,7 @@ import 'book_repository.dart';
 import 'http_book_repository.dart';
 
 final bookRepositoryProvider = Provider<BookRepository>((ref) {
-  return HttpBookRepository(apiClient: ref.watch(apiClientProvider));
+  return HttpBookRepository(apiClient: ref.watch(apiClientProvider), localOnly: usesAndroidLocalLibrary);
 });
 
 class BooksNotifier extends AsyncNotifier<List<Book>> {

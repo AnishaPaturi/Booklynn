@@ -129,6 +129,8 @@ class HttpReaderRepository implements ReaderRepository {
       }
     } catch (_) {}
 
+    if (bookId.startsWith('local_')) return localPosition;
+
     try {
       // 1. Try unified reading-progress endpoint
       final progressRes = await http.get(
@@ -174,6 +176,8 @@ class HttpReaderRepository implements ReaderRepository {
   }) async {
     // 1. Save local immediately
     await saveLocalPosition(bookId: bookId, fileId: fileId, position: position);
+
+    if (bookId.startsWith('local_')) return position;
 
     // 2. Call unified /reading-progress endpoint
     try {
@@ -224,6 +228,7 @@ class HttpReaderRepository implements ReaderRepository {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('$_localProgressPrefix$fileId');
     } catch (_) {}
+    if (bookId.startsWith('local_')) return;
 
     try {
       await http.delete(

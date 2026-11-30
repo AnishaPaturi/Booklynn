@@ -1,3 +1,6 @@
+import '../../library/data/models/selected_book_file.dart';
+import '../../library/data/services/local_book_import_service.dart';
+import '../../library/presentation/providers/book_upload_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,6 +93,27 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
     );
 
     try {
+      if (usesAndroidLocalLibrary) {
+        final service = _ref.read(bookUploadServiceProvider);
+        final metadata =
+            await service.uploadBook(SelectedBookFile.fromPlatformFile(file));
+        try {
+          final book = await service.confirmBook(
+            uploadId: metadata.uploadId!,
+            metadata: metadata.copyWith(title: title, author: author),
+            readingStatus: readingStatus,
+          );
+          _ref.invalidate(booksProvider);
+          state = BookImportState(
+              status: BookImportStatus.success,
+              uploadProgress: 1,
+              importedBook: book);
+          return book;
+        } finally {
+          if (service is LocalBookImportService)
+            await service.discard(metadata.uploadId!);
+        }
+      }
       final token = _ref.read(authTokenProvider) ??
           _ref.read(authNotifierProvider).user?.token ??
           '';

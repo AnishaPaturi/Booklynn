@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../shared/models/book.dart';
+import '../../../../shared/services/providers.dart';
 import '../../data/datasources/audiobook_local_datasource.dart';
 import '../../data/models/audiobook.dart';
 import 'audiobook_providers.dart';
@@ -32,18 +34,20 @@ class AudiobookLibraryFilter {
   }
 }
 
-class AudiobookLibraryFilterNotifier extends StateNotifier<AudiobookLibraryFilter> {
+class AudiobookLibraryFilterNotifier
+    extends StateNotifier<AudiobookLibraryFilter> {
   AudiobookLibraryFilterNotifier() : super(const AudiobookLibraryFilter());
 
   void setQuery(String q) => state = state.copyWith(query: q);
-  void setStatus(AudiobookStatus? s) => state = state.copyWith(status: s, clearStatus: s == null);
+  void setStatus(AudiobookStatus? s) =>
+      state = state.copyWith(status: s, clearStatus: s == null);
   void toggleGridView() => state = state.copyWith(gridView: !state.gridView);
   void setGridView(bool grid) => state = state.copyWith(gridView: grid);
   void setSortBy(String sort) => state = state.copyWith(sortBy: sort);
 }
 
-final audiobookLibraryFilterProvider =
-    StateNotifierProvider<AudiobookLibraryFilterNotifier, AudiobookLibraryFilter>((ref) {
+final audiobookLibraryFilterProvider = StateNotifierProvider<
+    AudiobookLibraryFilterNotifier, AudiobookLibraryFilter>((ref) {
   return AudiobookLibraryFilterNotifier();
 });
 
@@ -62,7 +66,8 @@ class AudiobookLibraryState {
 class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
   final AudiobookLocalDatasource _datasource;
 
-  AudiobookLibraryNotifier(this._datasource) : super(const AudiobookLibraryState()) {
+  AudiobookLibraryNotifier(this._datasource)
+      : super(const AudiobookLibraryState()) {
     refresh();
   }
 
@@ -73,7 +78,8 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
     );
     try {
       await _datasource.init();
-      final books = List<Audiobook>.unmodifiable(_datasource.getAllAudiobooks());
+      final books =
+          List<Audiobook>.unmodifiable(_datasource.getAllAudiobooks());
       if (!mounted) return;
       state = AudiobookLibraryState(
         allBooks: books,
@@ -104,14 +110,91 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
   }
 }
 
-final audiobookLibraryLocalDatasourceProvider = Provider<AudiobookLocalDatasource>((ref) {
+final audiobookLibraryLocalDatasourceProvider =
+    Provider<AudiobookLocalDatasource>((ref) {
   return ref.watch(audiobookLocalDatasourceProvider);
 });
 
 final audiobookLibraryProvider =
-    StateNotifierProvider<AudiobookLibraryNotifier, AudiobookLibraryState>((ref) {
+    StateNotifierProvider<AudiobookLibraryNotifier, AudiobookLibraryState>(
+        (ref) {
   final ds = ref.watch(audiobookLibraryLocalDatasourceProvider);
   return AudiobookLibraryNotifier(ds);
+});
+
+String _metadataKey(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+String _editionTitleKey(String value) => _metadataKey(
+      value.split(':').first.trim().replaceFirst(
+            RegExp(r'^the\s+', caseSensitive: false),
+            '',
+          ),
+    );
+
+bool matchesAudiobookEdition(Book book, Audiobook audio) {
+  final title = _editionTitleKey(book.title);
+  final author = _metadataKey(book.author);
+  return title.isNotEmpty &&
+      title == _editionTitleKey(audio.title) &&
+      !{'', 'unknown', 'unknownauthor'}.contains(author) &&
+      author == _metadataKey(audio.author);
+}
+
+final visibleLocalAudiobooksProvider = Provider<List<Audiobook>>((ref) {
+  return ref
+      .watch(audiobookLibraryProvider)
+      .allBooks
+      .where((book) => book.metadata['hidden'] != 'true')
+      .toList();
+});
+
+final standaloneLibraryAudiobooksProvider =
+    Provider<Map<String, Audiobook>>((ref) {
+  final library = ref.watch(booksProvider).valueOrNull ?? const <Book>[];
+  return {
+    for (final audio in ref.watch(visibleLocalAudiobooksProvider))
+      if (library
+              .where((book) => matchesAudiobookEdition(book, audio))
+              .length !=
+          1)
+        'local-audio:${audio.id}': audio,
+  };
+});
+
+final attachedLibraryAudioProvider = Provider<Map<String, Book>>((ref) {
+  final library = ref.watch(booksProvider).valueOrNull ?? const <Book>[];
+  final local = ref.watch(visibleLocalAudiobooksProvider);
+  return {
+    for (final book in library)
+      if (book.files.any(
+              (file) => file.format.isAudio && file.id.trim().isNotEmpty) &&
+          !local.any((audio) => matchesAudiobookEdition(book, audio)))
+        'library-audio:${book.id}': book,
+  };
+});
+
+final combinedAudiobooksProvider = Provider<List<Audiobook>>((ref) {
+  return [
+    ...ref.watch(visibleLocalAudiobooksProvider),
+    for (final entry in ref.watch(attachedLibraryAudioProvider).entries)
+      Audiobook(
+        id: entry.key,
+        title: entry.value.title,
+        author: entry.value.author,
+        description: entry.value.description,
+        coverPath: entry.value.effectiveCoverUrl,
+        totalDurationMs: (entry.value.files
+                    .firstWhere((file) =>
+                        file.format.isAudio && file.id.trim().isNotEmpty)
+                    .durationSeconds ??
+                0) *
+            1000,
+        totalTracks: 1,
+        status: AudiobookStatus.notStarted,
+        dateAdded: entry.value.addedAt,
+      ),
+  ];
 });
 
 int _compareAudiobooks(Audiobook a, Audiobook b, String sortBy) {
@@ -168,17 +251,17 @@ List<Audiobook> filterAndSortAudiobooks(
 
 /// Filtered audiobooks derived provider
 final filteredAudiobooksProvider = Provider<List<Audiobook>>((ref) {
-  final libState = ref.watch(audiobookLibraryProvider);
+  final source = ref.watch(combinedAudiobooksProvider);
   final filter = ref.watch(audiobookLibraryFilterProvider);
-  return filterAndSortAudiobooks(libState.allBooks, filter);
+  return filterAndSortAudiobooks(source, filter);
 });
 
 /// Derived provider for Currently listening audiobooks
 final currentAudiobooksProvider = Provider<List<Audiobook>>((ref) {
-  final libState = ref.watch(audiobookLibraryProvider);
+  final source = ref.watch(combinedAudiobooksProvider);
   final filter = ref.watch(audiobookLibraryFilterProvider);
   return filterAndSortAudiobooks(
-    libState.allBooks,
+    source,
     filter,
     statusOverride: AudiobookStatus.current,
   );
@@ -186,10 +269,10 @@ final currentAudiobooksProvider = Provider<List<Audiobook>>((ref) {
 
 /// Derived provider for Not Started audiobooks
 final notStartedAudiobooksProvider = Provider<List<Audiobook>>((ref) {
-  final libState = ref.watch(audiobookLibraryProvider);
+  final source = ref.watch(combinedAudiobooksProvider);
   final filter = ref.watch(audiobookLibraryFilterProvider);
   return filterAndSortAudiobooks(
-    libState.allBooks,
+    source,
     filter,
     statusOverride: AudiobookStatus.notStarted,
   );
@@ -197,10 +280,10 @@ final notStartedAudiobooksProvider = Provider<List<Audiobook>>((ref) {
 
 /// Derived provider for Completed audiobooks
 final completedAudiobooksProvider = Provider<List<Audiobook>>((ref) {
-  final libState = ref.watch(audiobookLibraryProvider);
+  final source = ref.watch(combinedAudiobooksProvider);
   final filter = ref.watch(audiobookLibraryFilterProvider);
   return filterAndSortAudiobooks(
-    libState.allBooks,
+    source,
     filter,
     statusOverride: AudiobookStatus.completed,
   );

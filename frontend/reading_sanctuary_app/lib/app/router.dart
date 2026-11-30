@@ -189,7 +189,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               final isRestored = ref.watch(authSessionRestoredProvider);
               final isAuthenticated =
                   ref.watch(authNotifierProvider).isAuthenticated;
-              if (!isRestored || !isAuthenticated) {
+              final isGuest = ref.watch(guestModeProvider);
+              if (!isRestored || (!isAuthenticated && !isGuest)) {
                 return const Scaffold(
                   body: Center(child: CircularProgressIndicator()),
                 );

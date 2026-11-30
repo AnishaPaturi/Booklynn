@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -48,6 +49,12 @@ class HttpAudiobookRepository implements AudiobookRepository {
     required String bookId,
     required String fileId,
   }) async {
+    if (bookId.startsWith('local_')) {
+      final prefs = await SharedPreferences.getInstance();
+      final value = prefs.getString('booklynn_audio_position_$fileId');
+      return value == null ? null : AudioPosition.fromJson(
+          jsonDecode(value) as Map<String, dynamic>);
+    }
     try {
       final res = await http.get(
         Uri.parse('$baseUrl/books/$bookId/files/$fileId/audio-position'),
@@ -77,6 +84,11 @@ class HttpAudiobookRepository implements AudiobookRepository {
       'playbackSpeed': position.playbackSpeed,
       'isCompleted': isCompleted,
     };
+    if (bookId.startsWith('local_')) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('booklynn_audio_position_$fileId', jsonEncode(payload));
+      return position;
+    }
     final res = await http.put(
       Uri.parse('$baseUrl/books/$bookId/files/$fileId/audio-position'),
       headers: _headers(),
@@ -94,6 +106,11 @@ class HttpAudiobookRepository implements AudiobookRepository {
     required String bookId,
     required String fileId,
   }) async {
+    if (bookId.startsWith('local_')) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('booklynn_audio_position_$fileId');
+      return;
+    }
     final res = await http.delete(
       Uri.parse('$baseUrl/books/$bookId/files/$fileId/audio-position'),
       headers: _headers(),

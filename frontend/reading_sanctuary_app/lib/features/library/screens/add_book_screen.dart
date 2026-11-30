@@ -1,3 +1,4 @@
+import '../data/services/local_book_import_service.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -325,7 +326,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               const SizedBox(height: 20),
 
               Text(
-                'Upload your book',
+                usesAndroidLocalLibrary ? 'Import your book' : 'Upload your book',
                 style: GoogleFonts.inter(
                   fontSize: 21,
                   fontWeight: FontWeight.w700,
@@ -525,7 +526,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               const SizedBox(height: 24),
 
               Text(
-                isExtracting ? 'Analyzing Book Metadata...' : 'Uploading Book...',
+                isExtracting ? 'Analyzing Book Metadata...' : (usesAndroidLocalLibrary ? 'Saving book to this device…' : 'Uploading Book...'),
                 style: GoogleFonts.inter(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,

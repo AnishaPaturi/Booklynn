@@ -1,3 +1,6 @@
+import 'dart:io';
+import '../../services/audiobook_metadata_service.dart';
+import '../../../../core/network/api_config.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -197,10 +200,18 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
 
     try {
       final token = _ref.read(authTokenProvider);
-      final baseUrl = _resolveBaseUrl();
-      final audioUrl = '$baseUrl/books/${track.bookId}/files/${track.fileId}';
+      final baseUrl = ApiConfig.baseUrl;
+      final isLocal = !kIsWeb && track.bookId.startsWith('local_');
+      if (isLocal && !await File(track.fileId).exists()) {
+        throw const FileSystemException(
+            'The local audiobook file is missing. Import it again.');
+      }
+      final audioUrl = isLocal
+          ? track.fileId
+          : '$baseUrl/books/${track.bookId}/files/${track.fileId}';
       final headers = <String, String>{
-        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        if (!isLocal && token != null && token.isNotEmpty)
+          'Authorization': 'Bearer $token',
       };
 
       // Retrieve saved position
@@ -230,6 +241,25 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         position: initialPosition ?? Duration.zero,
       );
 
+      if (isLocal) {
+        final meta =
+            await AudiobookMetadataService().readMetadata(track.fileId);
+        setChapters([
+          for (var i = 0; i < meta.chapters.length; i++)
+            AudioChapter(
+              id: '${track.id}:$i',
+              trackId: track.id,
+              title: meta.chapters[i].title ?? 'Chapter ${i + 1}',
+              start: Duration(milliseconds: meta.chapters[i].startMs),
+              end: Duration(
+                  milliseconds: meta.chapters[i].endMs ??
+                      (i + 1 < meta.chapters.length
+                          ? meta.chapters[i + 1].startMs
+                          : meta.durationMs ?? meta.chapters[i].startMs)),
+            ),
+        ]);
+      }
+
       if (autoPlay) {
         await play();
       }
@@ -241,12 +271,6 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         errorMessage: 'Failed to load audio: $e',
       );
     }
-  }
-
-  static String _resolveBaseUrl() {
-    if (kIsWeb) return 'http://localhost:8080/api/v1';
-    if (defaultTargetPlatform == TargetPlatform.android) return 'http://10.0.2.2:8080/api/v1';
-    return 'http://localhost:8080/api/v1';
   }
 
   Future<void> play() async {

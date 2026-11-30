@@ -155,11 +155,11 @@ class LocalDeviceBooksService {
   }
 
   Future<void> _persistAll(List<Book> books) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final payload = jsonEncode(books.map(_bookToMap).toList());
-      await prefs.setString(_storageKey, payload);
-    } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    final payload = jsonEncode(books.map((book) => book.toJson()).toList());
+    if (!await prefs.setString(_storageKey, payload)) {
+      throw StateError('Could not save the local library.');
+    }
   }
 
   static BookFileFormat _mapFileFormat(String ext) {
@@ -184,59 +184,5 @@ class LocalDeviceBooksService {
     return base.isEmpty ? fileName : base;
   }
 
-  static Map<String, dynamic> _bookToMap(Book b) => {
-        'id': b.id,
-        'title': b.title,
-        'author': b.author,
-        'genre': b.genre,
-        'description': b.description,
-        'status': b.status.name,
-        'progress': b.progress,
-        'pages': b.pages,
-        'formats': b.formats.map((f) => f.name).toList(),
-        'addedAt': b.addedAt.toIso8601String(),
-        'coverColors': b.coverColors.map((c) => c.toARGB32()).toList(),
-        'series': b.series,
-        'rating': b.rating,
-        'lastOpenedAt': b.lastOpenedAt?.toIso8601String(),
-        'files': b.files.map((f) => f.toJson()).toList(),
-      };
-
-  static Book _bookFromMap(Map<String, dynamic> m) {
-    final statusName = m['status']?.toString() ?? 'wantToRead';
-    final status = ReadingStatus.values.firstWhere(
-      (s) => s.name == statusName,
-      orElse: () => ReadingStatus.wantToRead,
-    );
-    final formatNames = (m['formats'] as List?)?.map((e) => e.toString()).toList() ?? const ['ebook'];
-    final formats = formatNames
-        .map((n) => BookFormat.values.firstWhere((f) => f.name == n, orElse: () => BookFormat.ebook))
-        .toList();
-    final colorsRaw = (m['coverColors'] as List?)?.whereType<num>().map((n) => Color(n.toInt())).toList();
-    final filesRaw = (m['files'] as List?)
-            ?.whereType<Map>()
-            .map((f) => BookFile.fromJson(Map<String, dynamic>.from(f)))
-            .toList() ??
-        const <BookFile>[];
-
-    return Book(
-      id: m['id']?.toString() ?? '',
-      title: m['title']?.toString() ?? 'Local Book',
-      author: m['author']?.toString() ?? 'Local File',
-      genre: m['genre']?.toString() ?? 'Local Library',
-      description: m['description']?.toString() ?? '',
-      status: status,
-      progress: (m['progress'] as num?)?.toDouble() ?? 0.0,
-      pages: (m['pages'] as num?)?.toInt() ?? 0,
-      formats: formats,
-      addedAt: DateTime.tryParse(m['addedAt']?.toString() ?? '') ?? DateTime.now(),
-      coverColors: (colorsRaw != null && colorsRaw.isNotEmpty)
-          ? colorsRaw
-          : const [Color(0xFF6C5CE7), Color(0xFF472B7A)],
-      series: m['series']?.toString(),
-      rating: (m['rating'] as num?)?.toDouble(),
-      lastOpenedAt: m['lastOpenedAt'] != null ? DateTime.tryParse(m['lastOpenedAt'].toString()) : null,
-      files: filesRaw,
-    );
-  }
+  static Book _bookFromMap(Map<String, dynamic> map) => Book.fromJson(map);
 }

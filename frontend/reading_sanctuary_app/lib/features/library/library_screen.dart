@@ -1,3 +1,5 @@
+import '../audiobook/presentation/providers/audiobook_library_provider.dart';
+import '../audiobook/presentation/widgets/audiobook_cover.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -301,7 +303,28 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       if (previous != null && next > previous) ref.invalidate(booksProvider);
     });
     final booksAsync = ref.watch(booksProvider);
-    final allBooks = booksAsync.valueOrNull ?? [];
+    final localAudio = ref.watch(standaloneLibraryAudiobooksProvider);
+    final allBooks = [
+      ...?booksAsync.valueOrNull,
+      for (final entry in localAudio.entries)
+        Book(
+          id: entry.key,
+          title: entry.value.title,
+          author: entry.value.author,
+          genre: '',
+          description: entry.value.description ?? '',
+          status: switch (entry.value.status.name) {
+            'current' => ReadingStatus.currentlyReading,
+            'completed' => ReadingStatus.completed,
+            _ => ReadingStatus.wantToRead,
+          },
+          progress: 0,
+          pages: 0,
+          formats: const [BookFormat.audiobook],
+          addedAt: entry.value.dateAdded,
+          coverColors: const [],
+        ),
+    ];
 
     final availableAuthors = allBooks.map((b) => b.author).toSet().toList()
       ..sort();
@@ -426,7 +449,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
                             // Book Cover Grid
                             Expanded(
-                              child: booksAsync.when(
+                              child: (localAudio.isEmpty
+                                      ? booksAsync
+                                      : AsyncData(allBooks))
+                                  .when(
                                 loading: () => const Center(
                                   child: CircularProgressIndicator(
                                       color: ClayColors.deepPurple),
@@ -445,7 +471,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                     color: ClayColors.deepPurple,
                                     onRefresh: () async {
                                       ref.invalidate(booksProvider);
-                                      await ref.read(booksProvider.future);
+                                      await Future.wait([
+                                        ref.read(booksProvider.future),
+                                        ref
+                                            .read(audiobookLibraryProvider
+                                                .notifier)
+                                            .refresh(),
+                                      ]);
                                     },
                                     child: _layout.isList
                                         ? _buildBookList(filteredBooks, isWide)
@@ -488,13 +520,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                                       borderRadius:
                                                           BorderRadius.circular(
                                                               14),
-                                                      onTap: () => context.push(
-                                                          '/book/${book.id}'),
-                                                      child: BookCover(
-                                                        book: book,
-                                                        borderRadius: 14,
-                                                        fit: BoxFit.cover,
-                                                      ),
+                                                      onTap: () =>
+                                                          _openLibraryBook(
+                                                              context, book),
+                                                      child: _libraryCover(
+                                                          book, 14),
                                                     ),
                                                   ),
                                                 );
@@ -570,8 +600,32 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         ),
       ),
     );
-    if (mounted && choice != null)
+    if (mounted && choice != null) {
       setState(() => _browseGroup = (series, choice));
+    }
+  }
+
+  void _openLibraryBook(BuildContext context, Book book) {
+    final audio = ref.read(standaloneLibraryAudiobooksProvider)[book.id];
+    final route = audio == null
+        ? '/book/${Uri.encodeComponent(book.id)}'
+        : '/audiobooks/${Uri.encodeComponent(audio.id)}';
+    context.push(route);
+  }
+
+  Widget _libraryCover(Book book, double radius) {
+    final audio = ref.watch(standaloneLibraryAudiobooksProvider)[book.id];
+    return audio == null
+        ? BookCover(book: book, borderRadius: radius, fit: BoxFit.cover)
+        : AudiobookCover(
+            coverPath: audio.coverPath,
+            title: audio.title,
+            author: audio.author,
+            width: double.infinity,
+            height: double.infinity,
+            borderRadius: radius,
+            showShadow: false,
+          );
   }
 
   Widget _buildBookList(List<Book> books, bool isWide) {
@@ -591,20 +645,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               : SizedBox(
                   width: 34,
                   height: 48,
-                  child:
-                      BookCover(book: book, borderRadius: 5, fit: BoxFit.cover),
+                  child: _libraryCover(book, 5),
                 ),
           title: Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
               [
                 book.author,
                 if (!brief && series != null && series.isNotEmpty) series,
+                if (!brief && book.id.startsWith('local-audio:')) 'Audiobook',
                 if (!brief)
                   ...book.files.map((file) => file.format.label).toSet(),
               ].join(' ? '),
               maxLines: brief ? 1 : 2,
               overflow: TextOverflow.ellipsis),
-          onTap: () => context.push('/book/${book.id}'),
+          onTap: () => _openLibraryBook(context, book),
         );
       },
     );

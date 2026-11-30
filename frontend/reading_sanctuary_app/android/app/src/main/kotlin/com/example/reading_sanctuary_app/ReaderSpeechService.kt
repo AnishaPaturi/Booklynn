@@ -104,7 +104,7 @@ class ReaderSpeechService : Service() {
             .setContentIntent(openApp)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setOngoing(playing)
+            .setOngoing(true)
             .addAction(Notification.Action.Builder(
                 android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_previous),
                 "Previous passage", actionIntent(PREVIOUS)).build())
@@ -123,7 +123,6 @@ class ReaderSpeechService : Service() {
                 .setShowActionsInCompactView(0, 1, 3))
             .build()
         startForeground(NOTIFICATION_ID, notification)
-        if (!playing) stopForeground(false)
     }
 
     private fun actionIntent(action: String): PendingIntent =
