@@ -188,7 +188,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       title: title,
       author: author,
       genre: _selectedGenre,
-      description: description.isNotEmpty ? description : 'A wonderful addition to your reading sanctuary.',
+      description: description,
       status: _status,
       progress: _status == ReadingStatus.completed ? 1.0 : (_status == ReadingStatus.currentlyReading ? 0.05 : 0.0),
       pages: pages,

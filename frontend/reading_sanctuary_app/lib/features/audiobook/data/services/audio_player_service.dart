@@ -151,9 +151,14 @@ class AudioPlayerService {
 
   Future<void> playChapter(int index) async {
     if (index >= 0 && index < _chapters.length) {
-      _currentChapterIndex = index;
       await seek(_chapters[index].start);
-      await play();
+      _currentChapterIndex = index;
+      final handler = _handler;
+      if (handler != null && !handler.player.playing) {
+        unawaited(handler.play().catchError((Object error) {
+          debugPrint('Could not start the selected audiobook chapter: $error');
+        }));
+      }
     }
   }
 

@@ -82,7 +82,7 @@ class LibraryHeader extends StatelessWidget {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          'YOUR PERSONAL READING SANCTUARY',
+                          'Every story, one home.',
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
                             fontSize: 10,

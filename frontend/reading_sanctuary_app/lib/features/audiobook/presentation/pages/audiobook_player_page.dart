@@ -60,10 +60,6 @@ class _AudiobookPlayerPageState extends ConsumerState<AudiobookPlayerPage> {
       );
     }
 
-    final currentTrack = playbackService.currentTrack;
-    final tracks = playbackService.tracks;
-    final chapters = playbackService.chapters;
-
     return StreamBuilder<bool>(
       stream: handler.player.playingStream,
       initialData: handler.player.playing,
@@ -74,11 +70,13 @@ class _AudiobookPlayerPageState extends ConsumerState<AudiobookPlayerPage> {
           stream: handler.player.positionStream,
           initialData: handler.player.position,
           builder: (context, posSnap) {
+            final currentTrack = playbackService.currentTrack;
+            final tracks = playbackService.tracks;
             final position = posSnap.data ?? Duration.zero;
             final duration = handler.player.duration ??
                 Duration(milliseconds: currentTrack?.durationMs ?? 0);
 
-            final chapterTitle = currentTrack?.chapterTitle ??
+            final chapterTitle = playbackService.currentChapter?.title ?? currentTrack?.chapterTitle ??
                 (tracks.length > 1
                     ? 'Chapter ${(playbackService.currentTrackIndex + 1).toString().padLeft(2, '0')}'
                     : (book.title.isNotEmpty ? book.title : 'Chapter 08'));
@@ -108,7 +106,7 @@ class _AudiobookPlayerPageState extends ConsumerState<AudiobookPlayerPage> {
                 onRewind15: () => playbackService.skipBackward(),
                 onForward30: () => playbackService.skipForward(),
                 onSeek: (target) => playbackService.seek(target),
-                onChapters: () => _showChaptersSheet(context, playbackService, chapters),
+                onChapters: () => _showChaptersSheet(context, playbackService),
                 onSleepTimer: () => _showSleepTimerSheet(context, playbackService),
                 onBookmark: () => _showBookmarkDialog(context, book, currentTrack, position),
                 onSpeed: () => _showSpeedSelector(context, playbackService),
@@ -159,7 +157,6 @@ class _AudiobookPlayerPageState extends ConsumerState<AudiobookPlayerPage> {
   void _showChaptersSheet(
     BuildContext context,
     AudiobookPlaybackService playback,
-    List<dynamic> chapters,
   ) {
     showModalBottomSheet(
       context: context,
@@ -167,9 +164,18 @@ class _AudiobookPlayerPageState extends ConsumerState<AudiobookPlayerPage> {
       backgroundColor: Colors.transparent,
       builder: (context) => ChapterListSheet(
         chapters: playback.chapters,
-        activeChapterIndex: playback.currentTrackIndex,
+        activeChapterIndex: playback.currentChapterIndex,
         stopAtChapterEnd: playback.settings.stopAtChapterEnd,
-        onSelectChapter: (idx) => playback.skipToTrack(idx),
+        onSelectChapter: (idx) async {
+          try {
+            await playback.playChapter(idx);
+          } catch (_) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(this.context).showSnackBar(
+              const SnackBar(content: Text('Could not jump to that chapter.')),
+            );
+          }
+        },
         onToggleStopAtChapterEnd: (val) => playback.setStopAtChapterEnd(val),
       ),
     );

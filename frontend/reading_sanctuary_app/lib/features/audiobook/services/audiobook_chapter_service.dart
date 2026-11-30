@@ -78,10 +78,10 @@ class AudiobookChapterService {
     }
     // Fallback: match by position if trackId is null
     for (final ch in chapters) {
-      if (position >= ch.start && position < ch.end) {
+      if (ch.trackId == null && position >= ch.start && position < ch.end) {
         return ch;
       }
     }
-    return chapters.isNotEmpty ? chapters.first : null;
+    return null;
   }
 }

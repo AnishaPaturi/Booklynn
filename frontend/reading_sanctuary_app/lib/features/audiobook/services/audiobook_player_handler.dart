@@ -249,12 +249,13 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> skipToQueueItem(int index) async {
-    if (index >= 0 && index < _tracks.length) {
-      _currentTrackIndex = index;
-      await _player.seek(Duration.zero, index: index);
-      _updateMediaItemForCurrentTrack();
-    }
+  Future<void> skipToQueueItem(int index) => seekTrack(index, Duration.zero);
+
+  Future<void> seekTrack(int index, Duration position) async {
+    if (index < 0 || index >= _tracks.length) return;
+    await _player.seek(position, index: index);
+    _currentTrackIndex = index;
+    _updateMediaItemForCurrentTrack();
   }
 
   @override

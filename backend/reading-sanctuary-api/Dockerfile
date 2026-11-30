@@ -15,7 +15,7 @@ FROM eclipse-temurin:25-jre
 
 WORKDIR /app
 
-RUN useradd -m -u 1001 sanctuaryuser
+RUN useradd -m -u 1001 sanctuaryuser && install -d -o sanctuaryuser -g sanctuaryuser /app/reading-sanctuary-storage
 
 COPY --from=build --chown=sanctuaryuser:sanctuaryuser /app/target/*.jar app.jar
 

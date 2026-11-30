@@ -54,6 +54,22 @@ class AudiobookPlaybackService {
   AudioTrack? get currentTrack =>
       _currentTrackIndex >= 0 && _currentTrackIndex < _tracks.length ? _tracks[_currentTrackIndex] : null;
   List<AudioChapter> get chapters => List.unmodifiable(_chapters);
+  AudioChapter? get currentChapter {
+    final track = currentTrack;
+    final position = _handler?.player.position;
+    if (track == null || position == null) return null;
+    return _chapterService.findCurrentChapter(
+      chapters: _chapters,
+      currentTrackId: track.id,
+      position: position,
+    );
+  }
+
+  int get currentChapterIndex {
+    final chapter = currentChapter;
+    return chapter == null ? -1 : _chapters.indexOf(chapter);
+  }
+
   AudioSettings get settings => _settings;
   AudiobookSleepTimerService get sleepTimer => _sleepTimerService;
   AudiobookHistoryService get history => _historyService;
@@ -277,10 +293,29 @@ class AudiobookPlaybackService {
     _saveProgress();
   }
 
-  Future<void> skipToTrack(int index) async {
-    await _handler?.skipToQueueItem(index);
-    _currentTrackIndex = index;
-    _saveProgress();
+  Future<void> playChapter(int index) async {
+    final handler = _handler;
+    if (handler == null || index < 0 || index >= _chapters.length) return;
+    final chapter = _chapters[index];
+    final trackIndex = chapter.trackId == null
+        ? _currentTrackIndex
+        : _tracks.indexWhere((track) => track.id == chapter.trackId);
+    if (trackIndex < 0 || trackIndex >= _tracks.length) return;
+
+    _chapterStopTarget = null;
+    _lastPauseTime = null;
+    await handler.seekTrack(trackIndex, chapter.start);
+    _currentTrackIndex = trackIndex;
+    if (_settings.stopAtChapterEnd && chapter.end > chapter.start) {
+      _chapterStopTarget = chapter.end;
+    }
+    await _saveProgress();
+    _updateWidget();
+    if (!handler.player.playing) {
+      unawaited(play().catchError((Object error) {
+        debugPrint('Could not start the selected audiobook chapter: $error');
+      }));
+    }
   }
 
   Future<void> setSpeed(double speed) async {

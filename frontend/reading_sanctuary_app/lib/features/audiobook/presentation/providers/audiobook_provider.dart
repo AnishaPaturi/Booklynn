@@ -286,8 +286,13 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> playChapter(int index) async {
+    if (index < 0 || index >= state.chapters.length) return;
     await _playerService.playChapter(index);
-    state = state.copyWith(currentChapterIndex: index);
+    state = state.copyWith(
+      currentChapterIndex: _playerService.currentChapterIndex,
+      position: _playerService.player?.position ?? state.position,
+    );
+    await savePosition();
   }
 
   Future<void> playNextChapter() async {

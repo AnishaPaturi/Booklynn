@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: booklynn
+      POSTGRES_USER: booklynn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booklynn -d booklynn"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  api:
+    build: ../../backend/reading-sanctuary-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/booklynn
+      DATABASE_USERNAME: booklynn
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set a database password}
+      READING_SANCTUARY_JWT_SECRET: ${BOOKLYNN_JWT_SECRET:?Set a JWT signing secret}
+      CORS_ALLOWED_ORIGINS: https://${BOOKLYNN_DOMAIN:?Set the public DNS name}
+      APP_STORAGE_PROVIDER: local
+      APP_STORAGE_LOCAL_ROOT: /app/reading-sanctuary-storage
+    volumes:
+      - books:/app/reading-sanctuary-storage
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      BOOKLYNN_DOMAIN: ${BOOKLYNN_DOMAIN:?Set the public DNS name}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Booklynn.Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  database:
+  books:
+  caddy_data:
+  caddy_config:
