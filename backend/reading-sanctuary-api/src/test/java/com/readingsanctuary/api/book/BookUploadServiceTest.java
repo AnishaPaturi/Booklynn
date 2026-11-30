@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.Mock;
 import static org.mockito.Mockito.verify;
@@ -252,7 +253,6 @@ class BookUploadServiceTest {
         when(bookRepository.findByIdAndCreatedBy_Id(existingBookId, userId)).thenReturn(Optional.of(existingBook));
         when(storageService.promoteToPermanent("pending/second.epub")).thenReturn("books/second.epub");
         when(localStorageService.storeBytes(any(), eq("png"))).thenReturn("covers/new-cover.png");
-        when(bookRepository.save(any(Book.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ConfirmBookRequest request = new ConfirmBookRequest(
                 uploadId.toString(),
@@ -502,6 +502,76 @@ class BookUploadServiceTest {
 
         // Verify storage file was cleaned up on failure
         verify(storageService).delete("pending/concurrent.pdf");
+    }
+
+    @Test
+    void directUploadAndSave_RecoversDeletedEpubOntoActiveAudiobook() throws IOException {
+        MockMultipartFile file = new MockMultipartFile("file", "hunter.epub", "application/epub+zip",
+                new byte[]{0x50, 0x4B, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00});
+        Book active = new Book();
+        active.setTitle("The Hunter: Boston Belles");
+        active.setPublisher("L.J. Shen");
+        Book deleted = new Book();
+        deleted.setTitle("The Hunter");
+        deleted.setDeletedAt(OffsetDateTime.now());
+        BookFile epub = new BookFile();
+        epub.setBook(deleted);
+        epub.setFileFormat("EPUB");
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(testUser));
+        when(fileRepository.findFirstByBook_CreatedBy_IdAndChecksum(eq(userId), any()))
+                .thenReturn(Optional.of(epub));
+        when(bookRepository.findAllByCreatedBy_Id(userId)).thenReturn(List.of(active, deleted));
+        when(storageService.storePending(file, "epub")).thenReturn("pending/hunter.epub");
+        when(storageService.getPath("pending/hunter.epub")).thenReturn(Path.of("hunter.epub"));
+        when(extractionService.extractMetadata(any(), eq("hunter.epub"), eq("epub"))).thenReturn(
+                new ExtractedBookMetadata("The Hunter", "LJ Shen", null, null, null, 100, null, "en", null));
+
+        BookResponse response = uploadService.directUploadAndSave(file, "The Hunter", "LJ Shen", "WANT_TO_READ", null, userId);
+
+        assertThat(response.title()).isEqualTo(active.getTitle());
+        assertThat(epub.getBook()).isSameAs(active);
+        verify(fileRepository).save(epub);
+        verify(storageService).delete("pending/hunter.epub");
+        verify(storageService, org.mockito.Mockito.never()).promoteToPermanent(any());
+    }
+
+    @Test
+    void directUploadAndSave_AttachesNewFormatAndRejectsExistingFormat() throws IOException {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "hunt.pdf", "application/pdf",
+                new byte[]{0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34});
+        Book existingBook = new Book();
+        existingBook.setCreatedBy(testUser);
+        existingBook.setTitle("The Hunter: Boston Belles");
+        existingBook.setPublisher("L.J. Shen");
+
+        BookFile audiobook = new BookFile();
+        audiobook.setFileFormat("M4B");
+        BookFile existingPdf = new BookFile();
+        existingPdf.setFileFormat("PDF");
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(testUser));
+        when(bookRepository.findAllByCreatedBy_Id(userId)).thenReturn(List.of(existingBook));
+        when(fileRepository.findAllByBook_Id(existingBook.getId()))
+                .thenReturn(List.of(audiobook), List.of(audiobook, existingPdf));
+        when(storageService.storePending(file, "pdf")).thenReturn("pending/hunt.pdf");
+        when(storageService.getPath("pending/hunt.pdf")).thenReturn(Path.of("hunt.pdf"));
+        when(storageService.promoteToPermanent("pending/hunt.pdf")).thenReturn("books/hunt.pdf");
+        when(extractionService.extractMetadata(any(), eq("hunt.pdf"), eq("pdf"))).thenReturn(
+                new ExtractedBookMetadata("Hunter", "LJ Shen", null, null, null, 100, null, "en", null));
+        when(bookRepository.save(existingBook)).thenReturn(existingBook);
+
+        BookResponse response = uploadService.directUploadAndSave(file, "hunt", "", "WANT_TO_READ", null, userId);
+
+        assertThat(response.title()).isEqualTo(existingBook.getTitle());
+        verify(fileRepository).save(argThat(attached -> attached.getBook() == existingBook
+                && "PDF".equals(attached.getFileFormat())));
+        assertThatThrownBy(() -> uploadService.directUploadAndSave(file, "hunt", "", "WANT_TO_READ", null, userId))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("already has a PDF file");
+        verify(storageService).promoteToPermanent("pending/hunt.pdf");
+        verify(storageService).delete("pending/hunt.pdf");
     }
 
     @Test

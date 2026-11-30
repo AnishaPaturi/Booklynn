@@ -9,7 +9,7 @@ class AppLocalizationsId extends AppLocalizations {
   AppLocalizationsId([String locale = 'id']) : super(locale);
 
   @override
-  String get appTitle => 'Reading Sanctuary';
+  String get appTitle => 'Booklynn';
 
   @override
   String get audiobooks => 'Audiobooks';

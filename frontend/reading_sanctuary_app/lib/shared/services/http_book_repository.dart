@@ -76,6 +76,9 @@ class HttpBookRepository implements BookRepository {
     DateTime? dnfDate;
     String? dnfReason;
     String? dnfNotes;
+    DateTime? lastReadAt = item['lastReadAt'] != null
+        ? DateTime.tryParse(item['lastReadAt'].toString())
+        : null;
 
     List<BookFile> files = [];
     if (item['files'] is List) {
@@ -124,6 +127,9 @@ class HttpBookRepository implements BookRepository {
       }
       dnfReason = readingRes['dnfReason']?.toString();
       dnfNotes = readingRes['dnfNotes']?.toString();
+      if (readingRes['lastReadAt'] != null) {
+        lastReadAt = DateTime.tryParse(readingRes['lastReadAt'].toString()) ?? lastReadAt;
+      }
     }
 
     if (files.isEmpty && filesResponse is List) {
@@ -162,6 +168,10 @@ class HttpBookRepository implements BookRepository {
       files: files,
       addedAt:
           DateTime.tryParse(item['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      lastOpenedAt: lastReadAt,
+      modifiedAt: item['updatedAt'] != null
+          ? DateTime.tryParse(item['updatedAt'].toString())
+          : null,
       coverColors: colorList,
       hasCover: hasCover,
       coverUpdatedAt: coverUpdatedAt,

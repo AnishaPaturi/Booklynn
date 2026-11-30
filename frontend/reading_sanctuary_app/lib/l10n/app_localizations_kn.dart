@@ -9,7 +9,7 @@ class AppLocalizationsKn extends AppLocalizations {
   AppLocalizationsKn([String locale = 'kn']) : super(locale);
 
   @override
-  String get appTitle => 'Reading Sanctuary';
+  String get appTitle => 'Booklynn';
 
   @override
   String get audiobooks => 'Audiobooks';

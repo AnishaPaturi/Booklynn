@@ -57,7 +57,7 @@ public class BookUploadService {
 
     private static final Logger log = LoggerFactory.getLogger(BookUploadService.class);
 
-    private static final Set<String> SUPPORTED_FORMATS = Set.of("pdf", "epub", "docx", "mp3", "m4b", "m4a");
+    private static final Set<String> SUPPORTED_FORMATS = Set.of("pdf", "epub", "docx", "txt", "mp3", "m4b", "m4a");
     private static final long MAX_FILE_SIZE = 2048L * 1024 * 1024; // 2 GB (2048 MB)
     private static final long MAX_COVER_SIZE = 5L * 1024 * 1024; // 5 MB
 
@@ -133,7 +133,7 @@ public class BookUploadService {
         if (!SUPPORTED_FORMATS.contains(extension)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Unsupported book format: ." + extension + ". Supported formats are PDF, EPUB, DOCX, M4A, MP3, and M4B."
+                    "Unsupported book format: ." + extension + ". Supported formats are PDF, EPUB, DOCX, TXT, M4A, MP3, and M4B."
             );
         }
 
@@ -279,7 +279,7 @@ public class BookUploadService {
         if (!SUPPORTED_FORMATS.contains(extension)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Unsupported book format: ." + extension + ". Supported formats are PDF, EPUB, DOCX, M4A, MP3, and M4B."
+                    "Unsupported book format: ." + extension + ". Supported formats are PDF, EPUB, DOCX, TXT, M4A, MP3, and M4B."
             );
         }
 
@@ -290,13 +290,9 @@ public class BookUploadService {
         try {
             String checksum = calculateChecksum(file);
 
-            // Authoritative duplicate check against user's library
-            Optional<BookFile> existingPermanent = fileRepository.findFirstByBook_CreatedBy_IdAndChecksum(userId, checksum);
-            if (existingPermanent.isPresent()) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "This book file has already been imported into your library as \"" + existingPermanent.get().getBook().getTitle() + "\"."
-                );
+            var knownFile = fileRepository.findFirstByBook_CreatedBy_IdAndChecksum(userId, checksum);
+            if (knownFile.isPresent() && !isDeleted(knownFile.get().getBook())) {
+                throw activeFileConflict(knownFile.get());
             }
 
             // Store file into pending storage
@@ -310,56 +306,90 @@ public class BookUploadService {
                     extension
             );
 
-            // Promote file directly to permanent storage
+            String preferredTitle = (title != null && !title.isBlank()) ? title.trim() : metadata.title();
+            String finalTitle = preferredTitle == null || preferredTitle.isBlank() ? safeName : preferredTitle;
+            String finalAuthor = (author != null && !author.isBlank()) ? author.trim() : metadata.author();
+            String format = extension.toUpperCase(Locale.ROOT);
+            userRepository.lockBookImports(userId);
+            Book book = findEdition(userId, metadata.title(), metadata.author())
+                    .or(() -> findEdition(userId, finalTitle, finalAuthor))
+                    .orElse(null);
+            Optional<BookFile> existingFile = fileRepository.findFirstByBook_CreatedBy_IdAndChecksum(userId, checksum);
+            if (existingFile.isPresent()) {
+                BookFile duplicate = existingFile.get();
+                Book previousBook = duplicate.getBook();
+                if (!isDeleted(previousBook)) {
+                    throw activeFileConflict(duplicate);
+                }
+                if (book == null || !format.equalsIgnoreCase(duplicate.getFileFormat())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "This " + format + " file is in Deleted Books under " + previousBook.getTitle()
+                                    + ". Restore that entry to access it.");
+                }
+                requireMissingFormat(book, format);
+                storageService.delete(pendingKey);
+                pendingKey = null;
+                fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
+                duplicate.setBook(book);
+                fileRepository.save(duplicate);
+                if (changePublisher != null) {
+                    changePublisher.publishUpdate(userId, "BOOK", book.getId().toString(), 2L, toBookResponse(book));
+                }
+                return toBookResponse(book);
+            }
+            boolean attaching = book != null;
+            if (attaching) {
+                requireMissingFormat(book, format);
+            }
+
             permanentKey = storageService.promoteToPermanent(pendingKey);
             pendingKey = null;
+            if (attaching) {
+                fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
+            } else {
+                book = new Book();
+                book.setCreatedBy(user);
+                book.setTitle(finalTitle);
+                book.setDescription(metadata.description());
+                book.setLanguage(metadata.language() != null ? metadata.language() : "en");
+                book.setIsbn(metadata.isbn());
+                book.setSeries(metadata.series());
+                if (metadata.pages() != null && metadata.pages() > 0) {
+                    book.setTotalPages(metadata.pages());
+                }
+                book.setReadingStatus(mapReadingStatus(readingStatus));
 
-            Book book = new Book();
-            book.setCreatedBy(user);
-            String finalTitle = (title != null && !title.isBlank()) ? title.trim() : metadata.title();
-            if (finalTitle == null || finalTitle.isBlank()) {
-                finalTitle = safeName;
-            }
-            book.setTitle(finalTitle);
-            book.setDescription(metadata.description());
-            book.setLanguage(metadata.language() != null ? metadata.language() : "en");
-            book.setIsbn(metadata.isbn());
-            book.setSeries(metadata.series());
-            if (metadata.pages() != null && metadata.pages() > 0) {
-                book.setTotalPages(metadata.pages());
-            }
-            book.setReadingStatus(mapReadingStatus(readingStatus));
+                // Link author if present
+                if (finalAuthor != null && !finalAuthor.isBlank()) {
+                    book.setPublisher(finalAuthor);
+                    Author authorEntity = authorRepository.findByNameIgnoreCase(finalAuthor)
+                            .orElseGet(() -> {
+                                Author a = new Author();
+                                a.setName(finalAuthor);
+                                return authorRepository.save(a);
+                            });
+                    book.getAuthors().add(authorEntity);
+                }
 
-            // Link author if present
-            String finalAuthor = (author != null && !author.isBlank()) ? author.trim() : metadata.author();
-            if (finalAuthor != null && !finalAuthor.isBlank()) {
-                book.setPublisher(finalAuthor);
-                Author authorEntity = authorRepository.findByNameIgnoreCase(finalAuthor)
-                        .orElseGet(() -> {
-                            Author a = new Author();
-                            a.setName(finalAuthor);
-                            return authorRepository.save(a);
-                        });
-                book.getAuthors().add(authorEntity);
-            }
+                // Link genre if present
+                if (metadata.genre() != null && !metadata.genre().isBlank()) {
+                    String genreName = metadata.genre().trim();
+                    Genre genre = genreRepository.findByNameIgnoreCase(genreName)
+                            .orElseGet(() -> {
+                                Genre g = new Genre();
+                                g.setName(genreName);
+                                return genreRepository.save(g);
+                            });
+                    book.getGenres().add(genre);
+                }
 
-            // Link genre if present
-            if (metadata.genre() != null && !metadata.genre().isBlank()) {
-                String genreName = metadata.genre().trim();
-                Genre genre = genreRepository.findByNameIgnoreCase(genreName)
-                        .orElseGet(() -> {
-                            Genre g = new Genre();
-                            g.setName(genreName);
-                            return genreRepository.save(g);
-                        });
-                book.getGenres().add(genre);
-            }
+                // Process cover if extracted
+                if (metadata.coverBase64() != null && !metadata.coverBase64().isBlank()) {
+                    saveExtractedCover(book, metadata.coverBase64());
+                }
 
-            // Process cover if extracted
-            if (metadata.coverBase64() != null && !metadata.coverBase64().isBlank()) {
-                saveExtractedCover(book, metadata.coverBase64());
-            }
 
+            }
             book = bookRepository.save(book);
 
             // Create BookFile attachment record
@@ -387,7 +417,11 @@ public class BookUploadService {
             }
 
             if (changePublisher != null) {
-                changePublisher.publishCreate(userId, "BOOK", book.getId().toString(), 1L, toBookResponse(book));
+                if (attaching) {
+                    changePublisher.publishUpdate(userId, "BOOK", book.getId().toString(), 2L, toBookResponse(book));
+                } else {
+                    changePublisher.publishCreate(userId, "BOOK", book.getId().toString(), 1L, toBookResponse(book));
+                }
             }
 
             return toBookResponse(book);
@@ -458,22 +492,22 @@ public class BookUploadService {
         }
 
         User user = pending.getUser();
-        Book book;
-
-        if (request.existingBookId() != null) {
-            // Attach to an existing book belonging to this user
-            book = bookRepository.findByIdAndCreatedBy_Id(request.existingBookId(), userId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Existing book not found"));
-
-            // If this uploaded format contains an extracted cover, update the book's cover
-            if (pending.getCoverBase64() != null && !pending.getCoverBase64().isBlank()) {
+        userRepository.lockBookImports(userId);
+        Book book = request.existingBookId() == null
+                ? findEdition(userId, pending.getTitle(), pending.getAuthor())
+                        .or(() -> findEdition(userId, request.title(), request.author()))
+                        .orElse(null)
+                : bookRepository.findByIdAndCreatedBy_Id(request.existingBookId(), userId)
+                        .filter(existing -> existing.getDeletedAt() == null)
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Existing book not found"));
+        boolean attaching = book != null;
+        if (attaching) {
+            requireMissingFormat(book, pending.getFileFormat());
+            if (request.existingBookId() != null && pending.getCoverBase64() != null
+                    && !pending.getCoverBase64().isBlank()) {
                 saveExtractedCover(book, pending.getCoverBase64());
-                book = bookRepository.save(book);
             }
-
-            if (changePublisher != null) {
-                changePublisher.publishUpdate(userId, "BOOK", book.getId().toString(), 2L, toBookResponse(book));
-            }
+            fillMissingEditionMetadata(book, pending.getCoverBase64(), pending.getPages());
         } else {
             // Create a brand new Book record
             book = new Book();
@@ -530,9 +564,6 @@ public class BookUploadService {
 
             book = bookRepository.save(book);
 
-            if (changePublisher != null) {
-                changePublisher.publishCreate(userId, "BOOK", book.getId().toString(), 1L, toBookResponse(book));
-            }
         }
 
         // Authoritative duplicate check before permanent promotion
@@ -586,6 +617,14 @@ public class BookUploadService {
                     HttpStatus.CONFLICT,
                     "This book file has already been imported into your library."
             );
+        }
+
+        if (changePublisher != null) {
+            if (attaching) {
+                changePublisher.publishUpdate(userId, "BOOK", book.getId().toString(), 2L, toBookResponse(book));
+            } else {
+                changePublisher.publishCreate(userId, "BOOK", book.getId().toString(), 1L, toBookResponse(book));
+            }
         }
 
         // Delete pending upload record
@@ -709,6 +748,7 @@ public class BookUploadService {
         try (InputStream in = file.getInputStream()) {
             byte[] header = new byte[12];
             int read = in.read(header);
+            if ("txt".equals(extension) && read > 0) return;
             if (read < 4) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "File is corrupted or too small");
             }
@@ -749,6 +789,57 @@ public class BookUploadService {
             }
         } catch (IOException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Could not verify file integrity");
+        }
+    }
+
+    private Optional<Book> findEdition(UUID userId, String title, String author) {
+        String titleKey = editionTitleKey(title);
+        String authorKey = editionKey(author);
+        if (titleKey.isEmpty() || authorKey.isEmpty() || authorKey.equals("unknownauthor")
+                || authorKey.equals("unknown")) {
+            return Optional.empty();
+        }
+        List<Book> matches = bookRepository.findAllByCreatedBy_Id(userId).stream()
+                .filter(book -> !isDeleted(book) && editionTitleKey(book.getTitle()).equals(titleKey))
+                .filter(book -> book.getAuthors().stream().anyMatch(candidate -> editionKey(candidate.getName()).equals(authorKey))
+                        || editionKey(book.getPublisher()).equals(authorKey))
+                .limit(2)
+                .toList();
+        return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
+    }
+
+    private ResponseStatusException activeFileConflict(BookFile file) {
+        return new ResponseStatusException(HttpStatus.CONFLICT,
+                "This file has already been imported into your library under " + file.getBook().getTitle()
+                        + (file.getFileFormat() != null ? " (" + file.getFileFormat() + ")." : "."));
+    }
+
+    private static boolean isDeleted(Book book) {
+        return book.getDeletedAt() != null || book.getReadingStatus() == ReadingStatus.DELETED;
+    }
+
+    private static String editionTitleKey(String title) {
+        return title == null ? "" : editionKey(title.split(":", 2)[0].strip().replaceFirst("(?i)^the\\s+", ""));
+    }
+
+    private static String editionKey(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    private void requireMissingFormat(Book book, String format) {
+        if (fileRepository.findAllByBook_Id(book.getId()).stream()
+                .anyMatch(file -> format.equalsIgnoreCase(file.getFileFormat()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "\"" + book.getTitle() + "\" already has a " + format + " file in your library.");
+        }
+    }
+
+    private void fillMissingEditionMetadata(Book book, String cover, Integer pages) {
+        if (book.getCoverStorageKey() == null && cover != null && !cover.isBlank()) {
+            saveExtractedCover(book, cover);
+        }
+        if ((book.getTotalPages() == null || book.getTotalPages() <= 0) && pages != null && pages > 0) {
+            book.setTotalPages(pages);
         }
     }
 

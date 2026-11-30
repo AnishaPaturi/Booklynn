@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/services/providers.dart';
 import '../../library/presentation/providers/book_upload_provider.dart';
+import '../../settings/presentation/providers/general_settings_provider.dart';
 import '../models/batch_import_state.dart';
 import '../services/batch_import_service.dart';
 import '../services/book_scanner_service.dart';
@@ -24,10 +25,13 @@ final folderManagerServiceProvider = ChangeNotifierProvider<FolderManagerService
 
 final bookScannerServiceProvider = ChangeNotifierProvider<BookScannerService>((ref) {
   final folderManager = ref.watch(folderManagerServiceProvider);
+  final general = ref.watch(generalSettingsProvider);
   return BookScannerService(
     scanner: folderManager.scanner,
     folderManager: folderManager,
-  );
+  )
+    ..includeHiddenDotFiles = general.showHiddenDotFiles
+    ..scanArea = general.scanArea;
 });
 
 final duplicateDetectionServiceProvider = Provider<DuplicateDetectionService>((ref) {

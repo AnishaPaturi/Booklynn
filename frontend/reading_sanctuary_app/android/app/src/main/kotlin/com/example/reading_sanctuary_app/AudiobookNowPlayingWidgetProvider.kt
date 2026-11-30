@@ -18,7 +18,7 @@ class AudiobookNowPlayingWidgetProvider : HomeWidgetProvider() {
         appWidgetIds.forEach { widgetId ->
             val views = RemoteViews(context.packageName, R.layout.widget_audiobook_now_playing).apply {
                 val title = widgetData.getString("now_playing_title", "No Audiobook Playing")
-                val author = widgetData.getString("now_playing_author", "Reading Sanctuary")
+                val author = widgetData.getString("now_playing_author", "Booklynn")
                 val coverPath = widgetData.getString("now_playing_cover", null)
                 val posMs = widgetData.getInt("position_ms", 0)
                 val durMs = widgetData.getInt("duration_ms", 0)

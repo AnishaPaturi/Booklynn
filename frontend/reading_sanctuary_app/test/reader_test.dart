@@ -191,6 +191,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     void action() {}
+    String? selectedAction;
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(useMaterial3: true),
       home: Scaffold(
@@ -205,11 +206,31 @@ void main() {
         onOpenAnnotations: action,
         onSearch: action,
         onListenTts: action,
+        onAskPage: action,
+        onOverflowSelected: (action) => selectedAction = action,
       )),
     ));
     expect(tester.takeException(), isNull);
+    final targets = [
+      'Exit Reader',
+      'Table of Contents',
+      'Listen with Text-to-Speech',
+      'Add Bookmark',
+      'Search Document',
+      'Reader Preferences',
+      'Annotations & Notes',
+      'More options',
+    ].map((label) => tester.getRect(find.byTooltip(label))).toList();
+    for (var index = 1; index < targets.length; index++) {
+      expect(targets[index].left, greaterThan(targets[index - 1].right));
+    }
     expect(find.byTooltip('Table of Contents').hitTestable(), findsOneWidget);
     expect(find.byTooltip('Annotations & Notes').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Full screen'));
+    await tester.pumpAndSettle();
+    expect(selectedAction, 'fullscreen');
   });
 
   group('ReaderFileType', () {
@@ -251,7 +272,7 @@ void main() {
   group('ReaderSettingsNotifier', () {
     test('updates theme, fontSize, and spacing correctly', () {
       final notifier = ReaderSettingsNotifier();
-      expect(notifier.state.themeMode, ReaderThemeMode.light);
+      expect(notifier.state.themeMode, ReaderThemeMode.twilight);
 
       notifier.updateTheme(ReaderThemeMode.dark);
       expect(notifier.state.themeMode, ReaderThemeMode.dark);

@@ -5,6 +5,9 @@ import '../../../../core/widgets/clay_components.dart';
 import 'tts_voice_selector.dart';
 
 class TtsSettingsPanel extends StatelessWidget {
+  final bool preferPiper;
+  final ValueChanged<bool>? onPreferPiper;
+  final ValueListenable<String>? narrationEngine;
   final double speechRate;
   final double pitch;
   final Map<String, String>? selectedVoice;
@@ -14,9 +17,14 @@ class TtsSettingsPanel extends StatelessWidget {
   final ValueChanged<double>? onSpeechRateCommitted;
   final ValueChanged<double>? onPitchCommitted;
   final Future<void> Function(Map<String, String>) onVoiceChanged;
+  final Future<void> Function()? onClearVoice;
+  final Future<void> Function()? onResetAudio;
 
   const TtsSettingsPanel({
     super.key,
+    this.preferPiper = false,
+    this.onPreferPiper,
+    this.narrationEngine,
     required this.speechRate,
     required this.pitch,
     required this.selectedVoice,
@@ -26,10 +34,15 @@ class TtsSettingsPanel extends StatelessWidget {
     this.onSpeechRateCommitted,
     this.onPitchCommitted,
     required this.onVoiceChanged,
+    this.onClearVoice,
+    this.onResetAudio,
   });
 
   static void show(
     BuildContext context, {
+    bool preferPiper = false,
+    ValueChanged<bool>? onPreferPiper,
+    ValueListenable<String>? narrationEngine,
     required double speechRate,
     required double pitch,
     required Map<String, String>? selectedVoice,
@@ -37,10 +50,13 @@ class TtsSettingsPanel extends StatelessWidget {
     required ValueChanged<double> onSpeechRateChanged,
     required ValueChanged<double> onPitchChanged,
     required Future<void> Function(Map<String, String>) onVoiceChanged,
+    Future<void> Function()? onClearVoice,
+    Future<void> Function()? onResetAudio,
   }) {
     var rate = speechRate;
     var voicePitch = pitch;
     var narrator = selectedVoice;
+    var usePiper = preferPiper;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -51,6 +67,14 @@ class TtsSettingsPanel extends StatelessWidget {
         ),
         child: StatefulBuilder(
             builder: (context, setState) => TtsSettingsPanel(
+                  preferPiper: usePiper,
+                  narrationEngine: narrationEngine,
+                  onPreferPiper: onPreferPiper == null
+                      ? null
+                      : (value) {
+                          setState(() => usePiper = value);
+                          onPreferPiper(value);
+                        },
                   speechRate: rate,
                   pitch: voicePitch,
                   selectedVoice: narrator,
@@ -63,6 +87,24 @@ class TtsSettingsPanel extends StatelessWidget {
                     await onVoiceChanged(voice);
                     if (context.mounted) setState(() => narrator = voice);
                   },
+                  onClearVoice: onClearVoice == null
+                      ? null
+                      : () async {
+                          await onClearVoice();
+                          if (context.mounted) setState(() => narrator = null);
+                        },
+                  onResetAudio: onResetAudio == null
+                      ? null
+                      : () async {
+                          await onResetAudio();
+                          if (context.mounted) {
+                            setState(() {
+                              rate = 1.0;
+                              voicePitch = 1.0;
+                              narrator = null;
+                            });
+                          }
+                        },
                 )),
       ),
     );
@@ -71,7 +113,7 @@ class TtsSettingsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final maxRate =
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.android ? 4.5 : 2.0;
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android ? 2.5 : 2.0;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -200,6 +242,20 @@ class TtsSettingsPanel extends StatelessWidget {
             ),
             const SizedBox(height: 20),
 
+            if (onPreferPiper != null)
+              SwitchListTile(
+                title: const Text('Prefer Piper for English'),
+                subtitle: const Text(
+                    'Piper uses neutral pitch. Device pitch and voices apply to device speech.'),
+                value: preferPiper,
+                onChanged: onPreferPiper,
+              ),
+            if (narrationEngine case final engine?)
+              ValueListenableBuilder<String>(
+                valueListenable: engine,
+                builder: (_, label, __) => Text(label),
+              ),
+
             // Voice selection button
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
@@ -228,9 +284,28 @@ class TtsSettingsPanel extends StatelessWidget {
                   voices: availableVoices,
                   selectedVoice: selectedVoice,
                   onVoiceSelected: onVoiceChanged,
+                  onClearVoice: onClearVoice,
                 );
               },
             ),
+            if (onResetAudio != null) ...[
+              const SizedBox(height: 10),
+              Center(
+                child: TextButton.icon(
+                  onPressed: onResetAudio,
+                  icon: const Icon(Icons.refresh_rounded,
+                      size: 18, color: ClayColors.deepPurple),
+                  label: Text(
+                    'Reset speed, pitch & voice',
+                    style: GoogleFonts.inter(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: ClayColors.deepPurple,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

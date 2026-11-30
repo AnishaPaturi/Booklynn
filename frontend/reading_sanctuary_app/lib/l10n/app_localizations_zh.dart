@@ -9,7 +9,7 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String get appTitle => 'Reading Sanctuary';
+  String get appTitle => 'Booklynn';
 
   @override
   String get audiobooks => '有声书';

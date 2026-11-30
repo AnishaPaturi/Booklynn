@@ -163,4 +163,54 @@ void main() {
     await engine.resolveConflict(queuedId, ConflictResolution.keepLocal);
     expect(engine.activeConflicts.isEmpty, isTrue);
   });
+
+  test('syncNow flushes pending reading progress and bumps progressRevision on remote progress pull',
+      () async {
+    var progressFlushCalls = 0;
+    final syncWithProgress = SyncEngine(
+      localDb: db,
+      syncApi: fakeApi,
+      platform: 'WEB',
+      onSyncProgress: () async {
+        progressFlushCalls++;
+      },
+    );
+    await syncWithProgress.init();
+    addTearDown(() async {
+      await syncWithProgress.activeSyncFuture;
+      syncWithProgress.dispose();
+    });
+
+    fakeApi.pullChangesToReturn = [
+      SyncChangeItem(
+        cursor: 12,
+        clientChangeId: 'remote-progress-1',
+        entityType: 'READING_PROGRESS',
+        entityId: 'file-1',
+        operation: 'UPDATE',
+        version: 1,
+        payload: '{"currentPage":42,"totalPages":100}',
+        changedAt: DateTime.now(),
+      ),
+      SyncChangeItem(
+        cursor: 13,
+        clientChangeId: 'remote-book-1',
+        entityType: 'BOOK',
+        entityId: 'book-1',
+        operation: 'UPDATE',
+        version: 2,
+        payload: '{"title":"Bone Year"}',
+        changedAt: DateTime.now(),
+      ),
+    ];
+
+    expect(syncWithProgress.progressRevision, 0);
+    expect(syncWithProgress.libraryRevision, 0);
+
+    final ok = await syncWithProgress.syncNow();
+    expect(ok, isTrue);
+    expect(progressFlushCalls, 1);
+    expect(syncWithProgress.progressRevision, 1);
+    expect(syncWithProgress.libraryRevision, 1);
+  });
 }

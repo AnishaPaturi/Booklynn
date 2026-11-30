@@ -3,6 +3,20 @@ import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/clay_components.dart';
 
+enum ReadAlongPreset {
+  standard('Standard', 16, 1.6, 0, false),
+  spaced('Spaced text', 19, 1.95, .55, false),
+  largeContrast('Large text and high contrast', 26, 1.75, .25, true);
+
+  const ReadAlongPreset(
+      this.label, this.size, this.height, this.spacing, this.highContrast);
+  final String label;
+  final double size;
+  final double height;
+  final double spacing;
+  final bool highContrast;
+}
+
 class TtsTextDisplay extends StatefulWidget {
   final String text;
   final String? spokenWord;
@@ -12,6 +26,8 @@ class TtsTextDisplay extends StatefulWidget {
   final int totalChunks;
   final int currentChapter;
   final bool showPageNumber;
+  final ReadAlongPreset preset;
+  final bool followSpeech;
 
   const TtsTextDisplay({
     super.key,
@@ -23,6 +39,8 @@ class TtsTextDisplay extends StatefulWidget {
     required this.totalChunks,
     required this.currentChapter,
     this.showPageNumber = false,
+    this.preset = ReadAlongPreset.standard,
+    this.followSpeech = true,
   });
 
   @override
@@ -37,11 +55,14 @@ class _TtsTextDisplayState extends State<TtsTextDisplay> {
   @override
   void didUpdateWidget(covariant TtsTextDisplay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.spokenStart == oldWidget.spokenStart &&
+    if (!widget.followSpeech) return;
+    if (widget.preset == oldWidget.preset &&
+        widget.followSpeech == oldWidget.followSpeech &&
+        widget.spokenStart == oldWidget.spokenStart &&
         widget.spokenEnd == oldWidget.spokenEnd &&
         widget.text == oldWidget.text) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !widget.followSpeech) return;
       final context = _textKey.currentContext;
       final start = widget.spokenStart;
       final end = widget.spokenEnd;
@@ -74,6 +95,10 @@ class _TtsTextDisplayState extends State<TtsTextDisplay> {
             .offset
             .clamp(scroll.minScrollExtent, scroll.maxScrollExtent);
         if ((target - scroll.pixels).abs() > 12) {
+          if (MediaQuery.disableAnimationsOf(context)) {
+            scroll.jumpTo(target);
+            return;
+          }
           scroll.animateTo(target,
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOut);
@@ -90,8 +115,10 @@ class _TtsTextDisplayState extends State<TtsTextDisplay> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding:
@@ -137,7 +164,13 @@ class _TtsTextDisplayState extends State<TtsTextDisplay> {
               ),
             )
           else
-            _buildHighlightedText(context),
+            Container(
+              width: double.infinity,
+              color: widget.preset.highContrast ? Colors.white : null,
+              padding:
+                  widget.preset.highContrast ? const EdgeInsets.all(12) : null,
+              child: _buildHighlightedText(context),
+            ),
         ],
       ),
     );
@@ -145,9 +178,10 @@ class _TtsTextDisplayState extends State<TtsTextDisplay> {
 
   Widget _buildHighlightedText(BuildContext context) {
     final style = GoogleFonts.inter(
-      fontSize: 16,
-      height: 1.6,
-      color: ClayColors.textDark,
+      fontSize: widget.preset.size,
+      height: widget.preset.height,
+      letterSpacing: widget.preset.spacing,
+      color: widget.preset.highContrast ? Colors.black : ClayColors.textDark,
     );
     final start = widget.spokenStart ?? -1;
     final end = widget.spokenEnd ?? -1;
@@ -167,7 +201,10 @@ class _TtsTextDisplayState extends State<TtsTextDisplay> {
         break;
       }
     }
-    const sentenceStyle = TextStyle(backgroundColor: Color(0xFFF5EEFC));
+    final highContrast = widget.preset.highContrast;
+    final sentenceStyle = TextStyle(
+        backgroundColor:
+            highContrast ? const Color(0xFFFFF2BF) : const Color(0xFFF5EEFC));
     return Text.rich(
       TextSpan(
         style: style,
@@ -177,9 +214,11 @@ class _TtsTextDisplayState extends State<TtsTextDisplay> {
               text: text.substring(sentenceStart, start), style: sentenceStyle),
           TextSpan(
             text: text.substring(start, end),
-            style: const TextStyle(
-              backgroundColor: Color(0xFFE8E0FB),
-              color: ClayColors.deepPurple,
+            style: TextStyle(
+              backgroundColor: highContrast
+                  ? const Color(0xFFFFD34E)
+                  : const Color(0xFFE8E0FB),
+              color: highContrast ? Colors.black : ClayColors.deepPurple,
               fontWeight: FontWeight.bold,
               decoration: TextDecoration.underline,
             ),

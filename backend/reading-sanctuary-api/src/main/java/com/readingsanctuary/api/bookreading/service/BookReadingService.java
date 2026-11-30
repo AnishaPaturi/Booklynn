@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,19 +19,30 @@ import com.readingsanctuary.api.bookhistory.repository.BookReadingHistoryReposit
 import com.readingsanctuary.api.bookreading.dto.ReadingHistoryResponse;
 import com.readingsanctuary.api.bookreading.dto.ReadingResponse;
 import com.readingsanctuary.api.bookreading.dto.UpdateReadingRequest;
+import com.readingsanctuary.api.sync.service.SyncChangePublisher;
 
 @Service
 public class BookReadingService {
 
     private final BookRepository bookRepository;
     private final BookReadingHistoryRepository historyRepository;
+    private final SyncChangePublisher changePublisher;
 
     public BookReadingService(
             BookRepository bookRepository,
             BookReadingHistoryRepository historyRepository) {
+        this(bookRepository, historyRepository, null);
+    }
+
+    @Autowired
+    public BookReadingService(
+            BookRepository bookRepository,
+            BookReadingHistoryRepository historyRepository,
+            @Autowired(required = false) SyncChangePublisher changePublisher) {
 
         this.bookRepository = bookRepository;
         this.historyRepository = historyRepository;
+        this.changePublisher = changePublisher;
     }
 
     @Transactional
@@ -159,7 +171,12 @@ public class BookReadingService {
 
         bookRepository.save(book);
 
-        return toResponse(book);
+        ReadingResponse response = toResponse(book);
+        if (changePublisher != null) {
+            changePublisher.publishUpdate(userId, "BOOK", book.getId().toString(), 2L, response);
+        }
+
+        return response;
     }
 
     @Transactional(readOnly = true)

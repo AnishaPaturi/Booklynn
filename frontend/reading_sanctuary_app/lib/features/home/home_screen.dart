@@ -13,7 +13,9 @@ import 'package:reading_sanctuary_app/features/library/theme/bookshelf_theme.dar
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
 import '../../shared/utils/book_file_navigation.dart';
+import '../book_discovery/providers/book_discovery_providers.dart';
 import '../reader/domain/reading_progress.dart';
+import '../settings/presentation/providers/general_settings_provider.dart';
 import 'presentation/providers/home_reading_progress_provider.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -24,6 +26,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  static bool _startupHandledThisSession = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final ScrollController _mainScrollController;
   late final ScrollController _audiobookScrollController;
@@ -46,6 +49,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final booksAsync = ref.watch(booksProvider);
     final progressMap = ref.watch(homeProgressByFileIdProvider);
+
+    ref.listen<AsyncValue<List<Book>>>(booksProvider, (_, next) {
+      final books = next.valueOrNull;
+      if (books == null || _startupHandledThisSession) return;
+      _startupHandledThisSession = true;
+      final general = ref.read(generalSettingsProvider);
+      if (general.autoStartScan) {
+        ref
+            .read(discoveryEngineProvider)
+            .runDiscovery(useBackgroundSnapshot: true);
+      }
+      if (general.readBookOnStartup) {
+        final candidates = books
+            .where((b) =>
+                b.status != ReadingStatus.deleted &&
+                b.files.any((f) => !f.format.isAudio))
+            .toList()
+          ..sort((a, b) => (b.lastOpenedAt ?? b.addedAt)
+              .compareTo(a.lastOpenedAt ?? a.addedAt));
+        final lastBook = candidates.firstOrNull;
+        if (lastBook != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            final file = lastBook.files.firstWhere((f) => !f.format.isAudio);
+            openBookInFormat(
+              context,
+              lastBook,
+              format: file.format,
+            );
+          });
+        }
+      }
+    });
 
     return LayoutBuilder(
       builder: (context, constraints) {

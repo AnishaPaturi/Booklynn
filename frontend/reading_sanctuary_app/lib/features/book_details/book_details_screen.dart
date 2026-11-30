@@ -9,6 +9,8 @@ import '../../core/widgets/common_widgets.dart';
 import '../../shared/models/book.dart';
 import '../../shared/services/providers.dart';
 import '../../shared/utils/book_file_navigation.dart';
+import '../audiobook/presentation/providers/audiobook_library_provider.dart';
+import '../audiobook/presentation/providers/audiobook_providers.dart';
 import '../audiobook/presentation/widgets/clay_audio_player_view.dart';
 import '../bookshelf/presentation/widgets/book_delete_dialog.dart';
 import '../dnf/screens/dnf_cinematic_screen.dart';
@@ -33,6 +35,17 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
   int? _selectedFormat;
   bool? _readAgain;
   bool? _isFavoriteOverride;
+
+  static String _authorKey(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+  static String _editionTitleKey(String title) => _authorKey(
+        title.split(':').first.trim().replaceFirst(
+              RegExp(r'^the\s+', caseSensitive: false),
+              '',
+            ),
+      );
 
   void _showEnlargedCover(BuildContext context, Book book) {
     showDialog(
@@ -213,33 +226,90 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
 
             final attachments =
                 b.files.where((file) => file.id.trim().isNotEmpty);
-            final printFormat = attachments.any((file) => file.format == BookFileFormat.pdf)
-            ? BookFileFormat.pdf
-            : BookFileFormat.docx;
-        final formats = [
+            final localAudioMatches = ref
+                .watch(audiobookLibraryProvider)
+                .allBooks
+                .where((audio) =>
+                    _editionTitleKey(audio.title) ==
+                        _editionTitleKey(b.title) &&
+                    _authorKey(audio.author).isNotEmpty &&
+                    !{'unknown', 'unknownauthor'}
+                        .contains(_authorKey(audio.author)) &&
+                    _authorKey(audio.author) == _authorKey(b.author))
+                .take(2)
+                .toList();
+            final localAudio =
+                localAudioMatches.length == 1 ? localAudioMatches.single : null;
+            final hasAttachedAudio =
+                attachments.any((file) => file.format.isAudio);
+            final formats = [
               (
-                'Book',
+                'PDF',
                 Icons.menu_book_rounded,
-                attachments.any((file) => file.format == printFormat)
+                attachments.any((file) => file.format == BookFileFormat.pdf),
+                BookFileFormat.pdf,
               ),
               (
-                'eBook',
+                'EPUB',
                 Icons.tablet_mac_rounded,
-                attachments.any((file) => file.format == BookFileFormat.epub)
+                attachments.any((file) => file.format == BookFileFormat.epub),
+                BookFileFormat.epub,
               ),
               (
                 'Audiobook',
                 Icons.headphones_rounded,
-                attachments.any((file) => file.format.isAudio)
+                hasAttachedAudio || localAudio != null,
+                null,
               ),
+              for (final documentFormat in [
+                BookFileFormat.docx,
+                BookFileFormat.txt
+              ])
+                if (attachments.any((file) => file.format == documentFormat))
+                  (
+                    documentFormat.label,
+                    Icons.description_rounded,
+                    true,
+                    documentFormat
+                  ),
             ];
+
+            Future<void> playAudiobook() async {
+              if (hasAttachedAudio) {
+                await openBookAudio(context, b);
+              } else if (localAudio != null) {
+                final playback = ref.read(audiobookPlaybackServiceProvider);
+                try {
+                  if (playback.currentBook?.id != localAudio.id) {
+                    await playback.loadAudiobook(
+                        book: localAudio, autoPlay: false);
+                  }
+                  if (context.mounted) {
+                    final id = Uri.encodeComponent(localAudio.id);
+                    await context.push('/audiobooks/$id/player');
+                  }
+                } catch (_) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text('Could not open the audiobook.')),
+                    );
+                  }
+                }
+              }
+            }
+
             final preferredFormat = formats.indexWhere((format) => format.$3);
             final selection = _selectedFormat;
-            final format = selection != null && formats[selection].$3
+            final format = selection != null &&
+                    selection < formats.length &&
+                    formats[selection].$3
                 ? selection
                 : preferredFormat;
 
             final isFav = _isFavoriteOverride ?? ((b.rating ?? 0) >= 4.0);
+
+            final selectedDocument = format >= 0 ? formats[format].$4 : null;
 
             final readActionBtn = Container(
               height: 44,
@@ -269,19 +339,9 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               child: ElevatedButton.icon(
                 onPressed: () {
                   if (format == 2) {
-                    openBookAudio(context, b);
-                  } else if (format == 1) {
-                    openBookInFormat(
-                      context,
-                      b,
-                      format: BookFileFormat.epub,
-                    );
-                  } else if (format == 0) {
-                    openBookInFormat(
-                      context,
-                      b,
-                      format: printFormat,
-                    );
+                    playAudiobook();
+                  } else if (selectedDocument != null) {
+                    openBookInFormat(context, b, format: selectedDocument);
                   } else {
                     openBookDocument(context, b);
                   }
@@ -323,13 +383,11 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               iconColor: const Color(0xFF4B328A),
               onPressed: () {
                 if (format == 2) {
-                  openBookAudio(context, b);
+                  playAudiobook();
                 } else {
-                  final documentFormat =
-                      format == 1 ? BookFileFormat.epub : printFormat;
                   BookFile? docFile;
                   for (final file in b.files) {
-                    if (file.format == documentFormat) {
+                    if (file.format == selectedDocument) {
                       docFile = file;
                       break;
                     }
@@ -361,15 +419,29 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               onPressed: updatePage,
             );
 
-            final downloadBtn = OfflineDownloadButton(
-              bookId: b.id,
-              fileId: b.id,
-              bookTitle: b.title,
-              fileName:
-                  '${b.title.replaceAll(RegExp(r'[^\w\s]+'), '').trim()}.${format == 1 ? 'epub' : (format == 2 ? 'mp3' : 'pdf')}',
-              format: format == 1 ? 'EPUB' : (format == 2 ? 'MP3' : 'PDF'),
-              isClayPill: true,
-            );
+            final downloadable = attachments
+                .where((file) => format == 2
+                    ? file.format.isAudio
+                    : file.format == selectedDocument)
+                .firstOrNull;
+            final downloadBtn =
+                downloadable == null || b.id.startsWith('local_')
+                    ? const SizedBox.shrink()
+                    : OfflineDownloadButton(
+                        bookId: b.id,
+                        fileId: downloadable.id,
+                        bookTitle: b.title,
+                        fileName: downloadable.fileName,
+                        format: downloadable.format.label,
+                        isClayPill: true,
+                      );
+            final originalLocations = b.id.startsWith('local_')
+                ? attachments
+                    .map((file) => file.storageKey ?? file.id)
+                    .where(
+                        (path) => path.isNotEmpty && !path.startsWith('web://'))
+                    .toSet()
+                : const <String>{};
 
             return Scaffold(
               backgroundColor: const Color(0xFFECE7FA),
@@ -1066,7 +1138,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                               ],
                                               if (b.files.any((f) =>
                                                   f.storageKey != null &&
-                                                  f.storageKey!.isNotEmpty)) ...[
+                                                  f.storageKey!
+                                                      .isNotEmpty)) ...[
                                                 const SizedBox(height: 12),
                                                 Builder(builder: (context) {
                                                   final localPath = b.files
@@ -1249,6 +1322,26 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           ),
                                         ),
                                         const SizedBox(height: 20),
+
+                                        if (originalLocations.isNotEmpty) ...[
+                                          _ClayDetailsCreamCard(
+                                            padding: const EdgeInsets.all(20),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text('Original file location',
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .titleMedium),
+                                                for (final location
+                                                    in originalLocations)
+                                                  SelectableText(location),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 20),
+                                        ],
 
                                         // Acquisition & Edition Details
                                         _ClayDetailsCreamCard(

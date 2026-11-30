@@ -83,6 +83,9 @@ Future<T?> openBookDocument<T>(BuildContext context, Book book) {
     );
   }
 
+  if (book.files.any((file) => file.format == BookFileFormat.txt)) {
+    return openBookInFormat<T>(context, book, format: BookFileFormat.txt);
+  }
   if (book.files.any((file) => file.format == BookFileFormat.docx)) {
     return openBookInFormat<T>(context, book, format: BookFileFormat.docx);
   }

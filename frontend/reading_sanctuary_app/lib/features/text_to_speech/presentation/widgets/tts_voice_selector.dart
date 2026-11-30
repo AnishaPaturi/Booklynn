@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/clay_components.dart';
+import '../../data/services/tts_service.dart';
 
 class TtsVoiceSelectorSheet extends StatefulWidget {
   final List<Map<String, String>> voices;
   final Map<String, String>? selectedVoice;
   final Future<void> Function(Map<String, String>) onVoiceSelected;
+  final Future<void> Function()? onClearVoice;
 
   const TtsVoiceSelectorSheet({
     super.key,
     required this.voices,
     required this.selectedVoice,
     required this.onVoiceSelected,
+    this.onClearVoice,
   });
 
   static void show(
@@ -19,6 +22,7 @@ class TtsVoiceSelectorSheet extends StatefulWidget {
     required List<Map<String, String>> voices,
     required Map<String, String>? selectedVoice,
     required Future<void> Function(Map<String, String>) onVoiceSelected,
+    Future<void> Function()? onClearVoice,
   }) {
     showModalBottomSheet(
       context: context,
@@ -38,6 +42,7 @@ class TtsVoiceSelectorSheet extends StatefulWidget {
             voices: voices,
             selectedVoice: selectedVoice,
             onVoiceSelected: onVoiceSelected,
+            onClearVoice: onClearVoice,
           ),
         ),
       ),
@@ -53,6 +58,35 @@ class _TtsVoiceSelectorSheetState extends State<TtsVoiceSelectorSheet> {
   bool _applying = false;
   String? _error;
 
+  static int _qualityRank(String? quality) {
+    switch ((quality ?? '').toLowerCase()) {
+      case 'very high':
+        return 5;
+      case 'high':
+        return 4;
+      case 'normal':
+        return 3;
+      case 'low':
+        return 1;
+      case 'very low':
+        return 0;
+      default:
+        return 2;
+    }
+  }
+
+  static String _subtitleFor(Map<String, String> voice) {
+    final parts = <String>[
+      if ((voice['locale'] ?? '').isNotEmpty) voice['locale']!,
+      if ((voice['quality'] ?? '').isNotEmpty &&
+          voice['quality'] != 'unknown')
+        '${voice['quality']} quality',
+      if (voice['network_required'] == '0') 'offline',
+      if (voice['network_required'] == '1') 'network',
+    ];
+    return parts.join(' • ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final preferredLanguage =
@@ -62,7 +96,9 @@ class _TtsVoiceSelectorSheetState extends State<TtsVoiceSelectorSheet> {
                 preferredLanguage
             ? 0
             : 1;
-    final voices = widget.voices.where((voice) {
+    final installed = widget.voices.where(TtsService.isVoiceInstalled).toList();
+    final baseVoices = installed.isNotEmpty ? installed : widget.voices;
+    final voices = baseVoices.where((voice) {
       final metadata = [
         voice['name'],
         voice['locale'],
@@ -75,6 +111,12 @@ class _TtsVoiceSelectorSheetState extends State<TtsVoiceSelectorSheet> {
     voices.sort((a, b) {
       final order = rank(a).compareTo(rank(b));
       if (order != 0) return order;
+      final offline = (a['network_required'] == '1' ? 1 : 0)
+          .compareTo(b['network_required'] == '1' ? 1 : 0);
+      if (offline != 0) return offline;
+      final quality =
+          _qualityRank(b['quality']).compareTo(_qualityRank(a['quality']));
+      if (quality != 0) return quality;
       final locale = (a['locale'] ?? '').compareTo(b['locale'] ?? '');
       return locale != 0
           ? locale
@@ -130,6 +172,45 @@ class _TtsVoiceSelectorSheetState extends State<TtsVoiceSelectorSheet> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ),
           const Divider(color: Color(0xFFEDE5F8), height: 1),
+          if (widget.onClearVoice != null && widget.selectedVoice != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: const BorderSide(color: Color(0xFFDDD2F5)),
+                ),
+                leading: const Icon(Icons.settings_backup_restore_rounded,
+                    color: ClayColors.deepPurple),
+                title: Text(
+                  'Use system default voice',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w600,
+                    color: ClayColors.deepPurple,
+                    fontSize: 14,
+                  ),
+                ),
+                onTap: _applying
+                    ? null
+                    : () async {
+                        setState(() {
+                          _applying = true;
+                          _error = null;
+                        });
+                        try {
+                          await widget.onClearVoice!();
+                          if (context.mounted) Navigator.of(context).pop();
+                        } catch (_) {
+                          if (mounted) {
+                            setState(() {
+                              _applying = false;
+                              _error = 'Could not restore the system voice.';
+                            });
+                          }
+                        }
+                      },
+              ),
+            ),
           if (voices.isEmpty)
             Expanded(
               child: Center(
@@ -155,6 +236,7 @@ class _TtsVoiceSelectorSheetState extends State<TtsVoiceSelectorSheet> {
                   final voice = voices[index];
                   final name = voice['name'] ?? 'Voice ${index + 1}';
                   final locale = voice['locale'] ?? '';
+                  final subtitle = _subtitleFor(voice);
                   final isSelected =
                       widget.selectedVoice?['name'] == voice['name'] &&
                           widget.selectedVoice?['locale'] == locale;
@@ -189,9 +271,9 @@ class _TtsVoiceSelectorSheetState extends State<TtsVoiceSelectorSheet> {
                           fontSize: 14,
                         ),
                       ),
-                      subtitle: locale.isNotEmpty
+                      subtitle: subtitle.isNotEmpty
                           ? Text(
-                              locale,
+                              subtitle,
                               style: GoogleFonts.inter(
                                   fontSize: 12, color: ClayColors.textMuted),
                             )

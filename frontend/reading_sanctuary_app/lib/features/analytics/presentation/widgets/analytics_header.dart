@@ -49,7 +49,7 @@ class AnalyticsHeader extends ConsumerWidget {
                                   const SizedBox(width: 10),
                                   Flexible(
                                     child: Text(
-                                      'Reading Sanctuary Analytics',
+                                      'Booklynn Analytics',
                                       style: GoogleFonts.inter(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 18,

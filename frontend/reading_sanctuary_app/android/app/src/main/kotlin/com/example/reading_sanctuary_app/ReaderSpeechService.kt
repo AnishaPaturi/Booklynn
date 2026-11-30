@@ -15,7 +15,7 @@ import android.os.PowerManager
 class ReaderSpeechService : Service() {
     private lateinit var session: MediaSession
     private lateinit var wakeLock: PowerManager.WakeLock
-    private var title = "Reading Sanctuary"
+    private var title = "Booklynn"
 
     companion object {
         const val UPDATE = "readerSpeech.update"
@@ -74,7 +74,7 @@ class ReaderSpeechService : Service() {
     private fun showControls(playing: Boolean) {
         session.setMetadata(android.media.MediaMetadata.Builder()
             .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "Reading Sanctuary")
+            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "Booklynn")
             .build())
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or

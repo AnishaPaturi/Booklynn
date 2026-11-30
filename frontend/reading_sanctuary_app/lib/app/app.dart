@@ -27,7 +27,7 @@ class ReadingSanctuaryApp extends ConsumerWidget {
     final choice = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
     return MaterialApp.router(
-      title: 'Reading Sanctuary',
+      title: 'Booklynn',
       debugShowCheckedModeBanner: false,
       scrollBehavior: const AppScrollBehavior(),
       locale: locale,

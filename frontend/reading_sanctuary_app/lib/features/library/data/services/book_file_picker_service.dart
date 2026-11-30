@@ -8,6 +8,7 @@ class BookFilePickerService {
     'pdf',
     'epub',
     'docx',
+    'txt',
     'mp3',
     'm4b',
   ];
@@ -32,7 +33,7 @@ class BookFilePickerService {
 
       if (extension == null || !supportedExtensions.contains(extension)) {
         throw Exception(
-          'Unsupported format. Please select PDF, EPUB, DOCX, MP3 or M4B.',
+          'Unsupported format. Please select PDF, EPUB, DOCX, TXT, MP3 or M4B.',
         );
       }
 

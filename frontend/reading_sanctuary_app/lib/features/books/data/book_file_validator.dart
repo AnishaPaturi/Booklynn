@@ -3,6 +3,7 @@ class BookFileValidator {
     'pdf',
     'epub',
     'docx',
+    'txt',
     'mp3',
     'm4a',
     'm4b',
@@ -11,6 +12,7 @@ class BookFileValidator {
   static const Map<String, String> mimeTypes = {
     'pdf': 'application/pdf',
     'epub': 'application/epub+zip',
+    'txt': 'text/plain',
     'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'mp3': 'audio/mpeg',
     'm4a': 'audio/mp4',

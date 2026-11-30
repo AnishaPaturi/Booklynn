@@ -21,6 +21,7 @@ class AnnotationContextMenu extends StatefulWidget {
   final ValueChanged<HighlightColorOption>? onUnderline;
   final VoidCallback onAddNote;
   final VoidCallback? onSaveQuote;
+  final ValueChanged<HighlightColorOption>? onSaveQuoteWithColor;
   final VoidCallback? onCopy;
   final VoidCallback? onDefine;
   final VoidCallback? onTranslate;
@@ -35,6 +36,7 @@ class AnnotationContextMenu extends StatefulWidget {
     this.onUnderline,
     required this.onAddNote,
     this.onSaveQuote,
+    this.onSaveQuoteWithColor,
     this.onCopy,
     this.onDefine,
     this.onTranslate,
@@ -65,15 +67,18 @@ class AnnotationContextMenu extends StatefulWidget {
         final screenSize = mediaQuery.size;
         final padding = mediaQuery.padding;
 
-        const double toolbarWidth = 350.0;
+        final toolbarWidth =
+            (screenSize.width - 32).clamp(1.0, 350.0).toDouble();
         const double toolbarHeight = 175.0;
 
         double top;
         double left;
 
         if (targetRect != null && targetRect != Rect.zero) {
-          left = (targetRect.center.dx - (toolbarWidth / 2))
-              .clamp(16.0, screenSize.width - toolbarWidth - 16.0);
+          left = (targetRect.center.dx - (toolbarWidth / 2)).clamp(
+              16.0,
+              (screenSize.width - toolbarWidth - 16.0)
+                  .clamp(16.0, double.infinity));
 
           final spaceAbove = targetRect.top - padding.top;
           if (spaceAbove >= toolbarHeight + 16.0) {
@@ -158,6 +163,7 @@ class AnnotationContextMenu extends StatefulWidget {
 
 class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
   bool _showPalette = false;
+  bool _quotePaletteMode = false;
   HighlightStyle _selectedStyle = HighlightStyle.solid;
   HighlightColorOption? _selectedColor;
 
@@ -344,6 +350,7 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
             color: ClayColors.primaryPurple,
             onTap: () {
               setState(() {
+                _quotePaletteMode = false;
                 _showPalette = true;
               });
             },
@@ -362,30 +369,47 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
             color: ClayColors.primaryPurple,
             onTap: widget.onAddNote,
           ),
-          // 4. Quote
-          if (widget.onSaveQuote != null)
+          // 4. Quote (with quote color picker when available)
+          if (widget.onSaveQuoteWithColor != null || widget.onSaveQuote != null)
             _buildToolItem(
               icon: Icons.format_quote_rounded,
               label: 'Quote',
               color: ClayColors.coral,
-              onTap: widget.onSaveQuote!,
+              onTap: () {
+                if (widget.onSaveQuoteWithColor != null) {
+                  setState(() {
+                    _quotePaletteMode = true;
+                    _showPalette = true;
+                  });
+                } else {
+                  widget.onSaveQuote!();
+                }
+              },
             ),
-          // 5. Define
+          // 5. Dictionary
           if (widget.onDefine != null)
             _buildToolItem(
               icon: Icons.menu_book_rounded,
-              label: 'Define',
+              label: 'Dictionary',
               color: ClayColors.deepPurple,
               onTap: widget.onDefine!,
             ),
-          // 6. Copy
+          // 6. Translate
+          if (widget.onTranslate != null)
+            _buildToolItem(
+              icon: Icons.translate_rounded,
+              label: 'Translate',
+              color: ClayColors.deepPurple,
+              onTap: widget.onTranslate!,
+            ),
+          // 7. Copy
           _buildToolItem(
             icon: Icons.content_copy_rounded,
             label: 'Copy',
             color: ClayColors.textDark,
             onTap: _handleCopy,
           ),
-          // 7. More
+          // 8. More
           _buildToolItem(
             icon: Icons.more_horiz_rounded,
             label: 'More',
@@ -432,7 +456,9 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
                 ),
               ),
               Text(
-                'Select Highlight Colour',
+                _quotePaletteMode
+                    ? 'Select Quote Colour'
+                    : 'Select Highlight Colour',
                 style: GoogleFonts.inter(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
@@ -445,13 +471,15 @@ class _AnnotationContextMenuState extends State<AnnotationContextMenu> {
           HighlightColorPicker(
             selectedHex: _selectedColor?.hex,
             selectedStyle: _selectedStyle,
-            showStyles: widget.onUnderline != null,
+            showStyles: !_quotePaletteMode && widget.onUnderline != null,
             styles: const [HighlightStyle.solid, HighlightStyle.underline],
             onColorSelected: (option) {
               setState(() {
                 _selectedColor = option;
               });
-              if (_selectedStyle == HighlightStyle.underline &&
+              if (_quotePaletteMode && widget.onSaveQuoteWithColor != null) {
+                widget.onSaveQuoteWithColor!(option);
+              } else if (_selectedStyle == HighlightStyle.underline &&
                   widget.onUnderline != null) {
                 widget.onUnderline!(option);
               } else {

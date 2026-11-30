@@ -9,6 +9,7 @@ import '../../../features/offline/services/download_manager.dart';
 import '../../../features/offline/services/downloads_scanner_service.dart';
 import '../../../features/offline/services/offline_tts_cache_service.dart';
 import '../../../features/reader/presentation/providers/reader_provider.dart';
+import '../../../features/reader/presentation/providers/reading_progress_provider.dart';
 
 final localStorageDbProvider = Provider<LocalStorageDb>((ref) {
   final db = LocalStorageDb();
@@ -45,8 +46,13 @@ final syncApiServiceProvider = Provider<SyncApiService>((ref) {
 final syncEngineProvider = ChangeNotifierProvider<SyncEngine>((ref) {
   final db = ref.watch(localStorageDbProvider);
   final api = ref.watch(syncApiServiceProvider);
-  final engine = SyncEngine(localDb: db, syncApi: api);
-  engine.init();
+  final progressRepo = ref.watch(readingProgressRepositoryProvider);
+  final engine = SyncEngine(
+    localDb: db,
+    syncApi: api,
+    onSyncProgress: progressRepo.syncPendingRecords,
+  );
+  engine.init().then((_) => engine.syncNow());
   engine.startAutoSync();
   return engine;
 });

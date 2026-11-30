@@ -9,7 +9,7 @@ import 'platform_book_scanner.dart';
 
 class WebBookScanner implements PlatformBookScanner {
   static const _uuid = Uuid();
-  static const _extensions = {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'};
+  static const _extensions = {'pdf', 'epub', 'docx', 'txt', 'mp3', 'm4b', 'm4a'};
   static final _files = <String, BrowserAudioFile>{};
   final _folders = <String, List<DiscoveredFile>>{};
 

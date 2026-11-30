@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Studio · Booklynn</title>
+<link rel="stylesheet" href="video_studio.css">
+<script src="video_studio.js" defer></script>
+</head>
+<body>
+<header>
+  <a href="./#/audiobooks/read-aloud">← Read-aloud sources</a>
+  <h1>Video Studio</h1>
+  <div class="actions">
+    <button id="open-project">Open project</button>
+    <button id="save-project">Save project</button>
+    <button id="export" class="primary">Export video</button>
+  </div>
+</header>
+<main>
+  <section class="workspace" aria-label="Preview and scene editor">
+    <div class="preview">
+      <canvas id="preview" width="1280" height="720" aria-label="Video preview"></canvas>
+      <div class="transport">
+        <button id="play">▶ Play</button>
+        <button id="stop" disabled>■ Stop</button>
+        <output id="playhead">0:00 / 0:00</output>
+      </div>
+    </div>
+    <aside>
+      <h2>Project</h2>
+      <label>Title<input id="title" maxlength="100" value="Untitled video"></label>
+      <label>Voiceover <span id="narration-name"></span><input id="narration" type="file" accept="audio/*,.wav"></label>
+      <button id="remove-narration" type="button" hidden>Remove voiceover</button>
+      <label>Voiceover volume<input id="narration-volume" type="range" min="0" max="1" step=".05" value="1"></label>
+      <label>Music <span id="music-name"></span><input id="music" type="file" accept="audio/*,.wav"></label>
+      <button id="remove-music" type="button" hidden>Remove music</button>
+      <label>Music volume<input id="music-volume" type="range" min="0" max="1" step=".05" value=".25"></label>
+      <details>
+        <summary>Stock media</summary>
+        <p>Check the asset license and attribution before using it.</p>
+        <div class="actions">
+          <a href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=image" target="_blank" rel="noopener noreferrer">Images</a>
+          <a href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=video" target="_blank" rel="noopener noreferrer">Video</a>
+          <a href="https://commons.wikimedia.org/wiki/Special:MediaSearch?type=audio" target="_blank" rel="noopener noreferrer">Audio</a>
+        </div>
+        <form id="stock-form">
+          <label>Direct media URL<input id="stock-url" type="url" placeholder="https://…" required></label>
+          <label>Use as<select id="stock-target"><option value="scene">Scene</option><option value="music">Music</option></select></label>
+          <button>Import media</button>
+        </form>
+      </details>
+      <details>
+        <summary>Voice studio</summary>
+        <button id="voice-connect" type="button">Connect local voice tools</button>
+        <form id="voice-form">
+          <label>Operation<select id="voice-mode">
+            <option value="change">Change a recording</option>
+            <option value="narrate">Generate narration</option>
+            <option id="voice-clone-mode" value="clone" disabled>Generate from a voice reference</option>
+          </select></label>
+          <div id="voice-change-fields">
+            <label>Recording<input id="voice-source" type="file" accept="audio/*,.wav"></label>
+            <label>Pitch (semitones)<input id="voice-pitch" type="number" min="-8" max="8" value="0" step="1"></label>
+            <label>Speed multiplier<input id="voice-speed" type="number" min=".7" max="1.4" value="1" step=".05"></label>
+          </div>
+          <div id="voice-narration-fields" hidden>
+            <label>Script<textarea id="voice-script" maxlength="1200" rows="4"></textarea></label>
+          </div>
+          <div id="voice-catalog-fields" hidden>
+            <label>Voice<select id="voice-catalog"><option value="">Connect to load voices</option></select></label>
+          </div>
+          <div id="voice-clone-fields" hidden>
+            <label>Voice reference (3–12 seconds)<input id="voice-reference" type="file" accept="audio/*,.wav"></label>
+            <label>Words spoken in the reference<textarea id="voice-reference-text" maxlength="400" rows="2"></textarea></label>
+            <label><span><input id="voice-authorized" type="checkbox"> I own this voice or have permission to use it.</span></label>
+          </div>
+          <p id="voice-availability">Cloning requires a configured local F5-TTS checkpoint.</p>
+          <button>Generate and use as voiceover</button>
+          <button id="voice-save" type="button" hidden>Download WAV</button>
+        </form>
+      </details>
+
+      <details>
+        <summary>AI dubbing</summary>
+        <p>Select a video scene, then choose a target language or accent. The dub replaces that scene’s audio.</p>
+        <button id="dub-voices" type="button">Load local voices</button>
+        <form id="dub-form">
+          <label>Target voice<select id="dub-voice" required><option value="">Load voices first</option></select></label>
+          <label><span><input id="dub-pitch" type="checkbox"> Approximate the source pitch</span></label>
+          <button id="dub-generate">Dub selected scene</button>
+          <button id="dub-remove" type="button" hidden>Remove dub</button>
+        </form>
+      </details>
+      <details>
+        <summary>AI storyboard</summary>
+        <form id="ai-form">
+          <label>Video idea<textarea id="prompt" rows="3" maxlength="1200" required placeholder="A one-minute introduction to a book club"></textarea></label>
+          <label>Local Ollama model<input id="model" value="qwen2.5:1.5b" maxlength="100" required></label>
+          <button>Generate scenes</button>
+        </form>
+      </details>
+    </aside>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section class="panel" aria-labelledby="timeline-heading">
+    <div class="section-heading">
+      <h2 id="timeline-heading">Timeline</h2>
+      <div class="actions">
+        <button id="add-title">Add title scene</button>
+        <button id="add-media">Add images or videos</button>
+      </div>
+    </div>
+    <ol id="timeline"></ol>
+    <p id="empty">Add a title, image, or video to start.</p>
+  </section>
+  <section class="panel" aria-labelledby="comments-heading">
+    <h2 id="comments-heading">Project comments</h2>
+    <p>Comments travel with the project file.</p>
+    <ul id="comments"></ul>
+    <form id="comment-form" class="actions">
+      <input id="comment-author" aria-label="Name" placeholder="Name" maxlength="80">
+      <input id="comment-text" aria-label="Comment" placeholder="Add a comment" maxlength="600" required>
+      <button>Add comment</button>
+    </form>
+  </section>
+</main>
+<input id="media-files" type="file" accept="image/*,video/*" multiple hidden>
+<input id="project-file" type="file" accept=".json,application/json" hidden>
+</body>
+</html>

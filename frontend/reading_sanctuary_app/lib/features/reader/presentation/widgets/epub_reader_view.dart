@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -13,6 +15,7 @@ import '../../../annotations/domain/book_annotation.dart';
 import '../../data/models/reader_chapter.dart';
 import '../../data/models/reader_position.dart';
 import '../../data/models/reader_settings.dart';
+import '../../data/services/system_font_service.dart';
 
 class EpubReaderView extends StatefulWidget {
   final Uint8List fileBytes;
@@ -63,6 +66,35 @@ class EpubReaderViewState extends State<EpubReaderView> {
   bool _isDisposed = false;
 
   double _lastProgress = 0.0;
+  CustomFontEntry? _customFont;
+  EpubSpread? _appliedSpread;
+
+  EpubSpread _spreadFor(Orientation orientation) =>
+      widget.settings.twoPageLandscape &&
+              widget.settings.pageLayout == Axis.horizontal &&
+              orientation == Orientation.landscape
+          ? EpubSpread.always
+          : EpubSpread.none;
+
+  void _applySpread() {
+    if (!_isEpubLoaded) return;
+    final spread = _spreadFor(MediaQuery.orientationOf(context));
+    if (_appliedSpread == spread) return;
+    _appliedSpread = spread;
+    unawaited(_controller.setSpread(spread: spread));
+  }
+
+  Future<void> _loadCustomFont() async {
+    final family = widget.settings.customFontFamily;
+    _customFont = null;
+    if (family == null) return;
+    final entries = await SystemFontService().getCustomFonts();
+    if (!mounted || widget.settings.customFontFamily != family) return;
+    final match = entries.where((entry) => entry.family == family).firstOrNull;
+    if (match == null) return;
+    setState(() => _customFont = match);
+    if (_isEpubLoaded) await _controller.updateTheme(theme: _getTheme());
+  }
 
   @override
   void initState() {
@@ -70,6 +102,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
     _controller = EpubController();
     _watchLoad();
+    unawaited(_loadCustomFont());
 
     _lastProgress = widget.initialPosition?.progressPercentage ?? 0.0;
   }
@@ -277,7 +310,14 @@ class EpubReaderViewState extends State<EpubReaderView> {
               ? (Colors.transparent, 0)
               : (annotation.displayColor, .38);
         case AnnotationType.quote:
-          desired.putIfAbsent(key, () => (ClayColors.softLilac, .45));
+          desired.putIfAbsent(
+              key,
+              () => (
+                    annotation.color != null
+                        ? annotation.displayColor
+                        : ClayColors.softLilac,
+                    .45
+                  ));
         case AnnotationType.note:
           desired.putIfAbsent(key, () => (ClayColors.amber, .30));
       }
@@ -331,7 +371,16 @@ class EpubReaderViewState extends State<EpubReaderView> {
     final cssWritingMode =
         ws == ReaderWritingSystem.verticalRl ? 'vertical-rl' : 'horizontal-tb';
 
+    final font = _customFont;
+    final isOtf = font?.fileName.toLowerCase().endsWith('.otf') ?? false;
     final customCss = <String, dynamic>{
+      if (font != null)
+        '@font-face': {
+          'font-family': jsonEncode(font.family),
+          'src':
+              'url(data:font/${isOtf ? 'otf' : 'ttf'};base64,${font.base64Data})',
+          'font-display': 'swap',
+        },
       'html': {
         'max-width': '100% !important',
         if (widget.settings.pageLayout == Axis.vertical &&
@@ -356,9 +405,14 @@ class EpubReaderViewState extends State<EpubReaderView> {
         'user-select': 'text !important',
         '-webkit-user-select': 'text !important',
         'line-height': '${widget.settings.lineSpacing} !important',
-        'padding': '0 ${widget.settings.margin.horizontalPadding}px !important',
+        'padding':
+            '16px ${widget.settings.effectiveHorizontalPadding}px !important',
         if (cssDirection != null) 'direction': '$cssDirection !important',
-        if (ws == ReaderWritingSystem.auto) 'unicode-bidi': 'plaintext !important',
+        if (ws == ReaderWritingSystem.auto)
+          'unicode-bidi': 'plaintext !important',
+      },
+      'body, p, li, blockquote, h1, h2, h3, h4, h5, h6, span': {
+        'color': '${cssColor(theme.textColor)} !important',
       },
       'body *': {
         'user-select': 'text !important',
@@ -367,10 +421,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
       'body, p, li, blockquote': {
         'font-family':
             '${widget.settings.effectiveCssFontFamily ?? 'revert'} !important',
-        'font-weight': '${widget.settings.bold ? 'bold' : 'revert'} !important',
+        'font-weight': '${widget.settings.effectiveFontWeightValue} !important',
       },
       'p, li, blockquote': {
-        'text-align': '${widget.settings.textAlign.name} !important',
+        'text-align':
+            '${widget.settings.originalAlignment ? 'revert' : widget.settings.textAlign.name} !important',
       },
       'p': {
         'margin-bottom': widget.settings.paragraphSpacing == 0
@@ -403,24 +458,38 @@ class EpubReaderViewState extends State<EpubReaderView> {
   // ---------------------------------------------------------
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _applySpread();
+  }
+
+  @override
   void didUpdateWidget(covariant EpubReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.settings.customFontFamily !=
+        oldWidget.settings.customFontFamily) {
+      unawaited(_loadCustomFont());
+    }
     if (_isEpubLoaded &&
         (widget.settings.themeMode != oldWidget.settings.themeMode ||
             widget.settings.margin != oldWidget.settings.margin ||
+            widget.settings.pageMarginsEnabled !=
+                oldWidget.settings.pageMarginsEnabled ||
             widget.settings.lineSpacing != oldWidget.settings.lineSpacing ||
             widget.settings.font != oldWidget.settings.font ||
             widget.settings.customFontFamily !=
                 oldWidget.settings.customFontFamily ||
             widget.settings.bold != oldWidget.settings.bold ||
+            widget.settings.fontWeight != oldWidget.settings.fontWeight ||
             widget.settings.textAlign != oldWidget.settings.textAlign ||
+            widget.settings.originalAlignment !=
+                oldWidget.settings.originalAlignment ||
             widget.settings.paragraphSpacing !=
                 oldWidget.settings.paragraphSpacing ||
             widget.settings.paragraphIndent !=
                 oldWidget.settings.paragraphIndent ||
             widget.settings.hyphenation != oldWidget.settings.hyphenation ||
-            widget.settings.writingSystem !=
-                oldWidget.settings.writingSystem ||
+            widget.settings.writingSystem != oldWidget.settings.writingSystem ||
             widget.settings.pageLayout != oldWidget.settings.pageLayout)) {
       unawaited(_controller.updateTheme(theme: _getTheme()));
     }
@@ -435,6 +504,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
         widget.settings.fontSize != oldWidget.settings.fontSize) {
       unawaited(_controller.setFontSize(fontSize: widget.settings.fontSize));
     }
+
+    _applySpread();
 
     if (_isEpubLoaded && widget.annotations != oldWidget.annotations) {
       _syncAnnotations();
@@ -495,6 +566,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
           displaySettings: EpubDisplaySettings(
             fontSize: widget.settings.fontSize.round(),
             flow: flow,
+            spread: _spreadFor(MediaQuery.orientationOf(context)),
 
             // Snap must not disable vertical scrolling.
             snap: flow == EpubFlow.paginated,
@@ -513,6 +585,9 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
             debugPrint('EPUB successfully loaded.');
 
+            _appliedSpread = null;
+            _applySpread();
+            unawaited(_controller.updateTheme(theme: _getTheme()));
             _syncAnnotations();
           },
 
@@ -543,7 +618,25 @@ class EpubReaderViewState extends State<EpubReaderView> {
           // TEXT SELECTION
           // ---------------------------------------------------
 
-          suppressNativeContextMenu: true,
+          // Android needs its native selection handles and action mode to
+          // establish a range before the reader can receive its EPUB CFI.
+          suppressNativeContextMenu:
+              kIsWeb || defaultTargetPlatform != TargetPlatform.android,
+
+          selectionContextMenu:
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                  ? EpubContextMenu(
+                      hideDefaultSystemItems: true,
+                      items: [
+                        EpubContextMenuItem(
+                          id: 1,
+                          title: 'Annotate',
+                          action: () => _controller.webViewController
+                              ?.callMethod('checkSelectionAfterLongPress'),
+                        ),
+                      ],
+                    )
+                  : null,
 
           onTextSelected: (selection) {
             final selectedText = selection.selectedText.trim();
@@ -552,10 +645,6 @@ class EpubReaderViewState extends State<EpubReaderView> {
             if (selectedText.isEmpty || cfiRange.isEmpty) {
               return;
             }
-
-            debugPrint('EPUB selection detected.');
-            debugPrint('Selected text: $selectedText');
-            debugPrint('Selection CFI: $cfiRange');
 
             widget.onTextSelected?.call(
               selectedText,
@@ -573,9 +662,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
             debugPrint('EPUB selection is changing.');
           },
 
-          onDeselection: () {
-            debugPrint('EPUB text selection cleared.');
-          },
+          onDeselection: () => widget.onTextSelected?.call('', '', '', null),
 
           // Clear selection when navigating to another page.
           clearSelectionOnPageChange: true,
@@ -595,11 +682,12 @@ class EpubReaderViewState extends State<EpubReaderView> {
           },
         ),
         if (!_isEpubLoaded)
-          const ColoredBox(
-            color: ClayColors.background,
-            child: Center(
-                child:
-                    CircularProgressIndicator(semanticsLabel: 'Opening EPUB')),
+          ColoredBox(
+            color: widget.settings.themeMode.backgroundColor,
+            child: const Center(
+                child: CircularProgressIndicator(
+                    color: ClayColors.royalLilac,
+                    semanticsLabel: 'Opening EPUB')),
           ),
       ],
     );

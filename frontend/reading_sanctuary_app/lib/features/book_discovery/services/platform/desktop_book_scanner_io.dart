@@ -11,6 +11,7 @@ import 'platform_book_scanner.dart';
 
 class DesktopBookScanner implements PlatformBookScanner {
   static const Uuid _uuid = Uuid();
+  bool includeHidden = false;
 
   @override
   String get platformCapabilitiesDescription =>
@@ -161,7 +162,7 @@ class DesktopBookScanner implements PlatformBookScanner {
 
   bool _isIgnoredPath(String name) {
     if (name.isEmpty) return true;
-    if (name.startsWith('.')) return true; // .git, .cache, .DS_Store
+    if (!includeHidden && name.startsWith('.')) return true; // .git, .cache, .DS_Store
     final lower = name.toLowerCase();
     return lower == 'system volume information' ||
         lower == '\$recycle.bin' ||

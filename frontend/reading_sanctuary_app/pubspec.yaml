@@ -1,5 +1,5 @@
 name: reading_sanctuary_app
-description: Reading Sanctuary - your books, your thoughts, your sanctuary.
+description: Booklynn - Every story, one home.
 publish_to: none
 version: 0.1.0+1
 
@@ -44,6 +44,8 @@ dependencies:
   html: ^0.15.6
   archive: ^4.6.0
   xml: ^6.6.1
+  flutter_markdown_plus: 1.0.12
+  markdown: 7.3.1
 
 dev_dependencies:
   flutter_test:

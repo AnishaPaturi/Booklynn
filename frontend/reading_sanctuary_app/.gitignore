@@ -52,3 +52,6 @@ app.*.map.json
 # Local compile-time configuration
 config.json
 !config.json.example
+
+# Local Python speech worker cache
+tools/__pycache__/

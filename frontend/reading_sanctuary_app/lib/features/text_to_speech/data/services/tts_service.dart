@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -19,12 +23,34 @@ class TtsProgress {
 
 class TtsService {
   static const _media = MethodChannel('reading_sanctuary/reader_speech');
+  static const _piperUrl = String.fromEnvironment('READING_PIPER_URL');
   final FlutterTts _tts;
+  AudioPlayer? _piperPlayer;
+  StreamSubscription<Duration>? _piperProgress;
+  String? _narrationLanguage;
+  DateTime? _retryPiperAt;
+  bool _piperActive = false;
+  int _piperRevision = 0;
+  double _rate = 1;
+  bool preferPiper = true;
+  final narrationEngine = ValueNotifier<String>('Voice engine ready');
+  bool get supportsPiper => _android || kIsWeb;
+
+  Future<void> setPreferPiper(bool value) async {
+    preferPiper = value;
+    _retryPiperAt = null;
+    narrationEngine.value =
+        value ? 'Piper preferred for English' : 'Device voice selected';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('tts_prefer_piper', value);
+  }
+
   bool _mediaActive = false;
   bool _mediaPlaying = false;
   String? _androidEngine;
   Timer? _startupTimer;
   Completer<bool>? _episodeSpeech;
+  ValueChanged<TtsProgress>? _episodeProgress;
   Future<void> Function(String)? onTransport;
 
   bool get _android =>
@@ -53,6 +79,7 @@ class TtsService {
     });
 
     _tts.setCompletionHandler(() {
+      if (_piperActive) return;
       _startupTimer?.cancel();
       final episode = _episodeSpeech;
       if (episode != null) {
@@ -64,7 +91,8 @@ class TtsService {
 
     _tts.setProgressHandler((text, start, end, word) {
       _startupTimer?.cancel();
-      onProgress?.call(TtsProgress(
+      final listener = _episodeSpeech == null ? onProgress : _episodeProgress;
+      listener?.call(TtsProgress(
         text: text,
         start: start,
         end: end,
@@ -86,13 +114,23 @@ class TtsService {
 
   Future<void> initialize() async {
     try {
+      preferPiper =
+          (await SharedPreferences.getInstance()).getBool('tts_prefer_piper') ??
+              true;
       await setSpeechRate(1.0);
       await _tts.setPitch(1.0);
+      await _tts.setVolume(1.0);
       await _tts.awaitSpeakCompletion(false);
       if (_android) _androidEngine = await _systemEngine();
     } catch (e) {
       debugPrint('TtsService init warning: $e');
     }
+  }
+
+  static bool isVoiceInstalled(Map<String, String> voice) {
+    final features = (voice['features'] ?? '').toLowerCase();
+    if (features.isEmpty) return true;
+    return !features.split('\t').contains('notinstalled');
   }
 
   Future<String?> _systemEngine() async {
@@ -137,8 +175,11 @@ class TtsService {
   Future<String?> dictateQuestion() =>
       _media.invokeMethod<String>('dictateQuestion');
 
-  Future<String?> identifySpeechLanguage(String text) async {
-    if (!_android || text.trim().length < 80) return null;
+  Future<String?> identifySpeechLanguage(
+    String text, {
+    int minimumLength = 80,
+  }) async {
+    if (!_android || text.trim().length < minimumLength) return null;
     try {
       return await _media.invokeMethod<String>(
         'identifySpeechLanguage',
@@ -153,11 +194,20 @@ class TtsService {
   Future<String?> recognizeImage({required bool camera}) =>
       _media.invokeMethod<String>('recognizeImage', {'camera': camera});
 
-  Future<bool> speakEpisodeLine(String text) async {
+  Future<bool> speakEpisodeLine(
+    String text, {
+    double? speechRate,
+    ValueChanged<TtsProgress>? onProgress,
+  }) async {
     if (_episodeSpeech != null) return false;
     final completion = Completer<bool>();
     _episodeSpeech = completion;
+    _episodeProgress = onProgress;
     try {
+      if (speechRate != null) {
+        await _tts.setSpeechRate(kIsWeb ? speechRate : speechRate * 0.5);
+      }
+      if (completion.isCompleted) return await completion.future;
       return await Future.wait<Object?>([
         completion.future,
         speak(text),
@@ -165,12 +215,143 @@ class TtsService {
           .timeout(const Duration(minutes: 2))
           .then((results) => results.first == true);
     } finally {
-      if (identical(_episodeSpeech, completion)) _episodeSpeech = null;
+      if (identical(_episodeSpeech, completion)) {
+        try {
+          if (speechRate != null)
+            await _tts.setSpeechRate(kIsWeb ? _rate : _rate * 0.5);
+        } finally {
+          _episodeProgress = null;
+          _episodeSpeech = null;
+        }
+      }
+    }
+  }
+
+  bool _readingRequest = false;
+
+  void setNarrationLanguage(String? language) {
+    _readingRequest = true;
+    _narrationLanguage = language;
+  }
+
+  Future<bool> _tryPiper(String text) async {
+    final reading = _readingRequest;
+    _readingRequest = false;
+    final language = _narrationLanguage;
+    _narrationLanguage = null;
+    final english = language == 'en' ||
+        (language == null &&
+            PlatformDispatcher.instance.locale.languageCode == 'en' &&
+            RegExp(r'[A-Za-z]{2,}').hasMatch(text));
+    if (!reading ||
+        !preferPiper ||
+        !english ||
+        (_retryPiperAt?.isAfter(DateTime.now()) ?? false) ||
+        !(_android || kIsWeb) ||
+        text.length > 4000) {
+      return false;
+    }
+    final revision = ++_piperRevision;
+    final uri = Uri.parse(_piperUrl.isNotEmpty
+        ? _piperUrl
+        : 'http://${_android ? '10.0.2.2' : '127.0.0.1'}:11435/api/speech/piper');
+    final response = await http
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json', 'X-Dub-Request': '1'},
+          body: jsonEncode({'text': text}),
+        )
+        .timeout(const Duration(seconds: 18))
+        .catchError((Object error) {
+      debugPrint('Local Piper unavailable: $error');
+      return http.Response('', 503);
+    });
+    if (revision != _piperRevision) return true;
+    if (response.statusCode != 200 ||
+        response.bodyBytes.length < 44 ||
+        !response.headers['content-type'].toString().startsWith('audio/wav')) {
+      if (response.statusCode == 503) {
+        _retryPiperAt = DateTime.now().add(const Duration(seconds: 15));
+      }
+      return false;
+    }
+    _piperActive = true;
+    AudioPlayer? player;
+    try {
+      final audio = _piperPlayer ??= AudioPlayer(
+        handleAudioSessionActivation: true,
+      );
+      player = audio;
+      final source =
+          Uri.dataFromBytes(response.bodyBytes, mimeType: 'audio/wav');
+      final duration = await audio.setUrl(source.toString());
+      if (revision != _piperRevision) return true;
+      if (audio.speed != _rate) await audio.setSpeed(_rate);
+      if (revision != _piperRevision) return true;
+      final words = RegExp(r'\S+').allMatches(text).toList();
+      var current = -1;
+      await _piperProgress?.cancel();
+      if (revision != _piperRevision) return true;
+      _piperProgress = audio.positionStream.listen((position) {
+        if (revision != _piperRevision ||
+            duration == null ||
+            duration.inMilliseconds <= 0 ||
+            words.isEmpty) {
+          return;
+        }
+        final index =
+            (position.inMilliseconds * words.length ~/ duration.inMilliseconds)
+                .clamp(0, words.length - 1);
+        if (current == index) return;
+        current = index;
+        final match = words[index];
+        final listener = _episodeSpeech == null ? onProgress : _episodeProgress;
+        listener?.call(TtsProgress(
+          text: text,
+          start: match.start,
+          end: match.end,
+          word: match.group(0)!,
+        ));
+      });
+      onStart?.call();
+      unawaited(audio.play().then<void>((_) async {
+        if (revision != _piperRevision ||
+            audio.processingState != ProcessingState.completed) return;
+        await _piperProgress?.cancel();
+        if (revision != _piperRevision) return;
+        _piperActive = false;
+        final episode = _episodeSpeech;
+        if (episode != null) {
+          if (!episode.isCompleted) episode.complete(true);
+        } else {
+          onComplete?.call();
+        }
+      }).catchError((Object error) {
+        if (revision != _piperRevision) return;
+        _piperActive = false;
+        final episode = _episodeSpeech;
+        if (episode != null) {
+          if (!episode.isCompleted) episode.completeError(error);
+        } else {
+          onError?.call('Could not play Piper audio.');
+        }
+      }));
+      narrationEngine.value = 'Playing Piper · English';
+      debugPrint('Booklynn narration: Piper');
+      return true;
+    } catch (error) {
+      if (revision != _piperRevision) return true;
+      _piperActive = false;
+      await player?.stop();
+      debugPrint('Could not load Piper audio: $error');
+      return false;
     }
   }
 
   Future<void> speak(String text) async {
     if (text.trim().isEmpty) return;
+    if (await _tryPiper(text)) return;
+    narrationEngine.value = 'Playing device voice';
     if (_android) {
       _startupTimer?.cancel();
       _startupTimer = Timer(const Duration(seconds: 12), () {
@@ -182,7 +363,7 @@ class TtsService {
       });
     }
     try {
-      final result = await _tts.speak(text);
+      final result = await _tts.speak(text, focus: _android);
       if (result != 1 && result != true && result != null) {
         throw StateError('The speech engine could not start.');
       }
@@ -209,6 +390,10 @@ class TtsService {
   }
 
   Future<void> stop() async {
+    _piperRevision++;
+    await _piperProgress?.cancel();
+    await _piperPlayer?.stop();
+    _piperActive = false;
     final episode = _episodeSpeech;
     if (episode != null && !episode.isCompleted) episode.complete(false);
     _startupTimer?.cancel();
@@ -216,12 +401,36 @@ class TtsService {
   }
 
   Future<void> setSpeechRate(double rate) async {
+    _rate = rate;
     // Browser speech uses 1.0 as normal. Mobile engines use 0.5.
     await _tts.setSpeechRate(kIsWeb ? rate : rate * 0.5);
   }
 
   Future<void> setPitch(double pitch) async {
     await _tts.setPitch(pitch);
+  }
+
+  Map<String, String> _parseVoice(Map<dynamic, dynamic> item) => {
+        'name': item['name']?.toString() ?? '',
+        'locale': item['locale']?.toString() ?? '',
+        'quality': item['quality']?.toString() ?? '',
+        'latency': item['latency']?.toString() ?? '',
+        'network_required': item['network_required']?.toString() ?? '',
+        'features': item['features']?.toString() ?? '',
+      };
+
+  Future<Map<String, String>?> getDefaultVoice() async {
+    if (!_android) return null;
+    try {
+      final dynamic raw =
+          await _tts.getDefaultVoice.timeout(const Duration(seconds: 4));
+      if (raw is Map && (raw['name']?.toString().isNotEmpty ?? false)) {
+        return _parseVoice(raw);
+      }
+    } catch (e) {
+      debugPrint('Error getting default TTS voice: $e');
+    }
+    return null;
   }
 
   Future<List<Map<String, String>>> getVoices() async {
@@ -231,12 +440,7 @@ class TtsService {
         final result = <Map<String, String>>[];
         for (final item in raw) {
           if (item is Map) {
-            result.add({
-              'name': item['name']?.toString() ?? '',
-              'locale': item['locale']?.toString() ?? '',
-              'quality': item['quality']?.toString() ?? '',
-              'network_required': item['network_required']?.toString() ?? '',
-            });
+            result.add(_parseVoice(item));
           }
         }
         return result;
@@ -257,7 +461,19 @@ class TtsService {
     }
   }
 
+  Future<void> clearVoice() async {
+    try {
+      await _tts.clearVoice().timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('Could not clear custom TTS voice: $e');
+    }
+  }
+
   Future<void> dispose() async {
+    _piperRevision++;
+    await _piperProgress?.cancel();
+    await _piperPlayer?.dispose();
+    narrationEngine.dispose();
     _startupTimer?.cancel();
     if (_android) _media.setMethodCallHandler(null);
     await clearMedia();

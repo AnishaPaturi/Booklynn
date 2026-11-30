@@ -7,9 +7,13 @@ import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
 
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:reading_sanctuary_app/l10n/app_localizations.dart';
+import 'package:reading_sanctuary_app/shared/models/book.dart';
+import 'package:reading_sanctuary_app/shared/services/providers.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:reading_sanctuary_app/features/book_discovery/providers/book_discovery_providers.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_sidebar.dart';
 import 'package:reading_sanctuary_app/features/library/widgets/clay_decorations.dart';
+import '../providers/general_settings_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -26,6 +30,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   int _activeTab = 0; // 0: Settings, 1: Preferences & Support
 
   bool _deletingAccount = false;
+  bool _scanTriggered = false;
+  bool _scanningNow = false;
+  int _scannedDocsCount = 0;
+  String _backgroundScanStatus = 'Idle';
 
   Future<void> _confirmAccountDeletion() async {
     if (_deletingAccount) return;
@@ -34,7 +42,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Account'),
         content: const Text(
-          'This permanently deletes your Reading Sanctuary account and its '
+          'This permanently deletes your Booklynn account and its '
           'server-stored library and reading data. This cannot be undone.',
         ),
         actions: [
@@ -348,6 +356,229 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           color: ClayColors.peach,
           icon: Icons.language_rounded,
           onTap: () => _showLanguagePicker(context),
+        ),
+        const SizedBox(height: 24),
+
+        // 3. General & Startup
+        Text(
+          'General',
+          style: GoogleFonts.inter(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: ClayColors.textDark,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildGeneralAndFileScanSection(),
+      ],
+    );
+  }
+
+  Future<void> _startFileScan() async {
+    if (_scanningNow) return;
+    setState(() {
+      _scanningNow = true;
+      _scanTriggered = true;
+      _backgroundScanStatus = 'Scanning active folders...';
+    });
+    try {
+      final general = ref.read(generalSettingsProvider);
+      final folderManager = ref.read(folderManagerServiceProvider);
+      if (!folderManager.isInitialized) {
+        await folderManager.initialize();
+      }
+      final scanner = ref.read(bookScannerServiceProvider)
+        ..includeHiddenDotFiles = general.showHiddenDotFiles
+        ..scanArea = general.scanArea;
+      final found = await scanner.scanAllFolders(useBackgroundSnapshot: false);
+      if (!mounted) return;
+      setState(() {
+        _scannedDocsCount = found.length;
+        _backgroundScanStatus = 'Completed (${found.length} files)';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _backgroundScanStatus = 'Scan error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _scanningNow = false);
+      }
+    }
+  }
+
+  Widget _buildGeneralAndFileScanSection() {
+    final general = ref.watch(generalSettingsProvider);
+    final notifier = ref.read(generalSettingsProvider.notifier);
+    final books = ref.watch(booksProvider).valueOrNull ?? const <Book>[];
+    final activeBooks =
+        books.where((b) => b.status != ReadingStatus.deleted).toList();
+    final totalDocs = _scanTriggered
+        ? (_scannedDocsCount > 0 ? _scannedDocsCount : activeBooks.length)
+        : activeBooks.length;
+    final totalAuthors = activeBooks
+        .map((b) => b.author.trim())
+        .where((a) => a.isNotEmpty)
+        .toSet()
+        .length;
+    final totalSeries = activeBooks
+        .map((b) => b.series?.trim() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClayCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Read book when start',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w700,
+                fontSize: 14.5,
+                color: ClayColors.textDark,
+              ),
+            ),
+            subtitle: Text(
+              'Continue reading the last book on app startup',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: ClayColors.textMuted,
+              ),
+            ),
+            value: general.readBookOnStartup,
+            onChanged: notifier.setReadBookOnStartup,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'File Scan',
+          style: GoogleFonts.inter(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: ClayColors.textDark,
+          ),
+        ),
+        const SizedBox(height: 10),
+        ClayCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Auto start',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: ClayColors.textDark,
+                  ),
+                ),
+                subtitle: Text(
+                  'Automatically scan for new books on launch',
+                  style: GoogleFonts.inter(
+                      fontSize: 12, color: ClayColors.textMuted),
+                ),
+                value: general.autoStartScan,
+                onChanged: notifier.setAutoStartScan,
+              ),
+              const Divider(height: 16),
+              DropdownButtonFormField<FileScanArea>(
+                initialValue: general.scanArea,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Scan area'),
+                items: [
+                  for (final area in FileScanArea.values)
+                    DropdownMenuItem(value: area, child: Text(area.label)),
+                ],
+                onChanged: (area) {
+                  if (area != null) notifier.setScanArea(area);
+                },
+              ),
+              const SizedBox(height: 10),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  'Hidden files',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: ClayColors.textDark,
+                  ),
+                ),
+                subtitle: Text(
+                  'Show files and folders starting with a dot (.)',
+                  style: GoogleFonts.inter(
+                      fontSize: 12, color: ClayColors.textMuted),
+                ),
+                value: general.showHiddenDotFiles,
+                onChanged: notifier.setShowHiddenDotFiles,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _scanningNow ? null : _startFileScan,
+                      icon: Icon(_scanningNow
+                          ? Icons.sync_rounded
+                          : Icons.search_rounded),
+                      label: Text(_scanningNow ? 'Scanning...' : 'Start scan'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => context.push('/discover-books'),
+                    icon: const Icon(Icons.folder_open_rounded, size: 18),
+                    label: const Text('Folders'),
+                  ),
+                ],
+              ),
+              if (_scanTriggered) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3EEFA),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Total documents: $totalDocs',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w600, fontSize: 13)),
+                      Text('Total authors: $totalAuthors',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w600, fontSize: 13)),
+                      Text('Total series: $totalSeries',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w600, fontSize: 13)),
+                      Text('Background task: $_backgroundScanStatus',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              color: ClayColors.deepPurple)),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        ClayTile(
+          title: 'Backup & Sync',
+          subtitle: 'Sync books & reading progress with Web',
+          color: ClayColors.skyBlue,
+          textColor: ClayColors.textDark,
+          icon: Icons.cloud_sync_rounded,
+          onTap: () => context.push('/sync/settings'),
         ),
       ],
     );

@@ -19,12 +19,33 @@ import 'package:reading_sanctuary_app/features/reader/presentation/widgets/dicti
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('reader preferences persist independently for each book', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = ReaderSettingsNotifier(bookId: 'first');
+    final second = ReaderSettingsNotifier(bookId: 'second');
+    first.updateTheme(ReaderThemeMode.dark);
+    second.updateFontSize(25);
+    await Future<void>.delayed(Duration.zero);
+    first.dispose();
+    second.dispose();
+    final reopenedFirst = ReaderSettingsNotifier(bookId: 'first');
+    final reopenedSecond = ReaderSettingsNotifier(bookId: 'second');
+    addTearDown(reopenedFirst.dispose);
+    addTearDown(reopenedSecond.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(reopenedFirst.state.themeMode, ReaderThemeMode.dark);
+    expect(reopenedFirst.state.fontSize, 18);
+    expect(reopenedSecond.state.themeMode, ReaderThemeMode.twilight);
+    expect(reopenedSecond.state.fontSize, 25);
+  });
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
 
   group('LocalDeviceBooksService (no unnecessary file duplication)', () {
-    test('links books in place and deduplicates by path and checksum', () async {
+    test('links books in place and deduplicates by path and checksum',
+        () async {
       final service = LocalDeviceBooksService();
       final item1 = ClassifiedBook(
         file: DiscoveredFile(
@@ -83,14 +104,16 @@ void main() {
         fontSize: 20,
       );
 
-      expect(settings.effectiveCssFontFamily, "'Noto Naskh Arabic', sans-serif");
+      expect(
+          settings.effectiveCssFontFamily, "'Noto Naskh Arabic', sans-serif");
       final decoded = ReaderSettings.fromJson(settings.toJson());
       expect(decoded.writingSystem, ReaderWritingSystem.rtl);
       expect(decoded.customFontFamily, 'Noto Naskh Arabic');
       expect(decoded.fontSize, 20);
     });
 
-    test('ReaderSettingsNotifier persists system font and writing system', () async {
+    test('ReaderSettingsNotifier persists system font and writing system',
+        () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
@@ -248,7 +271,9 @@ void main() {
       expect(find.text('Continue without an account'), findsOneWidget);
     });
 
-    test('AuthNotifier enterGuestMode sets guestModeProvider and logout clears it', () async {
+    test(
+        'AuthNotifier enterGuestMode sets guestModeProvider and logout clears it',
+        () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 

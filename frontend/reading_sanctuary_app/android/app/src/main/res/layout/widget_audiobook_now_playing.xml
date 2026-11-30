@@ -27,7 +27,7 @@
             android:id="@+id/widget_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Reading Sanctuary"
+            android:text="Booklynn"
             android:textColor="#EDE8D0"
             android:textStyle="bold"
             android:textSize="14sp"

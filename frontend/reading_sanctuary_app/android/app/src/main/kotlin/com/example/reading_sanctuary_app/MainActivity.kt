@@ -10,7 +10,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.annotation.NonNull
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -30,6 +33,7 @@ class MainActivity : AudioServiceActivity() {
         private const val REQUEST_CODE_OPEN_DOCUMENT_TREE = 4242
     }
 
+    private val voiceover by lazy { VoiceoverSpeech(this) }
     private var pendingDictation: MethodChannel.Result? = null
     private var pendingOcr: MethodChannel.Result? = null
     private var captureFile: java.io.File? = null
@@ -38,9 +42,72 @@ class MainActivity : AudioServiceActivity() {
     private val backgroundExecutor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeStreamSessions = ConcurrentHashMap<String, InputStream>()
+    private var readerPlatformChannel: MethodChannel? = null
+    private var volumeFlipEnabled: Boolean = false
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "reading_sanctuary/voiceover")
+            .setMethodCallHandler(voiceover::handle)
+        val platformChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "reading_sanctuary/reader_platform"
+        )
+        readerPlatformChannel = platformChannel
+        platformChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setVolumeFlipEnabled" -> {
+                    volumeFlipEnabled = call.argument<Boolean>("enabled") == true
+                    result.success(true)
+                }
+                "setImmersiveReader" -> {
+                    if (android.os.Build.VERSION.SDK_INT < 30) {
+                        result.notImplemented()
+                    } else {
+                        val enabled = call.argument<Boolean>("enabled") == true
+                        val controller = window.insetsController
+                        if (controller == null) {
+                            result.notImplemented()
+                        } else {
+                            val bars = android.view.WindowInsets.Type.systemBars()
+                            controller.systemBarsBehavior = if (enabled) {
+                                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            } else {
+                                android.view.WindowInsetsController.BEHAVIOR_DEFAULT
+                            }
+                            if (enabled) controller.hide(bars) else controller.show(bars)
+                            result.success(true)
+                        }
+                    }
+                }
+                "setKeepScreenOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") == true
+                    mainHandler.post {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
+                    result.success(true)
+                }
+                "setScreenBrightness" -> {
+                    val value = (call.argument<Double>("brightness") ?: -1.0).toFloat()
+                    mainHandler.post {
+                        val lp = window.attributes
+                        lp.screenBrightness = if (value < 0f) {
+                            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        } else {
+                            value.coerceIn(0.05f, 1.0f)
+                        }
+                        window.attributes = lp
+                    }
+                    result.success(true)
+                }
+                "shareBookFile" -> handleShareBookFile(call, result)
+                "openBookInNewWindow" -> handleOpenBookInNewWindow(call, result)
+                else -> result.notImplemented()
+            }
+        }
         BookScanJob.updateSchedule(this)
         val speechChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger, "reading_sanctuary/reader_speech"
@@ -526,6 +593,7 @@ class MainActivity : AudioServiceActivity() {
         val treeUriStr = call.argument<String>("uri")
         val rawExtensions = call.argument<List<String>>("extensions") ?: SafBookFiles.extensions.toList()
         val useBackgroundSnapshot = call.argument<Boolean>("useBackgroundSnapshot") == true
+        val includeHidden = call.argument<Boolean>("includeHidden") == true
 
         if (treeUriStr.isNullOrBlank()) {
             result.error("INVALID_ARG", "Tree URI is required", null)
@@ -537,10 +605,19 @@ class MainActivity : AudioServiceActivity() {
         backgroundExecutor.execute {
             try {
                 val treeUri = Uri.parse(treeUriStr)
-                val fileList = if (useBackgroundSnapshot) {
+                /*
+                // removed duplicate snapshot check
+                } else null
+                */
+                val fileList = if (useBackgroundSnapshot && !includeHidden) {
                     BookScanJob.readSnapshot(this, treeUri, extensions)
                 } else null
-                val files = fileList ?: SafBookFiles.list(contentResolver, treeUri, extensions)
+                val files = fileList ?: SafBookFiles.list(
+                    contentResolver,
+                    treeUri,
+                    extensions,
+                    includeHidden = includeHidden
+                )
                 mainHandler.post { result.success(files) }
 
             } catch (e: Exception) {
@@ -726,7 +803,99 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (volumeFlipEnabled && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            val direction = if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) "next" else "prev"
+            readerPlatformChannel?.invokeMethod("onVolumeKey", direction)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun handleShareBookFile(call: MethodCall, result: MethodChannel.Result) {
+        val filePath = call.argument<String>("filePath")
+        val bytes = call.argument<ByteArray>("bytes")
+        val fileName = call.argument<String>("fileName") ?: "book.pdf"
+        val title = call.argument<String>("title") ?: "Booklynn Book"
+
+        backgroundExecutor.execute {
+            try {
+                val shareDir = File(cacheDir, "shared_books").apply { mkdirs() }
+                val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val targetFile = File(shareDir, safeName)
+
+                if (!filePath.isNullOrBlank() && File(filePath).exists()) {
+                    File(filePath).copyTo(targetFile, overwrite = true)
+                } else if (bytes != null && bytes.isNotEmpty()) {
+                    targetFile.writeBytes(bytes)
+                } else {
+                    mainHandler.post {
+                        val textIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, title)
+                            putExtra(Intent.EXTRA_TEXT, "Reading \"$title\" in Booklynn")
+                        }
+                        startActivity(Intent.createChooser(textIntent, "Share $title"))
+                        result.success(true)
+                    }
+                    return@execute
+                }
+
+                val uri = FileProvider.getUriForFile(
+                    this,
+                    "${packageName}.reader_capture",
+                    targetFile
+                )
+                val mimeType = when (targetFile.extension.lowercase(Locale.ROOT)) {
+                    "pdf" -> "application/pdf"
+                    "epub" -> "application/epub+zip"
+                    "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    "txt" -> "text/plain"
+                    else -> "*/*"
+                }
+                mainHandler.post {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = mimeType
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Share $title"))
+                    result.success(true)
+                }
+            } catch (e: Exception) {
+                mainHandler.post { result.error("SHARE_ERROR", e.message, null) }
+            }
+        }
+    }
+
+    private fun handleOpenBookInNewWindow(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            val bookId = call.argument<String>("bookId") ?: ""
+            val fileId = call.argument<String>("fileId") ?: ""
+            val bookTitle = call.argument<String>("bookTitle") ?: "Book Reader"
+            val fileFormat = call.argument<String>("fileFormat") ?: "PDF"
+            val route = "/reader/$bookId/$fileId?title=${Uri.encode(bookTitle)}&format=${Uri.encode(fileFormat)}"
+
+            val launchIntent = Intent(this, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("readingsanctuary://open$route")
+                putExtra("route", route)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                    Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+                )
+            }
+            startActivity(launchIntent)
+            result.success(true)
+        } catch (e: Exception) {
+            result.success(false)
+        }
+    }
+
     override fun onDestroy() {
+        voiceover.close()
         super.onDestroy()
         for ((_, stream) in activeStreamSessions) {
             try {
@@ -767,3 +936,4 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 }
+

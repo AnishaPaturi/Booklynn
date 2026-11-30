@@ -32,7 +32,8 @@ class LocalDeviceBooksService {
 
   Future<List<Book>> getLocalBooks() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(milliseconds: 500));
       final raw = prefs.getString(_storageKey);
       if (raw == null || raw.isEmpty) return <Book>[];
       final decoded = jsonDecode(raw);
@@ -165,6 +166,7 @@ class LocalDeviceBooksService {
     return switch (ext) {
       'pdf' => BookFileFormat.pdf,
       'epub' => BookFileFormat.epub,
+      'txt' => BookFileFormat.txt,
       'docx' => BookFileFormat.docx,
       'mp3' => BookFileFormat.mp3,
       'm4b' => BookFileFormat.m4b,

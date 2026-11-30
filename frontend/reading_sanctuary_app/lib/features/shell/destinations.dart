@@ -63,7 +63,7 @@ String titleFor(String location) {
   for (final d in [...sidebarDestinations, ...primaryDestinations]) {
     if (d.path == location) return d.label;
   }
-  return 'Reading Sanctuary';
+  return 'Booklynn';
 }
 
 /// Top-level screens show the menu; everything else shows a back button.

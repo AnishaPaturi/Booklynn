@@ -143,7 +143,7 @@ void main() {
     });
 
     test('Route separation: /discover remains the online curated DiscoverScreen', () {
-      expect(titleFor('/discover'), 'Reading Sanctuary');
+      expect(titleFor('/discover'), 'Booklynn');
       // Verify online route path is distinct from local library discover
       expect('/discover', isNot(equals('/library/discover')));
     });

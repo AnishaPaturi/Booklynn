@@ -99,7 +99,7 @@ class HttpReaderRepository implements ReaderRepository {
     };
   }
 
-  static const String _localProgressPrefix = 'sanctuary_progress_';
+  static const String _localProgressPrefix = 'sanctuary_reader_pos_';
 
   @override
   Future<void> saveLocalPosition({
@@ -177,13 +177,20 @@ class HttpReaderRepository implements ReaderRepository {
 
     // 2. Call unified /reading-progress endpoint
     try {
+      final format = switch (position.locationType) {
+        'EPUB_CFI' => 'EPUB',
+        'DOCX_ANCHOR' => 'DOCX',
+        'TXT_ANCHOR' => 'TXT',
+        _ => 'PDF',
+      };
       final progressPayload = {
-        'format': position.locationType == 'EPUB_CFI' ? 'EPUB' : 'PDF',
+        'format': format,
         'currentPage': position.pageNumber,
         'totalPages': position.totalPages,
         'epubCfi': position.locationType == 'EPUB_CFI' ? position.locationValue : null,
         'progressPercentage': position.progressPercentage,
         'positionData': '{}',
+        'clientUpdatedAt': DateTime.now().toUtc().toIso8601String(),
       };
       await http.put(
         Uri.parse('$baseUrl/reading-progress/$fileId'),

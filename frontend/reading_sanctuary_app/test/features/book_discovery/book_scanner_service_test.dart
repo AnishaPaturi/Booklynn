@@ -5,10 +5,12 @@ import 'package:reading_sanctuary_app/features/book_discovery/models/scan_folder
 import 'package:reading_sanctuary_app/features/book_discovery/services/book_scanner_service.dart';
 import 'package:reading_sanctuary_app/features/book_discovery/services/folder_manager_service.dart';
 import 'package:reading_sanctuary_app/features/book_discovery/services/platform/platform_book_scanner.dart';
+import 'package:reading_sanctuary_app/features/settings/presentation/providers/general_settings_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class TestPlatformScanner implements PlatformBookScanner {
   final Map<String, List<DiscoveredFile>> folderFiles = {};
+  final scannedFolders = <String>[];
 
   @override
   String get platformCapabilitiesDescription => 'Test Scanner';
@@ -27,6 +29,7 @@ class TestPlatformScanner implements PlatformBookScanner {
     ScanFolder folder, {
     Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
   }) async {
+    scannedFolders.add(folder.id);
     return folderFiles[folder.id] ?? [];
   }
 
@@ -61,6 +64,22 @@ void main() {
       scanner: mockScanner,
       folderManager: folderManager,
     );
+  });
+
+  test('Downloads scope never scans an unrelated authorized folder', () async {
+    await folderManager.registerFolder(const ScanFolder(
+      id: 'documents', name: 'Documents', pathOrUri: '/documents',
+    ));
+    scannerService.scanArea = FileScanArea.downloads;
+
+    expect(await scannerService.scanAllFolders(), isEmpty);
+    expect(mockScanner.scannedFolders, isEmpty);
+
+    await folderManager.registerFolder(const ScanFolder(
+      id: 'downloads', name: 'Downloads', pathOrUri: '/downloads',
+    ));
+    await scannerService.scanAllFolders();
+    expect(mockScanner.scannedFolders, ['downloads']);
   });
 
   test('scanAllFolders scans across active folders and deduplicates results', () async {

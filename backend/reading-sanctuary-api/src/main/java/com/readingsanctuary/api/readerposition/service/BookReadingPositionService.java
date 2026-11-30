@@ -138,7 +138,7 @@ public class BookReadingPositionService {
         boolean valid = switch (type) {
             case PDF_PAGE -> format.equalsIgnoreCase("PDF");
             case EPUB_CFI -> format.equalsIgnoreCase("EPUB");
-            case DOCX_ANCHOR -> format.equalsIgnoreCase("DOCX");
+            case DOCX_ANCHOR -> format.equalsIgnoreCase("DOCX") || format.equalsIgnoreCase("TXT");
         };
 
         if (!valid) {

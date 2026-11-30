@@ -38,6 +38,7 @@ enum BookFileFormat {
   pdf,
   epub,
   docx,
+  txt,
   mp3,
   m4b,
   m4a,
@@ -48,6 +49,7 @@ extension BookFileFormatX on BookFileFormat {
         BookFileFormat.pdf => 'pdf',
         BookFileFormat.epub => 'epub',
         BookFileFormat.docx => 'docx',
+        BookFileFormat.txt => 'txt',
         BookFileFormat.mp3 => 'mp3',
         BookFileFormat.m4b => 'm4b',
         BookFileFormat.m4a => 'm4a',
@@ -57,6 +59,7 @@ extension BookFileFormatX on BookFileFormat {
         BookFileFormat.pdf => 'PDF',
         BookFileFormat.epub => 'EPUB',
         BookFileFormat.docx => 'DOCX',
+        BookFileFormat.txt => 'TXT',
         BookFileFormat.mp3 => 'MP3',
         BookFileFormat.m4b => 'M4B',
         BookFileFormat.m4a => 'M4A',
@@ -99,6 +102,7 @@ class BookFile {
       if (val == null) return BookFileFormat.epub;
       final str = val.toString().toLowerCase();
       if (str.contains('docx')) return BookFileFormat.docx;
+      if (str.contains('txt')) return BookFileFormat.txt;
       if (str.contains('pdf')) return BookFileFormat.pdf;
       if (str.contains('epub')) return BookFileFormat.epub;
       if (str.contains('mp3')) return BookFileFormat.mp3;

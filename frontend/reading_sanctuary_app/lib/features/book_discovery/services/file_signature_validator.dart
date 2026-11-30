@@ -15,6 +15,13 @@ class FileSignatureValidator {
     final ext = extension.toLowerCase().replaceAll('.', '');
 
     switch (ext) {
+      case 'txt':
+        final utf16 = headerBytes.length >= 2 &&
+            ((headerBytes[0] == 0xff && headerBytes[1] == 0xfe) ||
+             (headerBytes[0] == 0xfe && headerBytes[1] == 0xff));
+        return !utf16 && headerBytes.contains(0)
+            ? 'This file contains binary data.'
+            : null;
       case 'pdf':
         // %PDF -> [0x25, 0x50, 0x44, 0x46]
         if (headerBytes.length < 4 ||

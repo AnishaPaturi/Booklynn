@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../domain/services/narration_skip.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../providers/tts_provider.dart';
 import 'reading_assistant_screen.dart';
@@ -39,6 +40,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
   @override
   void initState() {
     super.initState();
+    _loadDisplay();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final sourceId = widget.sourceId;
@@ -56,6 +58,80 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
             autoPlay: widget.initialPage != null,
           );
     });
+  }
+
+  static const _displayKey = 'read_aloud_display_preset';
+  static const _followKey = 'read_aloud_follow_speech';
+  ReadAlongPreset _display = ReadAlongPreset.standard;
+  bool _followSpeech = true;
+
+  Future<void> _loadDisplay() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _display = ReadAlongPreset.values.firstWhere(
+        (preset) => preset.name == prefs.getString(_displayKey),
+        orElse: () => ReadAlongPreset.standard,
+      );
+      _followSpeech = prefs.getBool(_followKey) ?? true;
+    });
+  }
+
+  Future<void> _showDisplaySettings() async {
+    var preset = _display;
+    var follow = _followSpeech;
+    final result = await showModalBottomSheet<(ReadAlongPreset, bool)>(
+      context: context,
+      isScrollControlled: true,
+      builder: (dialog) => SafeArea(
+        child: StatefulBuilder(
+          builder: (_, update) => SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Read-along display',
+                    style: Theme.of(dialog).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<ReadAlongPreset>(
+                  initialValue: preset,
+                  decoration: const InputDecoration(labelText: 'Text preset'),
+                  isExpanded: true,
+                  items: [
+                    for (final item in ReadAlongPreset.values)
+                      DropdownMenuItem(value: item, child: Text(item.label)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) update(() => preset = value);
+                  },
+                ),
+                SwitchListTile(
+                  title: const Text('Follow spoken text'),
+                  subtitle:
+                      const Text('Scroll to keep the current word in view'),
+                  contentPadding: EdgeInsets.zero,
+                  value: follow,
+                  onChanged: (value) => update(() => follow = value),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialog, (preset, follow)),
+                  child: const Text('Apply'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _display = result.$1;
+      _followSpeech = result.$2;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_displayKey, result.$1.name);
+    await prefs.setBool(_followKey, result.$2);
   }
 
   bool _recognizing = false;
@@ -115,6 +191,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                 leading: IconButton(
                   icon: const Icon(Icons.arrow_back_rounded,
                       color: ClayColors.deepPurple),
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
                 title: Text(
@@ -166,6 +243,15 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                         final excerpt = current.chunks
                             .map((chunk) => chunk.text)
                             .join('\n\n');
+                        final listened = [
+                          for (final chunk
+                              in current.chunks.take(ttsState.currentChunk))
+                            chunk.text,
+                          ttsState.currentChunkText.substring(
+                              0,
+                              ttsState.characterOffset
+                                  .clamp(0, ttsState.currentChunkText.length)),
+                        ].join('\n\n');
                         Navigator.of(context).push(MaterialPageRoute<void>(
                           builder: (_) => ReadingAssistantScreen(
                             title: ttsState.bookTitle ?? current.title,
@@ -176,6 +262,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                                     ? 'Imported text (up to 14,000 characters)'
                                     : 'Narration section ${ttsState.currentChapter}',
                             excerpt: excerpt,
+                            listenedExcerpt: listened,
                           ),
                         ));
                       } else if (value == 'goTo') {
@@ -186,6 +273,10 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                         player.resetNarrationAudio();
                       } else if (value == 'engine') {
                         player.openSpeechSettings();
+                      } else if (value == 'voiceCommand') {
+                        _voiceCommand(player);
+                      } else if (value == 'display') {
+                        _showDisplaySettings();
                       } else if (value == 'skip') {
                         _showSkipSettings(ttsState.skipOptions, player);
                       } else {
@@ -224,6 +315,14 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                         const PopupMenuItem(
                             value: 'chapters', child: Text('Choose chapter')),
                       const PopupMenuItem(
+                          value: 'display', child: Text('Read-along display')),
+                      if (android && ttsState.document?.hasReadableText == true)
+                        PopupMenuItem(
+                          enabled: !_recognizing,
+                          value: 'voiceCommand',
+                          child: const Text('Voice command'),
+                        ),
+                      const PopupMenuItem(
                           value: 'skip', child: Text('Smart Skip settings')),
                       const PopupMenuItem(
                           value: 'keys', child: Text('Keyboard shortcuts')),
@@ -243,8 +342,14 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                         color: ClayColors.deepPurple),
                     tooltip: 'TTS Settings',
                     onPressed: () {
+                      final service = ref.read(ttsServiceProvider);
                       TtsSettingsPanel.show(
                         context,
+                        preferPiper: service.preferPiper,
+                        onPreferPiper: service.supportsPiper
+                            ? player.setPreferPiper
+                            : null,
+                        narrationEngine: service.narrationEngine,
                         speechRate: ttsState.speechRate,
                         pitch: ttsState.pitch,
                         selectedVoice: ttsState.selectedVoice,
@@ -256,6 +361,8 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                           ref.read(ttsProvider.notifier).setPitch(pitch);
                         },
                         onVoiceChanged: player.setVoice,
+                        onClearVoice: player.clearVoice,
+                        onResetAudio: player.resetNarrationAudio,
                       );
                     },
                   ),
@@ -368,6 +475,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                             children: [
                               // Linear progress across document
                               LinearProgressIndicator(
+                                semanticsLabel: 'Reading progress',
                                 value: (ttsState.progressPercentage / 100.0)
                                     .clamp(0.0, 1.0),
                                 backgroundColor: const Color(0xFFDDD2F5),
@@ -386,6 +494,8 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                                       horizontal: 20),
                                   child: TtsTextDisplay(
                                     text: ttsState.currentChunkText,
+                                    preset: _display,
+                                    followSpeech: _followSpeech,
                                     spokenStart: ttsState.characterOffset,
                                     spokenEnd: ttsState.spokenEnd,
                                     currentChunk: ttsState.currentChunk,
@@ -449,6 +559,59 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                           ),
                         ),
             )));
+  }
+
+  Future<void> _voiceCommand(TtsNotifier player) async {
+    if (_recognizing) return;
+    setState(() => _recognizing = true);
+    final wasSpeaking = ref.read(ttsProvider).isSpeaking;
+    try {
+      if (wasSpeaking) await player.pause();
+      if (!mounted) return;
+      final speech = await ref.read(ttsServiceProvider).dictateQuestion();
+      if (!mounted) return;
+      final command =
+          speech?.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), '').trim();
+      switch (command) {
+        case 'play':
+        case 'resume':
+        case 'continue':
+          await player.play();
+        case 'pause':
+          break;
+        case 'stop':
+          await player.stop();
+        case 'next':
+        case 'next paragraph':
+          await player.nextChunk();
+          if (mounted &&
+              wasSpeaking &&
+              ref.read(ttsProvider).progressPercentage < 100) {
+            await player.play();
+          }
+        case 'back':
+        case 'previous':
+        case 'previous paragraph':
+          await player.previousChunk();
+          if (mounted && wasSpeaking) await player.play();
+        default:
+          if (wasSpeaking) await player.play();
+          if (mounted && command != null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                  content: Text('Say play, pause, stop, next, or previous.')),
+            );
+          }
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Voice commands are unavailable on this device.')),
+      );
+    } finally {
+      if (mounted) setState(() => _recognizing = false);
+    }
   }
 
   Future<void> _showPagePicker(TtsNotifier player, int currentPosition) async {

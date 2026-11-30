@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reading_sanctuary_app/features/text_to_speech/data/models/tts_document.dart';
@@ -11,10 +13,13 @@ class _Speech extends TtsService {
   bool cleared = false;
   String? activeVoice;
   String? detectedLanguage;
+  Map<String, String>? defaultVoice;
   List<Map<String, String>> voices = [];
 
   @override
-  Future<String?> identifySpeechLanguage(String text) async => detectedLanguage;
+  Future<String?> identifySpeechLanguage(String text,
+          {int minimumLength = 80}) async =>
+      detectedLanguage;
   double? activeRate;
   double? activePitch;
 
@@ -27,6 +32,12 @@ class _Speech extends TtsService {
   @override
   Future<void> setVoice(Map<String, String> voice) async =>
       activeVoice = voice['name'];
+
+  @override
+  Future<void> clearVoice() async => activeVoice = null;
+
+  @override
+  Future<Map<String, String>?> getDefaultVoice() async => defaultVoice;
 
   @override
   Future<void> initialize() async {}
@@ -49,6 +60,8 @@ class _Speech extends TtsService {
 }
 
 class _Repository implements TtsRepository {
+  String format = 'epub';
+  String text = 'First second third';
   TtsPosition position = TtsPosition(
     chapterIndex: 2,
     characterOffset: 6,
@@ -64,10 +77,10 @@ class _Repository implements TtsRepository {
       TtsDocument(
         bookId: bookId,
         bookFileId: fileId,
-        format: 'epub',
+        format: format,
         chapter: chapter,
         title: 'Chapter',
-        chunks: const [TtsChunk(index: 0, text: 'First second third')],
+        chunks: [TtsChunk(index: 0, text: text)],
         hasNextChapter: false,
       );
 
@@ -96,6 +109,37 @@ class _Repository implements TtsRepository {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('assistant speech can stop and restore the book speed', () async {
+    const channel = MethodChannel('flutter_tts');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    final started = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method == 'speak' && !started.isCompleted) started.complete();
+      return 1;
+    });
+    final speech = TtsService();
+    addTearDown(() async {
+      await speech.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    await speech.setSpeechRate(1.25);
+    final playback = speech.speakEpisodeLine(
+      'Read this answer.',
+      speechRate: 2,
+    );
+    await started.future;
+    await speech.stop();
+    expect(await playback, isFalse);
+    expect(
+        calls
+            .where((call) => call.method == 'setSpeechRate')
+            .map((call) => call.arguments),
+        [0.625, 1.0, 0.625]);
+  });
 
   test('media transport resumes at the saved spoken word', () async {
     final speech = _Speech();
@@ -154,6 +198,31 @@ void main() {
     expect(speech.spoken, ['second third', 'second third', 'second third']);
     expect(speech.mediaStates, [true, false, true, false, true]);
   });
+  test('English PDF uses matching system voice when detection guesses Bosnian',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'tts_voice': ['Bosnian', 'bs']
+    });
+    final speech = _Speech()
+      ..detectedLanguage = 'bs'
+      ..defaultVoice = {'name': 'English default', 'locale': 'en-US'}
+      ..voices = [
+        {'name': 'Bosnian', 'locale': 'bs'},
+        {'name': 'English default', 'locale': 'en-US'},
+      ];
+    final repository = _Repository()
+      ..format = 'pdf'
+      ..text =
+          'She said that they were in the library and that they would read from the book. She had been there before with her friends and would have stayed.';
+    final notifier = TtsNotifier(ttsService: speech, repository: repository);
+    addTearDown(notifier.dispose);
+    await notifier.loadDocument(bookId: 'book', fileId: 'file');
+    await notifier.play();
+    expect(speech.activeVoice, isNull);
+    expect(notifier.state.selectedVoice, isNull);
+    expect(speech.spoken, hasLength(1));
+  });
+
   test('English text replaces a saved Korean narrator before speech', () async {
     SharedPreferences.setMockInitialValues({
       'tts_voice': ['Korean', 'ko']
@@ -183,5 +252,89 @@ void main() {
     expect(repository.position.chapterIndex, 27);
     expect(repository.position.characterOffset, 0);
     expect(speech.spoken, ['First second third']);
+  });
+  test('keeps system default voice when it already matches document language',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final speech = _Speech()
+      ..detectedLanguage = 'en'
+      ..defaultVoice = {
+        'name': 'System Default Neural',
+        'locale': 'en-US',
+        'quality': 'high',
+        'network_required': '0',
+      }
+      ..voices = [
+        {
+          'name': 'Low Quality Legacy',
+          'locale': 'en-AU',
+          'quality': 'low',
+          'network_required': '0',
+        },
+        {
+          'name': 'System Default Neural',
+          'locale': 'en-US',
+          'quality': 'high',
+          'network_required': '0',
+        },
+      ];
+    final notifier = TtsNotifier(ttsService: speech, repository: _Repository());
+    addTearDown(notifier.dispose);
+    await notifier.loadDocument(bookId: 'book', fileId: 'file');
+    await notifier.play();
+    expect(speech.activeVoice, isNull);
+    expect(speech.spoken, ['second third']);
+  });
+  test(
+      'auto-match skips not-installed and low-quality voices for high quality offline voice',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'tts_voice': ['Korean', 'ko'],
+    });
+    final speech = _Speech()
+      ..detectedLanguage = 'en'
+      ..voices = [
+        {'name': 'Korean', 'locale': 'ko'},
+        {
+          'name': 'Not Installed Voice',
+          'locale': 'en-US',
+          'quality': 'very high',
+          'network_required': '0',
+          'features': 'notInstalled',
+        },
+        {
+          'name': 'Robotic Low Quality',
+          'locale': 'en',
+          'quality': 'very low',
+          'network_required': '0',
+        },
+        {
+          'name': 'Clear Offline Voice',
+          'locale': 'en-US',
+          'quality': 'high',
+          'network_required': '0',
+        },
+      ];
+    final notifier = TtsNotifier(ttsService: speech, repository: _Repository());
+    addTearDown(notifier.dispose);
+    await notifier.loadDocument(bookId: 'book', fileId: 'file');
+    await notifier.play();
+    expect(speech.activeVoice, 'Clear Offline Voice');
+  });
+  test(
+      'resetNarrationAudio restores default rate, pitch, and clears custom voice',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final speech = _Speech();
+    final notifier = TtsNotifier(ttsService: speech, repository: _Repository());
+    addTearDown(notifier.dispose);
+    await notifier.setVoice({'name': 'Custom', 'locale': 'en-US'});
+    await notifier.setSpeechRate(1.5);
+    await notifier.setPitch(0.75);
+    await notifier.resetNarrationAudio();
+    expect(speech.activeVoice, isNull);
+    expect(speech.activeRate, 1.0);
+    expect(speech.activePitch, 1.0);
+    expect(notifier.state.selectedVoice, isNull);
   });
 }

@@ -54,7 +54,7 @@ class Sidebar extends ConsumerWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Reading Sanctuary',
+                      'Booklynn',
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.inter(
                         fontWeight: FontWeight.w800,

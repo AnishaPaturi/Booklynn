@@ -399,7 +399,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       if (authUser.token == null || authUser.token!.isEmpty) {
         throw Exception(
-            'The server did not return a Reading Sanctuary session.');
+            'The server did not return a Booklynn session.');
       }
 
       final sessionToken = authUser.token!;

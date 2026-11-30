@@ -3,6 +3,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/models/auth_user.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/services/session_storage.dart';
 import 'package:reading_sanctuary_app/features/splash/splash_screen.dart';
@@ -11,6 +12,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     dotenv.testLoad(
       fileInput:
           'GOOGLE_WEB_CLIENT_ID=dummy-client-id\nGOOGLE_SERVER_CLIENT_ID=dummy-server-id\nAPI_BASE_URL=http://localhost:8080',
@@ -71,7 +73,8 @@ void main() {
 
     await tester
         .pumpWidget(buildRouterApp(storage: storage, navigatedRoutes: routes));
-    expect(find.text('Reading Sanctuary'), findsOneWidget);
+    expect(find.text('Booklynn'), findsOneWidget);
+    expect(find.text('Every story, one home.'), findsOneWidget);
 
     // Advance past the 1600ms splash delay and settle animations
     await tester.pump(const Duration(milliseconds: 1700));
@@ -89,7 +92,8 @@ void main() {
 
     await tester
         .pumpWidget(buildRouterApp(storage: storage, navigatedRoutes: routes));
-    expect(find.text('Reading Sanctuary'), findsOneWidget);
+    expect(find.text('Booklynn'), findsOneWidget);
+    expect(find.text('Every story, one home.'), findsOneWidget);
 
     // Advance past the 1600ms splash delay and settle animations
     await tester.pump(const Duration(milliseconds: 1700));

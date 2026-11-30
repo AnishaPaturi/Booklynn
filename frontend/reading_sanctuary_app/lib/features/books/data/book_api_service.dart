@@ -114,7 +114,7 @@ class BookApiService {
         final message = serverMessage ??
             'This file is already in your library, in Deleted Books, or pending import.';
         throw BookUploadException(
-          '$message If you deleted the book, restore it from Deleted Books.',
+          message,
           statusCode: statusCode,
         );
       }

@@ -1,10 +1,37 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:reading_sanctuary_app/features/text_to_speech/data/services/reading_assistant_client.dart';
 
 void main() {
+  test('image description uses the vision model and sends image bytes',
+      () async {
+    final assistant =
+        ReadingAssistantClient(client: MockClient((request) async {
+      final payload = jsonDecode(request.body) as Map;
+      final messages = payload['messages'] as List;
+      expect(payload['model'], ReadingAssistantClient.visionModel);
+      expect(messages.first['content'], contains('attached image'));
+      expect(messages.last['images'], [
+        base64Encode([1, 2, 3])
+      ]);
+      return http.Response(
+          '{"message":{"content":"Three books on a desk."}}', 200);
+    }));
+    addTearDown(assistant.close);
+    expect(
+        await assistant.answer(
+          title: 'Image',
+          excerpt: '',
+          history: const [],
+          question: 'Describe the image.',
+          image: Uint8List.fromList([1, 2, 3]),
+        ),
+        'Three books on a desk.');
+  });
+
   test('grounds follow-up questions in the source and previous turns',
       () async {
     final assistant = ReadingAssistantClient(

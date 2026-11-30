@@ -139,13 +139,15 @@ void main() {
       addTearDown(controller.dispose);
       final text =
           List.filled(45, 'A line of test narration.').join('\n') + '\nFinal';
-      Widget reader(int? offset) => MaterialApp(
+      Widget reader(int? offset, {bool follow = true}) => MaterialApp(
             home: Scaffold(
               body: SingleChildScrollView(
                 controller: controller,
                 child: TtsTextDisplay(
                   text: text,
                   spokenStart: offset,
+                  followSpeech: follow,
+                  preset: ReadAlongPreset.largeContrast,
                   spokenEnd: offset == null ? null : text.length,
                   currentChunk: 0,
                   totalChunks: 1,
@@ -156,6 +158,13 @@ void main() {
           );
       await tester.pumpWidget(reader(null));
       expect(controller.offset, 0);
+      await tester.pumpWidget(reader(text.length - 5, follow: false));
+      await tester.pumpAndSettle();
+      expect(controller.offset, 0);
+      final narration = tester.widget<Text>(find.byWidgetPredicate((widget) =>
+          widget is Text && widget.textSpan?.toPlainText() == text));
+      expect(narration.textSpan?.style?.fontSize, 26);
+      expect(narration.textSpan?.style?.color, Colors.black);
       await tester.pumpWidget(reader(text.length - 5));
       await tester.pumpAndSettle();
       expect(controller.offset, greaterThan(0));

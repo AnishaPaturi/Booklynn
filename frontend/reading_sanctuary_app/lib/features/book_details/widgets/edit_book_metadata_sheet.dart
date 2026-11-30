@@ -36,7 +36,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
   String? _recommendation;
   String? _mood;
   String? _acquisitionMethod;
-  String _currency = '₹';
+  String _currency = 'INR';
   DateTime? _purchaseDate;
   DateTime? _startDate;
   DateTime? _completionDate;
@@ -60,7 +60,13 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     'Other',
   ];
 
-  static const List<String> _currencyOptions = ['₹', '\$', '€', '£', '¥'];
+  static const _currencySymbols = {
+    'INR': '₹',
+    'USD': '\$',
+    'EUR': '€',
+    'GBP': '£',
+    'JPY': '¥',
+  };
 
   static const List<String> _moodOptions = [
     'Dark',
@@ -111,7 +117,14 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     _recommendation = b.recommendation;
     _mood = b.mood;
     _acquisitionMethod = b.acquisitionMethod ?? 'Purchased';
-    _currency = b.currency ?? '₹';
+    final savedCurrency = b.currency?.trim();
+    _currency = savedCurrency == null || savedCurrency.isEmpty
+        ? 'INR'
+        : _currencySymbols.entries
+                .where((entry) => entry.value == savedCurrency)
+                .firstOrNull
+                ?.key ??
+            savedCurrency.toUpperCase();
     _purchaseDate = b.purchaseDate;
     _startDate = b.startDate;
     _completionDate = b.completionDate;
@@ -604,7 +617,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                     initialValue: _acquisitionMethod,
                     decoration: _inputDecoration('Acquisition Method'),
                     dropdownColor: Colors.white,
-                    items: _acquisitionOptions.map((opt) {
+                    items: {..._acquisitionOptions, if (_acquisitionMethod case final method?) method}.map((opt) {
                       return DropdownMenuItem(value: opt, child: Text(opt, style: GoogleFonts.inter(fontSize: 13)));
                     }).toList(),
                     onChanged: (v) => setState(() => _acquisitionMethod = v),
@@ -613,15 +626,16 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                   Row(
                     children: [
                       SizedBox(
-                        width: 90,
+                        width: 105,
                         child: DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _currency,
                           decoration: _inputDecoration('Currency'),
                           dropdownColor: Colors.white,
-                          items: _currencyOptions.map((c) {
-                            return DropdownMenuItem(value: c, child: Text(c, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.bold)));
+                          items: {..._currencySymbols.keys, _currency}.map((c) {
+                            return DropdownMenuItem(value: c, child: Text(_currencySymbols[c] ?? c, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.bold)));
                           }).toList(),
-                          onChanged: (v) => setState(() => _currency = v ?? '₹'),
+                          onChanged: (v) => setState(() => _currency = v ?? 'INR'),
                         ),
                       ),
                       const SizedBox(width: 12),

@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Reading Sanctuary Web Reader",
+  "version": "1.0.0",
+  "description": "Read a webpage aloud, ask about it with local AI, or save its text.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "tts"
+  ],
+  "optional_host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_popup": "reader.html",
+    "default_title": "Reading Sanctuary"
+  }
+}

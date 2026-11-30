@@ -9,13 +9,14 @@ import java.util.ArrayDeque
 import java.util.Locale
 
 internal object SafBookFiles {
-    val extensions = setOf("pdf", "epub", "docx", "mp3", "m4b", "m4a")
+    val extensions = setOf("pdf", "epub", "docx", "txt", "mp3", "m4b", "m4a")
 
     fun list(
         contentResolver: ContentResolver,
         treeUri: Uri,
         extensions: Set<String>,
-        signal: CancellationSignal? = null
+        signal: CancellationSignal? = null,
+        includeHidden: Boolean = false
     ): List<Map<String, Any>> {
         val treeUriStr = treeUri.toString()
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -65,11 +66,14 @@ internal object SafBookFiles {
                             val lastModified = if (modIdx >= 0) cursor.getLong(modIdx) else 0L
 
                             if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                // Skip hidden directories (starting with '.')
-                                if (!displayName.startsWith(".")) {
+                                // Skip hidden directories (starting with '.') unless includeHidden is enabled
+                                if (includeHidden || !displayName.startsWith(".")) {
                                     folderQueue.add(childDocId)
                                 }
                             } else {
+                                if (!includeHidden && displayName.startsWith(".")) {
+                                    continue
+                                }
                                 // Check supported extension
                                 val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
                                 if (ext.isNotEmpty() && extensions.contains(ext)) {

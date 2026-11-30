@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 import '../../../../core/widgets/clay_components.dart';
@@ -14,6 +15,8 @@ import '../../data/models/reader_settings.dart';
 class PdfReaderView extends StatefulWidget {
   final Uint8List fileBytes;
   final String? localFilePath;
+  final VoidCallback? onToggleTheme;
+  final VoidCallback? onBookmarkCorner;
   final ReaderPosition? initialPosition;
   final ReaderSettings settings;
   final List<BookAnnotation> annotations;
@@ -33,6 +36,8 @@ class PdfReaderView extends StatefulWidget {
     super.key,
     required this.fileBytes,
     this.localFilePath,
+    this.onToggleTheme,
+    this.onBookmarkCorner,
     this.initialPosition,
     required this.settings,
     this.annotations = const [],
@@ -219,9 +224,17 @@ class PdfReaderViewState extends State<PdfReaderView> {
     _pageNumber = safePage;
 
     if (_controller.isReady) {
-      _controller.goToPage(pageNumber: safePage);
+      _controller.goToPage(
+        pageNumber: safePage,
+        duration: widget.settings.flipAnimation
+            ? const Duration(milliseconds: 220)
+            : Duration.zero,
+      );
     }
   }
+
+  void nextPage() => goToPage(_pageNumber + 1);
+  void prevPage() => goToPage(_pageNumber - 1);
 
   void jumpToAnnotation(BookAnnotation annotation) {
     if (annotation.pageNumber != null) {
@@ -510,6 +523,51 @@ class PdfReaderViewState extends State<PdfReaderView> {
     }
   }
 
+  Future<void> _selectPdfPassage(Offset point) async {
+    if (!_controller.isReady) return;
+    final pageIndex = _controller.layout.pageLayouts.indexWhere(
+      (rect) => rect.contains(point),
+    );
+    if (pageIndex < 0) return;
+    final page = _controller.pages[pageIndex];
+    final pageRect = _controller.layout.pageLayouts[pageIndex];
+    try {
+      final selection = _controller.textSelectionDelegate;
+      await selection.selectWord(point);
+      if (!mounted || !_controller.isReady || selection.hasSelectedText) return;
+
+      // Text hit testing may allow a press between letters, while selectWord
+      // requires the point to fall inside a text fragment.
+      final text = await page.loadStructuredText();
+      if (!mounted || !_controller.isReady || selection.hasSelectedText) return;
+      final pdfPoint = point
+          .translate(-pageRect.left, -pageRect.top)
+          .toPdfPoint(page: page, scaledPageSize: pageRect.size);
+      var maxDistanceSquared = 64.0;
+      PdfRect? closest;
+      for (final fragment in text.fragments) {
+        final distance = fragment.bounds.distanceSquaredTo(pdfPoint);
+        if (distance >= maxDistanceSquared) continue;
+        maxDistanceSquared = distance;
+        closest = fragment.bounds;
+      }
+      if (closest != null) {
+        await selection.selectWord(
+          closest.center.toOffsetInDocument(page: page, pageRect: pageRect),
+        );
+      } else if (text.fullText.trim().isEmpty && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'This PDF page has no selectable text. You can still add a page note from Annotations.'),
+          ),
+        );
+      }
+    } catch (error) {
+      debugPrint('Could not select PDF passage: $error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final useLocalFile = !kIsWeb &&
@@ -517,31 +575,178 @@ class PdfReaderViewState extends State<PdfReaderView> {
         widget.localFilePath!.isNotEmpty &&
         File(widget.localFilePath!).existsSync();
 
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final useTwoPages = widget.settings.twoPageLandscape && isLandscape;
+    final pageGap = widget.settings.pageMarginsEnabled ? 8.0 : 0.0;
+
     final params = PdfViewerParams(
-      layoutPages: widget.settings.pageLayout == Axis.horizontal
+      margin: pageGap,
+      onGeneralTap: (context, controller, details) {
+        if (widget.settings.fullScreenMode &&
+            details.type == PdfViewerGeneralTapType.tap) {
+          return false;
+        }
+        final android =
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+        if (android && details.type == PdfViewerGeneralTapType.longPress) {
+          if (details.tapOn != PdfViewerPart.selectedText) {
+            unawaited(_selectPdfPassage(details.documentPosition));
+          }
+          return true;
+        }
+        if (android &&
+            details.type == PdfViewerGeneralTapType.doubleTap &&
+            details.tapOn == PdfViewerPart.nonSelectedText) {
+          unawaited(_selectPdfPassage(details.documentPosition));
+          return true;
+        }
+        if (details.tapOn != PdfViewerPart.background) return false;
+        final size = controller.viewSize;
+        final corner = details.localPosition.dy >= 0 &&
+            details.localPosition.dy < 48 &&
+            details.localPosition.dx > size.width - 48;
+        if (details.type == PdfViewerGeneralTapType.tap &&
+            corner &&
+            widget.onBookmarkCorner != null) {
+          widget.onBookmarkCorner!();
+          return true;
+        }
+        if (details.type == PdfViewerGeneralTapType.doubleTap &&
+            !corner &&
+            widget.onToggleTheme != null) {
+          widget.onToggleTheme!();
+          return true;
+        }
+        if (details.type == PdfViewerGeneralTapType.tap && !corner) {
+          final scheme = widget.settings.activeTouchScheme;
+          if (scheme != ReaderTouchFlipScheme.disabled) {
+            final dx = details.localPosition.dx;
+            final dy = details.localPosition.dy;
+            switch (scheme) {
+              case ReaderTouchFlipScheme.scheme1:
+                if (dx >= size.width * 0.5) {
+                  nextPage();
+                } else {
+                  prevPage();
+                }
+                return true;
+              case ReaderTouchFlipScheme.scheme2:
+                if (dy >= size.height * 0.5) {
+                  nextPage();
+                } else {
+                  prevPage();
+                }
+                return true;
+              case ReaderTouchFlipScheme.scheme3:
+                nextPage();
+                return true;
+              case ReaderTouchFlipScheme.disabled:
+                break;
+            }
+          }
+        }
+        return false;
+      },
+      layoutPages: (widget.settings.pageLayout == Axis.horizontal ||
+              useTwoPages)
           ? (pages, params) {
-              final height =
-                  pages.fold(0.0, (prev, page) => math.max(prev, page.height)) +
-                      params.margin * 2;
-              final pageLayouts = <Rect>[];
-              double x = params.margin;
-              for (final page in pages) {
-                pageLayouts.add(
-                  Rect.fromLTWH(
-                    x,
-                    (height - page.height) / 2,
-                    page.width,
-                    page.height,
-                  ),
-                );
-                x += page.width + params.margin;
+              if (widget.settings.pageLayout == Axis.horizontal &&
+                  !useTwoPages) {
+                final height = pages.fold(
+                        0.0, (prev, page) => math.max(prev, page.height)) +
+                    params.margin * 2;
+                final pageLayouts = <Rect>[];
+                double x = params.margin;
+                for (final page in pages) {
+                  pageLayouts.add(
+                    Rect.fromLTWH(
+                      x,
+                      (height - page.height) / 2,
+                      page.width,
+                      page.height,
+                    ),
+                  );
+                  x += page.width + params.margin;
+                }
+                return PdfPageLayout(
+                    pageLayouts: pageLayouts, documentSize: Size(x, height));
               }
-              return PdfPageLayout(
-                  pageLayouts: pageLayouts, documentSize: Size(x, height));
+
+              // Two-page spread in landscape (horizontal or vertical spreads)
+              final pageLayouts = <Rect>[];
+              if (widget.settings.pageLayout == Axis.horizontal) {
+                final maxH = pages.fold(
+                        0.0, (prev, page) => math.max(prev, page.height)) +
+                    params.margin * 2;
+                double x = params.margin;
+                for (var i = 0; i < pages.length; i += 2) {
+                  final leftPage = pages[i];
+                  final rightPage = i + 1 < pages.length ? pages[i + 1] : null;
+                  pageLayouts.add(Rect.fromLTWH(
+                    x,
+                    (maxH - leftPage.height) / 2,
+                    leftPage.width,
+                    leftPage.height,
+                  ));
+                  x += leftPage.width + (params.margin * 0.5);
+                  if (rightPage != null) {
+                    pageLayouts.add(Rect.fromLTWH(
+                      x,
+                      (maxH - rightPage.height) / 2,
+                      rightPage.width,
+                      rightPage.height,
+                    ));
+                    x += rightPage.width + params.margin * 1.5;
+                  }
+                }
+                return PdfPageLayout(
+                    pageLayouts: pageLayouts, documentSize: Size(x, maxH));
+              } else {
+                final maxSpreadW = pages.isEmpty
+                    ? 0.0
+                    : pages.fold(0.0, (p, e) => math.max(p, e.width)) * 2 +
+                        params.margin * 3;
+                double y = params.margin;
+                for (var i = 0; i < pages.length; i += 2) {
+                  final leftPage = pages[i];
+                  final rightPage = i + 1 < pages.length ? pages[i + 1] : null;
+                  final rowH = rightPage == null
+                      ? leftPage.height
+                      : math.max(leftPage.height, rightPage.height);
+                  final spreadW = leftPage.width +
+                      (rightPage?.width ?? 0) +
+                      (rightPage != null ? params.margin : 0);
+                  final startX = (maxSpreadW - spreadW) / 2;
+                  pageLayouts.add(Rect.fromLTWH(
+                    startX,
+                    y + (rowH - leftPage.height) / 2,
+                    leftPage.width,
+                    leftPage.height,
+                  ));
+                  if (rightPage != null) {
+                    pageLayouts.add(Rect.fromLTWH(
+                      startX + leftPage.width + params.margin,
+                      y + (rowH - rightPage.height) / 2,
+                      rightPage.width,
+                      rightPage.height,
+                    ));
+                  }
+                  y += rowH + params.margin;
+                }
+                return PdfPageLayout(
+                    pageLayouts: pageLayouts,
+                    documentSize: Size(maxSpreadW, y));
+              }
             }
           : null,
       onPageChanged: _handlePageChanged,
       textSelectionParams: PdfTextSelectionParams(
+        enabled: true,
+        enableSelectionHandles:
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+                ? true
+                : null,
         onTextSelectionChange: _handleTextSelectionChange,
       ),
       pagePaintCallbacks: [
@@ -559,26 +764,26 @@ class PdfReaderViewState extends State<PdfReaderView> {
           for (final highlight in pageHighlights) {
             final isEmphasized = _emphasizedAnnotationId == highlight.id;
             final isQuote = highlight.type == AnnotationType.quote;
-            final baseColor = highlight.displayColor;
+            final hasCustomQuoteColor = isQuote &&
+                highlight.color != null &&
+                highlight.color!.isNotEmpty;
+            final baseColor = (isQuote && !hasCustomQuoteColor)
+                ? ClayColors.softLilac
+                : highlight.displayColor;
             final paint = Paint()
               ..color = isEmphasized
-                  ? (isQuote
-                      ? ClayColors.softLilac.withValues(alpha: 0.85)
-                      : baseColor.withValues(alpha: 0.70))
-                  : (isQuote
-                      ? ClayColors.softLilac.withValues(alpha: 0.45)
-                      : baseColor.withValues(alpha: 0.40))
+                  ? baseColor.withValues(alpha: isQuote ? 0.85 : 0.70)
+                  : baseColor.withValues(alpha: isQuote ? 0.45 : 0.40)
               ..style = PaintingStyle.fill;
 
             final borderPaint = isEmphasized
                 ? (Paint()
-                  ..color =
-                      isQuote ? ClayColors.primaryPurple : ClayColors.deepPurple
+                  ..color = isQuote ? baseColor : ClayColors.deepPurple
                   ..strokeWidth = 2.0
                   ..style = PaintingStyle.stroke)
                 : (isQuote
                     ? (Paint()
-                      ..color = ClayColors.primaryPurple.withValues(alpha: 0.6)
+                      ..color = baseColor.withValues(alpha: 0.85)
                       ..strokeWidth = 1.0
                       ..style = PaintingStyle.stroke)
                     : null);
@@ -599,7 +804,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
                 continue;
               }
               final rrect =
-                  RRect.fromRectAndRadius(absRect, const Radius.circular(3));
+                  RRect.fromRectAndRadius(absRect, const Radius.circular(7));
               canvas.drawRRect(rrect, paint);
               if (borderPaint != null) {
                 canvas.drawRRect(rrect, borderPaint);
@@ -732,22 +937,163 @@ class PdfReaderViewState extends State<PdfReaderView> {
       },
     );
 
-    return Container(
-      color: ClayColors.background,
-      child: useLocalFile
-          ? PdfViewer.file(
-              widget.localFilePath!,
-              controller: _controller,
-              initialPageNumber: widget.initialPosition?.pageNumber ?? 1,
-              params: params,
-            )
-          : PdfViewer.data(
-              widget.fileBytes,
-              sourceName: 'Reading Sanctuary Document',
-              controller: _controller,
-              initialPageNumber: widget.initialPosition?.pageNumber ?? 1,
-              params: params,
-            ),
+    final viewer = useLocalFile
+        ? PdfViewer.file(
+            widget.localFilePath!,
+            controller: _controller,
+            initialPageNumber: widget.initialPosition?.pageNumber ?? 1,
+            params: params,
+          )
+        : PdfViewer.data(
+            widget.fileBytes,
+            sourceName: 'Booklynn Document',
+            controller: _controller,
+            initialPageNumber: widget.initialPosition?.pageNumber ?? 1,
+            params: params,
+          );
+    final theme = widget.settings.themeMode;
+    final colorFilter = switch (theme) {
+      ReaderThemeMode.dark => const ColorFilter.matrix(<double>[
+          -1,
+          0,
+          0,
+          0,
+          240,
+          0,
+          -1,
+          0,
+          0,
+          236,
+          0,
+          0,
+          -1,
+          0,
+          246,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+      ReaderThemeMode.nightContrast => const ColorFilter.matrix(<double>[
+          -1.15,
+          0,
+          0,
+          0,
+          255,
+          0,
+          -1.15,
+          0,
+          0,
+          255,
+          0,
+          0,
+          -1.15,
+          0,
+          255,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+      ReaderThemeMode.twilight => const ColorFilter.matrix(<double>[
+          -0.808,
+          0,
+          0,
+          0,
+          246,
+          0,
+          -0.847,
+          0,
+          0,
+          243,
+          0,
+          0,
+          -0.745,
+          0,
+          252,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+      ReaderThemeMode.console => const ColorFilter.matrix(<double>[
+          -0.85,
+          0,
+          0,
+          0,
+          185,
+          0,
+          -0.95,
+          0,
+          0,
+          242,
+          0,
+          0,
+          -0.85,
+          0,
+          200,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+      ReaderThemeMode.sepia => const ColorFilter.matrix(<double>[
+          0.95,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.89,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.77,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+      ReaderThemeMode.sepiaContrast => const ColorFilter.matrix(<double>[
+          0.98,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.94,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0.84,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+        ]),
+      ReaderThemeMode.light =>
+        const ColorFilter.mode(Colors.transparent, BlendMode.dst),
+    };
+    return ColoredBox(
+      color: theme.backgroundColor,
+      child: ColorFiltered(
+        colorFilter: colorFilter,
+        child: viewer,
+      ),
     );
   }
 }

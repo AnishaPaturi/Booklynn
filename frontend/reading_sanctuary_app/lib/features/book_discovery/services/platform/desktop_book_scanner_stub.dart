@@ -5,6 +5,7 @@ import '../../models/scan_folder.dart';
 import 'platform_book_scanner.dart';
 
 class DesktopBookScanner implements PlatformBookScanner {
+  bool includeHidden = false;
   @override
   String get platformCapabilitiesDescription =>
       'Desktop filesystem scanner is not available in browser.';
@@ -15,13 +16,13 @@ class DesktopBookScanner implements PlatformBookScanner {
   @override
   Future<List<DiscoveredFile>> scanFolder(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'txt', 'mp3', 'm4b', 'm4a'},
   }) async => [];
 
   @override
   Stream<DiscoveredFile> scanFolderStream(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'txt', 'mp3', 'm4b', 'm4a'},
   }) async* {}
 
   @override

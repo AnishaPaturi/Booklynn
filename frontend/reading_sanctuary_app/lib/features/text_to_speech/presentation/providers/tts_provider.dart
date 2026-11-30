@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -226,27 +227,32 @@ class TtsNotifier extends StateNotifier<TtsState> {
       final prefs = await SharedPreferences.getInstance();
       stored = prefs.getStringList('tts_narration_skips');
       final maxRate = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-          ? 4.5
+          ? 2.5
           : 2.0;
       final savedRate =
           (prefs.getDouble('tts_rate') ?? 1).clamp(.5, maxRate).toDouble();
       final savedPitch =
           (prefs.getDouble('tts_pitch') ?? 1).clamp(.5, 2.0).toDouble();
-      if (savedRate != 1) await _ttsService.setSpeechRate(savedRate);
-      rate = savedRate;
-      if (savedPitch != 1) await _ttsService.setPitch(savedPitch);
-      pitch = savedPitch;
       final savedVoice = prefs.getStringList('tts_voice');
       if (savedVoice?.length == 2) {
         for (final voice in voices) {
           if (voice['name'] == savedVoice![0] &&
-              voice['locale'] == savedVoice[1]) {
+              voice['locale'] == savedVoice[1] &&
+              TtsService.isVoiceInstalled(voice)) {
             await _ttsService.setVoice(voice);
             selectedVoice = voice;
             break;
           }
         }
       }
+      if (savedRate != 1 || selectedVoice != null) {
+        await _ttsService.setSpeechRate(savedRate);
+      }
+      rate = savedRate;
+      if (savedPitch != 1 || selectedVoice != null) {
+        await _ttsService.setPitch(savedPitch);
+      }
+      pitch = savedPitch;
     } catch (error) {
       debugPrint('Could not restore narration settings: $error');
     }
@@ -614,42 +620,169 @@ class TtsNotifier extends StateNotifier<TtsState> {
       _languageDocument = document;
       final sample =
           document.chunks.take(3).map((chunk) => chunk.text).join(' ');
-      _detectedLanguage = _ttsService.identifySpeechLanguage(
-        sample.length > 3000 ? sample.substring(0, 3000) : sample,
-      );
+      final bounded = sample.length > 3000 ? sample.substring(0, 3000) : sample;
+      _detectedLanguage = _ttsService.identifySpeechLanguage(bounded).then(
+            (detected) => _hasStrongEnglishEvidence(bounded) ? 'en' : detected,
+          );
     }
     final language = await _detectedLanguage;
     return language == null ? null : _languageCode(language);
   }
 
+  // PDF text extraction can make language identification inconclusive.
+  // Repeated, varied English function words provide a conservative fallback.
+  static bool _hasStrongEnglishEvidence(String text) {
+    const signals = {
+      'the',
+      'and',
+      'was',
+      'were',
+      'that',
+      'they',
+      'this',
+      'with',
+      'from',
+      'have',
+      'had',
+      'would',
+      'could',
+      'should',
+      'there',
+      'their',
+      'which',
+      'she',
+      'her',
+      'him',
+      'what',
+      'when',
+      'does',
+      'been',
+      'you',
+      'your',
+    };
+    final words = RegExp(r"\b[a-z]+\b").allMatches(text.toLowerCase());
+    var total = 0;
+    var matching = 0;
+    final distinct = <String>{};
+    for (final match in words) {
+      total++;
+      final word = match.group(0)!;
+      if (signals.contains(word)) {
+        matching++;
+        distinct.add(word);
+      }
+    }
+    return total >= 16 && distinct.length >= 5 && matching * 5 >= total;
+  }
+
   String _languageCode(String locale) =>
       locale.split(RegExp(r'[-_]')).first.toLowerCase();
 
-  Future<void> _matchVoiceToDocument(int revision) async {
-    final language = await _documentLanguage();
-    if (!mounted || revision != _revision || language == null) return;
-    final selected = state.selectedVoice;
-    if (selected != null && _languageCode(selected['locale'] ?? '') == language)
-      return;
-    final matches = state.availableVoices
+  static int _qualityRank(String? quality) {
+    switch ((quality ?? '').toLowerCase()) {
+      case 'very high':
+        return 5;
+      case 'high':
+        return 4;
+      case 'normal':
+        return 3;
+      case 'low':
+        return 1;
+      case 'very low':
+        return 0;
+      default:
+        return 2;
+    }
+  }
+
+  static int _latencyRank(String? latency) {
+    switch ((latency ?? '').toLowerCase()) {
+      case 'very low':
+        return 4;
+      case 'low':
+        return 3;
+      case 'normal':
+        return 2;
+      case 'high':
+        return 1;
+      case 'very high':
+        return 0;
+      default:
+        return 2;
+    }
+  }
+
+  Map<String, String>? _bestMatchingVoice(
+    List<Map<String, String>> voices,
+    String language,
+  ) {
+    final languageMatches = voices
         .where(
           (voice) =>
               _languageCode(voice['locale'] ?? '') == language &&
               (voice['name'] ?? '').isNotEmpty,
         )
         .toList();
-    if (matches.isEmpty) return;
-    final voice = matches.firstWhere(
-      (voice) =>
-          voice['network_required'] == '0' &&
-          (voice['locale'] ?? '').toLowerCase() == language,
-      orElse: () => matches.firstWhere(
-        (voice) => voice['network_required'] != '1',
-        orElse: () => matches.first,
-      ),
-    );
+    if (languageMatches.isEmpty) return null;
+
+    final installed =
+        languageMatches.where(TtsService.isVoiceInstalled).toList();
+    final pool = installed.isNotEmpty ? installed : languageMatches;
+    final offline =
+        pool.where((voice) => voice['network_required'] != '1').toList();
+    final candidates = offline.isNotEmpty ? offline : pool;
+
+    final platformLocale =
+        PlatformDispatcher.instance.locale.toLanguageTag().toLowerCase();
+    int localeRank(String locale) {
+      final lower = locale.toLowerCase().replaceAll('_', '-');
+      if (lower == platformLocale) return 3;
+      if (lower == language) return 2;
+      if (lower == '$language-us' || lower == '$language-gb') return 1;
+      return 0;
+    }
+
+    candidates.sort((a, b) {
+      final qualityDiff =
+          _qualityRank(b['quality']).compareTo(_qualityRank(a['quality']));
+      if (qualityDiff != 0) return qualityDiff;
+      final localeDiff = localeRank(b['locale'] ?? '')
+          .compareTo(localeRank(a['locale'] ?? ''));
+      if (localeDiff != 0) return localeDiff;
+      return _latencyRank(b['latency']).compareTo(_latencyRank(a['latency']));
+    });
+    return candidates.first;
+  }
+
+  Future<void> _matchVoiceToDocument(int revision) async {
+    final language = await _documentLanguage();
+    if (!mounted || revision != _revision) return;
+    _ttsService.setNarrationLanguage(language);
+    if (language == null) return;
+    final selected = state.selectedVoice;
+    if (selected != null &&
+        _languageCode(selected['locale'] ?? '') == language &&
+        TtsService.isVoiceInstalled(selected)) {
+      return;
+    }
+    final defaultVoice = await _ttsService.getDefaultVoice();
+    if (!mounted || revision != _revision) return;
+    if (defaultVoice != null &&
+        _languageCode(defaultVoice['locale'] ?? '') == language &&
+        TtsService.isVoiceInstalled(defaultVoice)) {
+      if (selected != null) {
+        await _ttsService.clearVoice();
+        if (!mounted || revision != _revision) return;
+        state = state.copyWith(clearVoice: true);
+      }
+      return;
+    }
+    final voice = _bestMatchingVoice(state.availableVoices, language);
+    if (voice == null) return;
     try {
       await _ttsService.setVoice(voice);
+      await _ttsService.setSpeechRate(state.speechRate);
+      await _ttsService.setPitch(state.pitch);
       if (mounted && revision == _revision)
         state = state.copyWith(selectedVoice: voice);
     } catch (error) {
@@ -712,6 +845,12 @@ class TtsNotifier extends StateNotifier<TtsState> {
         final voices = await _ttsService.getVoices();
         if (!mounted || revision != _revision) return;
         state = state.copyWith(availableVoices: voices, clearVoice: true);
+      } else if (state.availableVoices.isEmpty) {
+        final voices = await _ttsService.getVoices();
+        if (!mounted || revision != _revision) return;
+        if (voices.isNotEmpty) {
+          state = state.copyWith(availableVoices: voices);
+        }
       }
       if (!mounted || revision != _revision) return;
       await _matchVoiceToDocument(revision);
@@ -936,13 +1075,30 @@ class TtsNotifier extends StateNotifier<TtsState> {
   }
 
   Future<void> resetNarrationAudio() => _changeNarrationAudio(() async {
+        await _ttsService.clearVoice();
+        if (!mounted) return;
+        state = state.copyWith(clearVoice: true);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('tts_voice');
         await _applySpeechRate(1.0);
         await _applyPitch(1.0);
+      });
+
+  Future<void> clearVoice() => _changeNarrationAudio(() async {
+        await _ttsService.clearVoice();
+        if (!mounted) return;
+        state = state.copyWith(clearVoice: true);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('tts_voice');
+        await _ttsService.setSpeechRate(state.speechRate);
+        await _ttsService.setPitch(state.pitch);
       });
 
   Future<void> setVoice(Map<String, String> voice) =>
       _changeNarrationAudio(() async {
         await _ttsService.setVoice(voice);
+        await _ttsService.setSpeechRate(state.speechRate);
+        await _ttsService.setPitch(state.pitch);
         if (!mounted) return;
         state = state.copyWith(selectedVoice: voice);
         final prefs = await SharedPreferences.getInstance();
@@ -951,6 +1107,9 @@ class TtsNotifier extends StateNotifier<TtsState> {
           [voice['name'] ?? '', voice['locale'] ?? ''],
         );
       });
+
+  Future<void> setPreferPiper(bool value) =>
+      _changeNarrationAudio(() => _ttsService.setPreferPiper(value));
 
   Future<void> setSpeechRate(double rate) =>
       _changeNarrationAudio(() => _applySpeechRate(rate));

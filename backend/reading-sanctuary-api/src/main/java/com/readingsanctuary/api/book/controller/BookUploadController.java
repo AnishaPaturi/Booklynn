@@ -4,9 +4,11 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.readingsanctuary.api.book.dto.BookResponse;
 import com.readingsanctuary.api.book.dto.BookUploadResponse;
@@ -33,6 +36,15 @@ public class BookUploadController {
 
     public BookUploadController(BookUploadService bookUploadService) {
         this.bookUploadService = bookUploadService;
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ProblemDetail> handleUploadFailure(ResponseStatusException exception) {
+        ProblemDetail problem = ProblemDetail.forStatus(exception.getStatusCode());
+        if (exception.getStatusCode().is4xxClientError()) {
+            problem.setDetail(exception.getReason());
+        }
+        return ResponseEntity.status(exception.getStatusCode()).body(problem);
     }
 
     /**

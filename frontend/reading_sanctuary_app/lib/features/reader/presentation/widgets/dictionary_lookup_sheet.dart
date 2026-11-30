@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../data/services/dictionary_service.dart';
 
@@ -184,6 +185,25 @@ class _DictionaryLookupSheetState extends State<DictionaryLookupSheet> {
                 children: [
                   ElevatedButton.icon(
                     onPressed: () async {
+                      final q = widget.selectedText.trim();
+                      final uri = Uri.https('www.google.com', '/search', {
+                        'q': q.contains(' ') ? q : 'define $q',
+                      });
+                      await launchUrl(uri,
+                          mode: LaunchMode.externalApplication);
+                    },
+                    icon: const Icon(Icons.travel_explore_rounded, size: 17),
+                    label: const Text('Search Google'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: ClayColors.deepPurple,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () async {
                       final res = await widget.dictionaryService
                           .lookupInInstalledApp(widget.selectedText);
                       if (!res.launched && context.mounted) {
@@ -198,7 +218,7 @@ class _DictionaryLookupSheetState extends State<DictionaryLookupSheet> {
                     icon: const Icon(Icons.menu_book_rounded, size: 17),
                     label: const Text('Dictionary App'),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: ClayColors.deepPurple,
+                      backgroundColor: ClayColors.primaryPurple,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),

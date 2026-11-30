@@ -1,3 +1,5 @@
+import 'document_workspace_screen.dart';
+import 'voiceover_studio_screen.dart';
 import 'meeting_notes_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'voice_writing_screen.dart';
@@ -5,6 +7,7 @@ import 'podcast_studio_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/services/narration_import_service.dart';
 
@@ -132,6 +135,46 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (_busy) const LinearProgressIndicator(),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Document workspace'),
+                subtitle: const Text(
+                    'Dictate, search documents, and generate drafts'),
+                onTap: _busy
+                    ? null
+                    : () async {
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                              builder: (_) => const DocumentWorkspaceScreen()),
+                        );
+                        if (mounted) setState(() => _sources = _service.list());
+                      },
+              ),
+            if (kIsWeb)
+              ListTile(
+                leading: const Icon(Icons.movie_creation_outlined),
+                title: const Text('Video Studio'),
+                subtitle:
+                    const Text('Edit a video timeline and export a video'),
+                onTap: () => launchUrl(
+                  Uri.base.resolve('video_studio.html'),
+                  webOnlyWindowName: '_self',
+                ),
+              ),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              ListTile(
+                leading: const Icon(Icons.graphic_eq),
+                title: const Text('Voiceover studio'),
+                subtitle:
+                    const Text('Edit narration blocks and export a WAV file'),
+                onTap: _busy
+                    ? null
+                    : () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                              builder: (_) => const VoiceoverStudioScreen()),
+                        ),
+              ),
             if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
               ListTile(
                 leading: const Icon(Icons.groups_outlined),

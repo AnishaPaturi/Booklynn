@@ -36,6 +36,7 @@ class AndroidBookScanner implements PlatformBookScanner {
   static const Uuid _uuid = Uuid();
 
   final MethodChannel channel;
+  bool includeHidden = false;
 
   AndroidBookScanner({MethodChannel? channel}) : channel = channel ?? _channel;
 
@@ -97,6 +98,7 @@ class AndroidBookScanner implements PlatformBookScanner {
       'pdf',
       'epub',
       'docx',
+    'txt',
       'mp3',
       'm4b',
       'm4a'
@@ -113,7 +115,8 @@ class AndroidBookScanner implements PlatformBookScanner {
       final dynamic rawList = await channel.invokeMethod('listFiles', {
         'uri': folder.pathOrUri,
         'extensions': supportedExtensions.toList(),
-        if (useBackgroundSnapshot) 'useBackgroundSnapshot': true,
+        if (useBackgroundSnapshot && !includeHidden) 'useBackgroundSnapshot': true,
+        if (includeHidden) 'includeHidden': true,
       });
 
       if (rawList == null || rawList is! List) return [];
@@ -158,6 +161,7 @@ class AndroidBookScanner implements PlatformBookScanner {
       'pdf',
       'epub',
       'docx',
+    'txt',
       'mp3',
       'm4b',
       'm4a'

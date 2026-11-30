@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
+import '../../settings/presentation/providers/general_settings_provider.dart';
 import '../models/discovered_file.dart';
 import '../models/scan_folder.dart';
 import 'folder_manager_service.dart';
@@ -28,6 +29,7 @@ class BookScannerService extends ChangeNotifier {
     'pdf',
     'epub',
     'docx',
+    'txt',
     'mp3',
     'm4b',
     'm4a',
@@ -41,6 +43,8 @@ class BookScannerService extends ChangeNotifier {
   String? _currentFolderName;
   final List<DiscoveredFile> _discoveredFiles = [];
   String? _lastError;
+  bool includeHiddenDotFiles = false;
+  FileScanArea scanArea = FileScanArea.everywhere;
 
   BookScannerService({
     required this.scanner,
@@ -105,14 +109,28 @@ class BookScannerService extends ChangeNotifier {
         await folderManager.initialize();
       }
 
-      final targetFolders = folderManager.activeFolders;
+      // Resolve target folders based on scanArea setting
 
+      final allActive = folderManager.activeFolders;
+      final targetFolders = scanArea == FileScanArea.downloads
+          ? allActive
+              .where((f) =>
+                  f.folderType == FolderType.downloads ||
+                  f.name.toLowerCase().contains('download') ||
+                  f.pathOrUri.toLowerCase().contains('download'))
+              .toList()
+          : allActive;
       for (final folder in targetFolders) {
         _currentFolderName = folder.name;
         notifyListeners();
 
         try {
           final platformScanner = scanner;
+          if (platformScanner is AndroidBookScanner) {
+            platformScanner.includeHidden = includeHiddenDotFiles;
+          } else if (platformScanner is DesktopBookScanner) {
+            platformScanner.includeHidden = includeHiddenDotFiles;
+          }
           final files =
               useBackgroundSnapshot && platformScanner is AndroidBookScanner
                   ? await platformScanner.scanTree(

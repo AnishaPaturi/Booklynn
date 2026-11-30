@@ -84,7 +84,8 @@ class ReadingProgress {
       progressPercentage: parseDouble(json['progressPercentage']),
       positionData: parsePositionData(json['positionData']),
       lastOpenedAt: parseDateTime(json['lastOpenedAt']),
-      updatedAt: parseDateTime(json['updatedAt']),
+      updatedAt:
+          parseDateTime(json['updatedAt'] ?? json['clientUpdatedAt']),
     );
   }
 
@@ -99,6 +100,7 @@ class ReadingProgress {
       'audioDurationMs': audioDurationMs,
       'progressPercentage': progressPercentage,
       'positionData': positionData.isNotEmpty ? jsonEncode(positionData) : '{}',
+      'clientUpdatedAt': (updatedAt ?? DateTime.now()).toUtc().toIso8601String(),
     };
   }
 

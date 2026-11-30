@@ -104,21 +104,25 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                             ],
                           ),
                           child: Center(
-                            child: Image.asset(
-                              'assets/images/dashboard/star_mascot.png',
-                              width: 56,
-                              height: 56,
-                              errorBuilder: (_, __, ___) => const Icon(
-                                Icons.auto_stories_rounded,
-                                size: 48,
-                                color: ClayColors.primaryPurple,
+                            child: ClipOval(
+                              child: Image.asset(
+                                'assets/images/booklynn_logo.png',
+                                width: 96,
+                                height: 96,
+                                fit: BoxFit.cover,
+                                semanticLabel: 'Booklynn logo',
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.auto_stories_rounded,
+                                  size: 48,
+                                  color: ClayColors.primaryPurple,
+                                ),
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(height: 24),
                         Text(
-                          'Reading Sanctuary',
+                          'Booklynn',
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(
                             fontSize: 32,
@@ -139,7 +143,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Your books. Your thoughts. Your sanctuary.',
+                          'Every story, one home.',
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(
                             fontSize: 14,

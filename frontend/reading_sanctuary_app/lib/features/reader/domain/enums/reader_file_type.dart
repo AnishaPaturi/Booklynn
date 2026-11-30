@@ -1,7 +1,8 @@
 enum ReaderFileType {
   pdf,
   epub,
-  docx;
+  docx,
+  txt;
 
   static ReaderFileType fromFormat(String format) {
     switch (format.toUpperCase()) {
@@ -9,6 +10,8 @@ enum ReaderFileType {
         return ReaderFileType.pdf;
       case 'EPUB':
         return ReaderFileType.epub;
+      case 'TXT':
+        return ReaderFileType.txt;
       case 'DOCX':
         return ReaderFileType.docx;
       default:

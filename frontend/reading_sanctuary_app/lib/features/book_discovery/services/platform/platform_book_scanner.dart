@@ -12,7 +12,7 @@ abstract class PlatformBookScanner {
   /// Scans a folder recursively and returns matching book/audiobook files.
   Future<List<DiscoveredFile>> scanFolder(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'txt', 'mp3', 'm4b', 'm4a'},
   });
 
   /// Verifies if stored folder permission/path is still valid and accessible.
@@ -27,7 +27,7 @@ abstract class PlatformBookScanner {
   /// Streams files as they are discovered for progressive UI feedback.
   Stream<DiscoveredFile> scanFolderStream(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'txt', 'mp3', 'm4b', 'm4a'},
   });
 
   /// Human-readable explanation of platform-specific storage capabilities / limitations.

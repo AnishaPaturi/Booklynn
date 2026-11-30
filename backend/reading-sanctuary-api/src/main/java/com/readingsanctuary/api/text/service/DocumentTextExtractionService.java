@@ -33,7 +33,7 @@ import com.readingsanctuary.api.text.dto.TextChunkResponse;
 @Service
 public class DocumentTextExtractionService {
 
-    private static final Set<String> SUPPORTED_FORMATS = Set.of("pdf", "epub", "docx");
+    private static final Set<String> SUPPORTED_FORMATS = Set.of("pdf", "epub", "docx", "txt");
     private static final int MAX_STRING_LENGTH = 5 * 1024 * 1024; // 5 MB max extracted text
     private static final int TARGET_CHUNK_LENGTH = 2000;
     private static final int CHUNKS_PER_CHAPTER = 10;
@@ -72,7 +72,7 @@ public class DocumentTextExtractionService {
         if (!SUPPORTED_FORMATS.contains(format)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Text extraction is only supported for PDF, EPUB, and DOCX files. Got: " + file.getFileFormat()
+                    "Text extraction is only supported for PDF, EPUB, DOCX, and TXT files. Got: " + file.getFileFormat()
             );
         }
 

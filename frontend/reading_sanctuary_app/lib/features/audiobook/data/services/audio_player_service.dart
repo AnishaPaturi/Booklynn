@@ -60,7 +60,7 @@ class AudioPlayerService {
         builder: () => AudiobookPlayerHandler(),
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'com.readingsanctuary.audiobooks',
-          androidNotificationChannelName: 'Reading Sanctuary Audiobook Playback',
+          androidNotificationChannelName: 'Booklynn Audiobook Playback',
           androidNotificationOngoing: true,
           androidStopForegroundOnPause: true,
         ),

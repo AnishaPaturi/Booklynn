@@ -10,14 +10,17 @@ class SyncEngine extends ChangeNotifier {
   final LocalStorageDb localDb;
   final SyncApiService syncApi;
   final String devicePlatform;
+  final Future<void> Function()? onSyncProgress;
 
   SyncStatus _status = SyncStatus.synced;
   String? _lastErrorMessage;
   bool _isSyncing = false;
   bool _isDisposed = false;
   int _libraryRevision = 0;
+  int _progressRevision = 0;
 
   int get libraryRevision => _libraryRevision;
+  int get progressRevision => _progressRevision;
   Future<bool>? _activeSyncFuture;
   Timer? _autoSyncTimer;
 
@@ -39,6 +42,7 @@ class SyncEngine extends ChangeNotifier {
     required this.localDb,
     required this.syncApi,
     String? platform,
+    this.onSyncProgress,
   }) : devicePlatform = platform ?? _resolvePlatform();
 
   static String _resolvePlatform() {
@@ -163,6 +167,13 @@ class SyncEngine extends ChangeNotifier {
       }
 
       // 1. Push pending changes
+      if (onSyncProgress != null) {
+        try {
+          await onSyncProgress!();
+        } catch (e) {
+          debugPrint('SyncEngine reading-progress flush warning: $e');
+        }
+      }
       final outbox = localDb.getOutboxItems();
       if (outbox.isNotEmpty) {
         final pushResult = await syncApi.push(
@@ -198,6 +209,7 @@ class SyncEngine extends ChangeNotifier {
       int cursor = localDb.getLastSyncCursor();
       bool hasMore = true;
       var libraryChanged = false;
+      var progressChanged = false;
 
       while (hasMore) {
         final pullResult = await syncApi.pull(
@@ -207,7 +219,12 @@ class SyncEngine extends ChangeNotifier {
         );
 
         for (final change in pullResult.changes) {
-          if (change.entityType == "BOOK") libraryChanged = true;
+          if (change.entityType == 'BOOK') {
+            libraryChanged = true;
+          } else if (change.entityType == 'READING_PROGRESS' ||
+              change.entityType == 'READING_POSITION') {
+            progressChanged = true;
+          }
           // Apply change to local entity cache
           localDb.saveOfflineEntity('${change.entityType}:${change.entityId}', {
             'operation': change.operation,
@@ -233,6 +250,7 @@ class SyncEngine extends ChangeNotifier {
 
       await localDb.setLastSyncTime(DateTime.now());
       if (libraryChanged) _libraryRevision++;
+      if (progressChanged) _progressRevision++;
 
       if (_isDisposed) {
         _isSyncing = false;
