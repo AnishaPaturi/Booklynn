@@ -1,287 +1,225 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'dart:convert';
 
-import '../../../../core/widgets/clay_components.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+
 import '../../../../shared/models/book.dart';
 import '../../../../shared/services/providers.dart';
+import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
+import '../../../text_to_speech/presentation/providers/tts_provider.dart';
+import 'spine_artwork.dart';
 
-class ScanSpinesSheet extends StatefulWidget {
+class ScanSpinesSheet extends ConsumerStatefulWidget {
   const ScanSpinesSheet({super.key});
 
   @override
-  State<ScanSpinesSheet> createState() => _ScanSpinesSheetState();
+  ConsumerState<ScanSpinesSheet> createState() => _ScanSpinesSheetState();
 }
 
-class _ScanSpinesSheetState extends State<ScanSpinesSheet> {
-  bool _isScanning = false;
-  bool _hasScanned = false;
-  final List<Map<String, dynamic>> _detectedSpines = [];
-  final Set<int> _selectedIndices = {};
+class _ScanSpinesSheetState extends ConsumerState<ScanSpinesSheet> {
+  final _title = TextEditingController();
+  final _author = TextEditingController();
+  String? _raw;
+  String? _message;
+  bool _busy = true;
+  List<(String, String)> _matches = [];
 
-  Future<void> _simulateSpineScan() async {
-    setState(() {
-      _isScanning = true;
-    });
-
-    await Future.delayed(const Duration(milliseconds: 1400));
-
-    if (!mounted) return;
-
-    setState(() {
-      _isScanning = false;
-      _hasScanned = true;
-      _detectedSpines.clear();
-      _detectedSpines.addAll([
-        {
-          'title': 'The Secret History',
-          'author': 'Donna Tartt',
-          'genre': 'Dark Academia',
-          'confidence': '96%',
-          'isMatch': true,
-        },
-        {
-          'title': 'Babel',
-          'author': 'R.F. Kuang',
-          'genre': 'Historical Fantasy',
-          'confidence': '92%',
-          'isMatch': true,
-        },
-        {
-          'title': 'If We Were Villains',
-          'author': 'M.L. Rio',
-          'genre': 'Mystery',
-          'confidence': '88%',
-          'isMatch': true,
-        },
-        {
-          'title': 'The Picture of Dorian Gray',
-          'author': 'Oscar Wilde',
-          'genre': 'Classic',
-          'confidence': '85%',
-          'isMatch': true,
-        },
-      ]);
-      _selectedIndices.addAll(List.generate(_detectedSpines.length, (i) => i));
-    });
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
   }
 
-  void _addDetectedBooks(WidgetRef ref) {
-    final notifier = ref.read(booksProvider.notifier);
-    for (final idx in _selectedIndices) {
-      final item = _detectedSpines[idx];
-      final newBook = Book(
-        id: 'scanned_${DateTime.now().millisecondsSinceEpoch}_$idx',
-        title: item['title'].toString(),
-        author: item['author'].toString(),
-        genre: item['genre'].toString(),
-        description: 'Imported via Spine Camera Scanner',
-        status: ReadingStatus.wantToRead,
-        progress: 0.0,
-        pages: 350,
-        formats: const [BookFormat.ebook],
-        files: const [],
-        addedAt: DateTime.now(),
-        coverColors: const [Color(0xFF4C3D6E), Color(0xFF2E2448)],
-      );
-      notifier.addBook(newBook);
+  Future<void> _scan() async {
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+      _matches = [];
+    });
+    try {
+      final text =
+          await ref.read(ttsServiceProvider).recognizeImage(camera: true);
+      if (!mounted) return;
+      final lines = (text ?? '')
+          .split('\n')
+          .map((line) => line.trim())
+          .where((line) => line.isNotEmpty)
+          .toList();
+      _title.text = lines.firstOrNull ?? '';
+      _author.text = lines
+              .skip(1)
+              .firstOrNull
+              ?.replaceFirst(RegExp(r'^by\s+', caseSensitive: false), '') ??
+          '';
+      setState(() {
+        _raw = text;
+        if (text != null && lines.isEmpty)
+          _message = 'No text found. Try a closer photo.';
+      });
+    } on PlatformException catch (error) {
+      if (mounted)
+        setState(() => _message = error.message ?? 'Could not read the photo.');
+    } on MissingPluginException {
+      if (mounted)
+        setState(() =>
+            _message = 'Camera text recognition is available on Android.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
 
-    Navigator.of(context).pop();
+  Future<void> _lookup() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final uri = Uri.https('openlibrary.org', '/search.json', {
+        'title': _title.text.trim(),
+        'limit': '5',
+        'fields': 'title,author_name',
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) throw StateError('Search unavailable');
+      final docs = (jsonDecode(response.body) as Map)['docs'] as List;
+      if (!mounted) return;
+      setState(() {
+        _matches = [
+          for (final item in docs.whereType<Map>())
+            if (item['title'] is String)
+              (
+                item['title'] as String,
+                (item['author_name'] as List?)?.firstOrNull?.toString() ?? ''
+              ),
+        ];
+        if (_matches.isEmpty) _message = 'No matching books found.';
+      });
+    } catch (_) {
+      if (mounted)
+        setState(() => _message =
+            'Online lookup is unavailable. You can still edit and save the result.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Added ${_selectedIndices.length} books to your bookshelf!'),
-        backgroundColor: ClayColors.deepPurple,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  Future<void> _save() async {
+    final title = _title.text.trim();
+    final author = _author.text.trim();
+    if (title.isEmpty || author.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final books = ref.read(catalogBooksProvider).valueOrNull ?? [];
+      String key(String value) => value
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+      var book = books
+          .where((book) =>
+              key(book.title) == key(title) && key(book.author) == key(author))
+          .firstOrNull;
+      if (book == null) {
+        book = Book(
+          id: 'local_scan_${DateTime.now().microsecondsSinceEpoch}',
+          title: title,
+          author: author,
+          genre: '',
+          description: '',
+          status: ReadingStatus.wantToRead,
+          progress: 0,
+          pages: 0,
+          formats: const [],
+          addedAt: DateTime.now(),
+          coverColors: const [],
+        );
+        await ref.read(booksProvider.notifier).addBook(book);
+      }
+      if (!mounted) return;
+      final selectedBook = book;
+      await showSpineArtworkDialog(context, ref, selectedBook);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _message = 'Could not save the book.';
+        });
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Consumer(
-      builder: (context, ref, _) {
-        return Container(
-          height: MediaQuery.of(context).size.height * 0.78,
-          decoration: const BoxDecoration(
-            color: Color(0xFFF9F6FE),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Drag Handle
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD3C5EE),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
+  void dispose() {
+    _title.dispose();
+    _author.dispose();
+    super.dispose();
+  }
 
-              // Title
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.center_focus_strong_rounded, color: ClayColors.deepPurple, size: 24),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Scan Physical Spines',
-                        style: GoogleFonts.inter(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: ClayColors.textDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, color: ClayColors.textMuted),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Capture an image of your physical bookshelf. OCR detects the spine titles so you can quickly catalog them.',
-                style: GoogleFonts.inter(fontSize: 12.5, color: ClayColors.textMuted, height: 1.3),
-              ),
-              const SizedBox(height: 16),
-
-              // Scanner Viewfinder Area
-              if (!_hasScanned) ...[
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E172A),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: ClayColors.deepPurple.withValues(alpha: 0.4), width: 1.5),
-                    ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        if (_isScanning) ...[
-                          const CircularProgressIndicator(color: Color(0xFFFFB300)),
-                          Positioned(
-                            bottom: 24,
-                            child: Text(
-                              'Analyzing book spines with OCR...',
-                              style: GoogleFonts.inter(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ] else ...[
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.camera_alt_outlined, size: 48, color: Color(0xFFC7B8E8)),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Align book spines horizontally or vertically',
-                                style: GoogleFonts.inter(color: Colors.white70, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton.icon(
-                  onPressed: _isScanning ? null : _simulateSpineScan,
-                  icon: const Icon(Icons.camera_rounded, color: Colors.white, size: 20),
-                  label: const Text('Capture & Detect Spines', style: TextStyle(color: Colors.white, fontSize: 14)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: ClayColors.deepPurple,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                ),
-              ] else ...[
-                // Review & Confirmation Screen
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: Material(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+                20, 20, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Scan Spines',
+                    style: Theme.of(context).textTheme.headlineSmall),
+                const Text(
+                    'Photograph one spine or cover. Review the detected title and author before adding it to Library.'),
+                if (_busy) const LinearProgressIndicator(),
+                if (_message != null) Text(_message!),
+                TextField(
+                    controller: _title,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(labelText: 'Title'),
+                    onChanged: (_) => setState(() {})),
+                TextField(
+                    controller: _author,
+                    enabled: !_busy,
+                    decoration: const InputDecoration(labelText: 'Author'),
+                    onChanged: (_) => setState(() {})),
+                if (_raw?.isNotEmpty ?? false)
+                  ExpansionTile(
+                      title: const Text('Detected text'),
+                      children: [SelectableText(_raw!)]),
+                for (final (title, author) in _matches)
+                  ListTile(
+                      title: Text(title),
+                      subtitle: Text(author),
+                      onTap: _busy
+                          ? null
+                          : () => setState(() {
+                                _title.text = title;
+                                _author.text = author;
+                              })),
+                Wrap(
+                  spacing: 8,
                   children: [
-                    Text(
-                      'Detected Spines (${_detectedSpines.length})',
-                      style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: ClayColors.textDark),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        setState(() {
-                          _hasScanned = false;
-                        });
-                      },
-                      child: const Text('Scan Again'),
-                    ),
+                    OutlinedButton.icon(
+                        onPressed: _busy ? null : _scan,
+                        icon: const Icon(Icons.camera_alt_outlined),
+                        label: const Text('Take photo')),
+                    OutlinedButton(
+                        onPressed: _busy || _title.text.trim().isEmpty
+                            ? null
+                            : _lookup,
+                        child: const Text('Look up book')),
+                    FilledButton(
+                        onPressed: _busy ||
+                                _title.text.trim().isEmpty ||
+                                _author.text.trim().isEmpty
+                            ? null
+                            : _save,
+                        child: const Text('Add to Library')),
                   ],
                 ),
-                const SizedBox(height: 8),
-
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: _detectedSpines.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
-                      final item = _detectedSpines[index];
-                      final isSelected = _selectedIndices.contains(index);
-
-                      return CheckboxListTile(
-                        value: isSelected,
-                        onChanged: (val) {
-                          setState(() {
-                            if (val == true) {
-                              _selectedIndices.add(index);
-                            } else {
-                              _selectedIndices.remove(index);
-                            }
-                          });
-                        },
-                        activeColor: ClayColors.deepPurple,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: isSelected ? ClayColors.deepPurple : const Color(0xFFEADBFC)),
-                        ),
-                        tileColor: Colors.white,
-                        title: Text(
-                          item['title'].toString(),
-                          style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: ClayColors.textDark),
-                        ),
-                        subtitle: Text(
-                          '${item['author']} · ${item['genre']} (${item['confidence']} confidence)',
-                          style: GoogleFonts.inter(fontSize: 11.5, color: ClayColors.textMuted),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: _selectedIndices.isEmpty ? null : () => _addDetectedBooks(ref),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: ClayColors.deepPurple,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                  child: Text(
-                    'Add ${_selectedIndices.length} Books to Bookshelf',
-                    style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                ),
               ],
-            ],
+            ),
           ),
-        );
-      },
-    );
-  }
+        ),
+      );
 }

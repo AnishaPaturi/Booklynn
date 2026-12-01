@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -145,9 +148,52 @@ class LocalDeviceBooksService {
     await _persistAll(all);
   }
 
-  Future<void> deleteLocalBook(String bookId) async {
+  static Future<void>? _trashPurge;
+
+  Future<void> purgeExpiredTrash(DateTime now) async {
+    final running = _trashPurge;
+    if (running != null) return running;
+    final purge = _purgeExpiredTrash(now);
+    _trashPurge = purge;
+    try {
+      await purge;
+    } finally {
+      _trashPurge = null;
+    }
+  }
+
+  Future<void> _purgeExpiredTrash(DateTime now) async {
+    final books = await getAllStoredLocalBooks();
+    for (final book in books.where((book) => book.isTrashExpired(now))) {
+      await deleteLocalBook(book.id, expiredAt: now);
+    }
+  }
+
+  Future<void> deleteLocalBook(String bookId, {DateTime? expiredAt}) async {
     final all = List<Book>.from(await getAllStoredLocalBooks());
-    all.removeWhere((b) => b.id == bookId);
+    final removed = all.where((book) => book.id == bookId).firstOrNull;
+    if (removed == null ||
+        (expiredAt != null && !removed.isTrashExpired(expiredAt))) {
+      return;
+    }
+    all.removeWhere((book) => book.id == bookId);
+    // Only managed imports are owned by the app. Linked originals stay in
+    // their device folders even after the catalogue entry is purged.
+    if (!kIsWeb && removed.files.any(
+        (file) => file.storageKey?.startsWith('sha256:') ?? false)) {
+      final managedRoot = Directory(
+        '${(await getApplicationSupportDirectory()).path}/booklynn-books',
+      ).absolute.path;
+      for (final attachment in removed.files) {
+        if (!(attachment.storageKey?.startsWith('sha256:') ?? false)) continue;
+        final file = File(attachment.id);
+        if (file.parent.absolute.path == managedRoot &&
+            !all.any((book) => book.files.any((item) => item.id == file.path)) &&
+            await file.exists()) {
+          await file.delete();
+        }
+      }
+    }
     await _persistAll(all);
     final checksums = await _loadChecksums();
     checksums.removeWhere((_, id) => id == bookId);

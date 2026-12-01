@@ -1,3 +1,4 @@
+import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -43,7 +44,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         title: const Text('Delete Account'),
         content: const Text(
           'This permanently deletes your Booklynn account and its '
-          'server-stored library and reading data. This cannot be undone.',
+          'server-stored library and reading data. This cannot be undone. '
+          'Books and recordings stored on this device are kept.',
         ),
         actions: [
           TextButton(
@@ -817,6 +819,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: 16),
 
         if (ref.watch(authNotifierProvider).isAuthenticated) ...[
+          ListTile(
+            leading: const Icon(Icons.key_outlined),
+            title: const Text('Account recovery'),
+            onTap: () => ForgotPasswordDialog.show(
+              context,
+              api: ref.read(authApiServiceProvider),
+              setup: true,
+            ),
+          ),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
@@ -827,13 +838,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               icon: const Icon(Icons.person_remove_outlined),
               label: Text(
-                  _deletingAccount ? 'Deleting account?' : 'Delete Account'),
+                  _deletingAccount ? 'Deleting account…' : 'Delete Account'),
             ),
           ),
           const SizedBox(height: 12),
         ],
 
-        // Log Out / Guest Sign-In Button (Coral)
+        // Log out
         SizedBox(
           width: double.infinity,
           height: 48,
@@ -841,31 +852,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onPressed: _deletingAccount
                 ? null
                 : () async {
-                    if (!ref.read(authNotifierProvider).isAuthenticated &&
-                        ref.read(guestModeProvider)) {
-                      if (mounted) {
-                        context.go('/login');
-                      }
-                      return;
-                    }
                     await ref.read(authNotifierProvider.notifier).logout();
                     if (mounted) {
                       context.go('/login');
                     }
                   },
             icon: Icon(
-              (!ref.watch(authNotifierProvider).isAuthenticated &&
-                      ref.watch(guestModeProvider))
-                  ? Icons.login_rounded
-                  : Icons.logout_rounded,
+              Icons.logout_rounded,
               color: Colors.white,
               size: 20,
             ),
             label: Text(
-              (!ref.watch(authNotifierProvider).isAuthenticated &&
-                      ref.watch(guestModeProvider))
-                  ? (AppLocalizations.of(context)?.signIn ?? 'Sign In')
-                  : (AppLocalizations.of(context)?.logOut ?? 'Log Out'),
+              AppLocalizations.of(context)?.logOut ?? 'Log Out',
               style: GoogleFonts.inter(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,

@@ -385,7 +385,7 @@ class _DnfCompletionCardState extends ConsumerState<DnfCompletionCard> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Saved to Sanctuary',
+                        'Saved to Did Not Finish',
                         style: GoogleFonts.inter(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w500,

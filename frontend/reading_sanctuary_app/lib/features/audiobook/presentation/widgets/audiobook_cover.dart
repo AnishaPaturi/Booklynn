@@ -20,6 +20,7 @@ class AudiobookCover extends StatelessWidget {
   final double width;
   final double height;
   final double borderRadius;
+  final BoxFit fit;
   final bool showShadow;
 
   const AudiobookCover({
@@ -31,6 +32,7 @@ class AudiobookCover extends StatelessWidget {
     this.width = 120,
     this.height = 120,
     this.borderRadius = 8,
+    this.fit = BoxFit.cover,
     this.showShadow = true,
   });
 
@@ -58,7 +60,7 @@ class AudiobookCover extends StatelessWidget {
           coverPath!,
           width: width,
           height: height,
-          fit: BoxFit.cover,
+          fit: fit,
           errorBuilder: (_, __, ___) => _buildFallback(context),
         );
       } else if (!kIsWeb) {
@@ -68,7 +70,7 @@ class AudiobookCover extends StatelessWidget {
             file,
             width: width,
             height: height,
-            fit: BoxFit.cover,
+            fit: fit,
             errorBuilder: (_, __, ___) => _buildFallback(context),
           );
         } else {
@@ -107,7 +109,7 @@ class AudiobookCover extends StatelessWidget {
         bytes,
         width: width,
         height: height,
-        fit: BoxFit.cover,
+        fit: fit,
         errorBuilder: (_, __, ___) => _buildFallback(context),
       );
 

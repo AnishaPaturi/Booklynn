@@ -8,7 +8,6 @@ import '../features/audiobook/presentation/screens/audiobook_screen.dart';
 import '../features/audiobook/presentation/pages/audiobook_library_page.dart';
 import '../features/text_to_speech/presentation/screens/narration_sources_screen.dart';
 import '../features/text_to_speech/presentation/screens/tts_screen.dart';
-import '../features/audiobook/presentation/pages/audiobook_import_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_details_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_player_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_bookmarks_page.dart';
@@ -44,6 +43,7 @@ import '../features/reader/presentation/routes/reader_routes.dart';
 import '../features/settings/presentation/screens/settings_screen.dart';
 import '../features/shell/app_shell.dart';
 import '../features/splash/splash_screen.dart';
+import '../features/text_to_speech/presentation/screens/voice_recorder_screen.dart';
 import '../shared/services/providers.dart';
 
 Page<void> _page(GoRouterState s, Widget w) =>
@@ -53,15 +53,15 @@ const _publicAuthPaths = {'/', '/landing', '/login', '/signup'};
 
 bool _isProtectedPath(String path) {
   if (_publicAuthPaths.contains(path)) return false;
-  if (path == '/audiobooks' || path.startsWith('/audiobooks/')) return false;
   return true;
 }
 
 String? _sanitizeRedirectTarget(String? raw) {
   if (raw == null || raw.isEmpty) return null;
   if (!raw.startsWith('/')) return null;
-  if (raw == '/' || raw.startsWith('/login') || raw.startsWith('/signup'))
+  if (raw == '/' || raw.startsWith('/login') || raw.startsWith('/signup')) {
     return null;
+  }
   return raw;
 }
 
@@ -75,20 +75,15 @@ class _RouterAuthRefreshNotifier extends ChangeNotifier {
         notifyListeners();
       }
     });
-    _subGuest = ref.listen<bool>(guestModeProvider, (_, __) {
-      notifyListeners();
-    });
   }
 
   late final ProviderSubscription<bool> _subRestored;
   late final ProviderSubscription<AuthState> _subAuth;
-  late final ProviderSubscription<bool> _subGuest;
 
   @override
   void dispose() {
     _subRestored.close();
     _subAuth.close();
-    _subGuest.close();
     super.dispose();
   }
 }
@@ -109,11 +104,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!isRestored) return null;
 
       final isAuthenticated = ref.read(authNotifierProvider).isAuthenticated;
-      final isGuestMode = ref.read(guestModeProvider);
-      final hasAccess = isAuthenticated || isGuestMode;
       final path = state.uri.path;
 
-      if (!hasAccess && _isProtectedPath(path)) {
+      if (!isAuthenticated && _isProtectedPath(path)) {
         final expired = ref.read(authSessionExpiredProvider);
         final redirectParam = Uri.encodeComponent(state.uri.toString());
         return expired
@@ -146,85 +139,15 @@ final routerProvider = Provider<GoRouter>((ref) {
               _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
         ),
       ),
-      GoRoute(
-        path: '/dnf/:id',
-        pageBuilder: (context, state) {
-          final bookId = state.pathParameters['id']!;
-          return NoTransitionPage(
-            child: Consumer(
-              builder: (context, ref, _) {
-                final isRestored = ref.watch(authSessionRestoredProvider);
-                final isAuthenticated =
-                    ref.watch(authNotifierProvider).isAuthenticated;
-                final isGuest = ref.watch(guestModeProvider);
-                if (!isRestored || (!isAuthenticated && !isGuest)) {
-                  return const Scaffold(
-                    body: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                final books = ref.watch(booksProvider).valueOrNull ?? [];
-                final matches = books.where((b) => b.id == bookId);
-                if (matches.isEmpty) {
-                  return const Scaffold(
-                    body: Center(child: Text('Book not found')),
-                  );
-                }
-                return DnfCinematicScreen(book: matches.first);
-              },
-            ),
-          );
-        },
-      ),
-      ...readerRoutes,
-      GoRoute(
-        path: '/listen/:bookId/:fileId',
-        builder: (context, state) {
-          final bookId = state.pathParameters['bookId']!;
-          final fileId = state.pathParameters['fileId']!;
-          final mode = state.uri.queryParameters['mode'];
-          final isTts = mode == 'tts';
-
-          return Consumer(
-            builder: (context, ref, _) {
-              final isRestored = ref.watch(authSessionRestoredProvider);
-              final isAuthenticated =
-                  ref.watch(authNotifierProvider).isAuthenticated;
-              final isGuest = ref.watch(guestModeProvider);
-              if (!isRestored || (!isAuthenticated && !isGuest)) {
-                return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()),
-                );
-              }
-              return AudiobookScreen(
-                bookId: bookId,
-                fileId: fileId,
-                bookTitle: state.uri.queryParameters['title'],
-                author: state.uri.queryParameters['author'],
-                format: state.uri.queryParameters['format'],
-                isTtsMode: isTts,
-                ttsStartPage:
-                    int.tryParse(state.uri.queryParameters['page'] ?? ''),
-              );
-            },
-          );
-        },
-      ),
-      GoRoute(
-        path: '/audiobooks/:id/player',
-        builder: (context, state) {
-          final id = state.pathParameters['id']!;
-          return AudiobookPlayerPage(audiobookId: id);
-        },
-      ),
       ShellRoute(
         builder: (context, state, child) => Consumer(
           builder: (context, ref, _) {
             final isRestored = ref.watch(authSessionRestoredProvider);
             final isAuthenticated =
                 ref.watch(authNotifierProvider).isAuthenticated;
-            final isGuest = ref.watch(guestModeProvider);
             if (_isProtectedPath(state.uri.path) &&
-                (!isRestored || (!isAuthenticated && !isGuest))) {
+                (!isRestored || !isAuthenticated)) {
+              if (state.uri.path.startsWith('/reader/')) return child;
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
@@ -233,6 +156,79 @@ final routerProvider = Provider<GoRouter>((ref) {
           },
         ),
         routes: [
+          GoRoute(
+            path: '/dnf/:id',
+            pageBuilder: (context, state) {
+              final bookId = state.pathParameters['id']!;
+              return NoTransitionPage(
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    final isRestored = ref.watch(authSessionRestoredProvider);
+                    final isAuthenticated =
+                        ref.watch(authNotifierProvider).isAuthenticated;
+                    if (!isRestored || !isAuthenticated) {
+                      return const Scaffold(
+                        body: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    final books = ref.watch(booksProvider).valueOrNull ?? [];
+                    final matches = books.where((b) => b.id == bookId);
+                    if (matches.isEmpty) {
+                      return const Scaffold(
+                        body: Center(child: Text('Book not found')),
+                      );
+                    }
+                    return DnfCinematicScreen(book: matches.first);
+                  },
+                ),
+              );
+            },
+          ),
+          ...readerRoutes,
+          GoRoute(
+            path: '/voice-recorder',
+            pageBuilder: (context, state) =>
+                _page(state, const VoiceRecorderScreen()),
+          ),
+          GoRoute(
+            path: '/listen/:bookId/:fileId',
+            builder: (context, state) {
+              final bookId = state.pathParameters['bookId']!;
+              final fileId = state.pathParameters['fileId']!;
+              final mode = state.uri.queryParameters['mode'];
+              final isTts = mode == 'tts';
+
+              return Consumer(
+                builder: (context, ref, _) {
+                  final isRestored = ref.watch(authSessionRestoredProvider);
+                  final isAuthenticated =
+                      ref.watch(authNotifierProvider).isAuthenticated;
+                  if (!isRestored || !isAuthenticated) {
+                    return const Scaffold(
+                      body: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  return AudiobookScreen(
+                    bookId: bookId,
+                    fileId: fileId,
+                    bookTitle: state.uri.queryParameters['title'],
+                    author: state.uri.queryParameters['author'],
+                    format: state.uri.queryParameters['format'],
+                    isTtsMode: isTts,
+                    ttsStartPage:
+                        int.tryParse(state.uri.queryParameters['page'] ?? ''),
+                  );
+                },
+              );
+            },
+          ),
+          GoRoute(
+            path: '/audiobooks/:id/player',
+            builder: (context, state) {
+              final id = state.pathParameters['id']!;
+              return AudiobookPlayerPage(audiobookId: id);
+            },
+          ),
           GoRoute(
               path: '/home',
               pageBuilder: (c, s) => _page(s, const HomeScreen())),
@@ -262,7 +258,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   ))),
           GoRoute(
               path: '/audiobooks/import',
-              pageBuilder: (c, s) => _page(s, const AudiobookImportPage())),
+              redirect: (context, state) => '/library'),
           GoRoute(
               path: '/audiobooks/bookmarks',
               pageBuilder: (c, s) => _page(s, const AudiobookBookmarksPage())),

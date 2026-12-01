@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="8dp" android:background="@drawable/widget_background">
+    <Button android:id="@+id/widget_choose" android:background="@drawable/widget_audio_button" android:textColor="#FAF8FF" android:textAllCaps="false" android:layout_marginBottom="6dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Choose book"/>
+    <ImageView android:id="@+id/widget_pdf_image" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter" android:contentDescription="PDF page"/>
+    <TextView android:id="@+id/widget_epub_text" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:padding="8dp" android:textColor="#2B234A" android:textSize="14sp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="19sp" android:autoSizeStepGranularity="1sp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="horizontal">
+        <Button android:id="@+id/widget_pdf_previous" android:background="@drawable/widget_clay_chip" android:textColor="#2B234A" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="‹" android:contentDescription="Previous page"/>
+        <TextView android:id="@+id/widget_pdf_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:textColor="#2B234A"/>
+        <Button android:id="@+id/widget_pdf_next" android:background="@drawable/widget_clay_chip" android:textColor="#2B234A" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="›" android:contentDescription="Next page"/>
+    </LinearLayout>
+</LinearLayout>

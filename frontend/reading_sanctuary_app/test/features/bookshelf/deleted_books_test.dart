@@ -200,9 +200,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      expect(find.text('Deleted Books'), findsOneWidget);
+      expect(find.text('Trash'), findsOneWidget);
       expect(find.text('THE FORGOTTEN\nSHELF IS EMPTY'), findsOneWidget);
-      expect(find.textContaining('Books you remove from your library will rest here'), findsOneWidget);
+      expect(find.textContaining('Restore a book within 30 days'), findsOneWidget);
     });
 
     testWidgets('Renders deleted books with previous shelf tag and handles restore', (tester) async {

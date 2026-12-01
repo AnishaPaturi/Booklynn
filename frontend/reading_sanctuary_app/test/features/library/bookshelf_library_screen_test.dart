@@ -87,7 +87,7 @@ void main() {
     );
   }
 
-  testWidgets('Renders Sanctuary Library mobile layout with header, statistics, and toolbar', (tester) async {
+  testWidgets('Renders Booklynn Library mobile layout with header, statistics, and toolbar', (tester) async {
     tester.view.physicalSize = const Size(400, 850);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -117,7 +117,7 @@ void main() {
 
     // Verify empty library state when no shelves and no books
     expect(find.byType(EmptyLibraryState), findsOneWidget);
-    expect(find.text('Your Book Sanctuary Awaits'), findsOneWidget);
+    expect(find.text('Your Bookshelf Awaits'), findsOneWidget);
     expect(find.text('Create a Bookshelf'), findsOneWidget);
 
     // Verify ClayBottomNav on mobile
@@ -193,7 +193,7 @@ void main() {
 
     expect(find.text('Library'), findsOneWidget);
     expect(find.text('Add Books'), findsOneWidget);
-    expect(find.text('Discover Books'), findsOneWidget);
+    expect(find.text('Scan Book Folders'), findsOneWidget);
     expect(find.text('Sort'), findsOneWidget);
     expect(find.text('Filter'), findsOneWidget);
     expect(find.text('All Books'), findsOneWidget);

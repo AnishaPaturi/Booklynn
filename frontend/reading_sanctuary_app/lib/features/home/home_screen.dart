@@ -1,3 +1,4 @@
+import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -47,7 +48,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final booksAsync = ref.watch(booksProvider);
+    final booksAsync = ref.watch(catalogBooksProvider);
     final progressMap = ref.watch(homeProgressByFileIdProvider);
 
     ref.listen<AsyncValue<List<Book>>>(booksProvider, (_, next) {
@@ -211,8 +212,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final readingBooks = books
         .where((b) =>
-            b.status == ReadingStatus.currentlyReading ||
-            _hasActiveReadingProgress(b, progressMap))
+            b.formats.contains(BookFormat.ebook) &&
+            b.status != ReadingStatus.completed &&
+            b.status != ReadingStatus.dnf &&
+            (b.status == ReadingStatus.currentlyReading ||
+             b.lastOpenedAt != null ||
+             _hasActiveReadingProgress(b, progressMap)))
         .toList();
 
     final listeningBooks = books
@@ -815,6 +820,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     Book book,
     ReadingProgress? progress,
   ) async {
+    if (book.id.startsWith('local-audio:')) {
+      await context.push('/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}/player');
+      return;
+    }
     if (progress != null) {
       final targetFile = book.files.firstWhere(
         (f) => f.id == progress.bookFileId,

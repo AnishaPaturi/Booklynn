@@ -113,6 +113,10 @@ void main() {
     await container.read(booksProvider.future);
     await container.read(audiobookLibraryProvider.notifier).refresh();
 
+    expect(
+      container.read(catalogBooksProvider).requireValue.map((book) => book.id),
+      unorderedEquals(['hunter', 'other', 'ebook', 'local-audio:ruin']),
+    );
     expect(container.read(standaloneLibraryAudiobooksProvider).keys,
         ['local-audio:ruin']);
     expect(container.read(combinedAudiobooksProvider).map((book) => book.id),

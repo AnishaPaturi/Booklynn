@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../l10n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 import '../theme/auth_palette.dart';
 import '../widgets/auth_scaffold.dart';
@@ -111,8 +110,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           Align(alignment: Alignment.centerRight, child: TextButton(
             style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-            onPressed: () => ForgotPasswordDialog.show(context,
-              initialEmail: _emailController.text.trim()),
+            onPressed: () async {
+              final email = await ForgotPasswordDialog.show(
+                context, api: ref.read(authApiServiceProvider),
+              );
+              if (mounted && email != null) {
+                _emailController.text = email;
+                _passwordController.clear();
+              }
+            },
             child: Text('Forgot Password?', style: GoogleFonts.inter(
               color: AuthPalette.textLink, fontSize: 13.5, fontWeight: FontWeight.w600)))),
           const SizedBox(height: 16),
@@ -141,29 +147,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Text('Sign Up', style: GoogleFonts.inter(
                 color: AuthPalette.textLink, fontSize: 14, fontWeight: FontWeight.w700))),
           ])),
-          const SizedBox(height: 12),
-          Center(
-            child: TextButton(
-              onPressed: authState.isLoading
-                  ? null
-                  : () async {
-                      await ref
-                          .read(authNotifierProvider.notifier)
-                          .enterGuestMode();
-                      if (!context.mounted) return;
-                      context.go(widget.redirectTo ?? '/home');
-                    },
-              child: Text(
-                AppLocalizations.of(context)?.continueWithoutAccount ??
-                    'Continue without an account',
-                style: GoogleFonts.inter(
-                  color: AuthPalette.textLink,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
         ]),
       ),
     );

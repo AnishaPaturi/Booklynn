@@ -128,7 +128,7 @@ class AudiobookHistoryService {
 
   /// Finds unfinished audiobooks and generates a resume suggestion
   ResumeSuggestion? getLatestResumeSuggestion() {
-    final allBooks = _localDatasource.getAllAudiobooks();
+    final allBooks = _localDatasource.getAllAudiobooks().where((book) => book.deletedAt == null).toList();
     Audiobook? mostRecentBook;
     DateTime? mostRecentTime;
     int resumeTrackIndex = 0;

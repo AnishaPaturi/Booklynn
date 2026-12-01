@@ -115,7 +115,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                                           ),
                                           const SizedBox(height: 8),
                                           Text(
-                                            'When books are added to your sanctuary, they will appear here.',
+                                            'Books you add to your library will appear here.',
                                             textAlign: TextAlign.center,
                                             style: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
                                           ),

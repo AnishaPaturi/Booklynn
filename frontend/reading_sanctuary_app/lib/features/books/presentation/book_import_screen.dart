@@ -90,7 +90,7 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content:
-              Text('"${book.title}" successfully added to your Sanctuary!'),
+              Text('"${book.title}" was added to your library.'),
           backgroundColor: const Color(0xFF2E9E67),
           behavior: SnackBarBehavior.floating,
         ),

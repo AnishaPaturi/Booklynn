@@ -283,7 +283,7 @@ class _AudiobookImportPageState extends ConsumerState<AudiobookImportPage> {
 
     setState(() {
       _isScanning = true;
-      _statusMessage = 'Saving audiobooks to sanctuary...';
+      _statusMessage = 'Saving audiobooks to your library…';
       _warningMessage = null;
     });
 

@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -72,18 +73,26 @@
         </receiver>
 
         <!-- Audiobook Now Playing Widget -->
-        <receiver android:name=".AudiobookNowPlayingWidgetProvider"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/audiobook_now_playing_widget_info" />
-        </receiver>
 
-        <!-- Audiobook Shelf Shortcut Widget -->
+
+        <activity android:name=".PdfWidgetPickerActivity" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.Dialog" android:excludeFromRecents="true" />
+        <activity android:name=".WidgetDictationActivity" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.Dialog" android:excludeFromRecents="true" />
+        <receiver android:name=".PdfReaderWidgetProvider" android:label="Booklynn PDF &amp; EPUB Reader" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pdf_reader_widget_info"/>
+        </receiver>
+        <receiver android:name=".TranscriptWidgetProvider" android:label="Booklynn Dictation" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/transcript_widget_info"/>
+        </receiver>
+        <service android:name=".AudiobookWidgetListService" android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
+
+        <!-- Audiobook shelf widget -->
         <receiver android:name=".AudiobookShelfWidgetProvider"
+            android:label="Booklynn Shelf (2 × 2)"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -98,6 +107,23 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+    <receiver android:name=".LauncherAudioReceiver" android:exported="false" />
+        <receiver android:name=".AudiobookWideShelfWidgetProvider" android:label="Booklynn Shelf (4 × 2)" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/audiobook_wide_shelf_widget_info" />
+        </receiver>
+        <receiver android:name=".AudiobookCompactPlaybackWidgetProvider" android:label="Booklynn Now Playing (4 × 1)" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/audiobook_compact_widget_info" />
+        </receiver>
+        <receiver android:name=".AudiobookExpandedPlaybackWidgetProvider" android:label="Booklynn Now Playing (4 × 2)" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/audiobook_expanded_widget_info" />
+        </receiver>
+        <receiver android:name=".ReadingStreakWidgetProvider" android:label="Booklynn Reading Streak" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reading_streak_widget_info" />
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -105,6 +131,9 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>

@@ -1,3 +1,7 @@
+import 'package:flutter/foundation.dart' show compute;
+import '../../features/library/data/services/local_book_import_service.dart';
+import '../../features/audiobook/presentation/providers/audiobook_library_provider.dart';
+import '../../features/audiobook/presentation/widgets/audiobook_cover.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -46,6 +50,13 @@ class CoverImageCache {
 
 /// Tactile, upright 3D book cover supporting authenticated network/backend images,
 /// base64 data, and graceful fallbacks to procedural pastel clay artwork.
+final _deviceCoverProvider =
+    FutureProvider.family<Uint8List?, BookFile>((ref, file) async {
+  if (file.format == BookFileFormat.pdf) return renderLocalPdfCover(file.id);
+  final cover = (await compute(readLocalEpubMetadata, file.id))?.coverBase64;
+  return cover == null ? null : base64Decode(cover);
+});
+
 class BookCover extends StatelessWidget {
   const BookCover({
     super.key,
@@ -64,6 +75,23 @@ class BookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (book.id.startsWith('local-audio:')) {
+      return Consumer(builder: (context, ref, _) {
+        final audio = ref.watch(standaloneLibraryAudiobooksProvider)[book.id];
+        final cover = AudiobookCover(
+          coverPath: audio?.coverPath,
+          title: book.title,
+          author: book.author,
+          width: double.infinity,
+          height: double.infinity,
+          borderRadius: borderRadius,
+          fit: fit,
+        );
+        return aspectRatio == null
+            ? cover
+            : AspectRatio(aspectRatio: aspectRatio!, child: cover);
+      });
+    }
     final container = Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
@@ -142,6 +170,26 @@ class BookCover extends StatelessWidget {
     final rawUrl = book.effectiveCoverUrl;
 
     if (rawUrl == null || rawUrl.isEmpty) {
+      if (usesAndroidLocalLibrary && book.id.startsWith('local_')) {
+        final file = book.files
+            .where((file) =>
+                file.id.startsWith('/') &&
+                (file.format == BookFileFormat.pdf ||
+                    file.format == BookFileFormat.epub))
+            .firstOrNull;
+        if (file != null) {
+          return Consumer(builder: (context, ref, _) {
+            final art = ref.watch(_deviceCoverProvider(file)).valueOrNull;
+            return art == null
+                ? _buildStyledFallback()
+                : Image.memory(
+                    art,
+                    fit: fit,
+                    errorBuilder: (_, __, ___) => _buildStyledFallback(),
+                  );
+          });
+        }
+      }
       return _buildStyledFallback();
     }
 
@@ -149,8 +197,10 @@ class BookCover extends StatelessWidget {
     if (rawUrl.startsWith('data:image/') || rawUrl.contains(';base64,')) {
       try {
         final commaIdx = rawUrl.indexOf(',');
-        final base64Str = commaIdx != -1 ? rawUrl.substring(commaIdx + 1) : rawUrl;
-        final Uint8List bytes = base64Decode(base64Str.replaceAll(RegExp(r'\s+'), ''));
+        final base64Str =
+            commaIdx != -1 ? rawUrl.substring(commaIdx + 1) : rawUrl;
+        final Uint8List bytes =
+            base64Decode(base64Str.replaceAll(RegExp(r'\s+'), ''));
         return Image.memory(
           bytes,
           fit: fit,
@@ -227,7 +277,8 @@ class BookCover extends StatelessWidget {
                 child: ColoredBox(color: Colors.black.withValues(alpha: 0.2)),
               ),
               Padding(
-                padding: EdgeInsets.fromLTRB(w * 0.14, w * 0.1, w * 0.08, w * 0.1),
+                padding:
+                    EdgeInsets.fromLTRB(w * 0.14, w * 0.1, w * 0.08, w * 0.1),
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -296,10 +347,12 @@ class _AuthenticatedCoverImage extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<_AuthenticatedCoverImage> createState() => _AuthenticatedCoverImageState();
+  ConsumerState<_AuthenticatedCoverImage> createState() =>
+      _AuthenticatedCoverImageState();
 }
 
-class _AuthenticatedCoverImageState extends ConsumerState<_AuthenticatedCoverImage> {
+class _AuthenticatedCoverImageState
+    extends ConsumerState<_AuthenticatedCoverImage> {
   Uint8List? _bytes;
   bool _isLoading = false;
   bool _hasError = false;
@@ -345,7 +398,8 @@ class _AuthenticatedCoverImageState extends ConsumerState<_AuthenticatedCoverIma
     }
 
     try {
-      final token = ref.read(authTokenProvider) ?? ref.read(authNotifierProvider).user?.token;
+      final token = ref.read(authTokenProvider) ??
+          ref.read(authNotifierProvider).user?.token;
       final headers = <String, String>{
         'Accept': 'image/*',
         if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
@@ -354,7 +408,9 @@ class _AuthenticatedCoverImageState extends ConsumerState<_AuthenticatedCoverIma
       final response = await http.get(Uri.parse(targetUrl), headers: headers);
       if (_loadedUrl != targetUrl || !mounted) return;
 
-      if (response.statusCode >= 200 && response.statusCode < 300 && response.bodyBytes.isNotEmpty) {
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          response.bodyBytes.isNotEmpty) {
         CoverImageCache.set(targetUrl, response.bodyBytes);
         setState(() {
           _bytes = response.bodyBytes;
@@ -380,7 +436,10 @@ class _AuthenticatedCoverImageState extends ConsumerState<_AuthenticatedCoverIma
   @override
   Widget build(BuildContext context) {
     ref.listen<String?>(authTokenProvider, (previous, next) {
-      if (previous != next && next != null && next.isNotEmpty && (_hasError || _bytes == null)) {
+      if (previous != next &&
+          next != null &&
+          next.isNotEmpty &&
+          (_hasError || _bytes == null)) {
         _loadImage();
       }
     });

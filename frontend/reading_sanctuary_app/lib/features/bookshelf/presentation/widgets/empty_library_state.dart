@@ -50,7 +50,7 @@ class EmptyLibraryState extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            isSearch ? 'No Matching Shelves' : 'Your Book Sanctuary Awaits',
+            isSearch ? 'No Matching Shelves' : 'Your Bookshelf Awaits',
             style: GoogleFonts.inter(
               fontSize: 22,
               fontWeight: FontWeight.w700,

@@ -21,6 +21,11 @@ public class User {
     @Column(name = "password_hash", length = 255)
     private String passwordHash;
 
+    @Column(name = "recovery_code_hash", length = 64)
+    private String recoveryCodeHash;
+
+    public void setRecoveryCodeHash(String hash) { this.recoveryCodeHash = hash; }
+
     @Column(name = "display_name", length = 100)
     private String displayName;
 

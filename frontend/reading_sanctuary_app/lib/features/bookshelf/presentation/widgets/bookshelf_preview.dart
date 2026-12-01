@@ -103,7 +103,7 @@ class BookshelfPreview extends StatelessWidget {
                         ),
                         Text(
                           description == null || description!.isEmpty
-                              ? '${sampleBooks.length} books · Curated sanctuary'
+                              ? '${sampleBooks.length} books · Curated shelf'
                               : description!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

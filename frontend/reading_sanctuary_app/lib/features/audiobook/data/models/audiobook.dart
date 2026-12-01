@@ -37,6 +37,9 @@ class Audiobook {
     required this.dateAdded,
   });
 
+  DateTime? get deletedAt =>
+      DateTime.tryParse(metadata['trashDeletedAt'] ?? '');
+
   Audiobook copyWith({
     String? id,
     String? title,

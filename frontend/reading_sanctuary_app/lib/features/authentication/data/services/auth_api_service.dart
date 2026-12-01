@@ -6,6 +6,19 @@ class AuthApiService {
   final ApiClient _apiClient;
   AuthApiService({required ApiClient apiClient}) : _apiClient = apiClient;
 
+  Future<String> createRecoveryCode(String password) async {
+    final result = await _apiClient
+        .post('/auth/recovery-code', body: {'password': password});
+    return (result as Map<String, dynamic>)['code'] as String;
+  }
+
+  Future<String> recoverPassword(
+      {required String code, required String password}) async {
+    final response = await _apiClient
+        .post('/auth/recover', body: {'code': code, 'password': password});
+    return (response as Map<String, dynamic>)['email'] as String;
+  }
+
   Future<AuthUser> login(
       {required String email, required String password}) async {
     final response = await _apiClient.post('/auth/login', body: {

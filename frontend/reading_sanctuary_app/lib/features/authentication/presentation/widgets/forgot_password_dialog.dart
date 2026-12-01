@@ -1,192 +1,208 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../theme/auth_palette.dart';
-import 'clay_button.dart';
-import 'clay_text_field.dart';
+import 'package:flutter/services.dart';
+
+import '../../../../core/network/api_exception.dart';
+import '../../data/services/auth_api_service.dart';
 
 class ForgotPasswordDialog extends StatefulWidget {
-  final String? initialEmail;
+  const ForgotPasswordDialog({
+    super.key,
+    required this.api,
+    this.setup = false,
+  });
 
-  const ForgotPasswordDialog({super.key, this.initialEmail});
+  final AuthApiService api;
+  final bool setup;
 
-  static Future<void> show(BuildContext context, {String? initialEmail}) {
-    return showDialog(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.35),
-      builder: (_) => ForgotPasswordDialog(initialEmail: initialEmail),
-    );
-  }
+  static Future<String?> show(
+    BuildContext context, {
+    required AuthApiService api,
+    bool setup = false,
+  }) =>
+      showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => ForgotPasswordDialog(api: api, setup: setup),
+      );
 
   @override
   State<ForgotPasswordDialog> createState() => _ForgotPasswordDialogState();
 }
 
 class _ForgotPasswordDialogState extends State<ForgotPasswordDialog> {
-  final _emailController = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
-  bool _submitted = false;
-  bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.initialEmail != null && widget.initialEmail!.isNotEmpty) {
-      _emailController.text = widget.initialEmail!;
-    }
-  }
+  final _form = GlobalKey<FormState>();
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _generatedCode;
+  String? _error;
+  bool _busy = false;
+  bool _reset = false;
+  String? _accountEmail;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _code.dispose();
+    _password.dispose();
+    _confirm.dispose();
     super.dispose();
   }
 
-  Future<void> _handleSubmit() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 700));
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-        _submitted = true;
-      });
+  Future<void> _submit() async {
+    if (_busy || !_form.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (widget.setup) {
+        final code = await widget.api.createRecoveryCode(_password.text.trim());
+        if (!mounted) return;
+        setState(() => _generatedCode = code);
+      } else {
+        final email = await widget.api.recoverPassword(
+          code: _code.text.trim(),
+          password: _password.text.trim(),
+        );
+        if (!mounted) return;
+        setState(() {
+          _reset = true;
+          _accountEmail = email;
+        });
+      }
+      _password.clear();
+      _confirm.clear();
+      _code.clear();
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() => _error = switch (error.statusCode) {
+              400 => widget.setup
+                  ? 'Check your current Booklynn password.'
+                  : 'Check your recovery code. Used codes cannot be used again.',
+              401 => 'Sign in again to create a recovery code.',
+              _ =>
+                'Could not reach password recovery. Try again when the Booklynn server is available.',
+            });
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() => _error = 'Could not complete password recovery.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  String? _validatePassword(String? value) {
+    final password = (value ?? '').trim();
+    if (widget.setup)
+      return password.isEmpty ? 'Enter your current password' : null;
+    if (password.length < 8) return 'Use at least 8 characters';
+    if (utf8.encode(password).length > 72) return 'Use a shorter password';
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 400),
-        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 28),
-        decoration: BoxDecoration(
-          color: AuthPalette.cardSurface,
-          borderRadius: BorderRadius.circular(32),
-          boxShadow: const [
-            BoxShadow(
-              color: AuthPalette.cardShadow,
-              blurRadius: 30,
-              offset: Offset(0, 10),
-            ),
-          ],
-        ),
-        child: _submitted ? _buildSuccessView() : _buildFormView(),
-      ),
-    );
-  }
-
-  Widget _buildFormView() {
-    return Form(
-      key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Reset Password',
-                  style: GoogleFonts.inter(
-                    color: AuthPalette.textDark,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
+    final code = _generatedCode;
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(widget.setup ? 'Account recovery' : 'Reset Password'),
+        scrollable: true,
+        content: code != null
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                      'Save this one-time code somewhere safe. Anyone with it can reset your password.'),
+                  const SizedBox(height: 12),
+                  SelectableText(code),
+                ],
+              )
+            : _reset
+                ? Text(
+                    'Password updated. Sign in as $_accountEmail with your new password.')
+                : Form(
+                    key: _form,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.setup
+                            ? 'Enter your current password to create a one-time recovery code. Creating one replaces your previous code.'
+                            : 'Enter the recovery code you saved in Settings and choose a new password. You can use the code without your email address.'),
+                        if (!widget.setup) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _code,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            decoration: const InputDecoration(
+                                labelText: 'Recovery code'),
+                            validator: (value) => RegExp(r'^[A-Za-z0-9_-]{43}$')
+                                    .hasMatch((value ?? '').trim())
+                                ? null
+                                : 'Enter your saved recovery code',
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _password,
+                          obscureText: true,
+                          decoration: InputDecoration(
+                              labelText: widget.setup
+                                  ? 'Current password'
+                                  : 'New password'),
+                          validator: _validatePassword,
+                        ),
+                        if (!widget.setup)
+                          TextFormField(
+                            controller: _confirm,
+                            obscureText: true,
+                            decoration: const InputDecoration(
+                                labelText: 'Confirm new password'),
+                            validator: (value) =>
+                                (value ?? '').trim() == _password.text.trim()
+                                    ? null
+                                    : 'Passwords must match',
+                          ),
+                        if (_busy) const LinearProgressIndicator(),
+                        if (_error != null)
+                          Text(_error!,
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error)),
+                      ],
+                    ),
                   ),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded, color: AuthPalette.textMuted),
-                splashRadius: 20,
-              ),
-            ],
+        actions: [
+          TextButton(
+            onPressed:
+                _busy ? null : () => Navigator.of(context).pop(_accountEmail),
+            child: Text(
+                _reset ? 'Back to Login' : (code == null ? 'Cancel' : 'Done')),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Enter your registered email address and we will send you instructions to reset your password.',
-            style: GoogleFonts.inter(
-              color: AuthPalette.textMuted,
-              fontSize: 14,
-              height: 1.4,
+          if (code != null)
+            FilledButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (context.mounted)
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Recovery code copied.')),
+                  );
+              },
+              child: const Text('Copy code'),
+            )
+          else if (!_reset)
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(
+                  widget.setup ? 'Create recovery code' : 'Set new password'),
             ),
-          ),
-          const SizedBox(height: 24),
-          ClayTextField(
-            controller: _emailController,
-            hintText: 'Enter your email',
-            icon: Icons.email_rounded,
-            keyboardType: TextInputType.emailAddress,
-            validator: (val) {
-              if (val == null || val.trim().isEmpty) {
-                return 'Please enter your email';
-              }
-              if (!val.contains('@') || !val.contains('.')) {
-                return 'Enter a valid email address';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 24),
-          ClayButton(
-            label: 'Send Reset Link',
-            isLoading: _isLoading,
-            onPressed: _handleSubmit,
-          ),
         ],
       ),
-    );
-  }
-
-  Widget _buildSuccessView() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 8),
-        Center(
-          child: Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: AuthPalette.iconBadge.withValues(alpha: 0.2),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.mark_email_read_rounded,
-              color: AuthPalette.primaryPurpleDark,
-              size: 34,
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        const Text(
-          'Check Your Inbox',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: AuthPalette.textDark,
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'We sent a reset link to ${_emailController.text.trim()}.\nPlease follow the instructions in the email.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: AuthPalette.textMuted,
-            fontSize: 14,
-            height: 1.4,
-          ),
-        ),
-        const SizedBox(height: 24),
-        ClayButton(
-          label: 'Back to Login',
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
     );
   }
 }

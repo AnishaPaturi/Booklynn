@@ -78,6 +78,14 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
     );
     try {
       await _datasource.init();
+      final now = DateTime.now();
+      for (final book in _datasource.getAllAudiobooks()) {
+        final deletedAt = book.deletedAt;
+        if (deletedAt != null &&
+            !deletedAt.add(Book.trashRetention).isAfter(now)) {
+          await _datasource.deleteAudiobook(book.id);
+        }
+      }
       final books =
           List<Audiobook>.unmodifiable(_datasource.getAllAudiobooks());
       if (!mounted) return;
@@ -96,17 +104,37 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
   }
 
   Future<void> deleteAudiobook(String id) async {
-    try {
-      await _datasource.deleteAudiobook(id);
+    await _datasource.init();
+    final book = _datasource.getAudiobook(id);
+    if (book == null || book.deletedAt != null) return;
+    await _datasource.updateAudiobook(book.copyWith(metadata: {
+      ...book.metadata,
+      'trashDeletedAt': DateTime.now().toUtc().toIso8601String(),
+    }));
+    await refresh();
+  }
+
+  Future<void> restoreAudiobook(String id) async {
+    await _datasource.init();
+    final book = _datasource.getAudiobook(id);
+    final deletedAt = book?.deletedAt;
+    if (book == null ||
+        deletedAt == null ||
+        !deletedAt.add(Book.trashRetention).isAfter(DateTime.now())) {
       await refresh();
-    } catch (e) {
-      if (!mounted) return;
-      state = AudiobookLibraryState(
-        allBooks: state.allBooks,
-        isLoading: false,
-        errorMessage: e.toString(),
-      );
+      throw StateError('This audiobook is no longer available to restore.');
     }
+    await _datasource.updateAudiobook(book.copyWith(
+      metadata: {...book.metadata}..remove('trashDeletedAt'),
+    ));
+    await refresh();
+  }
+
+  Future<void> permanentlyDeleteAudiobook(String id) async {
+    await _datasource.init();
+    if (_datasource.getAudiobook(id)?.deletedAt == null) return;
+    await _datasource.deleteAudiobook(id);
+    await refresh();
   }
 }
 
@@ -145,7 +173,8 @@ final visibleLocalAudiobooksProvider = Provider<List<Audiobook>>((ref) {
   return ref
       .watch(audiobookLibraryProvider)
       .allBooks
-      .where((book) => book.metadata['hidden'] != 'true')
+      .where(
+          (book) => book.metadata['hidden'] != 'true' && book.deletedAt == null)
       .toList();
 });
 
@@ -160,6 +189,37 @@ final standaloneLibraryAudiobooksProvider =
           1)
         'local-audio:${audio.id}': audio,
   };
+});
+
+final catalogBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
+  final books = ref.watch(booksProvider);
+  final local = ref.watch(standaloneLibraryAudiobooksProvider);
+  final database = ref.watch(audiobookLibraryLocalDatasourceProvider);
+  if (local.isEmpty && !books.hasValue) return books;
+  return AsyncData([
+    ...?books.valueOrNull,
+    for (final entry in local.entries)
+      Book(
+        id: entry.key,
+        title: entry.value.title,
+        author: entry.value.author,
+        genre: entry.value.metadata['genre'] ?? '',
+        description: entry.value.description ?? '',
+        status: switch (entry.value.status) {
+          AudiobookStatus.current => ReadingStatus.currentlyReading,
+          AudiobookStatus.completed => ReadingStatus.completed,
+          AudiobookStatus.notStarted => ReadingStatus.wantToRead,
+        },
+        progress: entry.value.totalDurationMs > 0
+            ? ((database.getProgress(entry.value.id)?.positionMs ?? 0) /
+                entry.value.totalDurationMs).clamp(0.0, 1.0).toDouble()
+            : 0,
+        pages: 0,
+        formats: const [BookFormat.audiobook],
+        addedAt: entry.value.dateAdded,
+        coverColors: const [],
+      ),
+  ]);
 });
 
 final attachedLibraryAudioProvider = Provider<Map<String, Book>>((ref) {

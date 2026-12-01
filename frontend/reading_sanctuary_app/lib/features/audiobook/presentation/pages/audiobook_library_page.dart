@@ -76,7 +76,7 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
             decoration: _raised(const Color(0xFF744ED0), 24),
             child: SizedBox(
               height: wide ? 76 : 56,
-              width: wide ? 164 : null,
+              width: wide ? 190 : null,
               child: FloatingActionButton.extended(
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(24)),
@@ -85,35 +85,10 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                 elevation: 0,
                 highlightElevation: 0,
                 extendedPadding: const EdgeInsets.symmetric(horizontal: 25),
-                icon: const Icon(Icons.add_rounded, size: 26),
-                label:
-                    Text('Import', style: TextStyle(fontSize: wide ? 19 : 15)),
-                onPressed: () async {
-                  final route = await showModalBottomSheet<String>(
-                    context: context,
-                    builder: (sheetContext) => SafeArea(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ListTile(
-                            leading: const Icon(Icons.headphones),
-                            title: const Text('Import audiobook files'),
-                            onTap: () => Navigator.pop(
-                                sheetContext, '/audiobooks/import'),
-                          ),
-                          ListTile(
-                            leading:
-                                const Icon(Icons.record_voice_over_outlined),
-                            title: const Text('Import text for read-aloud'),
-                            onTap: () => Navigator.pop(
-                                sheetContext, '/audiobooks/read-aloud'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                  if (context.mounted && route != null) context.push(route);
-                },
+                icon: const Icon(Icons.record_voice_over_outlined, size: 26),
+                label: Text('Read Aloud',
+                    style: TextStyle(fontSize: wide ? 19 : 15)),
+                onPressed: () => context.push('/audiobooks/read-aloud'),
               ),
             ),
           ),
@@ -559,7 +534,7 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                                             ),
                                             const SizedBox(height: 6),
                                             Text(
-                                              'Import audio files or folders to start listening.\nSupported formats: MP3, M4B, M4A, OGG, OPUS.',
+                                              'Add an audiobook through Library to start listening.',
                                               textAlign: TextAlign.center,
                                               style: GoogleFonts.inter(
                                                 fontSize: 13,
@@ -576,10 +551,9 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                                               ),
                                               icon:
                                                   const Icon(Icons.add_rounded),
-                                              label: const Text(
-                                                  'Import Audiobook'),
-                                              onPressed: () => context
-                                                  .push('/audiobooks/import'),
+                                              label: const Text('Open Library'),
+                                              onPressed: () =>
+                                                  context.go('/library'),
                                             ),
                                           ],
                                         ),
@@ -829,7 +803,7 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                 ListTile(
                   leading: const Icon(Icons.delete_outline_rounded,
                       color: Colors.redAccent),
-                  title: const Text('Remove from Library',
+                  title: const Text('Move to Trash',
                       style: TextStyle(color: Colors.redAccent)),
                   onTap: () async {
                     Navigator.pop(context);

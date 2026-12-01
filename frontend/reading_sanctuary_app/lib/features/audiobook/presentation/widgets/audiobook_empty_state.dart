@@ -43,7 +43,7 @@ class AudiobookEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             Text(
-              'Your audiobook sanctuary is waiting.',
+              'Your audiobook library is empty.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 fontSize: 20,
@@ -54,7 +54,7 @@ class AudiobookEmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              "You haven't added any audiobooks yet.\nImport your first audiobook and start listening.",
+              "You haven't added any audiobooks yet.\nAdd an audiobook through Library to start listening.",
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
                 fontSize: 14,
@@ -77,13 +77,13 @@ class AudiobookEmptyState extends StatelessWidget {
               ),
               icon: const Icon(Icons.add_rounded, size: 20),
               label: Text(
-                'Import Audiobook',
+                'Open Library',
                 style: GoogleFonts.inter(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              onPressed: onImport ?? () => context.push('/audiobooks/import'),
+              onPressed: onImport ?? () => context.go('/library'),
             ),
           ],
         ),

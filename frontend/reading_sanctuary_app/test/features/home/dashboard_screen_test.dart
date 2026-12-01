@@ -51,11 +51,12 @@ void main() {
 
     // Verify removed items are not present
     expect(find.text('Booklists'), findsNothing);
+    expect(find.text('Downloads'), findsNothing);
     expect(find.text('My Progress'), findsNothing);
 
     // Verify Header
     expect(find.byType(ReaderPanelHeader), findsOneWidget);
-    expect(find.textContaining('Sanctuary'), findsOneWidget);
+    expect(find.textContaining('Reading Room'), findsOneWidget);
     expect(find.text('Search books, authors, genres...'), findsOneWidget);
 
     // Verify Section Headers
@@ -86,10 +87,18 @@ void main() {
 
     // Menu hamburger button is present on mobile
     expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
-    expect(find.textContaining('Sanctuary'), findsOneWidget);
+    expect(find.textContaining('Reading Room'), findsOneWidget);
 
     // Verify 3D Bottom Navigation bar on mobile
     expect(find.byType(ClayBottomNav), findsOneWidget);
+    final bar = find.byType(ClayBottomNav);
+    final tabs = ['Library', 'Bookshelves', 'Home', 'Audiobooks', 'Profile'];
+    final positions = tabs.map((tab) => tester.getCenter(
+      find.descendant(of: bar, matching: find.byTooltip(tab)),
+    ).dx).toList();
+    expect(positions, orderedEquals([...positions]..sort()));
+    expect(positions[2], closeTo(tester.getCenter(bar).dx, 1));
+
 
     // Open drawer
     await tester.tap(find.byIcon(Icons.menu_rounded));
@@ -144,6 +153,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          bookRepositoryProvider.overrideWithValue(
+              MockBookRepository(MockBookRepository.sample())),
+        ],
         child: MaterialApp.router(routerConfig: router),
       ),
     );
@@ -151,7 +164,7 @@ void main() {
 
     // Verify HomeScreen / Dashboard is rendered on /dashboard
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.textContaining('Sanctuary'), findsOneWidget);
+    expect(find.textContaining('Reading Room'), findsOneWidget);
     expect(find.text('Currently Reading'), findsOneWidget);
 
     // Navigate to /home
@@ -160,7 +173,7 @@ void main() {
 
     // Verify exact same screen is rendered on /home
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.textContaining('Sanctuary'), findsOneWidget);
+    expect(find.textContaining('Reading Room'), findsOneWidget);
     expect(find.text('Currently Reading'), findsOneWidget);
   });
 

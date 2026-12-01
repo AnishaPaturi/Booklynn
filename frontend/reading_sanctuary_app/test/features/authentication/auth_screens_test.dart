@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:reading_sanctuary_app/core/network/api_client.dart';
+import 'package:reading_sanctuary_app/features/authentication/data/services/auth_api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +24,8 @@ void main() {
 
   setUpAll(() {
     dotenv.testLoad(
-      fileInput: 'GOOGLE_WEB_CLIENT_ID=mock-client-id\nGOOGLE_SERVER_CLIENT_ID=mock-client-id\n',
+      fileInput:
+          'GOOGLE_WEB_CLIENT_ID=mock-client-id\nGOOGLE_SERVER_CLIENT_ID=mock-client-id\n',
     );
   });
 
@@ -47,13 +53,16 @@ void main() {
       expect(find.byTooltip('Continue with Facebook'), findsNothing);
 
       // Verify input bars have white fill
-      final emailField = tester.widget<TextField>(find.widgetWithText(TextField, 'Email or Username'));
-      final passwordField = tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
+      final emailField = tester.widget<TextField>(
+          find.widgetWithText(TextField, 'Email or Username'));
+      final passwordField =
+          tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
       expect(emailField.decoration?.fillColor, const Color(0xFFFFFFFF));
       expect(passwordField.decoration?.fillColor, const Color(0xFFFFFFFF));
     });
 
-    testWidgets('shows validation errors when fields are empty', (tester) async {
+    testWidgets('shows validation errors when fields are empty',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -81,10 +90,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Reset Password'), findsOneWidget);
-      expect(find.text('Send Reset Link'), findsOneWidget);
+      expect(find.text('Set new password'), findsOneWidget);
     });
 
-    testWidgets('renders input bars white instead of dark theme fillColor', (tester) async {
+    testWidgets('renders input bars white instead of dark theme fillColor',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -104,8 +114,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final emailField = tester.widget<TextField>(find.widgetWithText(TextField, 'Email or Username'));
-      final passwordField = tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
+      final emailField = tester.widget<TextField>(
+          find.widgetWithText(TextField, 'Email or Username'));
+      final passwordField =
+          tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
       expect(emailField.decoration?.fillColor, const Color(0xFFFFFFFF));
       expect(passwordField.decoration?.fillColor, const Color(0xFFFFFFFF));
     });
@@ -133,7 +145,8 @@ void main() {
       expect(find.text('Login'), findsOneWidget);
     });
 
-    testWidgets('renders and toggles gender radio buttons on signup', (tester) async {
+    testWidgets('renders and toggles gender radio buttons on signup',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -175,10 +188,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // Enter mismatched passwords
-      await tester.enterText(find.widgetWithText(TextField, 'Username'), 'testuser');
-      await tester.enterText(find.widgetWithText(TextField, 'Email Address'), 'test@example.com');
-      await tester.enterText(find.widgetWithText(TextField, 'Password'), 'password123');
-      await tester.enterText(find.widgetWithText(TextField, 'Confirm Password'), 'mismatch456');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Username'), 'testuser');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Email Address'), 'test@example.com');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Password'), 'password123');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Confirm Password'), 'mismatch456');
 
       await tester.tap(find.text('Sign Up'));
       await tester.pumpAndSettle();
@@ -188,22 +205,34 @@ void main() {
   });
 
   group('ForgotPasswordDialog Tests', () {
-    testWidgets('validates email input and submits', (tester) async {
-      await tester.pumpWidget(
-        _buildTestApp(
-          const Scaffold(
-            body: ForgotPasswordDialog(initialEmail: 'test@example.com'),
-          ),
-        ),
-      );
+    testWidgets('resets password with the saved code and no email',
+        (tester) async {
+      final code = List.filled(43, 'a').join();
+      final client = MockClient((request) async {
+        expect(request.url.path, '/auth/recover');
+        expect(jsonDecode(request.body),
+            {'code': code, 'password': 'new-book-password'});
+        return http.Response('{"email":"reader@example.test"}', 200);
+      });
+      addTearDown(client.close);
+      final api = AuthApiService(
+          apiClient: ApiClient(
+        client: client,
+        tokenProvider: () => null,
+        baseUrl: 'https://booklynn.example',
+      ));
+      await tester.pumpWidget(_buildTestApp(
+        Scaffold(body: ForgotPasswordDialog(api: api)),
+      ));
       await tester.pumpAndSettle();
-
-      expect(find.text('test@example.com'), findsOneWidget);
-      await tester.tap(find.text('Send Reset Link'));
-      await tester.pump(const Duration(milliseconds: 800));
+      await tester.enterText(find.byType(TextFormField).at(0), code);
+      await tester.enterText(
+          find.byType(TextFormField).at(1), 'new-book-password');
+      await tester.enterText(
+          find.byType(TextFormField).at(2), 'new-book-password');
+      await tester.tap(find.text('Set new password'));
       await tester.pumpAndSettle();
-
-      expect(find.text('Check Your Inbox'), findsOneWidget);
+      expect(find.textContaining('Password updated'), findsOneWidget);
       expect(find.text('Back to Login'), findsOneWidget);
     });
   });

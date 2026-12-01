@@ -730,7 +730,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
           const SizedBox(height: 8),
           Text(
             noFolders
-                ? 'Add a directory on your device using the "Add Folder" button above to start scanning for books.'
+                ? 'Use "Add Folder" to choose where Booklynn looks for books. When it finds a PDF, EPUB, or M4B, Booklynn can ask before adding it to your Library.'
                 : 'Tap "Scan Folders" above to search your registered folders for EPUB, PDF, and audiobooks.',
             textAlign: TextAlign.center,
             style: GoogleFonts.inter(

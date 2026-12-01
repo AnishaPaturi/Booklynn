@@ -296,7 +296,7 @@ function seekMedia(item, time) {
 
 const extensionFor = (mime) => mime.includes('mp4') ? 'mp4' : 'webm';
 function filename() {
-  return get('title').value.trim().replace(/[^a-z0-9_-]+/gi, '-').slice(0, 80) || 'reading-sanctuary-video';
+  return get('title').value.trim().replace(/[^a-z0-9_-]+/gi, '-').slice(0, 80) || 'booklynn-video';
 }
 
 function download(blob, name) {

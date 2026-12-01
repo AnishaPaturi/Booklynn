@@ -12,7 +12,7 @@ import 'package:reading_sanctuary_app/features/books/providers/book_import_provi
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/add_books_sheet.dart';
 
 void main() {
-  test('book upload explains a bare HTTP conflict and points to restoration', () async {
+  test('book upload explains a bare HTTP conflict and mentions Deleted Books', () async {
     final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
     addTearDown(dio.close);
     dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
@@ -33,12 +33,13 @@ void main() {
       ),
       throwsA(isA<BookUploadException>()
           .having((error) => error.statusCode, 'status', 409)
-          .having((error) => error.message, 'message', contains('restore it from Deleted Books'))),
+          .having((error) => error.message, 'message', contains('Deleted Books'))),
     );
   });
 
   group('BookFileValidator Tests', () {
     test('Validates supported formats: PDF, EPUB, M4A, MP3', () {
+      expect(BookFileValidator.isSupported('notes.txt'), isTrue);
       expect(BookFileValidator.isSupported('book.pdf'), isTrue);
       expect(BookFileValidator.isSupported('book.PDF'), isTrue);
       expect(BookFileValidator.isSupported('novel.epub'), isTrue);
@@ -49,7 +50,6 @@ void main() {
     test('Rejects unsupported formats', () {
       expect(BookFileValidator.isSupported('script.sh'), isFalse);
       expect(BookFileValidator.isSupported('program.exe'), isFalse);
-      expect(BookFileValidator.isSupported('notes.txt'), isFalse);
       expect(BookFileValidator.isSupported('archive.zip'), isFalse);
       expect(BookFileValidator.isSupported('noextension'), isFalse);
     });
@@ -68,7 +68,7 @@ void main() {
   });
 
   group('ImportFromDeviceTile Widget Tests', () {
-    testWidgets('Renders Import from Device tile with format chips', (tester) async {
+    testWidgets('Renders Import through Library tile with format chips', (tester) async {
       bool tapped = false;
 
       await tester.pumpWidget(
@@ -83,7 +83,7 @@ void main() {
         ),
       );
 
-      expect(find.text('Import from Device'), findsOneWidget);
+      expect(find.text('Import through Library'), findsOneWidget);
       expect(find.text('Add your own PDF, EPUB or audiobook'), findsOneWidget);
       expect(find.text('PDF'), findsOneWidget);
       expect(find.text('EPUB'), findsOneWidget);

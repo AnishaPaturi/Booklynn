@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../../../core/network/api_config.dart';
@@ -111,8 +113,72 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     );
   }
 
+  Future<StreakResponse?> _androidCheckIns({bool mark = false}) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    List<String>? entries;
+    try {
+      entries = await const MethodChannel('booklynn/launcher_widgets')
+          .invokeListMethod<String>(mark ? 'markReadingCheckIn' : 'getReadingCheckIns');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+    if (entries == null || entries.isEmpty) return null;
+    final dates = entries.toSet();
+    final ordered = dates.toList()..sort();
+    String key(DateTime date) => date.toIso8601String().split('T').first;
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    const day = Duration(days: 1);
+    final todayDone = dates.contains(key(today));
+    var cursor = todayDone ? today : today.subtract(day);
+    var current = 0;
+    while (dates.contains(key(cursor))) {
+      current++;
+      cursor = cursor.subtract(day);
+    }
+    var longest = 0;
+    var run = 0;
+    DateTime? previous;
+    for (final date in ordered) {
+      final parsed = DateTime.parse('${date}T00:00:00Z');
+      run = previous?.add(day) == parsed ? run + 1 : 1;
+      if (run > longest) longest = run;
+      previous = parsed;
+    }
+    final thisYear = ordered.where((date) => date.startsWith('${today.year}-')).toList();
+    final activeLastWeek = List.generate(7, (i) => key(today.subtract(Duration(days: i))))
+        .where(dates.contains).length;
+    const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+    return StreakResponse(
+      currentStreakDays: current,
+      longestStreakDays: longest,
+      lastActiveDate: ordered.last,
+      activeDatesThisYear: thisYear,
+      totalActiveDaysThisYear: thisYear.length,
+      isTodayComplete: todayDone,
+      momentumDaysActiveLast7: activeLastWeek,
+      momentumStatus: activeLastWeek >= 5 ? 'Strong' : 'Building',
+      weeklyActivity: List.generate(7, (index) {
+        final date = today.add(Duration(days: index + 1 - today.weekday));
+        final dateKey = key(date);
+        return WeeklyDayStatus(
+          date: dateKey,
+          dayOfWeek: weekdays[index],
+          isCompleted: dates.contains(dateKey),
+          isToday: date == today,
+          isFuture: date.isAfter(today),
+          minutesRead: 0,
+        );
+      }),
+    );
+  }
+
   @override
   Future<StreakResponse> getStreaks({String? timezone}) async {
+    final local = await _androidCheckIns();
+    if (local != null) return local;
     final uri = Uri.parse('$baseUrl/analytics/streaks').replace(queryParameters: {
       if (timezone != null) 'timezone': timezone,
     });
@@ -163,6 +229,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
 
   @override
   Future<StreakResponse> markTodayComplete({String? timezone}) async {
+    final local = await _androidCheckIns(mark: true);
+    if (local != null) return local;
     try {
       final uri = Uri.parse('$baseUrl/analytics/mark-today-complete').replace(queryParameters: {
         if (timezone != null) 'timezone': timezone,

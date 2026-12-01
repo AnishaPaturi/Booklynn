@@ -1,11 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="180dp"
-    android:minHeight="60dp"
-    android:targetCellWidth="3"
-    android:targetCellHeight="1"
-    android:updatePeriodMillis="0"
-    android:previewImage="@mipmap/ic_launcher"
-    android:initialLayout="@layout/widget_audiobook_shelf"
-    android:resizeMode="horizontal"
-    android:widgetCategory="home_screen" />
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="110dp" android:minHeight="110dp" android:targetCellWidth="2" android:targetCellHeight="2" android:updatePeriodMillis="0" android:initialLayout="@layout/widget_audiobook_shelf" android:previewLayout="@layout/widget_audiobook_shelf" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" />

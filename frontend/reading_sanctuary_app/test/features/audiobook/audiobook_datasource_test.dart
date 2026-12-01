@@ -191,6 +191,21 @@ void main() {
       expect(ds.getSettings().playbackSpeed, 1.0);
     });
 
+    test('keeps playback available and backs up damaged listening history', () async {
+      const historyKey = 'sanctuary_listening_events';
+      const damaged = '[{"id":"partial"';
+      final stores = <String, String>{historyKey: damaged};
+      final datasource = AudiobookLocalDatasource(
+        storageBackend: _SimulatedBrowserStorageBackend(backingMap: stores),
+      );
+
+      await datasource.init();
+
+      expect(datasource.isInitialized, isTrue);
+      expect(stores[historyKey], damaged);
+      expect(stores['${historyKey}_corrupt'], damaged);
+    });
+
     test('throws explicit AudiobookStorageException on corrupted store JSON', () async {
       final ds = AudiobookLocalDatasource(
         storageBackend: _SimulatedBrowserStorageBackend(

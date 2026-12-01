@@ -1,3 +1,4 @@
+import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,9 +12,16 @@ import '../../../../shared/services/providers.dart';
 class DeletedBooksScreen extends ConsumerWidget {
   const DeletedBooksScreen({super.key});
 
-  Future<void> _restoreBook(BuildContext context, WidgetRef ref, Book book) async {
+  Future<void> _restoreBook(
+      BuildContext context, WidgetRef ref, Book book) async {
     try {
-      await ref.read(booksProvider.notifier).restoreBook(book.id);
+      if (book.id.startsWith('local-audio:')) {
+        await ref.read(audiobookLibraryProvider.notifier).restoreAudiobook(
+              book.id.substring('local-audio:'.length),
+            );
+      } else {
+        await ref.read(booksProvider.notifier).restoreBook(book.id);
+      }
       if (context.mounted) {
         final target = book.previousStatus?.label ?? 'Library';
         ScaffoldMessenger.of(context).showSnackBar(
@@ -28,7 +36,8 @@ class DeletedBooksScreen extends ConsumerWidget {
             backgroundColor: const Color(0xFF171322),
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           ),
         );
       }
@@ -39,14 +48,16 @@ class DeletedBooksScreen extends ConsumerWidget {
             content: Text('Failed to restore book: $e'),
             backgroundColor: const Color(0xFF8B2635),
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           ),
         );
       }
     }
   }
 
-  Future<void> _confirmPermanentDelete(BuildContext context, WidgetRef ref, Book book) async {
+  Future<void> _confirmPermanentDelete(
+      BuildContext context, WidgetRef ref, Book book) async {
     final confirmed = await showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.48),
@@ -153,7 +164,8 @@ class DeletedBooksScreen extends ConsumerWidget {
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF8C7AB8).withValues(alpha: 0.28),
+                              color: const Color(0xFF8C7AB8)
+                                  .withValues(alpha: 0.28),
                               blurRadius: 10,
                               offset: const Offset(0, 5),
                             ),
@@ -196,7 +208,8 @@ class DeletedBooksScreen extends ConsumerWidget {
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF6B1119).withValues(alpha: 0.42),
+                              color: const Color(0xFF6B1119)
+                                  .withValues(alpha: 0.42),
                               blurRadius: 12,
                               offset: const Offset(0, 5),
                             ),
@@ -225,7 +238,15 @@ class DeletedBooksScreen extends ConsumerWidget {
 
     if (confirmed == true && context.mounted) {
       try {
-        await ref.read(booksProvider.notifier).permanentlyDeleteBook(book.id);
+        if (book.id.startsWith('local-audio:')) {
+          await ref
+              .read(audiobookLibraryProvider.notifier)
+              .permanentlyDeleteAudiobook(
+                book.id.substring('local-audio:'.length),
+              );
+        } else {
+          await ref.read(booksProvider.notifier).permanentlyDeleteBook(book.id);
+        }
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -239,7 +260,8 @@ class DeletedBooksScreen extends ConsumerWidget {
               backgroundColor: const Color(0xFF171322),
               behavior: SnackBarBehavior.floating,
               margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
             ),
           );
         }
@@ -250,7 +272,8 @@ class DeletedBooksScreen extends ConsumerWidget {
               content: Text('Failed to permanently delete: $e'),
               backgroundColor: const Color(0xFF8B2635),
               behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20)),
             ),
           );
         }
@@ -260,7 +283,29 @@ class DeletedBooksScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final deletedAsync = ref.watch(deletedBooksProvider);
+    final deletedAudio = ref.watch(audiobookLibraryProvider).allBooks.where(
+          (audio) =>
+              audio.deletedAt != null &&
+              audio.deletedAt!.add(Book.trashRetention).isAfter(DateTime.now()),
+        );
+    final deletedAsync = ref.watch(deletedBooksProvider).whenData((books) => [
+          ...books,
+          for (final audio in deletedAudio)
+            Book(
+              id: 'local-audio:${audio.id}',
+              title: audio.title,
+              author: audio.author,
+              genre: '',
+              description: audio.description ?? '',
+              status: ReadingStatus.deleted,
+              progress: 0,
+              pages: 0,
+              formats: const [BookFormat.audiobook],
+              addedAt: audio.dateAdded,
+              deletedAt: audio.deletedAt,
+              coverColors: const [],
+            ),
+        ]);
     final isWide = MediaQuery.of(context).size.width >= 800;
 
     return Scaffold(
@@ -306,12 +351,13 @@ class DeletedBooksScreen extends ConsumerWidget {
                   child: Row(
                     children: [
                       _ClayBackButton(
-                        onTap: () =>
-                            context.canPop() ? context.pop() : context.go('/library'),
+                        onTap: () => context.canPop()
+                            ? context.pop()
+                            : context.go('/library'),
                       ),
                       const SizedBox(width: 14),
                       Text(
-                        'Deleted Books',
+                        'Trash',
                         style: GoogleFonts.inter(
                           fontSize: 21,
                           fontWeight: FontWeight.w800,
@@ -327,7 +373,8 @@ class DeletedBooksScreen extends ConsumerWidget {
                 Expanded(
                   child: deletedAsync.when(
                     loading: () => const Center(
-                      child: CircularProgressIndicator(color: ClayColors.deepPurple),
+                      child: CircularProgressIndicator(
+                          color: ClayColors.deepPurple),
                     ),
                     error: (err, _) => Center(
                       child: Column(
@@ -349,7 +396,8 @@ class DeletedBooksScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 16),
                           OutlinedButton(
-                            onPressed: () => ref.invalidate(deletedBooksProvider),
+                            onPressed: () =>
+                                ref.invalidate(deletedBooksProvider),
                             child: const Text('Retry'),
                           ),
                         ],
@@ -381,22 +429,26 @@ class DeletedBooksScreen extends ConsumerWidget {
                                       stops: [0.0, 0.55, 1.0],
                                     ),
                                     border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.95),
+                                      color:
+                                          Colors.white.withValues(alpha: 0.95),
                                       width: 2.0,
                                     ),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: const Color(0xFF7D69AE).withValues(alpha: 0.28),
+                                        color: const Color(0xFF7D69AE)
+                                            .withValues(alpha: 0.28),
                                         blurRadius: 28,
                                         offset: const Offset(0, 14),
                                       ),
                                       BoxShadow(
-                                        color: Colors.black.withValues(alpha: 0.14),
+                                        color: Colors.black
+                                            .withValues(alpha: 0.14),
                                         blurRadius: 10,
                                         offset: const Offset(0, 6),
                                       ),
                                       BoxShadow(
-                                        color: Colors.white.withValues(alpha: 0.85),
+                                        color: Colors.white
+                                            .withValues(alpha: 0.85),
                                         blurRadius: 6,
                                         offset: const Offset(0, -3),
                                       ),
@@ -410,7 +462,8 @@ class DeletedBooksScreen extends ConsumerWidget {
                                         child: Icon(
                                           Icons.auto_stories_outlined,
                                           size: 74,
-                                          color: Colors.white.withValues(alpha: 0.75),
+                                          color: Colors.white
+                                              .withValues(alpha: 0.75),
                                         ),
                                       ),
                                       const Icon(
@@ -433,7 +486,8 @@ class DeletedBooksScreen extends ConsumerWidget {
                                     color: const Color(0xFF4F3284),
                                     shadows: [
                                       Shadow(
-                                        color: const Color(0xFF3E266B).withValues(alpha: 0.25),
+                                        color: const Color(0xFF3E266B)
+                                            .withValues(alpha: 0.25),
                                         offset: const Offset(0, 3),
                                         blurRadius: 7,
                                       ),
@@ -442,9 +496,10 @@ class DeletedBooksScreen extends ConsumerWidget {
                                 ),
                                 const SizedBox(height: 14),
                                 ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 300),
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 300),
                                   child: Text(
-                                    'Books you remove from your library will rest here until you choose to restore or permanently erase them.',
+                                    'Restore a book within 30 days, or delete it permanently now.',
                                     textAlign: TextAlign.center,
                                     style: GoogleFonts.inter(
                                       fontSize: 14,
@@ -494,7 +549,8 @@ class DeletedBooksScreen extends ConsumerWidget {
                                       Icon(
                                         Icons.archive_rounded,
                                         size: 20,
-                                        color: const Color(0xFF6343A8).withValues(alpha: 0.85),
+                                        color: const Color(0xFF6343A8)
+                                            .withValues(alpha: 0.85),
                                       ),
                                       const SizedBox(width: 12),
                                     ],
@@ -562,9 +618,11 @@ class DeletedBooksScreen extends ConsumerWidget {
                                   final book = books[index];
                                   return _DeletedBookCard(
                                     book: book,
-                                    onRestore: () => _restoreBook(context, ref, book),
+                                    onRestore: () =>
+                                        _restoreBook(context, ref, book),
                                     onPermanentDelete: () =>
-                                        _confirmPermanentDelete(context, ref, book),
+                                        _confirmPermanentDelete(
+                                            context, ref, book),
                                   );
                                 },
                                 childCount: books.length,
@@ -656,7 +714,8 @@ class _ClayInboxBadge extends StatelessWidget {
             Color(0xFFF0BC3C),
           ],
         ),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.7), width: 0.8),
+        border:
+            Border.all(color: Colors.white.withValues(alpha: 0.7), width: 0.8),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFFD49E24).withValues(alpha: 0.35),
@@ -693,6 +752,11 @@ class _DeletedBookCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prevStatusLabel = book.previousStatus?.label ?? 'Want to Read';
+    final expiresAt = book.trashExpiresAt;
+    final expiryLabel = expiresAt == null
+        ? null
+        : MaterialLocalizations.of(context)
+            .formatMediumDate(expiresAt.toLocal());
 
     return Container(
       margin: const EdgeInsets.only(bottom: 18),
@@ -815,7 +879,8 @@ class _DeletedBookCard extends StatelessWidget {
 
                 // Peach 3D Clay "Previously" Tag
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(999),
                     gradient: const LinearGradient(
@@ -864,11 +929,16 @@ class _DeletedBookCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
 
+                if (expiryLabel != null) ...[
+                  Text('Permanently deletes $expiryLabel'),
+                  const SizedBox(height: 8),
+                ],
                 // 3D Clay Restore Pill Button
                 GestureDetector(
                   onTap: onRestore,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 10),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(18),
                       gradient: const LinearGradient(
@@ -886,7 +956,8 @@ class _DeletedBookCard extends StatelessWidget {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFF8C7AB8).withValues(alpha: 0.28),
+                          color:
+                              const Color(0xFF8C7AB8).withValues(alpha: 0.28),
                           blurRadius: 12,
                           offset: const Offset(0, 5),
                         ),
@@ -925,7 +996,8 @@ class _DeletedBookCard extends StatelessWidget {
                   onTap: onPermanentDelete,
                   behavior: HitTestBehavior.opaque,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -44,6 +45,10 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
   }
 
   void _showBookPreview(Book book) {
+    if (book.id.startsWith('local-audio:')) {
+      context.push('/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}');
+      return;
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,

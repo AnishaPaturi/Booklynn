@@ -1,3 +1,4 @@
+import '../../bookshelf/presentation/widgets/spine_artwork.dart';
 import '../data/services/local_book_import_service.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -170,7 +171,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         ),
       );
       ref.read(bookUploadProvider.notifier).reset();
-      context.pop();
+      if (usesAndroidLocalLibrary) {
+        await showSpineArtworkDialog(context, ref, confirmedBook);
+      }
+      if (mounted) context.pop();
     }
   }
 
@@ -1086,7 +1090,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           const SizedBox(height: 28),
 
           ClayButton(
-            label: 'Add to Sanctuary',
+            label: 'Add to Library',
             isLoading: _isSavingManual,
             onPressed: _handleManualSave,
           ),

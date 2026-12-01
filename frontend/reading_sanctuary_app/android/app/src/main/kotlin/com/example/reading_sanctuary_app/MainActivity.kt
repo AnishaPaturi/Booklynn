@@ -33,6 +33,8 @@ class MainActivity : AudioServiceActivity() {
         private const val REQUEST_CODE_OPEN_DOCUMENT_TREE = 4242
     }
 
+    private var launcherWidgetChannel: MethodChannel? = null
+    private var voiceRecorder: VoiceRecorder? = null
     private val voiceover by lazy { VoiceoverSpeech(this) }
     private var pendingDictation: MethodChannel.Result? = null
     private var pendingOcr: MethodChannel.Result? = null
@@ -47,6 +49,82 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        LauncherAudioCommands.connect(this)
+        val voiceRecorderChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "booklynn/voice_recorder")
+        val recorder = VoiceRecorder(this, voiceRecorderChannel::invokeMethod)
+        voiceRecorder = recorder
+        voiceRecorderChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> recorder.start(result)
+                "pause" -> recorder.setPaused(true, result)
+                "resume" -> recorder.setPaused(false, result)
+                "stop" -> recorder.stop(result)
+                "shareTranscript" -> {
+                    val text = call.argument<String>("text")
+                    if (text.isNullOrBlank()) {
+                        result.error("EMPTY_TRANSCRIPT", "There is no transcript to share.", null)
+                    } else {
+                        try {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            }
+                            startActivity(Intent.createChooser(shareIntent, "Share transcript"))
+                            result.success(null)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            result.error("SHARE_UNAVAILABLE", "No app can share this transcript.", null)
+                        }
+                    }
+                }
+                "discard" -> {
+                    recorder.close()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        launcherWidgetChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "booklynn/launcher_widgets")
+        launcherWidgetChannel?.setMethodCallHandler { call, result ->
+            val prefs = BooklynnWidgetData.preferences(this)
+            when (call.method) {
+                "refreshAfterSignOut" -> {
+                    prefs.edit().remove("widget_audio_status").remove("listening_catalog")
+                        .remove("pdf_catalog").apply()
+                    LauncherAudioCommands.refreshViews(this)
+                    BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
+                    BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
+                    result.success(null)
+                }
+                "getReadingCheckIns" -> result.success(ReadingStreakWidgetProvider.dates(this).toList())
+                "markReadingCheckIn" -> {
+                    ReadingStreakWidgetProvider.checkIn(this)
+                    result.success(ReadingStreakWidgetProvider.dates(this).toList())
+                }
+                "updateCatalog" -> {
+                    prefs.edit().putString("pdf_catalog", call.argument<String>("pdfs") ?: "[]")
+                        .putString("listening_catalog", call.argument<String>("listening") ?: "[]").apply()
+                    BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
+                    LauncherAudioCommands.refreshViews(this)
+                    result.success(null)
+                }
+                "refreshPdf" -> {
+                    BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
+                    result.success(null)
+                }
+                "widgetRecordings" -> result.success(prefs.getString("widget_recordings", "[]"))
+                "latestTranscript" -> {
+                    prefs.edit().putString("latest_transcript", call.argument<String>("text").orEmpty().takeLast(1200)).apply()
+                    BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
+                    result.success(null)
+                }
+                "takeRoute" -> {
+                    val route = intent.getStringExtra("booklynn_widget_route")
+                    intent.removeExtra("booklynn_widget_route")
+                    result.success(route)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "reading_sanctuary/voiceover")
             .setMethodCallHandler(voiceover::handle)
         val platformChannel = MethodChannel(
@@ -894,7 +972,16 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == "com.example.reading_sanctuary_app.OPEN_WIDGET_AUDIOBOOK") {
+            setIntent(intent)
+            launcherWidgetChannel?.invokeMethod("widgetRouteAvailable", null)
+        }
+    }
+
     override fun onDestroy() {
+        voiceRecorder?.close()
         voiceover.close()
         super.onDestroy()
         for ((_, stream) in activeStreamSessions) {
@@ -936,4 +1023,3 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 }
-

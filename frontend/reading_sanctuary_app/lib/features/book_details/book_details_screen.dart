@@ -110,7 +110,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('"${book.title}" moved to Deleted'),
+          content: Text('"${book.title}" moved to Trash'),
           behavior: SnackBarBehavior.floating,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -1485,7 +1485,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                                   .start,
                                                           children: [
                                                             Text(
-                                                              'Retired to DNF Sanctuary',
+                                                              'Moved to Did Not Finish',
                                                               style: GoogleFonts
                                                                   .inter(
                                                                 fontSize: 16,

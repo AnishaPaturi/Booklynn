@@ -191,16 +191,6 @@ class ReaderSidebar extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     _SidebarNavItem(
-                      icon: Icons.download_rounded,
-                      label: 'Downloads',
-                      isActive: activeRoute == '/downloads',
-                      onTap: () {
-                        onItemTapped?.call();
-                        context.go('/downloads');
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    _SidebarNavItem(
                       icon: Icons.shelves,
                       label: AppLocalizations.of(context)?.navBookshelves ?? 'Bookshelves',
                       isActive: activeRoute == '/bookshelves',
@@ -218,6 +208,16 @@ class ReaderSidebar extends ConsumerWidget {
                       onTap: () {
                         onItemTapped?.call();
                         context.go('/journal');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _SidebarNavItem(
+                      icon: Icons.mic_rounded,
+                      label: 'Voice Recorder',
+                      isActive: activeRoute == '/voice-recorder',
+                      onTap: () {
+                        onItemTapped?.call();
+                        context.push('/voice-recorder');
                       },
                     ),
                     const SizedBox(height: 8),
@@ -248,6 +248,16 @@ class ReaderSidebar extends ConsumerWidget {
                       onTap: () {
                         onItemTapped?.call();
                         context.go('/profile');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _SidebarNavItem(
+                      icon: Icons.delete_outline_rounded,
+                      label: 'Trash',
+                      isActive: activeRoute == '/library/deleted',
+                      onTap: () {
+                        onItemTapped?.call();
+                        context.push('/library/deleted');
                       },
                     ),
                     const SizedBox(height: 8),

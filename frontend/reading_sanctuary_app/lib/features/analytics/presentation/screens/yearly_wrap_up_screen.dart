@@ -103,7 +103,7 @@ class YearlyWrapUpScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 Text(
                   data.summaryStory ??
-                      'In $year, you immersed yourself in stories, expanded your horizons, and dedicated meaningful hours to literature in your personal sanctuary.',
+                      'In $year, you immersed yourself in stories, expanded your horizons, and dedicated meaningful hours to reading with Booklynn.',
                   style: GoogleFonts.inter(
                     color: ClayColors.textDark,
                     fontSize: 13.5,

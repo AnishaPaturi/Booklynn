@@ -1,3 +1,5 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'spine_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -68,90 +70,108 @@ class BookshelfBookSpine extends StatelessWidget {
               ),
             ],
           ),
-          child: Stack(
-            children: [
-              // Raised 3D clay bands top and bottom
-              Positioned(
-                top: 10,
-                left: 0,
-                right: 0,
-                child: Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: lighterColor.withValues(alpha: 0.7),
-                    border: Border(
-                      bottom: BorderSide(
-                        color: darkerColor.withValues(alpha: 0.45),
-                        width: 1,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                bottom: 11,
-                left: 0,
-                right: 0,
-                child: Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: lighterColor.withValues(alpha: 0.7),
-                    border: Border(
-                      bottom: BorderSide(
-                        color: darkerColor.withValues(alpha: 0.45),
-                        width: 1,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // Bookmark ribbon
-              if (book.status == ReadingStatus.currentlyReading ||
-                  book.status == ReadingStatus.wantToRead)
-                Positioned(
-                  top: 0,
-                  right: 5,
-                  child: Container(
-                    width: 6,
-                    height: 16,
-                    decoration: const BoxDecoration(
-                      color: ClayColors.coral,
-                      borderRadius:
-                          BorderRadius.vertical(bottom: Radius.circular(3)),
-                    ),
-                  ),
-                ),
-
-              // Vertical Spine Title
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: RotatedBox(
+          child: Consumer(builder: (context, ref, _) {
+            final art = ref.watch(spineArtworkProvider(book.id)).valueOrNull;
+            if (art != null) {
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox.expand(
+                    child: Image.memory(
+                  art,
+                  fit: BoxFit.fill,
+                  errorBuilder: (_, __, ___) => Center(
+                      child: RotatedBox(
                     quarterTurns: 3,
-                    child: Text(
-                      book.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white.withValues(alpha: 0.96),
-                        letterSpacing: 0.2,
-                        shadows: [
-                          Shadow(
-                            color: Colors.black.withValues(alpha: 0.3),
-                            blurRadius: 2,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
+                    child: Text(book.title),
+                  )),
+                )),
+              );
+            }
+            return Stack(
+              children: [
+                // Raised 3D clay bands top and bottom
+                Positioned(
+                  top: 10,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: lighterColor.withValues(alpha: 0.7),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: darkerColor.withValues(alpha: 0.45),
+                          width: 1,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
+                Positioned(
+                  bottom: 11,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: lighterColor.withValues(alpha: 0.7),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: darkerColor.withValues(alpha: 0.45),
+                          width: 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Bookmark ribbon
+                if (book.status == ReadingStatus.currentlyReading ||
+                    book.status == ReadingStatus.wantToRead)
+                  Positioned(
+                    top: 0,
+                    right: 5,
+                    child: Container(
+                      width: 6,
+                      height: 16,
+                      decoration: const BoxDecoration(
+                        color: ClayColors.coral,
+                        borderRadius:
+                            BorderRadius.vertical(bottom: Radius.circular(3)),
+                      ),
+                    ),
+                  ),
+
+                // Vertical Spine Title
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: RotatedBox(
+                      quarterTurns: 3,
+                      child: Text(
+                        book.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white.withValues(alpha: 0.96),
+                          letterSpacing: 0.2,
+                          shadows: [
+                            Shadow(
+                              color: Colors.black.withValues(alpha: 0.3),
+                              blurRadius: 2,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }),
         ),
       ),
     );

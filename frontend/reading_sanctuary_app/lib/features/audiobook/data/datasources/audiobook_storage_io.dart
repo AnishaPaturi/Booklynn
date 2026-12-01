@@ -5,6 +5,7 @@ import 'audiobook_storage_interface.dart';
 class IoAudiobookStorageBackend implements AudiobookStorageBackend {
   final String? customDirectoryPath;
   Directory? _baseDir;
+  static final _pendingWrites = <String, Future<void>>{};
 
   IoAudiobookStorageBackend({this.customDirectoryPath});
 
@@ -53,7 +54,32 @@ class IoAudiobookStorageBackend implements AudiobookStorageBackend {
     await init();
     try {
       final file = _getFile(key);
-      await file.writeAsString(value);
+      final previous = _pendingWrites[file.path];
+      final write = () async {
+        if (previous != null) {
+          try {
+            await previous;
+          } catch (_) {
+            // A failed write does not block the following snapshot.
+          }
+        }
+        final staging = await file.parent.createTemp('.audiobook-write-');
+        try {
+          final snapshot = File('${staging.path}/snapshot.json');
+          await snapshot.writeAsString(value, flush: true);
+          await snapshot.rename(file.path);
+        } finally {
+          if (await staging.exists()) await staging.delete(recursive: true);
+        }
+      }();
+      _pendingWrites[file.path] = write;
+      try {
+        await write;
+      } finally {
+        if (identical(_pendingWrites[file.path], write)) {
+          _pendingWrites.remove(file.path);
+        }
+      }
     } catch (e) {
       if (e is AudiobookStorageException) rethrow;
       throw AudiobookStorageException('Failed to write audiobook store "$key"', e);

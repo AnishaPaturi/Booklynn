@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+import 'package:pdfrx/pdfrx.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -74,7 +76,10 @@ class LocalBookImportService implements BookUploadService {
           .replaceAll(RegExp(r'[_]+'), ' ')
           .trim();
       final epub = format == BookFileFormat.epub
-          ? await compute(_readEpubMetadata, staged.path)
+          ? await compute(readLocalEpubMetadata, staged.path)
+          : null;
+      final pdfCover = format == BookFileFormat.pdf
+          ? await renderLocalPdfCover(staged.path)
           : null;
       _pending[id] = (staged, format, hash);
       return BookMetadata(
@@ -88,7 +93,8 @@ class LocalBookImportService implements BookUploadService {
         durationSeconds:
             audio?.durationMs == null ? null : audio!.durationMs! ~/ 1000,
         coverBase64: audio?.pictureBytes == null
-            ? epub?.coverBase64
+            ? epub?.coverBase64 ??
+                (pdfCover == null ? null : base64Encode(pdfCover))
             : base64Encode(audio!.pictureBytes!),
       );
     } catch (_) {
@@ -124,8 +130,7 @@ class LocalBookImportService implements BookUploadService {
           await discard(uploadId);
           return book;
         }
-        throw StateError(
-            'This file is in Deleted Books. Restore it to read it.');
+        throw StateError('This file is in Trash. Restore it to read it.');
       }
     }
     final matches = stored
@@ -194,7 +199,7 @@ class LocalBookImportService implements BookUploadService {
   }
 }
 
-BookMetadata? _readEpubMetadata(String filePath) {
+BookMetadata? readLocalEpubMetadata(String filePath) {
   final input = InputFileStream(filePath);
   try {
     final archive = ZipDecoder().decodeStream(input);
@@ -233,7 +238,15 @@ BookMetadata? _readEpubMetadata(String filePath) {
                     .contains('cover-image') ||
                 (coverId != null && element.getAttribute('id') == coverId)))
         .firstOrNull;
-    final href = item?.getAttribute('href');
+    final fallbackImage = elements.where((element) {
+      final mediaType = element.getAttribute('media-type') ?? '';
+      final href = element.getAttribute('href') ?? '';
+      return element.name.local == 'item' &&
+          const {'image/jpeg', 'image/png', 'image/webp', 'image/gif'}
+              .contains(mediaType) &&
+          href.split('/').last.toLowerCase().contains('cover');
+    }).firstOrNull;
+    final href = (item ?? fallbackImage)?.getAttribute('href');
     final cover = href == null
         ? null
         : archive.findFile(
@@ -251,5 +264,35 @@ BookMetadata? _readEpubMetadata(String filePath) {
     return null;
   } finally {
     input.closeSync();
+  }
+}
+
+Future<Uint8List?> renderLocalPdfCover(String path) async {
+  try {
+    final document = await PdfDocument.openFile(path);
+    try {
+      final page = document.pages.firstOrNull;
+      if (page == null) return null;
+      final scale = 420 / page.width;
+      final rendered =
+          await page.render(fullWidth: 420, fullHeight: page.height * scale);
+      if (rendered == null) return null;
+      try {
+        final image = await rendered.createImage();
+        try {
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          return data?.buffer
+              .asUint8List(data.offsetInBytes, data.lengthInBytes);
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        rendered.dispose();
+      }
+    } finally {
+      await document.dispose();
+    }
+  } catch (_) {
+    return null;
   }
 }

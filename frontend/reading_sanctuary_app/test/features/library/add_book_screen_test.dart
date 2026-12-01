@@ -60,7 +60,7 @@ void main() {
     expect(find.text('Author *'), findsOneWidget);
     expect(find.text('Genre'), findsOneWidget);
     expect(find.text('Initial Status'), findsOneWidget);
-    expect(find.text('Add to Sanctuary'), findsOneWidget);
+    expect(find.text('Add to Library'), findsOneWidget);
     expect(find.text('Back to File Upload'), findsOneWidget);
   });
 }

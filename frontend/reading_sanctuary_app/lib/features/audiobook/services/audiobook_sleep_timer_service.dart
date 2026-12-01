@@ -195,6 +195,7 @@ class AudiobookSleepTimerService {
   }
 
   void dispose() {
+    if (_remainingController.isClosed) return;
     cancel();
     _remainingController.close();
     _stateController.close();

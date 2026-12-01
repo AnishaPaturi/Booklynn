@@ -1,3 +1,4 @@
+import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,7 +6,6 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
-import '../../../../shared/services/providers.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../../library/widgets/book_preview_sheet.dart';
 import '../../application/smart_shelf_service.dart';
@@ -55,6 +55,10 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   }
 
   void _showBookPreview(Book book) {
+    if (book.id.startsWith('local-audio:')) {
+      context.push('/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}');
+      return;
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -311,7 +315,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   @override
   Widget build(BuildContext context) {
     final allShelves = ref.watch(bookshelfListProvider);
-    final booksAsync = ref.watch(booksProvider);
+    final booksAsync = ref.watch(catalogBooksProvider);
     final allBooks = booksAsync.valueOrNull ?? [];
     final bookSizeState = ref.watch(bookSizeProvider);
 
@@ -351,11 +355,12 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     final hasAnyMatchingShelf = _selectedSmartCategory == SmartShelfCategory.all
         ? (!isLibraryEmpty && (
             (_searchQuery.isNotEmpty
-                ? (_matchesShelfOrBooks('Currently Reading', currentlyReadingBooks) ||
+                ? (_matchesShelfOrBooks('All Books', allBooks) ||
+                   _matchesShelfOrBooks('Currently Reading', currentlyReadingBooks) ||
                    _matchesShelfOrBooks('Want to Read', wantToReadBooks) ||
                    _matchesShelfOrBooks('Completed', completedBooks) ||
                    _matchesShelfOrBooks('Did Not Finish', dnfBooks))
-                : (showCurrentlyReading || showWantToRead || showCompleted || showDnf)) ||
+                : allBooks.isNotEmpty) ||
             filteredShelves.isNotEmpty))
         : filteredSmartShelves.isNotEmpty;
 
@@ -518,6 +523,17 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                       delegate: SliverChildListDelegate([
                                         if (_selectedSmartCategory ==
                                             SmartShelfCategory.all) ...[
+                                          if (_matchesShelfOrBooks('All Books', allBooks))
+                                            BookshelfSection(
+                                              title: 'All Books',
+                                              bookCount: allBooks.length,
+                                              books: _filterBooks(allBooks),
+                                              icon: Icons.library_books_outlined,
+                                              accentColor: ClayColors.primaryPurple,
+                                              decorationType: BookshelfDecorationType.pottedPlant,
+                                              onBookTap: _showBookPreview,
+                                              onAddBooksTap: () => context.push('/library/add'),
+                                            ),
                                           // Shelf: Currently Reading
                                           if (_matchesShelfOrBooks(
                                                   'Currently Reading',

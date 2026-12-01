@@ -115,7 +115,7 @@ void main() {
       expect(selectedEndOfChapter, isFalse);
     });
 
-    testWidgets('AudiobookEmptyState renders sanctuary message and import button', (tester) async {
+    testWidgets('AudiobookEmptyState directs users to Library', (tester) async {
       bool importTriggered = false;
 
       await tester.pumpWidget(
@@ -128,11 +128,11 @@ void main() {
         ),
       );
 
-      expect(find.text('Your audiobook sanctuary is waiting.'), findsOneWidget);
-      expect(find.textContaining('Import your first audiobook'), findsOneWidget);
-      expect(find.widgetWithText(ElevatedButton, 'Import Audiobook'), findsOneWidget);
+      expect(find.text('Your audiobook library is empty.'), findsOneWidget);
+      expect(find.textContaining('Add an audiobook through Library'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Open Library'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Import Audiobook'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Open Library'));
       expect(importTriggered, isTrue);
     });
 

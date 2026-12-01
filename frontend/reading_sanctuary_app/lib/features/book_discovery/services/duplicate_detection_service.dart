@@ -22,11 +22,13 @@ class BackendDuplicateCheckResult {
 
 class DuplicateDetectionService {
   final ApiClient? apiClient;
+  final Future<Map<String, Map<String, dynamic>>> Function()? localLibrary;
   final FileChecksumService checksumService;
   final PlatformBookScanner? platformScanner;
 
   DuplicateDetectionService({
     this.apiClient,
+    this.localLibrary,
     required this.checksumService,
     this.platformScanner,
   });
@@ -42,7 +44,8 @@ class DuplicateDetectionService {
     final classified = <ClassifiedBook>[];
     final filesNeedingBackendCheck = <DiscoveredFile>[];
     final fileChecksumMap = <String, String>{}; // pathOrUri -> checksum
-    final checksumFirstFileMap = <String, DiscoveredFile>{}; // checksum -> first DiscoveredFile
+    final checksumFirstFileMap =
+        <String, DiscoveredFile>{}; // checksum -> first DiscoveredFile
 
     var processedCount = 0;
     final total = files.length;
@@ -70,7 +73,8 @@ class DuplicateDetectionService {
       Uint8List? header = file.headerBytes;
       if (header == null && platformScanner != null) {
         try {
-          header = await platformScanner!.readFileHeader(file.pathOrUri, maxBytes: 12);
+          header = await platformScanner!
+              .readFileHeader(file.pathOrUri, maxBytes: 12);
         } catch (_) {}
       }
 
@@ -132,9 +136,17 @@ class DuplicateDetectionService {
     }
 
     // STEP 2: Query backend library duplicate endpoint for distinct checksums
-    BackendDuplicateCheckResult checkResult = const BackendDuplicateCheckResult();
+    BackendDuplicateCheckResult checkResult =
+        const BackendDuplicateCheckResult();
 
-    if (apiClient != null && filesNeedingBackendCheck.isNotEmpty) {
+    final loadLocalLibrary = localLibrary;
+    if (loadLocalLibrary != null && filesNeedingBackendCheck.isNotEmpty) {
+      checkResult = BackendDuplicateCheckResult(
+        matchesByChecksum: await loadLocalLibrary(),
+        verifiedChecksums:
+            filesNeedingBackendCheck.map((file) => file.checksum!).toSet(),
+      );
+    } else if (apiClient != null && filesNeedingBackendCheck.isNotEmpty) {
       checkResult = await _checkBackendDuplicates(filesNeedingBackendCheck);
     }
 
@@ -187,7 +199,8 @@ class DuplicateDetectionService {
     }
 
     // STEP 4: Propagate existingBookTitle to any scan-duplicates if primary file is already imported
-    return _propagateDuplicateMetadata(classified, checkResult.matchesByChecksum);
+    return _propagateDuplicateMetadata(
+        classified, checkResult.matchesByChecksum);
   }
 
   /// Retries backend duplicate verification for any previously unverified books.
@@ -197,7 +210,8 @@ class DuplicateDetectionService {
     void Function(int processed, int total, String currentFileName)? onProgress,
   }) async {
     final unverified = books
-        .where((b) => b.classification == DuplicateClassification.verificationFailed)
+        .where((b) =>
+            b.classification == DuplicateClassification.verificationFailed)
         .toList();
 
     if (unverified.isEmpty || apiClient == null) {
@@ -205,7 +219,8 @@ class DuplicateDetectionService {
         return books.map((b) {
           if (b.classification == DuplicateClassification.verificationFailed) {
             return b.copyWith(
-              errorMessage: 'Library duplicate verification unavailable: Client offline',
+              errorMessage:
+                  'Library duplicate verification unavailable: Client offline',
             );
           }
           return b;
@@ -277,12 +292,14 @@ class DuplicateDetectionService {
       final batch = files.skip(i).take(batchSize).toList();
 
       final requestPayload = {
-        'files': batch.map((f) => {
-          'clientRefId': f.id,
-          'checksum': f.checksum,
-          'fileName': f.name,
-          'fileSizeBytes': f.sizeBytes,
-        }).toList(),
+        'files': batch
+            .map((f) => {
+                  'clientRefId': f.id,
+                  'checksum': f.checksum,
+                  'fileName': f.name,
+                  'fileSizeBytes': f.sizeBytes,
+                })
+            .toList(),
       };
 
       try {
@@ -304,7 +321,8 @@ class DuplicateDetectionService {
           }
 
           // 2. Process verified checksums
-          final returnedVerified = response['verifiedChecksums'] as List<dynamic>?;
+          final returnedVerified =
+              response['verifiedChecksums'] as List<dynamic>?;
           if (returnedVerified != null) {
             for (final v in returnedVerified) {
               if (v is String && v.isNotEmpty) {

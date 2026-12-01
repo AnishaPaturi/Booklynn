@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -70,7 +71,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
   final AuthSessionStorage _sessionStorage;
   final StateController<bool>? _sessionRestoredNotifier;
   final StateController<bool>? _sessionExpiredNotifier;
-  final StateController<bool>? _guestModeNotifier;
   GoogleSignIn? _resolvedGoogleSignIn;
   Future<bool>? _restoreFuture;
 
@@ -82,7 +82,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required AuthSessionStorage sessionStorage,
     StateController<bool>? sessionRestoredNotifier,
     StateController<bool>? sessionExpiredNotifier,
-    StateController<bool>? guestModeNotifier,
   })  : assert(
           googleSignIn != null || googleSignInFactory != null,
           'Either googleSignIn or googleSignInFactory must be provided.',
@@ -94,7 +93,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
         _sessionStorage = sessionStorage,
         _sessionRestoredNotifier = sessionRestoredNotifier,
         _sessionExpiredNotifier = sessionExpiredNotifier,
-        _guestModeNotifier = guestModeNotifier,
         super(const AuthState());
 
   GoogleSignIn get _googleSignIn => _resolvedGoogleSignIn ??=
@@ -140,22 +138,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = const AuthState();
     try {
       final prefs = await SharedPreferences.getInstance();
-      final isGuest = prefs.getBool(_guestModePrefKey) ?? false;
-      _guestModeNotifier?.state = isGuest;
+      await prefs.remove(_guestModePrefKey);
     } catch (_) {}
     _sessionRestoredNotifier?.state = true;
     return false;
-  }
-
-  /// Enables local-first guest reading without requiring registration or sign-in.
-  Future<void> enterGuestMode() async {
-    _guestModeNotifier?.state = true;
-    _sessionRestoredNotifier?.state = true;
-    _sessionExpiredNotifier?.state = false;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_guestModePrefKey, true);
-    } catch (_) {}
   }
 
   /// Sets user gender. Once set, gender is permanent and cannot be switched.
@@ -213,7 +199,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final fetched = await _apiService.fetchUserProfile();
 
       // The notifier may have been disposed during the request.
-      if (!mounted) return;
+      if (!mounted || _tokenNotifier.state != token) return;
 
       final current = state.user;
 
@@ -236,14 +222,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
         user: merged,
       );
 
-      if (!mounted) return;
+      if (!mounted || _tokenNotifier.state != token) return;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _tokenNotifier.state != token) return;
 
       if (e is UnauthorizedException) {
         await _sessionStorage.clearSession();
 
-        if (!mounted) return;
+        if (!mounted || _tokenNotifier.state != token) return;
 
         _tokenNotifier.state = null;
         _restoreFuture = Future.value(false);
@@ -284,7 +270,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
 
       _restoreFuture = Future.value(true);
-      _guestModeNotifier?.state = false;
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_guestModePrefKey);
@@ -339,7 +324,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
 
       _restoreFuture = Future.value(true);
-      _guestModeNotifier?.state = false;
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_guestModePrefKey);
@@ -424,7 +408,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (!mounted) return false;
 
       _restoreFuture = Future.value(true);
-      _guestModeNotifier?.state = false;
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_guestModePrefKey);
@@ -448,32 +431,40 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
-    // On Web, avoid initializing Google Identity Services on logout if Google Sign-In
-    // was never initialized in this session; on native platforms, clear any cached account.
+    if (!mounted) return;
+    _tokenNotifier.state = null;
+    _restoreFuture = Future.value(false);
+    _sessionExpiredNotifier?.state = false;
+    state = const AuthState();
+    _sessionRestoredNotifier?.state = true;
+
+    await _sessionStorage.clearSession();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await const MethodChannel('booklynn/launcher_widgets')
+            .invokeMethod<void>('refreshAfterSignOut');
+      } on MissingPluginException {
+        // No Android launcher bridge in this environment.
+      } on PlatformException catch (error) {
+        debugPrint('Could not refresh Booklynn widgets: ${error.code}');
+      }
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('sanctuary_user_display_name');
+      await prefs.remove(_guestModePrefKey);
+    } catch (_) {}
+
     if (!kIsWeb ||
         _resolvedGoogleSignIn != null ||
         _injectedGoogleSignIn != null) {
       try {
         await _googleSignIn.signOut();
       } catch (_) {
-        // Local logout must still complete if Google sign-out is unavailable.
+        // The Booklynn session has already been cleared.
       }
     }
-    await _sessionStorage.clearSession();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('sanctuary_user_display_name');
-      await prefs.remove(_guestModePrefKey);
-    } catch (_) {}
-    _tokenNotifier.state = null;
-    _restoreFuture = null;
-    _guestModeNotifier?.state = false;
-    _sessionExpiredNotifier?.state = false;
-    _sessionRestoredNotifier?.state = true;
-    if (!mounted) return;
-    state = const AuthState();
   }
-
   String _extractErrorMessage(dynamic e) {
     if (e is ApiException) return e.message;
     final msg = e.toString();
@@ -515,7 +506,6 @@ final authSessionRestoredProvider = StateProvider<bool>((ref) => false);
 
 final authSessionExpiredProvider = StateProvider<bool>((ref) => false);
 
-final guestModeProvider = StateProvider<bool>((ref) => false);
 
 final authApiServiceProvider = Provider<AuthApiService>((ref) {
   return AuthApiService(apiClient: ref.watch(apiClientProvider));
@@ -533,7 +523,6 @@ final authNotifierProvider =
     sessionStorage: ref.watch(authSessionStorageProvider),
     sessionRestoredNotifier: ref.read(authSessionRestoredProvider.notifier),
     sessionExpiredNotifier: ref.read(authSessionExpiredProvider.notifier),
-    guestModeNotifier: ref.read(guestModeProvider.notifier),
   );
 });
 

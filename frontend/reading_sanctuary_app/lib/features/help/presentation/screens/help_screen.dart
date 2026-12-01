@@ -145,7 +145,7 @@ class _HelpScreenState extends State<HelpScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Our Sanctuary support team is available 24/7.',
+                            'Our Booklynn support team is available 24/7.',
                             style: GoogleFonts.inter(
                               fontSize: 12,
                               color: const Color(0xFF5E392E),

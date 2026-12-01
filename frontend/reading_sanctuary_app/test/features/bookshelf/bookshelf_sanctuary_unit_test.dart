@@ -152,7 +152,7 @@ void main() {
 
     test('findById retrieves known themes and falls back to violetSanctuary', () {
       final violetSanctuary = BookshelfThemes.findById('violet_sanctuary');
-      expect(violetSanctuary.name, 'Violet Sanctuary');
+      expect(violetSanctuary.name, 'Violet Study');
       expect(BookshelfThemes.darkAcademia.id, 'violet_sanctuary');
 
       final lavenderLilac = BookshelfThemes.findById('lavender_lilac');

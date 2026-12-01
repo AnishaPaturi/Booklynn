@@ -255,6 +255,14 @@ class Book {
     return null;
   }
 
+  static const trashRetention = Duration(days: 30);
+
+  DateTime? get trashExpiresAt => deletedAt?.add(trashRetention);
+
+  bool isTrashExpired(DateTime now) =>
+      status == ReadingStatus.deleted &&
+      (trashExpiresAt?.isAfter(now) == false);
+
   int get currentPage => (pages * progress).round();
 
   Map<String, dynamic> toJson() => {
@@ -306,8 +314,9 @@ class Book {
       if (val == null) return ReadingStatus.wantToRead;
       final str = val.toString().toLowerCase();
       if (str.contains('delete')) return ReadingStatus.deleted;
-      if (str.contains('currently') || str.contains('reading'))
+      if (str.contains('currently') || str.contains('reading')) {
         return ReadingStatus.currentlyReading;
+      }
       if (str.contains('completed')) return ReadingStatus.completed;
       if (str.contains('hold')) return ReadingStatus.onHold;
       if (str.contains('dnf')) return ReadingStatus.dnf;

@@ -12,6 +12,15 @@ import 'package:reading_sanctuary_app/features/reader/presentation/providers/rea
 class FakeAuthApiService extends AuthApiService {
   FakeAuthApiService() : super(apiClient: ApiClient(tokenProvider: () => null, baseUrl: ''));
 
+  bool deleteSucceeds = true;
+  int deleteRequests = 0;
+
+  @override
+  Future<void> deleteAccount() async {
+    deleteRequests++;
+    if (!deleteSucceeds) throw StateError('Deletion failed');
+  }
+
   AuthUser? loginResult;
   AuthUser? registerResult;
   AuthUser? userProfileResult;
@@ -170,6 +179,25 @@ void main() {
       expect(authNotifier.state.user?.gender, 'boy');
       final stored = await fakeStorage.loadSession();
       expect(stored?.user.gender, 'boy');
+    });
+
+    test('deleteAccount signs out only after the server confirms deletion', () async {
+      await fakeStorage.saveSession(token: sampleUser.token!, user: sampleUser);
+      fakeApiService.userProfileResult = sampleUser;
+      await authNotifier.restoreSession();
+
+      fakeApiService.deleteSucceeds = false;
+      await expectLater(authNotifier.deleteAccount(), throwsStateError);
+      expect(authNotifier.state.isAuthenticated, isTrue);
+      expect(await fakeStorage.loadSession(), isNotNull);
+
+      fakeApiService.deleteSucceeds = true;
+      await authNotifier.deleteAccount();
+      expect(fakeApiService.deleteRequests, 2);
+      expect(authNotifier.state.isAuthenticated, isFalse);
+      expect(tokenController.state, isNull);
+      expect(await fakeStorage.loadSession(), isNull);
+      expect(await authNotifier.restoreSession(), isFalse);
     });
 
     test('logout clears session from storage and resets state', () async {

@@ -1,3 +1,4 @@
+import 'launcher_playback.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
@@ -152,6 +153,7 @@ class AudiobookPlaybackService {
     _progressSaveTimer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (player.playing) {
         _saveProgress();
+        _updateWidget();
       }
     });
   }
@@ -439,14 +441,16 @@ class AudiobookPlaybackService {
   void _updateWidget() {
     if (_currentBook == null) return;
     final player = _handler?.player;
-    AudiobookWidgetService.updateNowPlaying(
+    publishLauncherAudio(
       title: _currentBook!.title,
-      author: _currentBook!.author,
-      coverPath: _currentBook!.coverPath,
-      isPlaying: player?.playing ?? false,
-      positionMs: player?.position.inMilliseconds ?? 0,
-      durationMs: player?.duration?.inMilliseconds ?? 0,
-      audiobookId: _currentBook!.id,
+      subtitle: currentChapter?.title ?? _currentBook!.author,
+      cover: _currentBook!.coverPath,
+      playing: player?.playing == true &&
+          player?.processingState != ProcessingState.completed,
+      position: player?.position.inMilliseconds ?? 0,
+      duration: player?.duration?.inMilliseconds ?? 0,
+      route: '/audiobooks/${Uri.encodeComponent(_currentBook!.id)}/player',
+      speed: player?.speed ?? 1.0,
     );
   }
 

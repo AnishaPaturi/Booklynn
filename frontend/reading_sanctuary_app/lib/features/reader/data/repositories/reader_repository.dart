@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -109,7 +110,15 @@ class HttpReaderRepository implements ReaderRepository {
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('$_localProgressPrefix$fileId', jsonEncode(position.toJson()));
+      await prefs.setString(
+          '$_localProgressPrefix$fileId', jsonEncode(position.toJson()));
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          fileId.startsWith('/') &&
+          position.locationType == 'PDF_PAGE') {
+        await const MethodChannel('booklynn/launcher_widgets')
+            .invokeMethod<void>('refreshPdf');
+      }
     } catch (e) {
       debugPrint('Error saving local position: $e');
     }
@@ -123,9 +132,11 @@ class HttpReaderRepository implements ReaderRepository {
     ReaderPosition? localPosition;
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (fileId.startsWith('/')) await prefs.reload();
       final str = prefs.getString('$_localProgressPrefix$fileId');
       if (str != null && str.isNotEmpty) {
-        localPosition = ReaderPosition.fromJson(jsonDecode(str) as Map<String, dynamic>);
+        localPosition =
+            ReaderPosition.fromJson(jsonDecode(str) as Map<String, dynamic>);
       }
     } catch (_) {}
 
@@ -141,10 +152,12 @@ class HttpReaderRepository implements ReaderRepository {
         final data = jsonDecode(progressRes.body) as Map<String, dynamic>;
         final rp = ReaderPosition(
           locationType: data['format'] == 'EPUB' ? 'EPUB_CFI' : 'PDF_PAGE',
-          locationValue: data['epubCfi']?.toString() ?? 'page=${data['currentPage'] ?? 1}',
+          locationValue:
+              data['epubCfi']?.toString() ?? 'page=${data['currentPage'] ?? 1}',
           pageNumber: (data['currentPage'] as num?)?.toInt(),
           totalPages: (data['totalPages'] as num?)?.toInt(),
-          progressPercentage: (data['progressPercentage'] as num?)?.toDouble() ?? 0.0,
+          progressPercentage:
+              (data['progressPercentage'] as num?)?.toDouble() ?? 0.0,
         );
         await saveLocalPosition(bookId: bookId, fileId: fileId, position: rp);
         return rp;
@@ -191,7 +204,8 @@ class HttpReaderRepository implements ReaderRepository {
         'format': format,
         'currentPage': position.pageNumber,
         'totalPages': position.totalPages,
-        'epubCfi': position.locationType == 'EPUB_CFI' ? position.locationValue : null,
+        'epubCfi':
+            position.locationType == 'EPUB_CFI' ? position.locationValue : null,
         'progressPercentage': position.progressPercentage,
         'positionData': '{}',
         'clientUpdatedAt': DateTime.now().toUtc().toIso8601String(),
@@ -254,7 +268,9 @@ class HttpReaderRepository implements ReaderRepository {
       );
       if (res.statusCode == 200) {
         final list = jsonDecode(res.body) as List<dynamic>;
-        return list.map((e) => ReaderBookmark.fromJson(e as Map<String, dynamic>)).toList();
+        return list
+            .map((e) => ReaderBookmark.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
       return [];
     } catch (_) {
@@ -286,13 +302,15 @@ class HttpReaderRepository implements ReaderRepository {
       body: jsonEncode(body),
     );
     if (res.statusCode == 201 || res.statusCode == 200) {
-      return ReaderBookmark.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ReaderBookmark.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to create bookmark (HTTP ${res.statusCode})');
   }
 
   @override
-  Future<void> deleteBookmark({required String bookId, required String bookmarkId}) async {
+  Future<void> deleteBookmark(
+      {required String bookId, required String bookmarkId}) async {
     await http.delete(
       Uri.parse('$baseUrl/books/$bookId/bookmarks/$bookmarkId'),
       headers: _headers(),
@@ -308,7 +326,9 @@ class HttpReaderRepository implements ReaderRepository {
       );
       if (res.statusCode == 200) {
         final list = jsonDecode(res.body) as List<dynamic>;
-        return list.map((e) => ReaderHighlight.fromJson(e as Map<String, dynamic>)).toList();
+        return list
+            .map((e) => ReaderHighlight.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
       return [];
     } catch (_) {
@@ -344,13 +364,15 @@ class HttpReaderRepository implements ReaderRepository {
       body: jsonEncode(body),
     );
     if (res.statusCode == 201 || res.statusCode == 200) {
-      return ReaderHighlight.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ReaderHighlight.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to create highlight (HTTP ${res.statusCode})');
   }
 
   @override
-  Future<void> deleteHighlight({required String bookId, required String highlightId}) async {
+  Future<void> deleteHighlight(
+      {required String bookId, required String highlightId}) async {
     await http.delete(
       Uri.parse('$baseUrl/books/$bookId/highlights/$highlightId'),
       headers: _headers(),
@@ -366,7 +388,9 @@ class HttpReaderRepository implements ReaderRepository {
       );
       if (res.statusCode == 200) {
         final list = jsonDecode(res.body) as List<dynamic>;
-        return list.map((e) => ReaderBookNote.fromJson(e as Map<String, dynamic>)).toList();
+        return list
+            .map((e) => ReaderBookNote.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
       return [];
     } catch (_) {
@@ -390,13 +414,15 @@ class HttpReaderRepository implements ReaderRepository {
       body: jsonEncode(body),
     );
     if (res.statusCode == 201 || res.statusCode == 200) {
-      return ReaderBookNote.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ReaderBookNote.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to create note (HTTP ${res.statusCode})');
   }
 
   @override
-  Future<void> deleteNote({required String bookId, required String noteId}) async {
+  Future<void> deleteNote(
+      {required String bookId, required String noteId}) async {
     await http.delete(
       Uri.parse('$baseUrl/books/$bookId/notes/$noteId'),
       headers: _headers(),

@@ -1,3 +1,5 @@
+import '../../library/data/services/local_book_import_service.dart';
+import '../services/local_device_books_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/services/providers.dart';
@@ -18,12 +20,14 @@ final fileChecksumServiceProvider = Provider<FileChecksumService>((ref) {
   return FileChecksumService();
 });
 
-final folderManagerServiceProvider = ChangeNotifierProvider<FolderManagerService>((ref) {
+final folderManagerServiceProvider =
+    ChangeNotifierProvider<FolderManagerService>((ref) {
   final scanner = BookScannerService.createDefaultPlatformScanner();
   return FolderManagerService(scanner: scanner);
 });
 
-final bookScannerServiceProvider = ChangeNotifierProvider<BookScannerService>((ref) {
+final bookScannerServiceProvider =
+    ChangeNotifierProvider<BookScannerService>((ref) {
   final folderManager = ref.watch(folderManagerServiceProvider);
   final general = ref.watch(generalSettingsProvider);
   return BookScannerService(
@@ -34,12 +38,26 @@ final bookScannerServiceProvider = ChangeNotifierProvider<BookScannerService>((r
     ..scanArea = general.scanArea;
 });
 
-final duplicateDetectionServiceProvider = Provider<DuplicateDetectionService>((ref) {
+final duplicateDetectionServiceProvider =
+    Provider<DuplicateDetectionService>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   final checksumService = ref.watch(fileChecksumServiceProvider);
   final scanner = ref.watch(folderManagerServiceProvider).scanner;
   return DuplicateDetectionService(
-    apiClient: apiClient,
+    apiClient: usesAndroidLocalLibrary ? null : apiClient,
+    localLibrary: usesAndroidLocalLibrary
+        ? () async => {
+              for (final book
+                  in await LocalDeviceBooksService().getAllStoredLocalBooks())
+                for (final file in book.files)
+                  if (file.storageKey case final key?
+                      when key.startsWith('sha256:'))
+                    key.substring('sha256:'.length): {
+                      'existingBookId': book.id,
+                      'existingBookTitle': book.title,
+                    },
+            }
+        : null,
     checksumService: checksumService,
     platformScanner: scanner,
   );
@@ -54,7 +72,8 @@ final discoveryEngineProvider = ChangeNotifierProvider<DiscoveryEngine>((ref) {
   );
 });
 
-final platformFileStreamServiceProvider = Provider<PlatformFileStreamService>((ref) {
+final platformFileStreamServiceProvider =
+    Provider<PlatformFileStreamService>((ref) {
   return PlatformFileStreamService();
 });
 
@@ -70,11 +89,13 @@ final batchImportServiceProvider = Provider<BatchImportService>((ref) {
   );
 });
 
-final bookSelectionProvider = StateNotifierProvider<BookSelectionNotifier, Set<String>>((ref) {
+final bookSelectionProvider =
+    StateNotifierProvider<BookSelectionNotifier, Set<String>>((ref) {
   return BookSelectionNotifier();
 });
 
-final batchImportProvider = StateNotifierProvider<BatchImportNotifier, BatchImportState>((ref) {
+final batchImportProvider =
+    StateNotifierProvider<BatchImportNotifier, BatchImportState>((ref) {
   final service = ref.watch(batchImportServiceProvider);
   return BatchImportNotifier(service: service);
 });

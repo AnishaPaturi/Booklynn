@@ -1,0 +1,576 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class VoiceRecorderScreen extends StatefulWidget {
+  const VoiceRecorderScreen({super.key});
+
+  @override
+  State<VoiceRecorderScreen> createState() => _VoiceRecorderScreenState();
+}
+
+class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
+  static const _channel = MethodChannel('booklynn/voice_recorder');
+  static const _launcherWidgets = MethodChannel('booklynn/launcher_widgets');
+  static const _key = 'booklynn_voice_recordings_v1';
+  final _player = AudioPlayer();
+  final _recordings = <Map<String, String>>[];
+  String _transcript = '';
+  String? _notice;
+  String? _playing;
+  bool _active = false;
+  bool _paused = false;
+  bool _busy = false;
+
+  bool get _supported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    if (!_supported) return;
+    _channel.setMethodCallHandler((call) async {
+      if (!mounted) return;
+      if (call.method == 'transcript') {
+        final data = call.arguments as Map;
+        setState(() {
+          _transcript = data['text'] as String? ?? '';
+          _notice = data['notice'] as String?;
+        });
+      } else if (call.method == 'recordingInterrupted') {
+        await _stop();
+      }
+    });
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rows = [...?prefs.getStringList(_key)];
+    if (_supported) {
+      try {
+        final entries =
+            await _launcherWidgets.invokeMethod<String>('widgetRecordings') ??
+                '[]';
+        final existingPaths =
+            rows.map((entry) => (jsonDecode(entry) as Map)['path']).toSet();
+        for (final entry in (jsonDecode(entries) as List).whereType<Map>()) {
+          if (existingPaths.add(entry['path'])) {
+            rows.insert(
+                0,
+                jsonEncode({
+                  ...entry,
+                  'text': _cleanTranscript(entry['text'] as String? ?? '')
+                }));
+          }
+        }
+        await prefs.setStringList(_key, rows);
+      } on PlatformException catch (_) {
+        // The recorder can still show recordings saved from inside the app.
+      } on MissingPluginException catch (_) {
+        // Launcher widgets are unavailable on this platform.
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      for (final row in rows) {
+        try {
+          _recordings.add(Map<String, String>.from(jsonDecode(row) as Map));
+        } on FormatException {
+          continue;
+        }
+      }
+    });
+  }
+
+  Future<void> _start() async {
+    setState(() {
+      _busy = true;
+      _notice = null;
+      _transcript = '';
+    });
+    try {
+      if (!await Permission.microphone.request().isGranted) {
+        throw PlatformException(
+            code: 'MIC_PERMISSION',
+            message: 'Allow microphone access in Android settings to record.');
+      }
+      if (!mounted) return;
+      await _player.stop();
+      await _channel.invokeMethod<void>('start');
+      if (mounted) {
+        setState(() {
+          _playing = null;
+          _active = true;
+        });
+      } else {
+        await _channel.invokeMethod<void>('discard');
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        setState(() => _notice = error.message ?? 'Could not start recording.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _stop() async {
+    if (!_active || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await _channel.invokeMapMethod<String, String?>('stop');
+      if (!mounted || result == null || result['path'] == null) return;
+      final recording = {
+        'path': result['path']!,
+        'text': _cleanTranscript(result['text'] ?? ''),
+        'date': DateTime.now().toIso8601String(),
+      };
+      setState(() {
+        _transcript = recording['text']!;
+        _notice = result['notice'];
+        _recordings.insert(0, recording);
+      });
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setStringList(
+          _key, _recordings.map(jsonEncode).toList())) {
+        throw StateError('The recording list could not be saved.');
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _notice = error is PlatformException
+            ? error.message ?? 'Could not save the recording.'
+            : 'Could not save the recording list.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _active = false;
+          _paused = false;
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _togglePause() async {
+    setState(() => _busy = true);
+    try {
+      await _channel.invokeMethod<void>(_paused ? 'resume' : 'pause');
+      if (mounted) setState(() => _paused = !_paused);
+    } on PlatformException catch (error) {
+      if (mounted) setState(() => _notice = error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _cleanTranscript(String value) {
+    const corrections = {
+      'teh': 'the',
+      'adn': 'and',
+      'recieve': 'receive',
+      'seperate': 'separate',
+      'definately': 'definitely',
+      'dont': "don't",
+      'doesnt': "doesn't",
+      'cant': "can't",
+      'im': "I'm",
+      'i': 'I',
+    };
+    return value.trim().split('\n').map((line) {
+      final words = line
+          .trim()
+          .replaceAll(RegExp(r'[ \t]+'), ' ')
+          .replaceAllMapped(RegExp(r"\b[A-Za-z]+(?:'[A-Za-z]+)?\b"),
+              (match) => corrections[match[0]] ?? match[0]!);
+      if (words.isEmpty) return words;
+      final sentence = words[0].toUpperCase() + words.substring(1);
+      return RegExp(r'[.!?…]$').hasMatch(sentence) ? sentence : '$sentence.';
+    }).join('\n');
+  }
+
+  Future<void> _editTranscript(Map<String, String> recording) async {
+    final controller = TextEditingController(text: recording['text']);
+    final previous = recording['text'] ?? '';
+    final text = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit transcript'),
+        content: SizedBox(
+          width: 480,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            autocorrect: true,
+            enableSuggestions: true,
+            spellCheckConfiguration: WidgetsBinding
+                    .instance.platformDispatcher.nativeSpellCheckServiceDefined
+                ? const SpellCheckConfiguration(
+                    misspelledTextStyle: TextStyle(
+                      decoration: TextDecoration.underline,
+                      decorationStyle: TextDecorationStyle.wavy,
+                      decorationColor: Colors.red,
+                    ),
+                  )
+                : const SpellCheckConfiguration.disabled(),
+            textCapitalization: TextCapitalization.sentences,
+            minLines: 4,
+            maxLines: 10,
+            decoration: const InputDecoration(hintText: 'Transcript'),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Save edits'),
+          ),
+        ],
+      ),
+    );
+    // The dialog's exit animation can still access the controller.
+    Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
+    if (text == null || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    final updated = {...recording, 'text': text};
+    final saved = await prefs.setStringList(_key, [
+      for (final item in _recordings)
+        jsonEncode(identical(item, recording) ? updated : item),
+    ]);
+    if (!mounted) return;
+    if (!saved) {
+      setState(() => _notice = 'Could not save transcript edits.');
+      return;
+    }
+    setState(() {
+      recording['text'] = text;
+      if (identical(_recordings.firstOrNull, recording) &&
+          _transcript == previous) {
+        _transcript = text;
+      }
+    });
+  }
+
+  Future<void> _shareTranscript(String text) async {
+    try {
+      await _channel.invokeMethod<void>('shareTranscript', {'text': text});
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(error.message ?? 'Could not share the transcript.')),
+      );
+    }
+  }
+
+  Future<void> _copyTranscript(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Transcript copied.')),
+    );
+  }
+
+  Future<void> _play(String path) async {
+    try {
+      if (_playing == path) {
+        await _player.pause();
+        if (mounted) setState(() => _playing = null);
+        return;
+      }
+      await _player.setFilePath(path);
+      if (!mounted) return;
+      setState(() => _playing = path);
+      await _player.play();
+      if (mounted && _playing == path) setState(() => _playing = null);
+    } catch (_) {
+      if (mounted) setState(() => _notice = 'Could not play this recording.');
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_supported) {
+      _channel.setMethodCallHandler(null);
+      if (_active) unawaited(_channel.invokeMethod<void>('discard'));
+    }
+    unawaited(_player.dispose());
+    super.dispose();
+  }
+
+  static const _canvas = Color(0xFFF4F0FA);
+  static const _ink = Color(0xFF2B234A);
+  static const _lilac = Color(0xFF6C5CE7);
+
+  @override
+  Widget build(BuildContext context) {
+    final router = GoRouter.maybeOf(context);
+    final heading = Theme.of(context).textTheme.headlineSmall?.copyWith(
+          color: _ink,
+          fontWeight: FontWeight.w800,
+        );
+    return PopScope(
+      canPop: router == null && !_active && !_busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_active && !_busy) router?.go('/home');
+      },
+      child: Scaffold(
+        backgroundColor: _canvas,
+        body: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+                    child: Row(
+                      children: [
+                        _clayIcon(
+                          'Open menu',
+                          Icons.menu_rounded,
+                          () => Scaffold.maybeOf(context)?.openDrawer(),
+                          raised: true,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text('Voice Recorder', style: heading)),
+                        const SizedBox(width: 8),
+                        if (_supported && !_active)
+                          DecoratedBox(
+                            decoration: _surface(primary: true, radius: 20),
+                            child: TextButton.icon(
+                              onPressed: _busy ? null : _start,
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFFFAF8FF),
+                                disabledForegroundColor:
+                                    const Color(0xFFDDD6FE),
+                                minimumSize: const Size(48, 48),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 13),
+                              ),
+                              icon: const Icon(Icons.mic_rounded, size: 21),
+                              label: const Text('Record'),
+                            ),
+                          )
+                        else if (_supported) ...[
+                          _clayIcon(
+                            _paused ? 'Resume recording' : 'Pause recording',
+                            _paused
+                                ? Icons.play_arrow_rounded
+                                : Icons.pause_rounded,
+                            _busy ? null : _togglePause,
+                            raised: true,
+                          ),
+                          _clayIcon('Stop and save', Icons.stop_rounded,
+                              _busy ? null : _stop),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (_busy) const LinearProgressIndicator(color: _lilac),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 22),
+                      itemCount: _supported ? _recordings.length + 1 : 1,
+                      itemBuilder: (context, index) {
+                        if (index != 0) {
+                          return _recordingCard(
+                              context, _recordings[index - 1]);
+                        }
+                        if (!_supported) {
+                          return const Text(
+                            'Voice Recorder is available in the Booklynn Android app.',
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_notice case final message?)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 14),
+                                child: Text(message,
+                                    style: TextStyle(
+                                      color:
+                                          Theme.of(context).colorScheme.error,
+                                    )),
+                              ),
+                            if (_active)
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 20),
+                                padding: const EdgeInsets.all(16),
+                                decoration: _surface(),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                        _paused
+                                            ? 'Recording paused'
+                                            : 'Live transcript',
+                                        style: heading?.copyWith(fontSize: 18)),
+                                    const SizedBox(height: 8),
+                                    _transcriptText(_transcript.isEmpty
+                                        ? (_paused ? 'Paused' : 'Listening…')
+                                        : _transcript),
+                                  ],
+                                ),
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                      child: Text('Saved recordings',
+                                          style: heading)),
+                                  const ExcludeSemantics(
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.auto_awesome_rounded,
+                                            color: Color(0xFFFF9E7D), size: 19),
+                                        SizedBox(width: 6),
+                                        Icon(Icons.star_rounded,
+                                            color: Color(0xFF8BD3C7), size: 17),
+                                        SizedBox(width: 4),
+                                        Icon(Icons.star_rounded,
+                                            color: Color(0xFFFFD166), size: 12),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (_recordings.isEmpty && !_active)
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: _surface(),
+                                child: _transcriptText(
+                                    'Tap Record to save your first voice note.'),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _recordingCard(BuildContext context, Map<String, String> recording) {
+    final text = recording['text'] ?? '';
+    final path = recording['path'];
+    final playing = _playing == path && path != null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 17),
+      decoration: _surface(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _clayIcon(
+                  playing ? 'Pause' : 'Play recording',
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  _active || _busy || path == null ? null : () => _play(path)),
+              Expanded(
+                child: Text(
+                  _date(context, recording['date']),
+                  style:
+                      const TextStyle(color: _ink, fontWeight: FontWeight.w600),
+                ),
+              ),
+              _clayIcon('Edit transcript', Icons.edit_rounded,
+                  _active || _busy ? null : () => _editTranscript(recording)),
+              if (text.trim().isNotEmpty) ...[
+                _clayIcon('Copy transcript', Icons.copy_rounded,
+                    () => _copyTranscript(text)),
+                _clayIcon('Share transcript', Icons.share_rounded,
+                    () => _shareTranscript(text)),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          _transcriptText(text.isEmpty ? 'No transcript available.' : text),
+        ],
+      ),
+    );
+  }
+
+  Widget _transcriptText(String text) => SelectableText(
+        text,
+        style: const TextStyle(color: _ink, fontSize: 16, height: 1.4),
+      );
+
+  Widget _clayIcon(String label, IconData icon, VoidCallback? onPressed,
+      {bool raised = false}) {
+    return DecoratedBox(
+      decoration:
+          raised ? _surface(radius: 24, tinted: true) : const BoxDecoration(),
+      child: IconButton(
+        tooltip: label,
+        onPressed: onPressed,
+        color: const Color(0xFF6455AE),
+        constraints: const BoxConstraints.tightFor(width: 44, height: 48),
+        icon: Icon(icon, shadows: const [
+          Shadow(color: Color(0x50574B98), offset: Offset(0, 2), blurRadius: 3),
+        ]),
+      ),
+    );
+  }
+
+  BoxDecoration _surface({
+    bool primary = false,
+    bool tinted = false,
+    double radius = 24,
+  }) {
+    final colors = primary
+        ? const [Color(0xFF8477EE), _lilac, Color(0xFF5748C6)]
+        : tinted
+            ? const [Color(0xFFF4F0FA), Color(0xFFDDD6FE), Color(0xFFCBC0F3)]
+            : const [Color(0xFFFFFDFF), Color(0xFFFAF8FF), Color(0xFFEAE4F7)];
+    return BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: primary ? const Color(0x666052B1) : const Color(0x385D507E),
+          blurRadius: 11,
+          offset: const Offset(2, 5),
+        ),
+        const BoxShadow(
+          color: Color(0xBBFFFFFF),
+          blurRadius: 5,
+          offset: Offset(-2, -2),
+        ),
+      ],
+    );
+  }
+
+  String _date(BuildContext context, String? value) {
+    final date = DateTime.tryParse(value ?? '');
+    if (date == null) return 'Recording';
+    final localizations = MaterialLocalizations.of(context);
+    return '${localizations.formatMediumDate(date)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
+  }
+}

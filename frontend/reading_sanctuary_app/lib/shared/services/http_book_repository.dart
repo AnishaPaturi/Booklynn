@@ -22,6 +22,7 @@ class HttpBookRepository implements BookRepository {
 
   @override
   Future<List<Book>> getBooks() async {
+    await _localDeviceBooksService.purgeExpiredTrash(DateTime.now());
     final cachedBooks = await _loadFromCache();
     final localBooks = await _localDeviceBooksService.getLocalBooks();
 
@@ -448,10 +449,14 @@ class HttpBookRepository implements BookRepository {
 
   @override
   Future<List<Book>> getDeletedBooks() async {
+    final now = DateTime.now();
+    await _localDeviceBooksService.purgeExpiredTrash(now);
     if (localOnly) {
       final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
       final cached = await _loadFromCache();
-      return _mergeWithLocalBooks(cached, locals)
+      final retained = cached.where((book) => !book.isTrashExpired(now)).toList();
+      if (retained.length != cached.length) await _saveToCache(retained);
+      return _mergeWithLocalBooks(retained, locals)
           .where((book) => book.status == ReadingStatus.deleted).toList();
     }
     try {
@@ -578,6 +583,7 @@ class HttpBookRepository implements BookRepository {
       final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
       for (final lb in locals) {
         if (lb.id == id) {
+          if (lb.status == ReadingStatus.deleted) return;
           await _localDeviceBooksService.saveLocalBook(
             lb.copyWith(
               status: ReadingStatus.deleted,
@@ -589,13 +595,15 @@ class HttpBookRepository implements BookRepository {
         }
       }
     }
-    try {
-      await _apiClient.delete('/books/$id');
-    } catch (_) {}
+    if (!localOnly) {
+      try {
+        await _apiClient.delete('/books/$id');
+      } catch (_) {}
+    }
     final cached = await _loadFromCache();
     final updated = [
       for (final b in cached)
-        if (b.id == id)
+        if (b.id == id && b.status != ReadingStatus.deleted)
           b.copyWith(
             status: ReadingStatus.deleted,
             previousStatus: b.status,
@@ -613,6 +621,11 @@ class HttpBookRepository implements BookRepository {
       final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
       for (final lb in locals) {
         if (lb.id == id) {
+          if (lb.isTrashExpired(DateTime.now())) {
+            await _localDeviceBooksService.deleteLocalBook(id);
+            throw StateError('The 30-day restore window has ended.');
+          }
+          if (lb.status != ReadingStatus.deleted) return;
           await _localDeviceBooksService.saveLocalBook(
             lb.copyWith(
               status: (lb.previousStatus != null &&
@@ -626,10 +639,16 @@ class HttpBookRepository implements BookRepository {
         }
       }
     }
-    try {
-      await _apiClient.post('/books/$id/restore');
-    } catch (_) {}
+    if (!localOnly) {
+      try {
+        await _apiClient.post('/books/$id/restore');
+      } catch (_) {}
+    }
     final cached = await _loadFromCache();
+    if (localOnly && cached.any((book) => book.id == id && book.isTrashExpired(DateTime.now()))) {
+      await permanentlyDeleteBook(id);
+      throw StateError('The 30-day restore window has ended.');
+    }
     final updated = [
       for (final b in cached)
         if (b.id == id)
@@ -651,9 +670,11 @@ class HttpBookRepository implements BookRepository {
       await _localDeviceBooksService.deleteLocalBook(id);
       return;
     }
-    try {
-      await _apiClient.delete('/books/$id/permanent');
-    } catch (_) {}
+    if (!localOnly) {
+      try {
+        await _apiClient.delete('/books/$id/permanent');
+      } catch (_) {}
+    }
     final cached = await _loadFromCache();
     final updated = cached.where((b) => b.id != id).toList();
     await _saveToCache(updated);

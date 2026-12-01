@@ -42,7 +42,7 @@ class ReaderPanelHeader extends ConsumerWidget {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '$userName\'s Sanctuary',
+                    '$userName\'s Reading Room',
                     style: const TextStyle(
                       color: Color(0xFF2D234A),
                       fontSize: 20,
@@ -56,7 +56,7 @@ class ReaderPanelHeader extends ConsumerWidget {
             else ...[
               Flexible(
                 child: Text(
-                  '$userName\'s Sanctuary',
+                  '$userName\'s Reading Room',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

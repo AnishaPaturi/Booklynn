@@ -1,7 +1,7 @@
+import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/models/book.dart';
-import '../../../../shared/services/providers.dart';
 import '../../data/models/bookshelf_model.dart';
 import '../../data/repositories/bookshelf_repository.dart';
 import '../../data/services/bookshelf_api_service.dart';
@@ -160,7 +160,7 @@ final bookshelfByIdProvider = Provider.family<BookshelfModel?, String>((ref, id)
 final booksByShelfProvider = Provider.family<List<Book>, String>((ref, shelfId) {
   final shelf = ref.watch(bookshelfByIdProvider(shelfId));
   if (shelf == null || shelf.bookIds.isEmpty) return [];
-  final booksAsync = ref.watch(booksProvider);
+  final booksAsync = ref.watch(catalogBooksProvider);
   final allBooks = booksAsync.valueOrNull ?? [];
   final idsSet = shelf.bookIds.toSet();
   return allBooks.where((b) => idsSet.contains(b.id)).toList();

@@ -120,23 +120,14 @@ class AudiobookLocalDatasource {
       }
     }
 
-    final sessionContent = await _storage.readStore(_sessionsKey);
-    if (sessionContent != null && sessionContent.isNotEmpty) {
-      final list = _decodeList(sessionContent, _sessionsKey);
-      _sessions.clear();
-      for (final item in list) {
-        _sessions.add(ListeningSession.fromJson(item as Map<String, dynamic>));
-      }
-    }
-
-    final eventContent = await _storage.readStore(_eventsKey);
-    if (eventContent != null && eventContent.isNotEmpty) {
-      final list = _decodeList(eventContent, _eventsKey);
-      _events.clear();
-      for (final item in list) {
-        _events.add(ListeningEvent.fromJson(item as Map<String, dynamic>));
-      }
-    }
+    final sessions = await _loadHistory(_sessionsKey, ListeningSession.fromJson);
+    _sessions
+      ..clear()
+      ..addAll(sessions);
+    final events = await _loadHistory(_eventsKey, ListeningEvent.fromJson);
+    _events
+      ..clear()
+      ..addAll(events);
 
     final settingsContent = await _storage.readStore(_settingsKey);
     if (settingsContent != null && settingsContent.isNotEmpty) {
@@ -145,6 +136,27 @@ class AudiobookLocalDatasource {
       } catch (e) {
         throw AudiobookStorageException('Failed to parse persisted settings store', e);
       }
+    }
+  }
+
+  Future<List<T>> _loadHistory<T>(
+    String key,
+    T Function(Map<String, dynamic>) decode,
+  ) async {
+    final content = await _storage.readStore(key);
+    if (content == null || content.isEmpty) return [];
+    try {
+      return _decodeList(content, key)
+          .map((record) => decode(record as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      // Playback can still use its library and saved position. Keep the
+      // damaged history so a later write does not discard the original bytes.
+      final backup = '${key}_corrupt';
+      if (await _storage.readStore(backup) == null) {
+        await _storage.writeStore(backup, content);
+      }
+      return [];
     }
   }
 

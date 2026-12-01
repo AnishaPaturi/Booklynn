@@ -1,7 +1,8 @@
+import 'package:reading_sanctuary_app/features/calendar/application/reading_calendar_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reading_sanctuary_app/core/widgets/clay_bottom_nav_bar.dart';
+import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:reading_sanctuary_app/features/analytics/application/analytics_providers.dart';
 import 'package:reading_sanctuary_app/features/analytics/data/models/activity_session.dart';
 import 'package:reading_sanctuary_app/features/analytics/data/models/analytics_overview.dart';
@@ -144,6 +145,9 @@ void main() {
     );
 
     await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(ReadingCalendarScreen)));
+    await container.read(readingCalendarProvider.notifier).loadMonth(2026, 11);
+    await tester.pumpAndSettle();
 
     // 1. Verify title
     expect(find.text('Reading Calendar'), findsOneWidget);
@@ -181,10 +185,11 @@ void main() {
     expect(find.textContaining('Current Streak:'), findsOneWidget);
     expect(find.textContaining('Freeze Used:'), findsOneWidget);
 
-    // 7. Verify dynamic bottom nav exists with 4 items
-    expect(find.byType(ClayBottomNavBar), findsOneWidget);
+    // 7. Verify shared navigation destinations
+    expect(find.byType(ClayBottomNav), findsOneWidget);
     expect(find.byIcon(Icons.home_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.calendar_today_rounded), findsOneWidget);
+    expect(find.byTooltip('Bookshelves'), findsOneWidget);
+    expect(find.byTooltip('Audiobooks'), findsOneWidget);
     expect(find.byIcon(Icons.auto_stories_rounded), findsOneWidget);
     expect(find.byIcon(Icons.person_rounded), findsOneWidget);
   });
@@ -205,6 +210,9 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(ReadingCalendarScreen)));
+    await container.read(readingCalendarProvider.notifier).loadMonth(2026, 11);
     await tester.pumpAndSettle();
 
     // Tap day 2 in grid

@@ -60,7 +60,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         title: Text(
-          'Search Sanctuary',
+          'Search Booklynn',
           style: GoogleFonts.inter(
             fontWeight: FontWeight.w800,
             fontSize: 20,

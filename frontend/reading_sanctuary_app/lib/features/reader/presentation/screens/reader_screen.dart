@@ -288,6 +288,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         (forward) => _flipPage(forward: forward));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (widget.bookId.startsWith('local_')) {
+        final book = ref.read(booksProvider).valueOrNull
+            ?.where((book) => book.id == widget.bookId).firstOrNull;
+        if (book != null && book.lastOpenedAt == null) {
+          unawaited(ref.read(booksProvider.notifier)
+              .updateBookDetails(book.copyWith(lastOpenedAt: DateTime.now())));
+        }
+      }
       ref.read(openDocumentsProvider.notifier).registerOpen(
             bookId: widget.bookId,
             fileId: widget.fileId,

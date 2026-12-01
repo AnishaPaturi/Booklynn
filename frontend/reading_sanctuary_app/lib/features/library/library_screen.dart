@@ -304,27 +304,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     });
     final booksAsync = ref.watch(booksProvider);
     final localAudio = ref.watch(standaloneLibraryAudiobooksProvider);
-    final allBooks = [
-      ...?booksAsync.valueOrNull,
-      for (final entry in localAudio.entries)
-        Book(
-          id: entry.key,
-          title: entry.value.title,
-          author: entry.value.author,
-          genre: '',
-          description: entry.value.description ?? '',
-          status: switch (entry.value.status.name) {
-            'current' => ReadingStatus.currentlyReading,
-            'completed' => ReadingStatus.completed,
-            _ => ReadingStatus.wantToRead,
-          },
-          progress: 0,
-          pages: 0,
-          formats: const [BookFormat.audiobook],
-          addedAt: entry.value.dateAdded,
-          coverColors: const [],
-        ),
-    ];
+    final allBooks = ref.watch(catalogBooksProvider).valueOrNull ?? const <Book>[];
 
     final availableAuthors = allBooks.map((b) => b.author).toSet().toList()
       ..sort();
@@ -616,7 +596,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   Widget _libraryCover(Book book, double radius) {
     final audio = ref.watch(standaloneLibraryAudiobooksProvider)[book.id];
     return audio == null
-        ? BookCover(book: book, borderRadius: radius, fit: BoxFit.cover)
+        ? BookCover(book: book, borderRadius: radius, fit: BoxFit.contain)
         : AudiobookCover(
             coverPath: audio.coverPath,
             title: audio.title,
@@ -624,6 +604,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             width: double.infinity,
             height: double.infinity,
             borderRadius: radius,
+            fit: BoxFit.contain,
             showShadow: false,
           );
   }
@@ -781,7 +762,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         icon: const Icon(Icons.travel_explore_rounded,
             size: 17, color: Color(0xFF472C9E)),
         label: Text(
-          'Discover Books',
+          'Scan Book Folders',
           style: GoogleFonts.inter(
             fontSize: 13,
             fontWeight: FontWeight.w700,

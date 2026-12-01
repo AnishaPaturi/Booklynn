@@ -95,7 +95,11 @@ class ClayBottomNav extends StatelessWidget {
       height: 60,
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF5E4BCE), // Rich royal violet base (#5E4BCE)
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF8174EC), Color(0xFF6C5CE7), Color(0xFF5041BB)],
+        ),
         borderRadius: BorderRadius.circular(999), // Fully pill-shaped
         boxShadow: [
           BoxShadow(
@@ -114,12 +118,6 @@ class ClayBottomNav extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _NavItem(
-            icon: Icons.home_rounded,
-            route: '/home',
-            activeRoute: activeRoute,
-            tooltip: AppLocalizations.of(context)?.navHome ?? 'Home',
-          ),
-          _NavItem(
             icon: Icons.auto_stories_rounded,
             route: '/library',
             activeRoute: activeRoute,
@@ -131,6 +129,12 @@ class ClayBottomNav extends StatelessWidget {
             activeRoute: activeRoute,
             tooltip:
                 AppLocalizations.of(context)?.navBookshelves ?? 'Bookshelves',
+          ),
+          _NavItem(
+            icon: Icons.home_rounded,
+            route: '/home',
+            activeRoute: activeRoute,
+            tooltip: AppLocalizations.of(context)?.navHome ?? 'Home',
           ),
           _NavItem(
             icon: Icons.headphones_rounded,
@@ -166,6 +170,7 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isHome = route == '/home';
     final isSelected = activeRoute == route ||
         (route == '/home' && activeRoute == '/dashboard') ||
         (route == '/bookshelves' && activeRoute.startsWith('/bookshelf/')) ||
@@ -181,13 +186,14 @@ class _NavItem extends StatelessWidget {
         },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          width: isSelected ? 48 : 40,
-          height: isSelected ? 36 : 36,
+          width: isHome ? 54 : 40,
+          height: isHome ? 48 : 36,
           decoration: BoxDecoration(
             color: isSelected
                 ? const Color(0xFFFF9E7D)
-                : Colors
-                    .transparent, // Glowing pastel active state (Creamsicle Coral)
+                : isHome
+                    ? Colors.white.withValues(alpha: 0.20)
+                    : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
             boxShadow: isSelected
                 ? [
@@ -202,7 +208,10 @@ class _NavItem extends StatelessWidget {
           child: Center(
             child: Icon(
               icon,
-              size: 21,
+              size: isHome ? 29 : 23,
+              shadows: const [
+                Shadow(color: Color(0x66403482), offset: Offset(0, 2), blurRadius: 4),
+              ],
               color: isSelected
                   ? const Color(0xFF2B234A)
                   : Colors.white.withValues(alpha: 0.85),

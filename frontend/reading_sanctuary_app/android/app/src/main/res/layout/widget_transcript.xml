@@ -1,0 +1,4 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="12dp" android:background="@drawable/widget_background">
+    <Button android:id="@+id/widget_mic" android:background="@drawable/widget_audio_button" android:textColor="#FAF8FF" android:textAllCaps="false" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Dictate"/>
+    <TextView android:id="@+id/widget_transcript_text" android:layout_marginTop="8dp" android:background="@drawable/widget_clay_chip" android:padding="7dp" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:ellipsize="end" android:textColor="#2B234A" android:text="Tap the microphone to dictate."/>
+</LinearLayout>

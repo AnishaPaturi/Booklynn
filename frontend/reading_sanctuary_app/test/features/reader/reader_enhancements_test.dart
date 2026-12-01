@@ -256,7 +256,7 @@ void main() {
       expect(container.read(localeProvider), isNull);
     });
 
-    testWidgets('LoginScreen offers Continue without an account guest option', (
+    testWidgets('LoginScreen requires an account', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -268,23 +268,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Continue without an account'), findsOneWidget);
+      expect(find.text('Continue without an account'), findsNothing);
     });
 
-    test(
-        'AuthNotifier enterGuestMode sets guestModeProvider and logout clears it',
-        () async {
+    test('a legacy guest session no longer restores access', () async {
+      SharedPreferences.setMockInitialValues({'sanctuary_guest_mode': true});
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
-      await container.read(authNotifierProvider.notifier).enterGuestMode();
-      expect(container.read(guestModeProvider), isTrue);
-
+      expect(await container.read(authNotifierProvider.notifier).restoreSession(),
+          isFalse);
+      expect(container.read(authNotifierProvider).isAuthenticated, isFalse);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool('sanctuary_guest_mode'), isTrue);
-
-      await container.read(authNotifierProvider.notifier).logout();
-      expect(container.read(guestModeProvider), isFalse);
+      expect(prefs.containsKey('sanctuary_guest_mode'), isFalse);
     });
 
     test('SystemFontService returns available font families', () async {

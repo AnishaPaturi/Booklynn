@@ -1,3 +1,4 @@
+import '../../bookshelf/presentation/widgets/spine_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,6 +31,14 @@ class BookPreviewSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(
+                tooltip: 'Choose spine image',
+                onPressed: () => showSpineArtworkDialog(context, ref, book),
+                icon: const Icon(Icons.collections_bookmark_outlined),
+              ),
+            ),
             // Drag handle
             Center(
               child: Container(
@@ -139,7 +148,7 @@ class BookPreviewSheet extends ConsumerWidget {
 
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('"${book.title}" moved to Deleted'),
+                        content: Text('"${book.title}" moved to Trash'),
                         behavior: SnackBarBehavior.floating,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         action: SnackBarAction(

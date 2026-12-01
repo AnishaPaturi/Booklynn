@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
-import '../../../../core/widgets/clay_bottom_nav_bar.dart';
+import '../../../../core/widgets/clay_components.dart';
 import '../../application/reading_calendar_controller.dart';
 import '../../data/models/reading_calendar_models.dart';
 
@@ -46,17 +46,6 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
       }
     } catch (_) {}
     Navigator.of(context).maybePop();
-  }
-
-  void _scrollToTopAndRefresh(ReadingCalendarNotifier notifier, int year, int month) {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-      );
-    }
-    notifier.loadMonth(year, month);
   }
 
   @override
@@ -202,18 +191,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 440),
-                  child: ClayBottomNavBar(
-                    currentRoute: '/calendar',
-                    onTabSelected: (index) {
-                      if (index == 1) {
-                        _scrollToTopAndRefresh(
-                          notifier,
-                          calendarState.year,
-                          calendarState.month,
-                        );
-                      }
-                    },
-                  ),
+                  child: const ClayBottomNav(activeRoute: '/calendar'),
                 ),
               ),
             ),

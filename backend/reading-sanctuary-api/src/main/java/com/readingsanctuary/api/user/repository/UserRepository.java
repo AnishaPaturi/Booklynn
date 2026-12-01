@@ -17,6 +17,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("SELECT u FROM User u WHERE u.id = :userId")
     Optional<User> lockBookImports(@Param("userId") UUID userId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.recoveryCodeHash = :hash")
+    Optional<User> lockRecoveryCode(@Param("hash") String hash);
+
     boolean existsByEmailIgnoreCase(String email);
     Optional<User> findByEmailIgnoreCase(String email);
     Optional<User> findFirstByDisplayNameIgnoreCase(String displayName);

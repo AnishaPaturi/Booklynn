@@ -1,12 +1,11 @@
+import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/widgets/book_cover.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
-import '../../../../shared/services/providers.dart';
-import '../../../books/data/book_import_service.dart';
-import '../../../books/presentation/book_import_screen.dart';
 import '../../data/models/bookshelf_model.dart';
 import '../providers/bookshelf_provider.dart';
 
@@ -21,11 +20,9 @@ class AddBooksSheet extends ConsumerStatefulWidget {
 
 class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
   final TextEditingController _searchController = TextEditingController();
-  final BookImportService _importService = BookImportService();
 
   late Set<String> _selectedIds;
   String _query = '';
-  bool _isImporting = false;
 
   @override
   void initState() {
@@ -39,57 +36,19 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
     super.dispose();
   }
 
-  Future<void> onImportFromDevice() async {
-    if (_isImporting) return;
-
-    setState(() {
-      _isImporting = true;
-    });
-
-    try {
-      final file = await _importService.pickBook();
-
-      if (!mounted) return;
-
-      if (file == null) {
-        return;
-      }
-
-      // Close the modal bottom sheet first for a clean navigation flow
-      final nav = Navigator.of(context);
-      nav.pop();
-
-      // Navigate to the import confirmation screen
-      nav.push(
-        MaterialPageRoute(
-          builder: (_) => BookImportScreen(
-            selectedFile: file,
-            shelfId: widget.shelf?.id,
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to import book: $e'),
-          backgroundColor: const Color(0xFFC81E1E),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isImporting = false;
-        });
-      }
-    }
+  void onImportFromDevice() {
+    final router = GoRouter.of(context);
+    final shelfId = widget.shelf?.id;
+    Navigator.of(context).pop();
+    router.push(Uri(path: '/library/add', queryParameters: {
+      'autoPick': 'true',
+      if (shelfId != null) 'shelfId': shelfId,
+    }).toString());
   }
 
   @override
   Widget build(BuildContext context) {
-    final booksAsync = ref.watch(booksProvider);
+    final booksAsync = ref.watch(catalogBooksProvider);
     final allBooks = booksAsync.valueOrNull ?? [];
     final filtered = allBooks.where((b) {
       if (_query.isEmpty) return true;
@@ -128,7 +87,7 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isForShelf ? 'Add Books to Shelf' : 'Add Books to Sanctuary',
+                      isForShelf ? 'Add Books to Shelf' : 'Add Books to Library',
                       style: GoogleFonts.inter(
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -473,7 +432,7 @@ class ImportFromDeviceTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Import from Device',
+                    'Import through Library',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),

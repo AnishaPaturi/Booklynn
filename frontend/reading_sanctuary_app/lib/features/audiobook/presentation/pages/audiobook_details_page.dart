@@ -48,7 +48,7 @@ class _AudiobookDetailsPageState extends ConsumerState<AudiobookDetailsPage> {
     final isDark = theme.brightness == Brightness.dark;
     final primary = isDark ? const Color(0xFFD8C6FF) : const Color(0xFF5D46AC);
 
-    if (book == null) {
+    if (book == null || book.deletedAt != null) {
       return Scaffold(
         backgroundColor:
             isDark ? const Color(0xFF1D172B) : const Color(0xFFECE7FA),

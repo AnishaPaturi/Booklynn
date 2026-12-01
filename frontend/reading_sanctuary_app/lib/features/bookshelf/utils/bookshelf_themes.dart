@@ -25,7 +25,7 @@ class BookshelfThemeOption {
 class BookshelfThemes {
   static const violetSanctuary = BookshelfThemeOption(
     id: 'violet_sanctuary',
-    name: 'Violet Sanctuary',
+    name: 'Violet Study',
     description: 'Porcelain, violet and deep plum clay',
     primaryColor: Color(0xFF6B45B3),
     accentColor: Color(0xFFC7B2F0),
