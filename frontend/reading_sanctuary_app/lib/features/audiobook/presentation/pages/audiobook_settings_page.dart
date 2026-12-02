@@ -81,7 +81,7 @@ class _AudiobookSettingsPageState extends ConsumerState<AudiobookSettingsPage> {
         final isWide = constraints.maxWidth >= 850;
 
         return Scaffold(
-          backgroundColor: const Color(0xFFF3EEFC),
+          backgroundColor: const Color(0xFFF4F0FA),
           extendBody: true,
           bottomNavigationBar: isWide
               ? null

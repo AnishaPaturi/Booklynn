@@ -27,7 +27,8 @@ void main() {
   });
 
   group('ReaderSettings ReadEra-style models', () {
-    test('roundtrips all 7 color modes, fonts, alignment, flipping & indicators',
+    test(
+        'roundtrips all 7 color modes, fonts, alignment, flipping & indicators',
         () {
       const original = ReaderSettings(
         themeMode: ReaderThemeMode.sepiaContrast,
@@ -74,7 +75,8 @@ void main() {
       expect(decoded.keepScreenOn, isTrue);
     });
 
-    test('toggledContrastMode switches light and dark themes symmetrically', () {
+    test('toggledContrastMode switches light and dark themes symmetrically',
+        () {
       expect(ReaderThemeMode.light.toggledContrastMode, ReaderThemeMode.dark);
       expect(ReaderThemeMode.dark.toggledContrastMode, ReaderThemeMode.light);
       expect(ReaderThemeMode.nightContrast.toggledContrastMode,
@@ -172,7 +174,8 @@ void main() {
       expect(find.byType(Slider), findsOneWidget);
     });
 
-    testWidgets('ReaderSidebar renders clay Contents and Bookmarks tabs and cards',
+    testWidgets(
+        'ReaderSidebar renders clay Contents and Bookmarks tabs and cards',
         (tester) async {
       ReaderChapter? selectedChapter;
       ReaderBookmark? deletedBookmark;
@@ -238,7 +241,8 @@ void main() {
       expect(scaffoldKey.currentState!.isDrawerOpen, isFalse);
     });
 
-    testWidgets('ReaderSettingsPanel renders all color modes and font presets',
+    testWidgets(
+        'ReaderSettingsPanel offers font presets and no color mode picker',
         (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -246,7 +250,6 @@ void main() {
             body: ReaderSettingsPanel(
               settings: const ReaderSettings(),
               detectedLanguage: 'English (Latin)',
-              onThemeChanged: (_) {},
               onFontSizeChanged: (_) {},
               onLineSpacingChanged: (_) {},
               onMarginChanged: (_) {},
@@ -274,10 +277,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Night Contrast'), findsOneWidget);
-      expect(find.text('Sepia Contrast'), findsOneWidget);
-      expect(find.text('Twilight'), findsOneWidget);
-      expect(find.text('Console'), findsOneWidget);
+      expect(find.text('Night Contrast'), findsNothing);
+      expect(find.text('Sepia Contrast'), findsNothing);
+      expect(find.text('Twilight'), findsNothing);
+      expect(find.text('Console'), findsNothing);
       expect(find.text('Alice'), findsOneWidget);
       expect(find.text('Comfortaa'), findsOneWidget);
       expect(find.text('Merriweather'), findsOneWidget);
@@ -348,17 +351,21 @@ void main() {
       );
     });
 
-    test('DesktopBookScanner includes dot-files and dot-folders when includeHidden is true',
+    test(
+        'DesktopBookScanner includes dot-files and dot-folders when includeHidden is true',
         () async {
       final tempDir = await Directory.systemTemp.createTemp('dot_scan_test_');
       addTearDown(() async {
         if (await tempDir.exists()) await tempDir.delete(recursive: true);
       });
 
-      final hiddenDir = Directory('${tempDir.path}${Platform.pathSeparator}.secret');
+      final hiddenDir =
+          Directory('${tempDir.path}${Platform.pathSeparator}.secret');
       await hiddenDir.create();
-      final visibleBook = File('${tempDir.path}${Platform.pathSeparator}visible.epub');
-      final hiddenBook = File('${hiddenDir.path}${Platform.pathSeparator}.hidden.pdf');
+      final visibleBook =
+          File('${tempDir.path}${Platform.pathSeparator}visible.epub');
+      final hiddenBook =
+          File('${hiddenDir.path}${Platform.pathSeparator}.hidden.pdf');
       await visibleBook.writeAsBytes([1, 2, 3]);
       await hiddenBook.writeAsBytes([1, 2, 3]);
 

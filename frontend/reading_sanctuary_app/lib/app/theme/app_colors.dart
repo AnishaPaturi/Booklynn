@@ -9,25 +9,25 @@ abstract final class AppColors {
   ];
   static const pot = Color(0xFFB5651D);
 
-  // Surfaces aligned with Home Page (0xFFF4F0FB background, 0xFFF9F6FE card)
-  static const espresso = Color(0xFFF4F0FB);
-  static const walnut = Color(0xFFF4F0FB);
+  // Surfaces aligned with Home Page (0xFFF4F0FA background, 0xFFFAF8FF card)
+  static const espresso = Color(0xFFF4F0FA);
+  static const walnut = Color(0xFFF4F0FA);
   static const secondary = Color(0xFFEDE5F8);
-  static const card = Color(0xFFF9F6FE);
+  static const card = Color(0xFFFAF8FF);
 
-  static const ivory = Color(0xFFF4F0FB);
-  static const parchment = Color(0xFFF9F6FE);
+  static const ivory = Color(0xFFF4F0FA);
+  static const parchment = Color(0xFFFAF8FF);
   static const cream = Color(0xFFEDE5F8);
 
   // Accents aligned with Home Page purple tokens
-  static const gold = Color(0xFF6B45B3);
+  static const gold = Color(0xFF6C5CE7);
   static const bronze = Color(0xFF9482E6);
-  static const brown = Color(0xFF6B45B3);
+  static const brown = Color(0xFF6C5CE7);
 
-  // Typography aligned with Home Page (0xFF2E1A48 dark text, 0xFF7A6894 muted text)
-  static const textLight = Color(0xFF2E1A48);
+  // Typography aligned with Home Page (0xFF2B234A dark text, 0xFF7A6894 muted text)
+  static const textLight = Color(0xFF2B234A);
   static const textLightSecondary = Color(0xFF7A6894);
-  static const textDark = Color(0xFF2E1A48);
+  static const textDark = Color(0xFF2B234A);
   static const textDarkSecondary = Color(0xFF7A6894);
 
   // Highlight colours

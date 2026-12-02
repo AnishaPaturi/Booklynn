@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../domain/reading_progress.dart';
 import 'reading_progress_api.dart';
 
@@ -89,7 +89,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
   @override
   Future<void> resetProgress(String bookFileId) async {
     // 1. Remove local
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     await prefs.remove('$_keyPrefix$bookFileId');
 
     // 2. Clear remote
@@ -178,7 +178,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
 
   Future<ReadingProgress?> getLocalProgress(String bookFileId) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final str = prefs.getString('$_keyPrefix$bookFileId');
       if (str != null && str.isNotEmpty) {
         final map = jsonDecode(str) as Map<String, dynamic>;
@@ -193,7 +193,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
 
   Future<void> _saveLocalOnly(String bookFileId, ReadingProgress progress) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final map = progress.toJson();
       map['bookFileId'] = bookFileId;
       if (progress.lastOpenedAt != null) {
@@ -210,7 +210,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
 
   Future<List<String>> _getPendingSyncIds() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       return prefs.getStringList(_pendingSyncKey) ?? [];
     } catch (_) {
       return [];
@@ -219,7 +219,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
 
   Future<void> _markPendingSync(String bookFileId) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final list = prefs.getStringList(_pendingSyncKey) ?? [];
       if (!list.contains(bookFileId)) {
         list.add(bookFileId);
@@ -230,7 +230,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
 
   Future<void> _clearPendingSync(String bookFileId) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final list = prefs.getStringList(_pendingSyncKey) ?? [];
       if (list.contains(bookFileId)) {
         list.remove(bookFileId);
@@ -242,7 +242,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
   Future<List<ReadingProgress>> _getAllLocal() async {
     final list = <ReadingProgress>[];
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final keys = prefs.getKeys().where((k) => k.startsWith(_keyPrefix));
       for (final k in keys) {
         final str = prefs.getString(k);

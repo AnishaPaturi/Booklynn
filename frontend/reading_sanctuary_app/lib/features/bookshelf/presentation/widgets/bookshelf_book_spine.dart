@@ -1,13 +1,13 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'spine_artwork.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/widgets/book_cover.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
 import '../../../library/theme/bookshelf_theme.dart';
+import 'spine_artwork.dart';
 
-class BookshelfBookSpine extends StatelessWidget {
+class BookshelfBookSpine extends ConsumerWidget {
   final Book book;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -25,153 +25,148 @@ class BookshelfBookSpine extends StatelessWidget {
     this.isSelected = false,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final palette = BookshelfTheme.paletteForId(book.id);
-    final baseColor = palette.base;
-    final darkerColor = palette.shadow;
-    final lighterColor = Color.lerp(baseColor, Colors.white, 0.22)!;
+  static int editionSeed(Book book) => book.id.codeUnits
+      .fold(0, (seed, code) => (seed * 31 + code) & 0x7fffffff);
 
-    return Tooltip(
-      message: '${book.title}\nby ${book.author}',
-      child: GestureDetector(
-        onTap: onTap,
-        onLongPress: onLongPress,
+  static double widthFor(Book book) => 26 + (editionSeed(book) % 5) * 4.0;
+
+  static double heightFactorFor(Book book) =>
+      0.83 + (editionSeed(book) ~/ 5 % 5) * 0.04;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = BookshelfTheme.paletteForId(book.id);
+    final art = ref.watch(spineArtworkProvider(book.id)).valueOrNull;
+    final radius = BorderRadius.circular(5);
+    final hasCover = book.effectiveCoverUrl?.isNotEmpty == true ||
+        book.id.startsWith('local-audio:');
+    final titleColor =
+        ThemeData.estimateBrightnessForColor(palette.base) == Brightness.dark
+            ? Colors.white
+            : ClayColors.blackberrySlate;
+
+    Widget generatedSpine() => Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasCover)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  width: double.infinity,
+                  height: height * .28,
+                  child: BookCover(
+                      book: book,
+                      borderRadius: 0,
+                      elevation: 0,
+                      aspectRatio: null),
+                ),
+              ),
+            Positioned(
+              top: 7,
+              left: 4,
+              right: 4,
+              child: Divider(
+                  color: titleColor.withValues(alpha: .62), thickness: 1),
+            ),
+            Positioned.fill(
+              top: 16,
+              bottom: hasCover ? height * .28 + 5 : 14,
+              child: Center(
+                child: RotatedBox(
+                  quarterTurns: 1,
+                  child: Text(
+                    book.title,
+                    maxLines: width >= 34 ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontFamily: 'Nunito',
+                        fontWeight: FontWeight.w800,
+                        fontSize: width < 26 ? 9 : 11,
+                        height: 1.05,
+                        color: titleColor),
+                  ),
+                ),
+              ),
+            ),
+            if (!hasCover)
+              Positioned(
+                bottom: 7,
+                left: 4,
+                right: 4,
+                child: Divider(
+                    color: titleColor.withValues(alpha: .62), thickness: 1),
+              ),
+          ],
+        );
+
+    return Semantics(
+      button: true,
+      label: book.title,
+      child: Tooltip(
+        message: book.author.isEmpty
+            ? book.title
+            : '${book.title} by ${book.author}',
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 180),
           width: width,
           height: height,
-          margin: const EdgeInsets.symmetric(horizontal: 3),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: radius,
             gradient: LinearGradient(
-              colors: [
-                lighterColor,
-                baseColor,
-                darkerColor,
-              ],
-              stops: const [0.0, 0.45, 1.0],
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-            ),
-            border: Border.all(
-              color: isSelected
-                  ? const Color(0xFFFFB300)
-                  : Colors.white.withValues(alpha: 0.35),
-              width: isSelected ? 3.0 : 1.0,
+              colors: [palette.highlight, palette.base, palette.shadow],
+              stops: const [0, .4, 1],
             ),
             boxShadow: [
               BoxShadow(
-                color: isSelected
-                    ? const Color(0xFFFFB300).withValues(alpha: 0.5)
-                    : darkerColor.withValues(alpha: 0.32),
-                blurRadius: isSelected ? 10 : 8,
-                offset: const Offset(2, 4),
+                color: palette.shadow.withValues(alpha: .42),
+                offset: const Offset(2, 2),
+                blurRadius: 5,
               ),
             ],
           ),
-          child: Consumer(builder: (context, ref, _) {
-            final art = ref.watch(spineArtworkProvider(book.id)).valueOrNull;
-            if (art != null) {
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox.expand(
-                    child: Image.memory(
-                  art,
-                  fit: BoxFit.fill,
-                  errorBuilder: (_, __, ___) => Center(
-                      child: RotatedBox(
-                    quarterTurns: 3,
-                    child: Text(book.title),
-                  )),
-                )),
-              );
-            }
-            return Stack(
-              children: [
-                // Raised 3D clay bands top and bottom
-                Positioned(
-                  top: 10,
-                  left: 0,
-                  right: 0,
-                  child: Container(
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: lighterColor.withValues(alpha: 0.7),
-                      border: Border(
-                        bottom: BorderSide(
-                          color: darkerColor.withValues(alpha: 0.45),
-                          width: 1,
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: radius,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (art != null)
+                    Image.memory(art,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, __, ___) => generatedSpine())
+                  else
+                    generatedSpine(),
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: radius,
+                        border: Border.all(
+                          color: isSelected
+                              ? ClayColors.buttercup
+                              : Colors.white.withValues(alpha: .36),
+                          width: isSelected ? 2 : 1,
                         ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: 11,
-                  left: 0,
-                  right: 0,
-                  child: Container(
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: lighterColor.withValues(alpha: 0.7),
-                      border: Border(
-                        bottom: BorderSide(
-                          color: darkerColor.withValues(alpha: 0.45),
-                          width: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Bookmark ribbon
-                if (book.status == ReadingStatus.currentlyReading ||
-                    book.status == ReadingStatus.wantToRead)
-                  Positioned(
-                    top: 0,
-                    right: 5,
-                    child: Container(
-                      width: 6,
-                      height: 16,
-                      decoration: const BoxDecoration(
-                        color: ClayColors.coral,
-                        borderRadius:
-                            BorderRadius.vertical(bottom: Radius.circular(3)),
-                      ),
-                    ),
-                  ),
-
-                // Vertical Spine Title
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: RotatedBox(
-                      quarterTurns: 3,
-                      child: Text(
-                        book.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white.withValues(alpha: 0.96),
-                          letterSpacing: 0.2,
-                          shadows: [
-                            Shadow(
-                              color: Colors.black.withValues(alpha: 0.3),
-                              blurRadius: 2,
-                              offset: const Offset(0, 1),
-                            ),
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.white.withValues(alpha: .20),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: .18)
                           ],
+                          stops: const [0, .18, 1],
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            );
-          }),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

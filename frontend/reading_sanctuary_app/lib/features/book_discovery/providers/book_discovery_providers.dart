@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../library/data/services/local_book_import_service.dart';
 import '../services/local_device_books_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +23,7 @@ final fileChecksumServiceProvider = Provider<FileChecksumService>((ref) {
 
 final folderManagerServiceProvider =
     ChangeNotifierProvider<FolderManagerService>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final scanner = BookScannerService.createDefaultPlatformScanner();
   return FolderManagerService(scanner: scanner);
 });

@@ -118,7 +118,7 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
             child: Container(
               height: 42,
               decoration: BoxDecoration(
-                color: const Color(0xFFF4F0FB),
+                color: const Color(0xFFF4F0FA),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: ClayColors.clayBorder),
               ),

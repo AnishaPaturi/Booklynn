@@ -1,3 +1,4 @@
+import 'audiobook_artwork_uri.dart';
 import 'browser_audiobook_files.dart';
 import 'dart:async';
 import 'package:audio_service/audio_service.dart';
@@ -5,11 +6,15 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import '../data/models/audio_track.dart';
+import '../data/models/audio_chapter.dart';
 
 class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   final AudioPlayer _player;
   final AndroidLoudnessEnhancer? _loudness;
   List<AudioTrack> _tracks = [];
+  List<AudioChapter> _chapters = const [];
+  StreamSubscription<AudioInterruptionEvent>? _interruptions;
+  StreamSubscription<void>? _noisy;
   int _currentTrackIndex = 0;
 
   factory AudiobookPlayerHandler({AudioPlayer? player}) {
@@ -21,6 +26,7 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
     return AudiobookPlayerHandler._(
       player ??
           AudioPlayer(
+            handleInterruptions: false,
             audioPipeline: AudioPipeline(
               androidAudioEffects: [if (loudness != null) loudness],
             ),
@@ -47,6 +53,7 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   void _initStreams() {
     _player.playbackEventStream.listen((_) => _publishPlaybackState());
     _player.playingStream.listen((_) => _publishPlaybackState());
+    _player.positionStream.listen((_) => _updateMediaItemForCurrentTrack());
 
     _player.currentIndexStream.listen((index) {
       if (index != null && index >= 0 && index < _tracks.length) {
@@ -55,24 +62,40 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
       }
     });
 
-    _player.durationStream.listen((duration) {
-      final item = mediaItem.value;
-      if (item != null && duration != null) {
-        mediaItem.add(item.copyWith(duration: duration));
-      }
-    });
+    _player.durationStream.listen((_) => _updateMediaItemForCurrentTrack());
+  }
+
+  Duration _trackDuration(int index) {
+    final reported = index == _currentTrackIndex ? _player.duration : null;
+    if (reported != null && reported > Duration.zero) return reported;
+    return Duration(milliseconds: _tracks[index].durationMs);
+  }
+
+  Duration? get _bookDuration {
+    if (_tracks.isEmpty) return null;
+    var duration = Duration.zero;
+    for (var index = 0; index < _tracks.length; index++) {
+      final length = _trackDuration(index);
+      if (length <= Duration.zero) return null;
+      duration += length;
+    }
+    return duration;
+  }
+
+  Duration get _trackOffset {
+    if (_bookDuration == null) return Duration.zero;
+    var offset = Duration.zero;
+    for (var index = 0; index < _currentTrackIndex; index++) {
+      offset += _trackDuration(index);
+    }
+    return offset;
   }
 
   void _publishPlaybackState() {
     final playing = _player.playing;
-    final hasNext = _player.hasNext || _currentTrackIndex < _tracks.length - 1;
-    final hasPrev = _player.hasPrevious || _currentTrackIndex > 0;
-
     final controls = <MediaControl>[
       MediaControl.rewind,
-      if (hasPrev) MediaControl.skipToPrevious,
       playing ? MediaControl.pause : MediaControl.play,
-      if (hasNext) MediaControl.skipToNext,
       MediaControl.fastForward,
     ];
     playbackState.add(playbackState.value.copyWith(
@@ -81,14 +104,12 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
         MediaAction.seek,
         MediaAction.seekForward,
         MediaAction.seekBackward,
-        MediaAction.skipToNext,
-        MediaAction.skipToPrevious,
       },
-      androidCompactActionIndices: [0, hasPrev ? 2 : 1, controls.length - 1],
+      androidCompactActionIndices: const [0, 1, 2],
       processingState: _mapProcessingState(_player.processingState),
       playing: playing,
-      updatePosition: _player.position,
-      bufferedPosition: _player.bufferedPosition,
+      updatePosition: _trackOffset + _player.position,
+      bufferedPosition: _trackOffset + _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: _player.currentIndex ?? _currentTrackIndex,
     ));
@@ -117,36 +138,17 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.speech());
 
-      session.interruptionEventStream.listen((event) {
+      await _interruptions?.cancel();
+      await _noisy?.cancel();
+      _interruptions = session.interruptionEventStream.listen((event) {
         if (onInterruption != null) {
           onInterruption(event.begin, event.type);
-        } else {
-          if (event.begin) {
-            switch (event.type) {
-              case AudioInterruptionType.duck:
-                _player.setVolume(0.5);
-                break;
-              case AudioInterruptionType.pause:
-              case AudioInterruptionType.unknown:
-                pause();
-                break;
-            }
-          } else {
-            switch (event.type) {
-              case AudioInterruptionType.duck:
-                _player.setVolume(1.0);
-                break;
-              case AudioInterruptionType.pause:
-                play();
-                break;
-              case AudioInterruptionType.unknown:
-                break;
-            }
-          }
+        } else if (event.begin && _player.playing) {
+          unawaited(pause());
         }
       });
 
-      session.becomingNoisyEventStream.listen((_) {
+      _noisy = session.becomingNoisyEventStream.listen((_) {
         if (onBecomingNoisy != null) {
           onBecomingNoisy();
         } else {
@@ -177,6 +179,8 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
     double initialSpeed = 1.0,
     Map<String, String>? headers,
   }) async {
+    await pause();
+    _chapters = const [];
     _tracks = List.from(tracks);
     _currentTrackIndex =
         initialTrackIndex.clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
@@ -189,6 +193,7 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
 
     final audioSources = <AudioSource>[];
     final mediaItems = <MediaItem>[];
+    final artwork = await audiobookArtworkUri(coverPath);
     for (var i = 0; i < tracks.length; i++) {
       final t = tracks[i];
       final tag = MediaItem(
@@ -196,11 +201,7 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
         album: bookTitle,
         title: t.chapterTitle ?? t.fileName,
         artist: author,
-        artUri: coverPath != null
-            ? (coverPath.startsWith('http')
-                ? Uri.tryParse(coverPath)
-                : (kIsWeb ? null : Uri.file(coverPath)))
-            : null,
+        artUri: artwork,
       );
       mediaItems.add(tag);
 
@@ -213,6 +214,8 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
           kIsWeb) {
         audioSources.add(
             AudioSource.uri(Uri.parse(t.filePath), headers: headers, tag: tag));
+      } else if (t.filePath.startsWith('content://')) {
+        audioSources.add(AudioSource.uri(Uri.parse(t.filePath), tag: tag));
       } else {
         audioSources.add(AudioSource.file(t.filePath, tag: tag));
       }
@@ -226,10 +229,13 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
       initialPosition: initialPosition,
     );
 
-    if (initialSpeed != 1.0) {
-      await _player.setSpeed(initialSpeed);
-    }
+    await _player.setSpeed(initialSpeed);
 
+    _updateMediaItemForCurrentTrack();
+  }
+
+  void setChapters(List<AudioChapter> chapters) {
+    _chapters = List.unmodifiable(chapters);
     _updateMediaItemForCurrentTrack();
   }
 
@@ -240,11 +246,58 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
         queue.value[_currentTrackIndex].id == _tracks[_currentTrackIndex].id) {
       final item = queue.value[_currentTrackIndex];
       final track = _tracks[_currentTrackIndex];
-      mediaItem.add(item.copyWith(
-        duration: track.durationMs > 0
-            ? Duration(milliseconds: track.durationMs)
-            : _player.duration,
-      ));
+      final position = _player.position;
+      final chapter = _chapters
+          .where((chapter) =>
+              (chapter.trackId == null || chapter.trackId == track.id) &&
+              position >= chapter.start &&
+              position < chapter.end)
+          .firstOrNull;
+      final title = chapter?.title ?? item.title;
+      final bookDuration = _bookDuration;
+      final trackDuration = _trackDuration(_currentTrackIndex);
+      final duration = bookDuration ?? trackDuration;
+      final chapterStart = chapter?.start ?? Duration.zero;
+      final chapterEnd = chapter?.end ?? trackDuration;
+      final chapterLength = chapterEnd - chapterStart;
+      final chapterPercent = chapterLength > Duration.zero
+          ? ((position - chapterStart).inMilliseconds *
+                  100 /
+                  chapterLength.inMilliseconds)
+              .floor()
+              .clamp(0, 100)
+          : null;
+      final bookPercent = bookDuration == null
+          ? null
+          : ((_trackOffset + position).inMilliseconds *
+                  100 /
+                  bookDuration.inMilliseconds)
+              .floor()
+              .clamp(0, 100);
+      final subtitle = [
+        if (bookPercent != null) '$bookPercent% of book',
+        if (chapterPercent != null) '$chapterPercent% of chapter',
+      ].join(' · ');
+      final artist = subtitle.isEmpty ? item.artist : subtitle;
+      final previous = mediaItem.value;
+      if (previous?.id != item.id ||
+          previous?.title != title ||
+          previous?.duration != duration ||
+          previous?.displaySubtitle != subtitle ||
+          previous?.artUri != item.artUri) {
+        mediaItem.add(item.copyWith(
+          title: title,
+          duration: duration,
+          artist: artist,
+          displayTitle: title,
+          displaySubtitle: subtitle,
+          extras: {
+            'author': item.artist,
+            'bookProgress': bookPercent,
+            'chapterProgress': chapterPercent
+          },
+        ));
+      }
     }
   }
 
@@ -255,7 +308,26 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   Future<void> pause() => _player.pause();
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) async {
+    final duration = _bookDuration;
+    if (duration == null) return seekWithinTrack(position);
+    var remaining = position < Duration.zero
+        ? Duration.zero
+        : position > duration
+            ? duration
+            : position;
+    for (var index = 0; index < _tracks.length; index++) {
+      final length = _trackDuration(index);
+      if (remaining < length || index == _tracks.length - 1) {
+        await seekTrack(index, remaining);
+        return;
+      }
+      remaining -= length;
+    }
+  }
+
+  Future<void> seekWithinTrack(Duration position) =>
+      seekTrack(_currentTrackIndex, position);
 
   @override
   Future<void> skipToNext() async {
@@ -290,16 +362,16 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
     final target = _player.position + const Duration(seconds: 30);
     final duration = _player.duration;
     if (duration != null && target > duration) {
-      await seek(duration);
+      await seekWithinTrack(duration);
     } else {
-      await seek(target);
+      await seekWithinTrack(target);
     }
   }
 
   @override
   Future<void> rewind() async {
     final target = _player.position - const Duration(seconds: 15);
-    await seek(target < Duration.zero ? Duration.zero : target);
+    await seekWithinTrack(target < Duration.zero ? Duration.zero : target);
   }
 
   @override
@@ -312,6 +384,8 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> dispose() async {
+    await _interruptions?.cancel();
+    await _noisy?.cancel();
     await _player.dispose();
     _releaseBrowserUrls();
   }

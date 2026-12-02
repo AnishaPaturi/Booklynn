@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../domain/models/download_task.dart';
 import '../../../core/sync/services/local_storage_db.dart';
 import '../../cloud_storage/data/services/cloud_storage_api_service.dart';
@@ -52,7 +52,7 @@ class DownloadManager extends ChangeNotifier {
     await localDb.init();
 
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       _preferredStorageRoot = prefs.getString(_storageRootPrefKey);
     } catch (_) {}
 
@@ -226,7 +226,7 @@ class DownloadManager extends ChangeNotifier {
   Future<void> setPreferredStorageRoot(String? rootPath) async {
     _preferredStorageRoot = rootPath;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       if (rootPath == null || rootPath.isEmpty) {
         await prefs.remove(_storageRootPrefKey);
       } else {

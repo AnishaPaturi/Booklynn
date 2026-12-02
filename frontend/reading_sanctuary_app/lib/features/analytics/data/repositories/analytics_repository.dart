@@ -68,7 +68,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     final uri = Uri.parse('$baseUrl/analytics/overview').replace(queryParameters: {
       if (from != null) 'from': from.toIso8601String(),
       if (to != null) 'to': to.toIso8601String(),
-      if (timezone != null) 'timezone': timezone,
+      'timezone': timezone ?? _deviceTimeZone(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
@@ -95,7 +95,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       'period': period,
       if (year != null) 'year': year.toString(),
       if (month != null) 'month': month.toString(),
-      if (timezone != null) 'timezone': timezone,
+      'timezone': timezone ?? _deviceTimeZone(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
@@ -175,12 +175,19 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     );
   }
 
+  String _deviceTimeZone() {
+    final minutes = DateTime.now().timeZoneOffset.inMinutes;
+    final hours = (minutes.abs() ~/ 60).toString().padLeft(2, '0');
+    final remainder = (minutes.abs() % 60).toString().padLeft(2, '0');
+    return '${minutes < 0 ? '-' : '+'}$hours:$remainder';
+  }
+
   @override
   Future<StreakResponse> getStreaks({String? timezone}) async {
     final local = await _androidCheckIns();
     if (local != null) return local;
     final uri = Uri.parse('$baseUrl/analytics/streaks').replace(queryParameters: {
-      if (timezone != null) 'timezone': timezone,
+      'timezone': timezone ?? _deviceTimeZone(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
@@ -202,7 +209,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       final uri = Uri.parse('$baseUrl/analytics/calendar').replace(queryParameters: {
         'year': y.toString(),
         'month': m.toString(),
-        if (timezone != null) 'timezone': timezone,
+        'timezone': timezone ?? _deviceTimeZone(),
       });
       final res = await http.get(uri, headers: _headers());
       if (res.statusCode == 200) {
@@ -217,7 +224,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     try {
       final uri = Uri.parse('$baseUrl/analytics/freeze').replace(queryParameters: {
         if (date != null) 'date': date.toIso8601String().split('T').first,
-        if (timezone != null) 'timezone': timezone,
+        'timezone': timezone ?? _deviceTimeZone(),
       });
       final res = await http.post(uri, headers: _headers());
       if (res.statusCode == 200) {
@@ -233,7 +240,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     if (local != null) return local;
     try {
       final uri = Uri.parse('$baseUrl/analytics/mark-today-complete').replace(queryParameters: {
-        if (timezone != null) 'timezone': timezone,
+        'timezone': timezone ?? _deviceTimeZone(),
       });
       final res = await http.post(uri, headers: _headers());
       if (res.statusCode == 200) {

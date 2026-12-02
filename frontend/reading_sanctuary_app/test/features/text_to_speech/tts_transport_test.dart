@@ -52,7 +52,11 @@ class _Speech extends TtsService {
   Future<void> stop() async {}
 
   @override
-  Future<void> updateMedia(String? title, {required bool playing}) async =>
+  Future<void> updateMedia(String? title,
+          {required bool playing,
+          String? artwork,
+          int? position,
+          int? duration}) async =>
       mediaStates.add(playing);
 
   @override

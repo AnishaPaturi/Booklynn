@@ -1,3 +1,5 @@
+import 'package:reading_sanctuary_app/features/book_discovery/services/batch_import_service.dart';
+import 'package:reading_sanctuary_app/features/book_discovery/services/platform_file_stream_service.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,13 +48,28 @@ class FakePlatformBookScanner extends PlatformBookScanner {
   @override
   Future<List<DiscoveredFile>> scanFolder(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
-  }) async => [];
+    Set<String> supportedExtensions = const {
+      'pdf',
+      'epub',
+      'docx',
+      'mp3',
+      'm4b',
+      'm4a'
+    },
+  }) async =>
+      [];
 
   @override
   Stream<DiscoveredFile> scanFolderStream(
     ScanFolder folder, {
-    Set<String> supportedExtensions = const {'pdf', 'epub', 'docx', 'mp3', 'm4b', 'm4a'},
+    Set<String> supportedExtensions = const {
+      'pdf',
+      'epub',
+      'docx',
+      'mp3',
+      'm4b',
+      'm4a'
+    },
   }) async* {}
 
   @override
@@ -62,15 +79,33 @@ class FakePlatformBookScanner extends PlatformBookScanner {
   Future<bool> releasePermission(ScanFolder folder) async => true;
 
   @override
-  Future<Uint8List?> readFileHeader(String pathOrUri, {int maxBytes = 12}) async =>
+  Future<Uint8List?> readFileHeader(String pathOrUri,
+          {int maxBytes = 12}) async =>
       Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]);
 }
 
-class FakeUploadServiceForUI extends BookUploadService {
-  FakeUploadServiceForUI() : super(apiClient: ApiClient(tokenProvider: () => 'token'));
+class _ScanResultEngine extends DiscoveryEngine {
+  _ScanResultEngine({
+    required super.scannerService,
+    required super.duplicateDetectionService,
+    required this.files,
+  });
+
+  final List<ClassifiedBook> files;
 
   @override
-  Future<BookMetadata> uploadBook(SelectedBookFile file, {void Function(int sent, int total)? onProgress}) async {
+  Future<List<ClassifiedBook>> runDiscovery(
+          {bool useBackgroundSnapshot = false}) async =>
+      files;
+}
+
+class FakeUploadServiceForUI extends BookUploadService {
+  FakeUploadServiceForUI()
+      : super(apiClient: ApiClient(tokenProvider: () => 'token'));
+
+  @override
+  Future<BookMetadata> uploadBook(SelectedBookFile file,
+      {void Function(int sent, int total)? onProgress}) async {
     return BookMetadata(
       uploadId: 'mock-upload-${file.name}',
       title: file.name,
@@ -102,7 +137,8 @@ class FakeUploadServiceForUI extends BookUploadService {
   }
 
   @override
-  Future<ReconcileResponse> reconcileUpload({String? uploadId, required String checksum}) async {
+  Future<ReconcileResponse> reconcileUpload(
+      {String? uploadId, required String checksum}) async {
     return const ReconcileResponse(status: ReconcileStatus.notFound);
   }
 }
@@ -136,13 +172,67 @@ void main() {
     );
   }
 
+  testWidgets(
+      'explicit folder scan imports newly discovered books automatically',
+      (tester) async {
+    final scanner = FakePlatformBookScanner();
+    final manager = FolderManagerService(scanner: scanner);
+    await manager.registerFolder(const ScanFolder(
+        id: 'f1',
+        name: 'Books',
+        pathOrUri: '/storage',
+        status: FolderAccessStatus.active));
+    final newBook = createTestBook(
+        name: 'new.pdf', classification: DuplicateClassification.newBook);
+    final existing = createTestBook(
+        name: 'existing.pdf',
+        classification: DuplicateClassification.alreadyImported);
+    final engine = _ScanResultEngine(
+      scannerService:
+          BookScannerService(scanner: scanner, folderManager: manager),
+      duplicateDetectionService: DuplicateDetectionService(
+        apiClient: ApiClient(tokenProvider: () => 'token'),
+        checksumService: FileChecksumService(),
+        platformScanner: scanner,
+      ),
+      files: [newBook, existing],
+    );
+    late ProviderContainer container;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        folderManagerServiceProvider.overrideWith((ref) => manager),
+        discoveryEngineProvider.overrideWith((ref) => engine),
+        batchImportServiceProvider.overrideWithValue(BatchImportService(
+          uploadService: FakeUploadServiceForUI(),
+          streamService: PlatformFileStreamService(),
+        )),
+      ],
+      child: Consumer(builder: (context, ref, _) {
+        container = ProviderScope.containerOf(context);
+        return const MaterialApp(home: DiscoverBooksScreen());
+      }),
+    ));
+    await tester.pumpAndSettle();
+    expect(container.read(batchImportProvider).status, BatchImportStatus.idle);
+    await tester.tap(find.text('Scan Folders').first);
+    await tester.pumpAndSettle();
+    final imported = container.read(batchImportProvider);
+    expect(imported.status, BatchImportStatus.completed);
+    expect(imported.completedCount, 1);
+    expect(imported.items.keys, [newBook.file.pathOrUri]);
+  });
+
   group('Phase 5 Navigation & Route Integrity', () {
-    test('Route metadata: /library/discover has correct title and is marked as detail route', () {
+    test(
+        'Route metadata: /library/discover has correct title and is marked as detail route',
+        () {
       expect(titleFor('/library/discover'), 'Discover Books');
       expect(isDetailRoute('/library/discover'), isTrue);
     });
 
-    test('Route separation: /discover remains the online curated DiscoverScreen', () {
+    test(
+        'Route separation: /discover remains the online curated DiscoverScreen',
+        () {
       expect(titleFor('/discover'), 'Booklynn');
       // Verify online route path is distinct from local library discover
       expect('/discover', isNot(equals('/library/discover')));
@@ -150,10 +240,13 @@ void main() {
   });
 
   group('DiscoverBooksScreen UI & Components', () {
-    testWidgets('Empty State: renders instructions to add folder when no folders are registered', (tester) async {
+    testWidgets(
+        'Empty State: renders instructions to add folder when no folders are registered',
+        (tester) async {
       final fakeScanner = FakePlatformBookScanner();
       final folderManager = FolderManagerService(scanner: fakeScanner);
-      final scannerService = BookScannerService(scanner: fakeScanner, folderManager: folderManager);
+      final scannerService = BookScannerService(
+          scanner: fakeScanner, folderManager: folderManager);
       final duplicateService = DuplicateDetectionService(
         apiClient: ApiClient(tokenProvider: () => 'token'),
         checksumService: FileChecksumService(),
@@ -182,10 +275,13 @@ void main() {
       expect(find.text('Discover Books'), findsOneWidget);
       expect(find.text('No Folders Registered'), findsOneWidget);
       expect(find.text('Add Scan Folder'), findsOneWidget);
-      expect(find.textContaining('Testing platform scanner with mock SAF'), findsOneWidget);
+      expect(find.textContaining('Testing platform scanner with mock SAF'),
+          findsOneWidget);
     });
 
-    testWidgets('Folder Management: displays registered folders with active status and remove action', (tester) async {
+    testWidgets(
+        'Folder Management: displays registered folders with active status and remove action',
+        (tester) async {
       const folder1 = ScanFolder(
         id: 'f1',
         name: 'Downloads',
@@ -217,7 +313,9 @@ void main() {
       expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
     });
 
-    testWidgets('Discovery Summary: renders accurate category counts for all classification types', (tester) async {
+    testWidgets(
+        'Discovery Summary: renders accurate category counts for all classification types',
+        (tester) async {
       var retryClicked = false;
 
       await tester.pumpWidget(
@@ -251,8 +349,11 @@ void main() {
       expect(retryClicked, isTrue);
     });
 
-    testWidgets('Book Card Distinction: importable books have active checkbox; non-importable show block icon', (tester) async {
-      final importableBook = createTestBook(name: 'novel.epub', classification: DuplicateClassification.newBook);
+    testWidgets(
+        'Book Card Distinction: importable books have active checkbox; non-importable show block icon',
+        (tester) async {
+      final importableBook = createTestBook(
+          name: 'novel.epub', classification: DuplicateClassification.newBook);
       final alreadyImportedBook = createTestBook(
         name: 'existing.pdf',
         classification: DuplicateClassification.alreadyImported,
@@ -288,24 +389,36 @@ void main() {
       expect(find.byType(Checkbox), findsOneWidget);
 
       expect(find.text('existing.pdf'), findsOneWidget);
-      expect(find.text('Already in Library: "Existing Masterpiece"'), findsOneWidget);
+      expect(find.text('Already in Library: "Existing Masterpiece"'),
+          findsOneWidget);
       expect(find.byIcon(Icons.block_rounded), findsOneWidget);
 
       await tester.tap(find.byType(Checkbox));
       expect(toggleCalled, isTrue);
     });
 
-    testWidgets('Selection toolbar: Select All selects only eligible books and reflects formatted size', (tester) async {
-      final b1 = createTestBook(name: 'book1.epub', classification: DuplicateClassification.newBook, size: 2 * 1024 * 1024);
-      final b2 = createTestBook(name: 'book2.epub', classification: DuplicateClassification.newBook, size: 3 * 1024 * 1024);
-      final bImported = createTestBook(name: 'imported.epub', classification: DuplicateClassification.alreadyImported);
+    testWidgets(
+        'Selection toolbar: Select All selects only eligible books and reflects formatted size',
+        (tester) async {
+      final b1 = createTestBook(
+          name: 'book1.epub',
+          classification: DuplicateClassification.newBook,
+          size: 2 * 1024 * 1024);
+      final b2 = createTestBook(
+          name: 'book2.epub',
+          classification: DuplicateClassification.newBook,
+          size: 3 * 1024 * 1024);
+      final bImported = createTestBook(
+          name: 'imported.epub',
+          classification: DuplicateClassification.alreadyImported);
 
       final container = ProviderContainer();
       final notifier = container.read(bookSelectionProvider.notifier);
 
       final selectedCount = notifier.selectAllEligible([b1, b2, bImported]);
       expect(selectedCount, 2);
-      expect(container.read(bookSelectionProvider), equals({'/storage/book1.epub', '/storage/book2.epub'}));
+      expect(container.read(bookSelectionProvider),
+          equals({'/storage/book1.epub', '/storage/book2.epub'}));
 
       final totalBytes = notifier.getSelectedTotalBytes([b1, b2, bImported]);
       expect(totalBytes, 5 * 1024 * 1024);
@@ -315,8 +428,12 @@ void main() {
       expect(container.read(bookSelectionProvider), isEmpty);
     });
 
-    testWidgets('BatchImportProgressPanel: renders active progress, cancel action, and retry on failure', (tester) async {
-      final b1 = createTestBook(name: 'importing_book.epub', classification: DuplicateClassification.newBook);
+    testWidgets(
+        'BatchImportProgressPanel: renders active progress, cancel action, and retry on failure',
+        (tester) async {
+      final b1 = createTestBook(
+          name: 'importing_book.epub',
+          classification: DuplicateClassification.newBook);
       var cancelCalled = false;
       var retryCalled = false;
 

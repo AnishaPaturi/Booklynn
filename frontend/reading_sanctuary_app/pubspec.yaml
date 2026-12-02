@@ -61,3 +61,9 @@ flutter:
     - assets/images/auth/
     - assets/images/landing/
     - assets/images/dashboard/
+    - assets/fonts/Nunito-OFL.txt
+
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf

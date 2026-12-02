@@ -1,0 +1,24 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <solid android:color="#FFFFFF"/>
+            <corners android:radius="19dp"/>
+        </shape>
+    </item>
+    <item android:bottom="1.5dp" android:right="1dp">
+        <shape>
+            <solid android:color="#D2C8BE"/>
+            <corners android:radius="18dp"/>
+        </shape>
+    </item>
+    <item android:top="2.5dp" android:left="1.5dp" android:bottom="1.5dp" android:right="1.5dp">
+        <shape>
+            <gradient
+                android:angle="270"
+                android:startColor="#EBE5E0"
+                android:centerColor="#F4EFEA"
+                android:endColor="#F9F6F2"/>
+            <corners android:radius="17dp"/>
+        </shape>
+    </item>
+</layer-list>

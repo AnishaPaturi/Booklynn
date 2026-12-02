@@ -47,7 +47,9 @@ void main() {
     } catch (_) {}
   });
 
-  test('Android content URI upload handling: streams through ContentResolver and does not use dart:io File', () async {
+  test(
+      'Android content URI upload handling: streams through ContentResolver and does not use dart:io File',
+      () async {
     final file = DiscoveredFile(
       id: 'android-saf-1',
       name: 'android_book.epub',
@@ -71,11 +73,40 @@ void main() {
     final chunks = await selected.readStream!.toList();
     expect(chunks.length, 2);
     expect(channelCalls.any((c) => c.method == 'openDocumentStream'), isTrue);
-    expect(channelCalls.where((c) => c.method == 'readDocumentStreamChunk').length, 2);
+    expect(
+        channelCalls.where((c) => c.method == 'readDocumentStreamChunk').length,
+        2);
     expect(channelCalls.any((c) => c.method == 'closeDocumentStream'), isTrue);
   });
 
-  test('Desktop streaming upload: attaches openRead stream for local files without buffering into RAM', () async {
+  test('Android attachments with unknown size stream until EOF', () async {
+    const channel = MethodChannel('reading_sanctuary/saf');
+    var reads = 0;
+    var closed = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'openDocumentStream':
+          return 'attachment';
+        case 'readDocumentStreamChunk':
+          return reads++ == 0 ? Uint8List.fromList([1, 2, 3]) : Uint8List(0);
+        case 'closeDocumentStream':
+          closed = true;
+          return true;
+      }
+    });
+
+    final chunks = await streamService
+        .streamAndroidContentUri('content://chat/attachment', -1)
+        .toList();
+    expect(chunks.single, [1, 2, 3]);
+    expect(reads, 2);
+    expect(closed, isTrue);
+  });
+
+  test(
+      'Desktop streaming upload: attaches openRead stream for local files without buffering into RAM',
+      () async {
     final localFile = File('${tempDir.path}/desktop_novel.pdf');
     localFile.writeAsStringSync('Reading Sanctuary Desktop Streaming Test');
 
@@ -99,10 +130,12 @@ void main() {
 
     // Verify stream emits content
     final bytes = await selected.readStream!.expand((c) => c).toList();
-    expect(String.fromCharCodes(bytes), 'Reading Sanctuary Desktop Streaming Test');
+    expect(String.fromCharCodes(bytes),
+        'Reading Sanctuary Desktop Streaming Test');
   });
 
-  test('Web discovery requires the source file instead of uploading its header', () async {
+  test('Web discovery requires the source file instead of uploading its header',
+      () async {
     final file = DiscoveredFile(
       id: 'web-1',
       name: 'web_book.pdf',

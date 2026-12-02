@@ -53,6 +53,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      showDragHandle: false,
       builder: (_) => BookPreviewSheet(book: book),
     );
   }
@@ -70,7 +71,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFFAF8FF),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
           'Delete Bookshelf?',
@@ -160,7 +161,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     final displayedBooks = _filterAndSort(shelfBooks);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F0FB),
+      backgroundColor: const Color(0xFFF4F0FA),
       body: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
         slivers: [

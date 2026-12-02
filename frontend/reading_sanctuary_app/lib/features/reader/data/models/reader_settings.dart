@@ -35,7 +35,7 @@ enum ReaderThemeMode {
       };
 
   Color get backgroundColor => switch (this) {
-        light => const Color(0xFFF9F7FD),
+        light => const Color(0xFFF9F6E8),
         dark => const Color(0xFF17151D),
         nightContrast => const Color(0xFF000000),
         sepia => const Color(0xFFF2E4C6),
@@ -45,7 +45,7 @@ enum ReaderThemeMode {
       };
 
   Color get textColor => switch (this) {
-        light => const Color(0xFF221833),
+        light => const Color(0xFF1E1A2B),
         dark => const Color(0xFFE8E0F0),
         nightContrast => const Color(0xFFFFFFFF),
         sepia => const Color(0xFF46301D),
@@ -148,9 +148,10 @@ class ReaderSettings {
   final bool fullScreenMode;
   final bool keepScreenOn;
   final ReaderWritingSystem writingSystem;
+  final bool hasThemeOverride;
 
   const ReaderSettings({
-    this.themeMode = ReaderThemeMode.twilight,
+    this.themeMode = ReaderThemeMode.nightContrast,
     this.fontSize = 18.0,
     this.lineSpacing = 1.6,
     this.margin = ReaderMargin.medium,
@@ -175,6 +176,7 @@ class ReaderSettings {
     this.fullScreenMode = false,
     this.keepScreenOn = false,
     this.writingSystem = ReaderWritingSystem.auto,
+    this.hasThemeOverride = false,
   });
 
   double get effectiveHorizontalPadding =>
@@ -202,18 +204,17 @@ class ReaderSettings {
     };
   }
 
-  ReaderPageIndicator get activeIndicator => pageLayout == Axis.horizontal
-      ? horizontalIndicator
-      : verticalIndicator;
+  ReaderPageIndicator get activeIndicator =>
+      pageLayout == Axis.horizontal ? horizontalIndicator : verticalIndicator;
 
   ReaderTouchFlipScheme get activeTouchScheme => pageLayout == Axis.horizontal
       ? horizontalTouchScheme
       : verticalTouchScheme;
 
-  String? get effectiveCssFontFamily =>
-      (customFontFamily != null && customFontFamily!.trim().isNotEmpty)
-          ? "'${customFontFamily!.replaceAll("'", "")}', ${font.css ?? 'sans-serif'}"
-          : font.css;
+  String? get effectiveCssFontFamily => (customFontFamily != null &&
+          customFontFamily!.trim().isNotEmpty)
+      ? "'${customFontFamily!.replaceAll("'", "")}', ${font.css ?? 'sans-serif'}"
+      : font.css;
 
   String? get effectiveFlutterFontFamily {
     if (customFontFamily != null && customFontFamily!.trim().isNotEmpty) {
@@ -260,6 +261,7 @@ class ReaderSettings {
     bool? fullScreenMode,
     bool? keepScreenOn,
     ReaderWritingSystem? writingSystem,
+    bool? hasThemeOverride,
   }) {
     return ReaderSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -290,6 +292,7 @@ class ReaderSettings {
       fullScreenMode: fullScreenMode ?? this.fullScreenMode,
       keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       writingSystem: writingSystem ?? this.writingSystem,
+      hasThemeOverride: hasThemeOverride ?? this.hasThemeOverride,
     );
   }
 

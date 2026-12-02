@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 class DictionaryLaunchResult {
   final bool launched;
@@ -166,7 +166,7 @@ class DictionaryService {
 
   Future<List<VocabularyEntry>> getSavedVocabulary() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final raw = prefs.getString(_vocabKey);
       if (raw == null || raw.isEmpty) return const [];
       final decoded = jsonDecode(raw);
@@ -200,7 +200,7 @@ class DictionaryService {
       ),
     );
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.setString(
         _vocabKey,
         jsonEncode(list.map((e) => e.toJson()).toList()),
@@ -212,7 +212,7 @@ class DictionaryService {
     final list = List<VocabularyEntry>.from(await getSavedVocabulary());
     list.removeWhere((e) => e.word.toLowerCase() == word.toLowerCase());
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.setString(
         _vocabKey,
         jsonEncode(list.map((e) => e.toJson()).toList()),

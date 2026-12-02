@@ -88,9 +88,9 @@ class _EditBookshelfScreenState extends ConsumerState<EditBookshelfScreen> {
     final previewTheme = BookshelfThemes.findById(_themeId);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F0FB),
+      backgroundColor: const Color(0xFFF4F0FA),
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF4F0FB),
+        backgroundColor: const Color(0xFFF4F0FA),
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: ClayColors.textDark),

@@ -65,7 +65,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: const Color(0xFFF3EEFC),
+          backgroundColor: const Color(0xFFF4F0FA),
           drawer: isWide
               ? null
               : Drawer(
@@ -1097,7 +1097,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               decoration: InputDecoration(
                 hintText: 'Your name',
                 filled: true,
-                fillColor: const Color(0xFFF3EEFC),
+                fillColor: const Color(0xFFF4F0FA),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
                   borderSide: BorderSide.none,

@@ -27,10 +27,10 @@ class BookshelfThemes {
     id: 'violet_sanctuary',
     name: 'Violet Study',
     description: 'Porcelain, violet and deep plum clay',
-    primaryColor: Color(0xFF6B45B3),
+    primaryColor: Color(0xFF6C5CE7),
     accentColor: Color(0xFFC7B2F0),
-    cardColor: Color(0xFFF9F6FE),
-    textColor: Color(0xFF2E1A48),
+    cardColor: Color(0xFFFAF8FF),
+    textColor: Color(0xFF2B234A),
     shelfWoodColor: Color(0xFF432C82),
   );
 
@@ -39,9 +39,9 @@ class BookshelfThemes {
     name: 'Lavender & Lilac',
     description: 'Porcelain, lavender and soft lilac clay',
     primaryColor: Color(0xFFEDE5F8),
-    accentColor: Color(0xFF6B45B3),
-    cardColor: Color(0xFFF9F6FE),
-    textColor: Color(0xFF2E1A48),
+    accentColor: Color(0xFF6C5CE7),
+    cardColor: Color(0xFFFAF8FF),
+    textColor: Color(0xFF2B234A),
     shelfWoodColor: Color(0xFF9482E6),
   );
 
@@ -110,7 +110,7 @@ class BookshelfThemes {
     );
   }
 
-  static Color parseHex(String? hexString, {Color fallback = const Color(0xFF6B45B3)}) {
+  static Color parseHex(String? hexString, {Color fallback = const Color(0xFF6C5CE7)}) {
     if (hexString == null || hexString.isEmpty) return fallback;
     try {
       final clean = hexString.replaceAll('#', '').replaceAll('0x', '');

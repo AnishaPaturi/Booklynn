@@ -57,7 +57,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
   PdfTextSearcher? _textSearcher;
   String? _pendingSearchQuery;
   int _pageNumber = 1;
-  int _pageCount = 1;
+  int _pageCount = 0;
   String? _emphasizedAnnotationId;
   final Map<String, List<NormalizedRect>> _resolvedAnnotationRects = {};
 
@@ -284,12 +284,11 @@ class PdfReaderViewState extends State<PdfReaderView> {
   }
 
   void _handlePageChanged(int? page) {
-    if (page == null) return;
+    if (page == null || page < 1 || page > _pageCount) return;
     setState(() {
       _pageNumber = page;
     });
-    final progress =
-        _pageCount > 0 ? ((page / _pageCount) * 100).clamp(0.0, 100.0) : 0.0;
+    final progress = (page / _pageCount) * 100;
     widget.onPositionChanged(
       ReaderPosition(
         locationType: 'PDF_PAGE',
@@ -976,19 +975,19 @@ class PdfReaderViewState extends State<PdfReaderView> {
           0,
         ]),
       ReaderThemeMode.nightContrast => const ColorFilter.matrix(<double>[
-          -1.15,
+          -1,
           0,
           0,
           0,
           255,
           0,
-          -1.15,
+          -1,
           0,
           0,
           255,
           0,
           0,
-          -1.15,
+          -1,
           0,
           255,
           0,

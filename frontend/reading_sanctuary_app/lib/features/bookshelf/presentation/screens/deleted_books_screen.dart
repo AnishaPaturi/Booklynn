@@ -309,7 +309,7 @@ class DeletedBooksScreen extends ConsumerWidget {
     final isWide = MediaQuery.of(context).size.width >= 800;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3EEFC),
+      backgroundColor: const Color(0xFFF4F0FA),
       body: Stack(
         children: [
           // Soft pastel lavender gradient canvas
@@ -664,7 +664,7 @@ class _ClayBackButton extends StatelessWidget {
               end: Alignment.bottomRight,
               colors: [
                 Color(0xFFFFFFFF),
-                Color(0xFFF3EEFC),
+                Color(0xFFF4F0FA),
                 Color(0xFFE3D9F6),
               ],
             ),

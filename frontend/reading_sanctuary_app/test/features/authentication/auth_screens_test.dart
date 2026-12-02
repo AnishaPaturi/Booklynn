@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
 import 'package:reading_sanctuary_app/core/network/api_client.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/services/auth_api_service.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'package:reading_sanctuary_app/features/authentication/presentation/widge
 Widget _buildTestApp(Widget child) {
   return ProviderScope(
     child: MaterialApp(
+      theme: AppTheme.parchment(),
       home: child,
     ),
   );
@@ -52,13 +54,13 @@ void main() {
       expect(find.byTooltip('Continue with Apple'), findsNothing);
       expect(find.byTooltip('Continue with Facebook'), findsNothing);
 
-      // Verify input bars have white fill
+      // Verify input bars use the Booklynn cream surface
       final emailField = tester.widget<TextField>(
           find.widgetWithText(TextField, 'Email or Username'));
       final passwordField =
           tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
-      expect(emailField.decoration?.fillColor, const Color(0xFFFFFFFF));
-      expect(passwordField.decoration?.fillColor, const Color(0xFFFFFFFF));
+      expect(emailField.decoration?.fillColor, const Color(0xFFFAF8FF));
+      expect(passwordField.decoration?.fillColor, const Color(0xFFFAF8FF));
     });
 
     testWidgets('shows validation errors when fields are empty',
@@ -93,7 +95,7 @@ void main() {
       expect(find.text('Set new password'), findsOneWidget);
     });
 
-    testWidgets('renders input bars white instead of dark theme fillColor',
+    testWidgets('uses the Booklynn cream surface under a dark parent theme',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
@@ -118,8 +120,8 @@ void main() {
           find.widgetWithText(TextField, 'Email or Username'));
       final passwordField =
           tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
-      expect(emailField.decoration?.fillColor, const Color(0xFFFFFFFF));
-      expect(passwordField.decoration?.fillColor, const Color(0xFFFFFFFF));
+      expect(emailField.decoration?.fillColor, const Color(0xFFFAF8FF));
+      expect(passwordField.decoration?.fillColor, const Color(0xFFFAF8FF));
     });
   });
 

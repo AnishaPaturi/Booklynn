@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../theme/auth_palette.dart';
 
 class AuthScaffold extends StatelessWidget {
@@ -18,12 +17,7 @@ class AuthScaffold extends StatelessWidget {
     final isCompact = media.size.width < 500;
 
     return Theme(
-      data: ThemeData.light().copyWith(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AuthPalette.primaryPurple,
-          brightness: Brightness.light,
-        ),
-        textTheme: GoogleFonts.interTextTheme(ThemeData.light().textTheme),
+      data: Theme.of(context).copyWith(
         textSelectionTheme: const TextSelectionThemeData(
           cursorColor: AuthPalette.primaryPurpleDark,
           selectionColor: Color(0x409E8DE5),

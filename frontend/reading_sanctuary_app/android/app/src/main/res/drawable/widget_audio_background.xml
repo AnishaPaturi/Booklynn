@@ -1,11 +1,15 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:top="3dp">
-        <shape><solid android:color="#50A89ACD"/><corners android:radius="23dp"/></shape>
-    </item>
-    <item android:bottom="3dp">
+    <item android:top="4dp">
         <shape>
-            <gradient android:angle="270" android:startColor="#FAF8FF" android:centerColor="#F4F0FA" android:endColor="#DDD6FE"/>
-            <corners android:radius="23dp"/>
+            <solid android:color="#795C489F"/>
+            <corners android:radius="25dp"/>
+        </shape>
+    </item>
+    <item android:bottom="4dp">
+        <shape>
+            <gradient android:angle="270" android:startColor="#FFF9FD" android:centerColor="#EEE2FA" android:endColor="#D5C8F5"/>
+            <corners android:radius="25dp"/>
+            <stroke android:width="1dp" android:color="#FFF9FF"/>
         </shape>
     </item>
 </layer-list>

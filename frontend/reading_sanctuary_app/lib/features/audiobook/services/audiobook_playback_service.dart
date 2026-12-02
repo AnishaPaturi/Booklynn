@@ -18,12 +18,14 @@ import 'audiobook_widget_service.dart';
 
 class AudiobookPlaybackService {
   AudiobookPlayerHandler? _handler;
-  bool _initialized = false;
+  Future<void>? _initialization;
+  int _playRequest = 0;
 
   final AudiobookLocalDatasource _localDatasource;
   final AudiobookChapterService _chapterService;
   final AudiobookSleepTimerService _sleepTimerService;
   final AudiobookHistoryService _historyService;
+  final VoidCallback? onProgressSaved;
 
   Audiobook? _currentBook;
   List<AudioTrack> _tracks = [];
@@ -42,6 +44,7 @@ class AudiobookPlaybackService {
     AudiobookChapterService? chapterService,
     AudiobookSleepTimerService? sleepTimerService,
     AudiobookHistoryService? historyService,
+    this.onProgressSaved,
   })  : _localDatasource = localDatasource ?? AudiobookLocalDatasource(),
         _chapterService = chapterService ?? AudiobookChapterService(),
         _sleepTimerService = sleepTimerService ?? AudiobookSleepTimerService(),
@@ -93,8 +96,10 @@ class AudiobookPlaybackService {
       _statusController.stream;
 
   Future<void> initialize() async {
-    if (_initialized && _handler != null) return;
+    await (_initialization ??= _initializePlayback());
+  }
 
+  Future<void> _initializePlayback() async {
     await _localDatasource.init();
     _settings = _localDatasource.getSettings();
 
@@ -107,8 +112,6 @@ class AudiobookPlaybackService {
     _setupPlayerListeners();
     _setupSleepTimer();
     await AudiobookWidgetService.initialize();
-
-    _initialized = true;
   }
 
   void _setupPlayerListeners() {
@@ -165,9 +168,6 @@ class AudiobookPlaybackService {
     _sleepTimerService.onVolumeChanged = (vol) {
       _handler?.player.setVolume(vol);
     };
-    _sleepTimerService.onExtendRequested = () async {
-      await play();
-    };
   }
 
   Future<void> loadAudiobook({
@@ -177,6 +177,7 @@ class AudiobookPlaybackService {
     Duration? initialPosition,
     bool autoPlay = false,
   }) async {
+    final loadRequest = ++_playRequest;
     await initialize();
     _currentBook = book;
     _tracks = tracks ?? _localDatasource.getTracksForBook(book.id);
@@ -204,19 +205,24 @@ class AudiobookPlaybackService {
       initialSpeed: targetSpeed,
     );
 
+    _handler?.setChapters(_chapters);
     _currentTrackIndex = targetTrackIndex;
     await _handler?.setVolumeBoost(_settings.volumeBoost);
     _updateWidget();
 
-    if (autoPlay) {
-      await play();
+    if (autoPlay && loadRequest == _playRequest) {
+      unawaited(play().catchError((Object error) {
+        debugPrint('Could not start audiobook playback: $error');
+      }));
     }
   }
 
   Future<void> play() async {
-    if (_handler == null) return;
-
-    await AudiobookMediaService.activate(_handler!);
+    final handler = _handler;
+    if (handler == null) return;
+    final request = ++_playRequest;
+    await AudiobookMediaService.activate(handler);
+    if (request != _playRequest) return;
 
     // Auto-rewind logic on resume
     if (_lastPauseTime != null && _settings.autoRewindSeconds > 0) {
@@ -230,12 +236,14 @@ class AudiobookPlaybackService {
       if (rewindSec > 0) {
         final currentPos = _handler!.player.position;
         final target = currentPos - Duration(seconds: rewindSec);
-        await _handler!.seek(target < Duration.zero ? Duration.zero : target);
+        await _handler!
+            .seekWithinTrack(target < Duration.zero ? Duration.zero : target);
       }
       _lastPauseTime = null;
     }
 
-    await _handler!.play();
+    if (request != _playRequest) return;
+    final playback = handler.play();
 
     if (_currentBook != null) {
       _historyService.onPlaybackStarted(
@@ -245,9 +253,11 @@ class AudiobookPlaybackService {
       );
     }
     _updateWidget();
+    await playback;
   }
 
   Future<void> pause() async {
+    ++_playRequest;
     if (_handler == null) return;
     _lastPauseTime = DateTime.now();
     await _handler!.pause();
@@ -265,7 +275,7 @@ class AudiobookPlaybackService {
     if (_handler == null) return;
     final currentPos = _handler!.player.position;
     final isForward = position > currentPos;
-    await _handler!.seek(position);
+    await _handler!.seekWithinTrack(position);
 
     _historyService.onSeek(
         _currentTrackIndex, position.inMilliseconds, isForward);
@@ -307,11 +317,6 @@ class AudiobookPlaybackService {
     if (trackIndex < 0 || trackIndex >= _tracks.length) return;
 
     await seekToTrack(trackIndex, chapter.start);
-    if (!handler.player.playing) {
-      unawaited(play().catchError((Object error) {
-        debugPrint('Could not start the selected audiobook chapter: $error');
-      }));
-    }
   }
 
   Future<void> seekToTrack(int index, Duration position) async {
@@ -420,6 +425,7 @@ class AudiobookPlaybackService {
       completed: true,
     );
     await _localDatasource.saveProgressRecord(completedProgress);
+    onProgressSaved?.call();
   }
 
   Future<void> _saveProgress() async {
@@ -436,6 +442,7 @@ class AudiobookPlaybackService {
       completed: false,
     );
     await _localDatasource.saveProgressRecord(progress);
+    onProgressSaved?.call();
   }
 
   void _updateWidget() {
@@ -455,6 +462,7 @@ class AudiobookPlaybackService {
   }
 
   Future<void> stop() async {
+    ++_playRequest;
     _progressSaveTimer?.cancel();
     _historyService.endSession();
     await _saveProgress();
@@ -470,6 +478,6 @@ class AudiobookPlaybackService {
       await handler.dispose();
     }
     _statusController.close();
-    _initialized = false;
+    _initialization = null;
   }
 }

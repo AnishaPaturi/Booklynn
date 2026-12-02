@@ -3,8 +3,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/clay_audio_player_view.dart';
 
 void main() {
+  testWidgets('embedded cover stays centered and reuses the decoded image',
+      (tester) async {
+    const cover = 'data:image/png;base64,'
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFYQAAAAASUVORK5CYII=';
+    Widget player(String title) => MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 160,
+              height: 220,
+              child: Clay3DBookCover(coverPath: cover, title: title),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(player('Chapter One'));
+    final image = find.byType(Image);
+    final initial = tester.widget<Image>(image);
+    expect(initial.fit, BoxFit.contain);
+    expect(tester.getCenter(image).dx,
+        tester.getCenter(find.byType(Clay3DBookCover)).dx);
+
+    await tester.pumpWidget(player('Chapter Two'));
+    expect(tester.widget<Image>(image).image, initial.image);
+  });
+
   group('ClayAudioPlayerView Widget Tests', () {
-    testWidgets('renders all Clay Audio Player components accurately matching design', (tester) async {
+    testWidgets(
+        'renders all Clay Audio Player components accurately matching design',
+        (tester) async {
       tester.view.physicalSize = const Size(400, 850);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -111,7 +138,8 @@ void main() {
       expect(silenceTapped, isTrue);
     });
 
-    testWidgets('ClayAudioPlayerView renders pause icon when isPlaying is true', (tester) async {
+    testWidgets('ClayAudioPlayerView renders pause icon when isPlaying is true',
+        (tester) async {
       tester.view.physicalSize = const Size(360, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);

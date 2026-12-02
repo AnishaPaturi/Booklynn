@@ -1,7 +1,7 @@
 import '../../bookshelf/presentation/widgets/spine_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 import '../../../shared/services/providers.dart';
 import '../../library/data/services/local_book_import_service.dart';
@@ -38,7 +38,7 @@ Future<void> reviewFolderImports(
       .toList();
   final sizes = existing.map((file) => file.fileSize).toSet();
   final keys = existing.map((file) => file.storageKey).toSet();
-  final prefs = await SharedPreferences.getInstance();
+  final prefs = await AccountPreferences.getInstance();
   final reviewed = (prefs.getStringList(_reviewKey) ?? []).toSet();
   final files = await scanner.scanAllFolders(
     useBackgroundSnapshot: useBackgroundSnapshot,

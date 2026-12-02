@@ -1,12 +1,14 @@
+import '../models/metadata_text.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../core/network/api_client.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
 import '../models/book.dart';
 import 'book_repository.dart';
 
 class HttpBookRepository implements BookRepository {
+  late final _accountStore = AccountPreferences.getInstance();
   final ApiClient _apiClient;
   final bool localOnly;
   final LocalDeviceBooksService _localDeviceBooksService;
@@ -28,8 +30,10 @@ class HttpBookRepository implements BookRepository {
 
     if (localOnly) {
       return _mergeWithLocalBooks(
-      cachedBooks.where((book) => book.status != ReadingStatus.deleted).toList(),
-      localBooks,
+        cachedBooks
+            .where((book) => book.status != ReadingStatus.deleted)
+            .toList(),
+        localBooks,
       );
     }
 
@@ -53,8 +57,9 @@ class HttpBookRepository implements BookRepository {
         }
 
         // Preserve any locally cached deleted books when saving library books
-        final cachedDeleted =
-            cachedBooks.where((b) => b.status == ReadingStatus.deleted).toList();
+        final cachedDeleted = cachedBooks
+            .where((b) => b.status == ReadingStatus.deleted)
+            .toList();
         await _saveToCache([...serverBooks, ...cachedDeleted]);
         return _mergeWithLocalBooks(serverBooks, localBooks);
       }
@@ -81,7 +86,8 @@ class HttpBookRepository implements BookRepository {
     final bookId = item['id']?.toString() ?? '';
     ReadingStatus status = ReadingStatus.wantToRead;
     double progress = 0.0;
-    int totalPages = 250;
+    int totalPages =
+        int.tryParse((item['totalPages'] ?? item['pages']).toString()) ?? 0;
     int currentPage = 0;
     DateTime? dnfDate;
     String? dnfReason;
@@ -138,7 +144,8 @@ class HttpBookRepository implements BookRepository {
       dnfReason = readingRes['dnfReason']?.toString();
       dnfNotes = readingRes['dnfNotes']?.toString();
       if (readingRes['lastReadAt'] != null) {
-        lastReadAt = DateTime.tryParse(readingRes['lastReadAt'].toString()) ?? lastReadAt;
+        lastReadAt = DateTime.tryParse(readingRes['lastReadAt'].toString()) ??
+            lastReadAt;
       }
     }
 
@@ -168,7 +175,7 @@ class HttpBookRepository implements BookRepository {
       title: item['title']?.toString() ?? 'Untitled',
       author: item['publisher']?.toString() ?? 'Community Author',
       genre: item['language']?.toString() ?? 'Fiction',
-      description: item['description']?.toString() ?? '',
+      description: readableMetadata(item['description']?.toString() ?? ''),
       status: status,
       progress: progress > 0
           ? progress
@@ -176,8 +183,8 @@ class HttpBookRepository implements BookRepository {
       pages: totalPages,
       formats: const [BookFormat.ebook, BookFormat.audiobook],
       files: files,
-      addedAt:
-          DateTime.tryParse(item['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      addedAt: DateTime.tryParse(item['createdAt']?.toString() ?? '') ??
+          DateTime.now(),
       lastOpenedAt: lastReadAt,
       modifiedAt: item['updatedAt'] != null
           ? DateTime.tryParse(item['updatedAt'].toString())
@@ -190,9 +197,8 @@ class HttpBookRepository implements BookRepository {
       dnfReason: dnfReason,
       dnfNotes: dnfNotes,
       series: item['series']?.toString(),
-      rating: item['rating'] != null
-          ? (item['rating'] as num).toDouble()
-          : null,
+      rating:
+          item['rating'] != null ? (item['rating'] as num).toDouble() : null,
       ratingOutOf100: item['ratingOutOf100'] is num
           ? (item['ratingOutOf100'] as num).toInt()
           : null,
@@ -236,7 +242,8 @@ class HttpBookRepository implements BookRepository {
     String? dnfReason,
     String? dnfNotes,
   }) async {
-    final effectiveDnfDate = status == ReadingStatus.dnf ? (dnfDate ?? DateTime.now()) : null;
+    final effectiveDnfDate =
+        status == ReadingStatus.dnf ? (dnfDate ?? DateTime.now()) : null;
     final books = await _loadFromCache();
     final updated = [
       for (final b in books)
@@ -263,6 +270,13 @@ class HttpBookRepository implements BookRepository {
             lb.copyWith(
               status: status,
               progress: status == ReadingStatus.completed ? 1.0 : lb.progress,
+              startDate: lb.startDate ??
+                  (status == ReadingStatus.currentlyReading ||
+                          status == ReadingStatus.completed
+                      ? DateTime.now()
+                      : null),
+              completionDate: lb.completionDate ??
+                  (status == ReadingStatus.completed ? DateTime.now() : null),
               lastOpenedAt: DateTime.now(),
               dnfDate: effectiveDnfDate,
               dnfReason: status == ReadingStatus.dnf ? dnfReason : null,
@@ -296,18 +310,21 @@ class HttpBookRepository implements BookRepository {
 
   Book _applyProgressUpdate(Book book, double progress) {
     final clamped = progress.clamp(0.0, 1.0).toDouble();
-    final nextStatus =
-        book.status == ReadingStatus.wantToRead && clamped > 0
-            ? ReadingStatus.currentlyReading
-            : (clamped >= 1.0 ? ReadingStatus.completed : book.status);
+    final nextStatus = book.status == ReadingStatus.wantToRead && clamped > 0
+        ? ReadingStatus.currentlyReading
+        : (clamped >= 1.0 ? ReadingStatus.completed : book.status);
     return book.copyWith(
       progress: clamped,
       lastOpenedAt: DateTime.now(),
       status: nextStatus,
+      startDate: book.startDate ?? (clamped > 0 ? DateTime.now() : null),
+      completionDate:
+          book.completionDate ?? (clamped >= 1.0 ? DateTime.now() : null),
     );
   }
 
-  Future<bool> _saveLocalProgress(Book Function(Book) updater, String id) async {
+  Future<bool> _saveLocalProgress(
+      Book Function(Book) updater, String id) async {
     if (!id.startsWith('local_')) return false;
     final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
     for (final lb in locals) {
@@ -402,9 +419,13 @@ class HttpBookRepository implements BookRepository {
         'purchasePrice': book.purchasePrice,
         'currency': book.currency,
         'acquisitionMethod': book.acquisitionMethod,
-        if (book.purchaseDate != null) 'purchaseDate': book.purchaseDate!.toIso8601String().split('T').first,
-        if (book.startDate != null) 'startedAt': book.startDate!.toIso8601String().split('T').first,
-        if (book.completionDate != null) 'completedAt': book.completionDate!.toIso8601String().split('T').first,
+        if (book.purchaseDate != null)
+          'purchaseDate': book.purchaseDate!.toIso8601String().split('T').first,
+        if (book.startDate != null)
+          'startedAt': book.startDate!.toIso8601String().split('T').first,
+        if (book.completionDate != null)
+          'completedAt':
+              book.completionDate!.toIso8601String().split('T').first,
         'tropes': book.tropes.join(','),
         'readingStatus': _statusToBackend(book.status),
         'currentPage': book.currentPage,
@@ -417,7 +438,8 @@ class HttpBookRepository implements BookRepository {
   Future<void> addBook(Book book) async {
     if (localOnly) {
       await _localDeviceBooksService.saveLocalBook(
-        book.copyWith(id: book.id.startsWith('local_') ? book.id : 'local_${book.id}'),
+        book.copyWith(
+            id: book.id.startsWith('local_') ? book.id : 'local_${book.id}'),
       );
       return;
     }
@@ -454,10 +476,12 @@ class HttpBookRepository implements BookRepository {
     if (localOnly) {
       final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
       final cached = await _loadFromCache();
-      final retained = cached.where((book) => !book.isTrashExpired(now)).toList();
+      final retained =
+          cached.where((book) => !book.isTrashExpired(now)).toList();
       if (retained.length != cached.length) await _saveToCache(retained);
       return _mergeWithLocalBooks(retained, locals)
-          .where((book) => book.status == ReadingStatus.deleted).toList();
+          .where((book) => book.status == ReadingStatus.deleted)
+          .toList();
     }
     try {
       final response = await _apiClient.get(
@@ -470,13 +494,16 @@ class HttpBookRepository implements BookRepository {
           if (item is Map<String, dynamic>) {
             final bookId = item['id']?.toString() ?? '';
             final prevStatusStr = item['previousReadingStatus']?.toString();
-            final previousStatus = prevStatusStr != null ? _mapReadingStatus(prevStatusStr) : null;
+            final previousStatus =
+                prevStatusStr != null ? _mapReadingStatus(prevStatusStr) : null;
             final deletedAt = item['deletedAt'] != null
                 ? DateTime.tryParse(item['deletedAt'].toString())
                 : null;
 
             double progress = 0.0;
-            int totalPages = 250;
+            int totalPages = int.tryParse(
+                    (item['totalPages'] ?? item['pages']).toString()) ??
+                0;
             int currentPage = 0;
             DateTime? dnfDate;
             String? dnfReason;
@@ -489,7 +516,8 @@ class HttpBookRepository implements BookRepository {
               );
               if (readingRes is Map<String, dynamic>) {
                 if (readingRes['progressPercentage'] is num) {
-                  progress = ((readingRes['progressPercentage'] as num) / 100.0).clamp(0.0, 1.0);
+                  progress = ((readingRes['progressPercentage'] as num) / 100.0)
+                      .clamp(0.0, 1.0);
                 }
                 if (readingRes['totalPages'] is int) {
                   totalPages = readingRes['totalPages'] as int;
@@ -534,10 +562,13 @@ class HttpBookRepository implements BookRepository {
 
             final colorList = _generateCoverColors(bookId);
             final bool hasCover = item['hasCover'] == true ||
-                (item['coverStorageKey'] != null && item['coverStorageKey'].toString().isNotEmpty);
+                (item['coverStorageKey'] != null &&
+                    item['coverStorageKey'].toString().isNotEmpty);
             final DateTime? coverUpdatedAt = item['coverUpdatedAt'] != null
                 ? DateTime.tryParse(item['coverUpdatedAt'].toString())
-                : (item['cover_updated_at'] != null ? DateTime.tryParse(item['cover_updated_at'].toString()) : null);
+                : (item['cover_updated_at'] != null
+                    ? DateTime.tryParse(item['cover_updated_at'].toString())
+                    : null);
             final String? coverUrl = item['coverUrl']?.toString() ??
                 item['coverImageUrl']?.toString() ??
                 (hasCover ? '/api/v1/books/$bookId/cover' : null);
@@ -547,15 +578,19 @@ class HttpBookRepository implements BookRepository {
               title: item['title']?.toString() ?? 'Untitled',
               author: item['publisher']?.toString() ?? 'Community Author',
               genre: item['language']?.toString() ?? 'Fiction',
-              description: item['description']?.toString() ?? '',
+              description:
+                  readableMetadata(item['description']?.toString() ?? ''),
               status: ReadingStatus.deleted,
               previousStatus: previousStatus,
               deletedAt: deletedAt,
-              progress: progress > 0 ? progress : (currentPage > 0 ? (currentPage / totalPages) : 0.0),
+              progress: progress > 0
+                  ? progress
+                  : (currentPage > 0 ? (currentPage / totalPages) : 0.0),
               pages: totalPages,
               formats: const [BookFormat.ebook, BookFormat.audiobook],
               files: files,
-              addedAt: DateTime.tryParse(item['createdAt']?.toString() ?? '') ?? DateTime.now(),
+              addedAt: DateTime.tryParse(item['createdAt']?.toString() ?? '') ??
+                  DateTime.now(),
               coverColors: colorList,
               hasCover: hasCover,
               coverUpdatedAt: coverUpdatedAt,
@@ -567,7 +602,8 @@ class HttpBookRepository implements BookRepository {
           }
         }
         final cached = await _loadFromCache();
-        final nonDeleted = cached.where((b) => b.status != ReadingStatus.deleted).toList();
+        final nonDeleted =
+            cached.where((b) => b.status != ReadingStatus.deleted).toList();
         await _saveToCache([...nonDeleted, ...deletedBooks]);
         return deletedBooks;
       }
@@ -645,7 +681,9 @@ class HttpBookRepository implements BookRepository {
       } catch (_) {}
     }
     final cached = await _loadFromCache();
-    if (localOnly && cached.any((book) => book.id == id && book.isTrashExpired(DateTime.now()))) {
+    if (localOnly &&
+        cached.any(
+            (book) => book.id == id && book.isTrashExpired(DateTime.now()))) {
       await permanentlyDeleteBook(id);
       throw StateError('The 30-day restore window has ended.');
     }
@@ -653,7 +691,8 @@ class HttpBookRepository implements BookRepository {
       for (final b in cached)
         if (b.id == id)
           b.copyWith(
-            status: (b.previousStatus != null && b.previousStatus != ReadingStatus.deleted)
+            status: (b.previousStatus != null &&
+                    b.previousStatus != ReadingStatus.deleted)
                 ? b.previousStatus!
                 : ReadingStatus.wantToRead,
             clearDeletedMetadata: true,
@@ -682,14 +721,18 @@ class HttpBookRepository implements BookRepository {
 
   Future<List<Book>> _loadFromCache() async {
     try {
-      final prefs = await SharedPreferences.getInstance().timeout(const Duration(milliseconds: 500));
+      final prefs =
+          await _accountStore.timeout(const Duration(milliseconds: 500));
       final jsonStr = prefs.getString(_storageKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final decoded = jsonDecode(jsonStr);
         if (decoded is List) {
-          final list = decoded.map((item) => Book.fromJson(item as Map<String, dynamic>)).toList();
+          final list = decoded
+              .map((item) => Book.fromJson(item as Map<String, dynamic>))
+              .toList();
           // Filter out legacy sample/placeholder books (IDs starting with 'b' like 'b1'..'b12')
-          final cleaned = list.where((b) => !RegExp(r'^b\d+$').hasMatch(b.id)).toList();
+          final cleaned =
+              list.where((b) => !RegExp(r'^b\d+$').hasMatch(b.id)).toList();
           if (cleaned.length != list.length) {
             await _saveToCache(cleaned);
           }
@@ -702,7 +745,8 @@ class HttpBookRepository implements BookRepository {
 
   Future<void> _saveToCache(List<Book> books) async {
     try {
-      final prefs = await SharedPreferences.getInstance().timeout(const Duration(milliseconds: 100));
+      final prefs =
+          await _accountStore.timeout(const Duration(milliseconds: 100));
       final jsonList = books.map((b) => b.toJson()).toList();
       await prefs.setString(_storageKey, jsonEncode(jsonList));
     } catch (_) {}

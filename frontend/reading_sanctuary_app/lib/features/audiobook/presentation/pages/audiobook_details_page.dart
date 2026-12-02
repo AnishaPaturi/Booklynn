@@ -543,7 +543,6 @@ class _AudiobookDetailsPageState extends ConsumerState<AudiobookDetailsPage> {
                                                     initialTrackIndex: index,
                                                     initialPosition:
                                                         chapter.start,
-                                                    autoPlay: true,
                                                   );
                                             }
                                             if (context.mounted) {
@@ -669,7 +668,6 @@ class _AudiobookDetailsPageState extends ConsumerState<AudiobookDetailsPage> {
                                         await playback.loadAudiobook(
                                           book: book,
                                           initialTrackIndex: index,
-                                          autoPlay: true,
                                         );
                                       }
                                       if (context.mounted) {
@@ -751,7 +749,6 @@ class _AudiobookDetailsPageState extends ConsumerState<AudiobookDetailsPage> {
                                           initialTrackIndex: b.trackIndex,
                                           initialPosition: Duration(
                                               milliseconds: b.positionMs),
-                                          autoPlay: true,
                                         );
                                       }
                                       if (context.mounted) {

@@ -35,6 +35,8 @@ class EpubReaderView extends StatefulWidget {
   ])? onTextSelected;
 
   final ValueChanged<BookAnnotation>? onAnnotationTap;
+  final VoidCallback? onPageTap;
+  final VoidCallback? onPageDoubleTap;
 
   const EpubReaderView({
     super.key,
@@ -47,6 +49,8 @@ class EpubReaderView extends StatefulWidget {
     this.onChaptersLoaded,
     this.onTextSelected,
     this.onAnnotationTap,
+    this.onPageTap,
+    this.onPageDoubleTap,
   });
 
   @override
@@ -55,6 +59,10 @@ class EpubReaderView extends StatefulWidget {
 
 class EpubReaderViewState extends State<EpubReaderView> {
   late EpubController _controller;
+  late EpubSource _source;
+  ReaderPosition? _lastEmittedPosition;
+  bool _restoringWidgetPosition = false;
+  int _positionRevision = 0;
   Timer? _loadTimer;
   bool _loadFailed = false;
   bool _ignoreSavedPosition = false;
@@ -66,6 +74,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
   bool _isDisposed = false;
 
   double _lastProgress = 0.0;
+  String? _currentCfi;
+  String? _layoutResumeCfi;
   CustomFontEntry? _customFont;
   EpubSpread? _appliedSpread;
 
@@ -101,11 +111,20 @@ class EpubReaderViewState extends State<EpubReaderView> {
     super.initState();
 
     _controller = EpubController();
+    _source = _bookSource();
     _watchLoad();
     unawaited(_loadCustomFont());
 
     _lastProgress = widget.initialPosition?.progressPercentage ?? 0.0;
   }
+
+  EpubSource _bookSource() =>
+      openLocalEpub(widget.localFilePath) ??
+      EpubSource.fromData(widget.fileBytes);
+
+  bool get _continuousVerticalScroll =>
+      widget.settings.pageLayout == Axis.vertical &&
+      widget.settings.writingSystem != ReaderWritingSystem.verticalRl;
 
   String? get _savedCfi {
     final position = widget.initialPosition;
@@ -125,12 +144,16 @@ class EpubReaderViewState extends State<EpubReaderView> {
     });
   }
 
-  void _retry({bool fromBeginning = false}) {
+  void _retry({bool fromBeginning = false, String? resumeCfi}) {
     setState(() {
       _attempt++;
       _renderedAnnotations.clear();
+      _lastEmittedPosition = null;
+      _restoringWidgetPosition = false;
+      _positionRevision++;
       _controller = EpubController();
       _ignoreSavedPosition = fromBeginning;
+      _layoutResumeCfi = fromBeginning ? null : resumeCfi ?? _layoutResumeCfi;
       _loadFailed = false;
       _isEpubLoaded = false;
       _locationsReady = false;
@@ -254,22 +277,213 @@ class EpubReaderViewState extends State<EpubReaderView> {
   // PROGRESS
   // ---------------------------------------------------------
 
-  void _emitPosition(EpubLocation location) {
-    if (_isDisposed) return;
+  Future<void> _installPageGestures() async {
+    final bridge = _controller.webViewController;
+    if (bridge == null) return;
+    bridge.addHandler('booklynnPageGesture', (args) {
+      if (!mounted || _isDisposed) return null;
+      if (args.firstOrNull == 'double') {
+        widget.onPageDoubleTap?.call();
+      } else {
+        widget.onPageTap?.call();
+      }
+      return null;
+    });
+    final script = '$_pageGestureScript($_continuousVerticalScroll)';
+    try {
+      if (kIsWeb) {
+        await bridge.callMethod('eval', [script]);
+      } else {
+        await bridge
+            .callMethod(_pageGestureScript, [_continuousVerticalScroll]);
+      }
+    } catch (error) {
+      debugPrint('Could not install EPUB page gestures: $error');
+    }
+  }
 
+  static const _pageGestureScript = r"""(function (continuousScroll) {
+    if (typeof rendition === 'undefined' || !rendition || rendition.booklynnGestures) return;
+    rendition.booklynnGestures = true;
+    let timer;
+    let lastTap;
+    if (continuousScroll) {
+      const manager = rendition.manager;
+      if (manager?.container && manager.settings) {
+        // The continuous manager compensates for chapter views it prepends
+        // and trims. Let that compensation be the only scroll anchor.
+        manager.container.style.overflowAnchor = 'none';
+        manager.container.style.overscrollBehaviorY = 'contain';
+        manager.container.style.touchAction = 'pan-y pinch-zoom';
+        manager.settings.offset = Math.max(500, Math.min(1400, manager.container.clientHeight * 1.5));
+        manager.settings.afterScrolledTimeout = 120;
+        manager.container.addEventListener('scroll', () => {
+          clearTimeout(timer);
+          timer = null;
+          lastTap = null;
+        }, { passive: true });
+      }
+    }
+    window.booklynnTextAnchor = function (cfi) {
+      const range = rendition.getRange(cfi);
+      const doc = range?.startContainer.ownerDocument;
+      if (!doc?.body || !doc.body.contains(range.startContainer)) return null;
+      const tail = doc.createRange();
+      tail.selectNodeContents(doc.body);
+      tail.setStart(range.startContainer, range.startOffset);
+      return tail.toString().replace(/\s+/g, ' ').trim().slice(0, 110);
+    };
+    window.booklynnRestoreAnchor = async function (section, snippet) {
+      await rendition.display(section);
+      if (!snippet) return;
+      const contents = rendition.getContents().find(item => item.sectionIndex === section)
+        ?? rendition.getContents()[0];
+      const doc = contents?.document;
+      if (!doc?.body) return;
+      const words = snippet.trim().toLowerCase().split(/\s+/).slice(0, 7);
+      const walker = doc.createTreeWalker(doc.body, 4);
+      const tokens = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const match of node.data.matchAll(/\S+/g)) {
+          tokens.push({ word: match[0].toLowerCase(), node, offset: match.index });
+        }
+      }
+      for (let count = words.length; count >= Math.min(2, words.length); count--) {
+        const match = tokens.findIndex((token, index) =>
+          words.slice(0, count).every((word, i) => tokens[index + i]?.word === word));
+        if (match < 0) continue;
+        const range = doc.createRange();
+        range.setStart(tokens[match].node, tokens[match].offset);
+        range.collapse(true);
+        await rendition.display(contents.cfiFromRange(range));
+        return;
+      }
+    };
+    function send(gesture) {
+      window.flutter_inappwebview?.callHandler('booklynnPageGesture', gesture);
+    }
+    function attachDocument(doc) {
+      if (!doc || doc.booklynnGestures) return;
+      doc.booklynnGestures = true;
+      if (continuousScroll && doc.documentElement) {
+        doc.documentElement.style.touchAction = 'pan-y pinch-zoom';
+      }
+      let origin;
+      doc.addEventListener('pointerdown', (event) => {
+        origin = event.isPrimary && event.button === 0
+          ? { x: event.clientX, y: event.clientY, time: Date.now() } : null;
+      }, { passive: true });
+      doc.addEventListener('pointercancel', () => { origin = null; });
+      doc.addEventListener('pointermove', (event) => {
+        if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 12) {
+          origin = null;
+        }
+      }, { passive: true });
+      doc.addEventListener('pointerup', (event) => {
+        const start = origin;
+        origin = null;
+        if (!start || Date.now() - start.time > 380 ||
+            Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12 ||
+            event.target.closest?.('a, button, input, select, textarea, audio, video, [role=button]') ||
+            doc.getSelection()?.isCollapsed === false) return;
+        if (timer && lastTap && lastTap.doc === doc &&
+            Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30) {
+          clearTimeout(timer);
+          timer = null;
+          const caret = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
+          const textNode = caret?.startContainer;
+          let overText = false;
+          if (textNode?.nodeType === 3 && textNode.length) {
+            const offset = Math.min(caret.startOffset, textNode.length - 1);
+            const character = doc.createRange();
+            character.setStart(textNode, offset);
+            character.setEnd(textNode, offset + 1);
+            const rect = character.getBoundingClientRect();
+            overText = character.toString().trim() &&
+              event.clientX >= rect.left - 1 && event.clientX <= rect.right + 1 &&
+              event.clientY >= rect.top && event.clientY <= rect.bottom;
+          }
+          if (!overText) send('double');
+          return;
+        }
+        clearTimeout(timer);
+        lastTap = { doc, x: event.clientX, y: event.clientY };
+        timer = setTimeout(() => {
+          timer = null;
+          if (doc.getSelection()?.isCollapsed !== false) {
+            send('single');
+          }
+        }, 295);
+      }, { passive: true });
+    }
+    const attach = contents => attachDocument(contents.document);
+    rendition.hooks.content.register(attach);
+    rendition.getContents().forEach(attach);
+    attachDocument(document);
+  })""";
+
+  Future<void> restoreWidgetPosition(ReaderPosition position) async {
+    final section = position.spineIndex;
+    final bridge = _controller.webViewController;
+    if (!_isEpubLoaded || _isDisposed || section == null || bridge == null)
+      return;
+    _restoringWidgetPosition = true;
+    _positionRevision++;
+    try {
+      await bridge.callAsync('booklynnRestoreAnchor', [
+        section,
+        position.textAnchor ?? '',
+      ]).timeout(const Duration(seconds: 5));
+    } catch (error) {
+      debugPrint('Could not restore launcher EPUB position: $error');
+    } finally {
+      _restoringWidgetPosition = false;
+    }
+    if (!_isDisposed && mounted) {
+      try {
+        _emitPosition(await _controller.getCurrentLocation());
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _emitPosition(EpubLocation location) async {
+    if (_isDisposed || _restoringWidgetPosition) return;
+
+    _currentCfi = location.startCfi;
     if (_locationsReady) {
       _lastProgress = (location.progress * 100).clamp(0.0, 100.0);
     }
 
-    widget.onPositionChanged(
-      ReaderPosition(
-        locationType: 'EPUB_CFI',
-        locationValue: location.startCfi,
-        pageNumber: location.chapterPage,
-        totalPages: location.chapterTotalPages,
-        progressPercentage: _lastProgress,
-      ),
+    final position = ReaderPosition(
+      locationType: 'EPUB_CFI',
+      locationValue: location.startCfi,
+      pageNumber: location.chapterPage,
+      totalPages: location.chapterTotalPages,
+      pageLabel: location.printedPage != null && location.printedPage != 'NaN'
+          ? 'Page ${location.printedPage}'
+          : location.chapterPage != null && location.chapterTotalPages != null
+              ? 'Chapter page ${location.chapterPage} of ${location.chapterTotalPages}'
+              : null,
+      progressPercentage: _lastProgress,
     );
+    final last = _lastEmittedPosition;
+    if (last?.locationValue == position.locationValue &&
+        last?.pageLabel == position.pageLabel &&
+        last?.progressPercentage == position.progressPercentage) return;
+    _lastEmittedPosition = position;
+    final revision = ++_positionRevision;
+    String? anchor;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final result = await _controller.webViewController?.callMethod(
+            'booklynnTextAnchor', [
+          position.locationValue
+        ]).timeout(const Duration(milliseconds: 350));
+        if (result is String && result.isNotEmpty) anchor = result;
+      } catch (_) {}
+    }
+    if (_isDisposed || revision != _positionRevision) return;
+    widget.onPositionChanged(position.copyWith(textAnchor: anchor));
   }
 
   Future<void> _onLocationsLoaded() async {
@@ -382,10 +596,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
           'font-display': 'swap',
         },
       'html': {
+        'background': '${cssColor(theme.backgroundColor)} !important',
         'max-width': '100% !important',
         if (widget.settings.pageLayout == Axis.vertical &&
             ws != ReaderWritingSystem.verticalRl)
-          'overflow-x': 'hidden !important',
+          'overflow-x': 'clip !important',
         'box-sizing': 'border-box !important',
         'user-select': 'text !important',
         '-webkit-user-select': 'text !important',
@@ -395,12 +610,12 @@ class EpubReaderViewState extends State<EpubReaderView> {
           'text-orientation': 'mixed !important',
       },
       'body': {
-        'background-color': cssColor(theme.backgroundColor),
+        'background': '${cssColor(theme.backgroundColor)} !important',
         'color': cssColor(theme.textColor),
         'max-width': '100% !important',
         if (widget.settings.pageLayout == Axis.vertical &&
             ws != ReaderWritingSystem.verticalRl)
-          'overflow-x': 'hidden !important',
+          'overflow-x': 'clip !important',
         'box-sizing': 'border-box !important',
         'user-select': 'text !important',
         '-webkit-user-select': 'text !important',
@@ -411,10 +626,9 @@ class EpubReaderViewState extends State<EpubReaderView> {
         if (ws == ReaderWritingSystem.auto)
           'unicode-bidi': 'plaintext !important',
       },
-      'body, p, li, blockquote, h1, h2, h3, h4, h5, h6, span': {
-        'color': '${cssColor(theme.textColor)} !important',
-      },
       'body *': {
+        'color': '${cssColor(theme.textColor)} !important',
+        'background-color': 'transparent !important',
         'user-select': 'text !important',
         '-webkit-user-select': 'text !important',
       },
@@ -466,6 +680,13 @@ class EpubReaderViewState extends State<EpubReaderView> {
   @override
   void didUpdateWidget(covariant EpubReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.localFilePath != oldWidget.localFilePath ||
+        (widget.localFilePath == null &&
+            !identical(widget.fileBytes, oldWidget.fileBytes))) {
+      _source = _bookSource();
+      _retry();
+      return;
+    }
     if (widget.settings.customFontFamily !=
         oldWidget.settings.customFontFamily) {
       unawaited(_loadCustomFont());
@@ -495,10 +716,9 @@ class EpubReaderViewState extends State<EpubReaderView> {
     }
     if (_isEpubLoaded &&
         widget.settings.pageLayout != oldWidget.settings.pageLayout) {
-      unawaited(_controller.setFlow(
-          flow: widget.settings.pageLayout == Axis.horizontal
-              ? EpubFlow.paginated
-              : EpubFlow.scrolled));
+      // Rebuild the rendition so its scroll manager and snap settings match.
+      _retry(resumeCfi: _currentCfi);
+      return;
     }
     if (_isEpubLoaded &&
         widget.settings.fontSize != oldWidget.settings.fontSize) {
@@ -530,6 +750,12 @@ class EpubReaderViewState extends State<EpubReaderView> {
         : EpubFlow.scrolled;
 
     final attempt = _attempt;
+    final widgetResume = !_ignoreSavedPosition &&
+            _layoutResumeCfi == null &&
+            widget.initialPosition?.locationType == 'EPUB_WIDGET_ANCHOR'
+        ? widget.initialPosition
+        : null;
+    if (!_isEpubLoaded && widgetResume != null) _restoringWidgetPosition = true;
     if (_loadFailed) {
       return Center(
         child: Padding(
@@ -551,25 +777,30 @@ class EpubReaderViewState extends State<EpubReaderView> {
       );
     }
 
-    final localSource = openLocalEpub(widget.localFilePath);
-
     return Stack(
       fit: StackFit.expand,
       children: [
         EpubViewer(
           key: ValueKey(attempt),
           epubController: _controller,
-          epubSource: localSource ?? EpubSource.fromData(widget.fileBytes),
-          initialCfi: _ignoreSavedPosition ? null : _savedCfi,
+          epubSource: _source,
+          initialCfi:
+              _ignoreSavedPosition ? null : _layoutResumeCfi ?? _savedCfi,
           useLocalServer: attempt.isEven,
 
           displaySettings: EpubDisplaySettings(
             fontSize: widget.settings.fontSize.round(),
             flow: flow,
+            manager: EpubManager.continuous,
             spread: _spreadFor(MediaQuery.orientationOf(context)),
 
             // Snap must not disable vertical scrolling.
             snap: flow == EpubFlow.paginated,
+
+            // On Android the plugin installs a touchmove handler that cancels
+            // native scrolling unless this flag is set. Snap stays disabled
+            // in scroll mode, so no snap animation is installed there.
+            useSnapAnimationAndroid: flow == EpubFlow.scrolled,
 
             theme: _getTheme(),
           ),
@@ -589,6 +820,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
             _applySpread();
             unawaited(_controller.updateTheme(theme: _getTheme()));
             _syncAnnotations();
+            unawaited(_installPageGestures().then((_) async {
+              if (widgetResume != null && mounted && attempt == _attempt) {
+                await restoreWidgetPosition(widgetResume);
+              }
+            }));
           },
 
           onLoadError: (error) {
@@ -665,7 +901,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
           onDeselection: () => widget.onTextSelected?.call('', '', '', null),
 
           // Clear selection when navigating to another page.
-          clearSelectionOnPageChange: true,
+          clearSelectionOnPageChange: flow == EpubFlow.paginated,
 
           // ---------------------------------------------------
           // ANNOTATION CLICK

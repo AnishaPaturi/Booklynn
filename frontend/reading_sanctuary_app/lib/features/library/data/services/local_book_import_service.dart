@@ -1,3 +1,4 @@
+import '../../../../shared/models/metadata_text.dart';
 import 'dart:ui' as ui;
 import 'package:pdfrx/pdfrx.dart';
 import 'dart:convert';
@@ -78,8 +79,8 @@ class LocalBookImportService implements BookUploadService {
       final epub = format == BookFileFormat.epub
           ? await compute(readLocalEpubMetadata, staged.path)
           : null;
-      final pdfCover = format == BookFileFormat.pdf
-          ? await renderLocalPdfCover(staged.path)
+      final pdf = format == BookFileFormat.pdf
+          ? await _readLocalPdf(staged.path)
           : null;
       _pending[id] = (staged, format, hash);
       return BookMetadata(
@@ -90,11 +91,12 @@ class LocalBookImportService implements BookUploadService {
         author: audio?.albumArtist ?? audio?.artist ?? epub?.author,
         description: audio?.description ?? epub?.description,
         language: epub?.language,
+        pages: pdf?.$1 ?? epub?.pages,
         durationSeconds:
             audio?.durationMs == null ? null : audio!.durationMs! ~/ 1000,
         coverBase64: audio?.pictureBytes == null
             ? epub?.coverBase64 ??
-                (pdfCover == null ? null : base64Encode(pdfCover))
+                (pdf?.$2 == null ? null : base64Encode(pdf!.$2!))
             : base64Encode(audio!.pictureBytes!),
       );
     } catch (_) {
@@ -106,6 +108,20 @@ class LocalBookImportService implements BookUploadService {
   Future<void> discard(String id) async {
     final staged = _pending.remove(id)?.$1;
     if (staged != null && await staged.exists()) await staged.delete();
+  }
+
+  static String _metadataKey(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+
+  static bool matchesMetadata(Book book, BookMetadata metadata) {
+    final title = _metadataKey(metadata.title ?? '');
+    final author = _metadataKey(metadata.author ?? '');
+    return title.isNotEmpty &&
+        author.isNotEmpty &&
+        book.status != ReadingStatus.deleted &&
+        _metadataKey(book.title) == title &&
+        _metadataKey(book.author) == author;
   }
 
   @override
@@ -120,9 +136,6 @@ class LocalBookImportService implements BookUploadService {
     final (file, format, hash) = pending;
     final title = (metadata.title ?? '').trim();
     final author = (metadata.author ?? '').trim();
-    String key(String value) => value
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
     final stored = await _books.getAllStoredLocalBooks();
     for (final book in stored) {
       if (book.files.any((item) => item.storageKey == 'sha256:$hash')) {
@@ -137,12 +150,12 @@ class LocalBookImportService implements BookUploadService {
         .where((book) =>
             book.status != ReadingStatus.deleted &&
             (existingBookId == book.id ||
-                (existingBookId == null &&
-                    title.isNotEmpty &&
-                    author.isNotEmpty &&
-                    key(book.title) == key(title) &&
-                    key(book.author) == key(author))))
+                (existingBookId == null && matchesMetadata(book, metadata))))
         .toList();
+    if (matches.length > 1) {
+      throw StateError(
+          'Several books match. Use Library import to select the entry.');
+    }
     final existing = matches.length == 1 ? matches.single : null;
     if (existing?.files.any((item) => item.format == format) ?? false) {
       throw StateError('${format.label} is already attached to this book.');
@@ -159,6 +172,9 @@ class LocalBookImportService implements BookUploadService {
     final cover = metadata.coverBase64;
     final book = existing?.copyWith(
           files: [...existing.files, attachment],
+          pages: format == BookFileFormat.pdf || existing.pages <= 0
+              ? metadata.pages
+              : null,
           formats: {...existing.formats, bookFormat}.toList(),
           coverImageUrl: existing.effectiveCoverUrl ??
               (cover == null ? null : 'data:image/*;base64,$cover'),
@@ -252,10 +268,60 @@ BookMetadata? readLocalEpubMetadata(String filePath) {
         : archive.findFile(
             Uri.decodeComponent(Uri.parse(opfPath).resolve(href).path),
           );
+    final navHref = elements
+        .where((element) =>
+            element.name.local == 'item' &&
+            (element.getAttribute('properties') ?? '')
+                .split(RegExp(r'\s+'))
+                .contains('nav'))
+        .firstOrNull
+        ?.getAttribute('href');
+    XmlDocument? nav;
+    if (navHref != null) {
+      try {
+        nav = readXml(
+            Uri.decodeComponent(Uri.parse(opfPath).resolve(navHref).path));
+      } on XmlException {
+        // A malformed optional navigation file must not discard OPF metadata.
+      }
+    }
+    final pageList = nav?.descendants
+        .whereType<XmlElement>()
+        .where((element) =>
+            element.name.local == 'nav' &&
+            element.attributes.any((attribute) =>
+                attribute.name.local == 'type' &&
+                attribute.value.split(RegExp(r'\s+')).contains('page-list')))
+        .firstOrNull;
+    final listedPages = pageList?.descendants
+            .whereType<XmlElement>()
+            .where((element) =>
+                element.name.local == 'a' &&
+                (element.getAttribute('href') ?? '').isNotEmpty)
+            .map((element) => element.getAttribute('href'))
+            .toSet()
+            .length ??
+        0;
+    final declaredPages = elements
+        .where((element) =>
+            element.name.local == 'meta' &&
+            {
+              'schema:numberOfPages',
+              'calibre:pages',
+              'totalPageCount',
+              'page-count'
+            }.contains(element.getAttribute('property') ??
+                element.getAttribute('name')))
+        .map((element) => int.tryParse(
+            (element.getAttribute('content') ?? element.innerText).trim()))
+        .whereType<int>()
+        .where((pages) => pages > 0)
+        .firstOrNull;
     return BookMetadata(
+        pages: declaredPages ?? (listedPages > 0 ? listedPages : null),
         title: tag('title'),
         author: tag('creator'),
-        description: tag('description'),
+        description: readableMetadata(tag('description') ?? ''),
         language: tag('language'),
         coverBase64: cover == null || cover.size > 4 * 1024 * 1024
             ? null
@@ -267,27 +333,37 @@ BookMetadata? readLocalEpubMetadata(String filePath) {
   }
 }
 
-Future<Uint8List?> renderLocalPdfCover(String path) async {
+Future<Uint8List?> renderLocalPdfCover(String path) async =>
+    (await _readLocalPdf(path))?.$2;
+
+Future<(int, Uint8List?)?> _readLocalPdf(String path) async {
   try {
     final document = await PdfDocument.openFile(path);
     try {
       final page = document.pages.firstOrNull;
       if (page == null) return null;
-      final scale = 420 / page.width;
-      final rendered =
-          await page.render(fullWidth: 420, fullHeight: page.height * scale);
-      if (rendered == null) return null;
+      final pages = document.pages.length;
       try {
-        final image = await rendered.createImage();
+        final scale = 420 / page.width;
+        final rendered =
+            await page.render(fullWidth: 420, fullHeight: page.height * scale);
+        if (rendered == null) return (pages, null);
         try {
-          final data = await image.toByteData(format: ui.ImageByteFormat.png);
-          return data?.buffer
-              .asUint8List(data.offsetInBytes, data.lengthInBytes);
+          final image = await rendered.createImage();
+          try {
+            final data = await image.toByteData(format: ui.ImageByteFormat.png);
+            return (
+              pages,
+              data?.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes)
+            );
+          } finally {
+            image.dispose();
+          }
         } finally {
-          image.dispose();
+          rendered.dispose();
         }
-      } finally {
-        rendered.dispose();
+      } catch (_) {
+        return (pages, null);
       }
     } finally {
       await document.dispose();

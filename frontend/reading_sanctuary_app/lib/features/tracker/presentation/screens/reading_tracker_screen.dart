@@ -390,7 +390,7 @@ class ReadingTrackerScreen extends ConsumerWidget {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFFAF8FF),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Text(
           isQuote ? 'Add New Quote' : 'Add New Highlight',

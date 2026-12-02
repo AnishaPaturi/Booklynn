@@ -6,6 +6,7 @@ import '../../data/models/reader_settings.dart';
 class ReaderBottomBar extends StatefulWidget {
   final int? currentPage;
   final int? totalPages;
+  final String? pageLabel;
   final double progressPercentage;
   final ReaderPageIndicator? indicator;
   final ValueChanged<double>? onSeek;
@@ -20,6 +21,7 @@ class ReaderBottomBar extends StatefulWidget {
     super.key,
     this.currentPage,
     this.totalPages,
+    this.pageLabel,
     required this.progressPercentage,
     this.indicator,
     this.onSeek,
@@ -223,9 +225,10 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
                         children: [
                           if (showPageLabel)
                             Text(
-                              hasPages
-                                  ? 'Page $activePage of $safeTotal'
-                                  : 'Progress',
+                              widget.pageLabel ??
+                                  (hasPages
+                                      ? 'Page $activePage of $safeTotal'
+                                      : 'Progress'),
                               style: GoogleFonts.inter(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,

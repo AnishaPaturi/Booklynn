@@ -55,10 +55,13 @@ class HttpTtsRepository implements TtsRepository {
     required String fileId,
     int chapter = 1,
   }) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/books/$bookId/files/$fileId/text?chapter=$chapter'),
-      headers: _headers(),
-    );
+    final res = await http
+        .get(
+          Uri.parse(
+              '$baseUrl/books/$bookId/files/$fileId/text?chapter=$chapter'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 30));
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       return TtsDocument.fromJson(data);

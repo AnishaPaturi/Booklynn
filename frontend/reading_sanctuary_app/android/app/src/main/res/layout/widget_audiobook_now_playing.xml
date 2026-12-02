@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:orientation="horizontal"
     android:padding="12dp"
-    android:background="@drawable/widget_background">
+    android:background="@drawable/widget_audio_background">
 
     <ImageView
         android:id="@+id/widget_cover"
@@ -28,7 +28,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Booklynn"
-            android:textColor="#EDE8D0"
+            android:textColor="#2B234A"
             android:textStyle="bold"
             android:textSize="14sp"
             android:maxLines="1"
@@ -39,7 +39,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Audiobook"
-            android:textColor="#D4AF37"
+            android:textColor="#51446F"
             android:textSize="12sp"
             android:maxLines="1"
             android:ellipsize="end"
@@ -53,7 +53,7 @@
             android:layout_marginTop="8dp"
             android:max="100"
             android:progress="0"
-            android:progressTint="#D4AF37" />
+            android:progressTint="#FF9E7D" android:progressBackgroundTint="#D8CFF0" />
     </LinearLayout>
-
+    <ImageView android:layout_width="21dp" android:layout_height="21dp" android:layout_marginEnd="0dp" android:importantForAccessibility="no" android:src="@drawable/widget_sparkles"/>
 </LinearLayout>

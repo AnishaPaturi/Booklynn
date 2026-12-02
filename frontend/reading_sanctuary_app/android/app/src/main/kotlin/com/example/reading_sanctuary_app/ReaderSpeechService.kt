@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadata
+import android.net.Uri
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -16,6 +20,10 @@ class ReaderSpeechService : Service() {
     private lateinit var session: MediaSession
     private lateinit var wakeLock: PowerManager.WakeLock
     private var title = "Booklynn"
+    private var artworkUri: String? = null
+    private var artwork: Bitmap? = null
+    private var position = 0L
+    private var duration = 0L
 
     companion object {
         const val UPDATE = "readerSpeech.update"
@@ -56,6 +64,13 @@ class ReaderSpeechService : Service() {
         when (intent?.action) {
             UPDATE -> {
                 title = intent.getStringExtra("title") ?: title
+                val nextArtwork = intent.getStringExtra("artwork")
+                if (artworkUri != nextArtwork) {
+                    artworkUri = nextArtwork
+                    artwork = nextArtwork?.let(::loadArtwork)
+                }
+                position = intent.getLongExtra("position", 0L)
+                duration = intent.getLongExtra("duration", 0L)
                 val playing = intent.getBooleanExtra("playing", false)
                 if (playing && !wakeLock.isHeld) wakeLock.acquire()
                 if (!playing && wakeLock.isHeld) wakeLock.release()
@@ -78,16 +93,23 @@ class ReaderSpeechService : Service() {
 
     @Suppress("DEPRECATION")
     private fun showControls(playing: Boolean) {
-        session.setMetadata(android.media.MediaMetadata.Builder()
-            .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "Booklynn")
-            .build())
+        session.setMetadata(MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Booklynn")
+            .apply {
+                if (duration > 0) putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
+                artwork?.let {
+                    putBitmap(MediaMetadata.METADATA_KEY_ART, it)
+                    putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, it)
+                }
+                artworkUri?.let { putString(MediaMetadata.METADATA_KEY_ART_URI, it) }
+            }.build())
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
                 PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
                 PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SKIP_TO_NEXT)
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f)
+                position.coerceIn(0L, duration.coerceAtLeast(0L)), 0f)
             .build())
 
         val openApp = PendingIntent.getActivity(this, 0,
@@ -98,6 +120,7 @@ class ReaderSpeechService : Service() {
             Notification.Builder(this, CHANNEL_ID)
         } else Notification.Builder(this)
         val notification = builder
+            .setLargeIcon(artwork)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
             .setContentText("Read aloud")
@@ -124,6 +147,18 @@ class ReaderSpeechService : Service() {
             .build()
         startForeground(NOTIFICATION_ID, notification)
     }
+
+    private fun loadArtwork(value: String): Bitmap? = runCatching {
+        val uri = Uri.parse(value)
+        if (uri.scheme != "file" && uri.scheme != "content") return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val options = BitmapFactory.Options()
+        while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize.coerceAtLeast(1) > 512) {
+            options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+        }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    }.getOrNull()
 
     private fun actionIntent(action: String): PendingIntent =
         PendingIntent.getService(this, 0, Intent(this, ReaderSpeechService::class.java).setAction(action),

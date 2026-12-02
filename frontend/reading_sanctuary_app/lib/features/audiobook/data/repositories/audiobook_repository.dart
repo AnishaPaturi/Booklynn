@@ -1,4 +1,4 @@
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -23,6 +23,9 @@ abstract class AudiobookRepository {
     required String fileId,
   });
 }
+
+String localAudioPositionKey(String fileId) =>
+    'booklynn_audio_position_$fileId';
 
 class HttpAudiobookRepository implements AudiobookRepository {
   final String baseUrl;
@@ -50,10 +53,11 @@ class HttpAudiobookRepository implements AudiobookRepository {
     required String fileId,
   }) async {
     if (bookId.startsWith('local_')) {
-      final prefs = await SharedPreferences.getInstance();
-      final value = prefs.getString('booklynn_audio_position_$fileId');
-      return value == null ? null : AudioPosition.fromJson(
-          jsonDecode(value) as Map<String, dynamic>);
+      final prefs = await AccountPreferences.getInstance();
+      final value = prefs.getString(localAudioPositionKey(fileId));
+      return value == null
+          ? null
+          : AudioPosition.fromJson(jsonDecode(value) as Map<String, dynamic>);
     }
     try {
       final res = await http.get(
@@ -85,8 +89,9 @@ class HttpAudiobookRepository implements AudiobookRepository {
       'isCompleted': isCompleted,
     };
     if (bookId.startsWith('local_')) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('booklynn_audio_position_$fileId', jsonEncode(payload));
+      final prefs = await AccountPreferences.getInstance();
+      await prefs.setString(
+          localAudioPositionKey(fileId), jsonEncode(position.toJson()));
       return position;
     }
     final res = await http.put(
@@ -107,8 +112,8 @@ class HttpAudiobookRepository implements AudiobookRepository {
     required String fileId,
   }) async {
     if (bookId.startsWith('local_')) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('booklynn_audio_position_$fileId');
+      final prefs = await AccountPreferences.getInstance();
+      await prefs.remove(localAudioPositionKey(fileId));
       return;
     }
     final res = await http.delete(
@@ -116,7 +121,8 @@ class HttpAudiobookRepository implements AudiobookRepository {
       headers: _headers(),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('Failed to reset audio position (HTTP ${res.statusCode})');
+      throw Exception(
+          'Failed to reset audio position (HTTP ${res.statusCode})');
     }
   }
 }

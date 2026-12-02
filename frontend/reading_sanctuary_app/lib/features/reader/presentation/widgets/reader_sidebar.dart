@@ -401,7 +401,7 @@ class _ClayTabPillBar extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: [
             Color(0xFFE7DFF8),
-            Color(0xFFF3EEFC),
+            Color(0xFFF4F0FA),
           ],
         ),
         border: Border.all(

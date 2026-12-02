@@ -210,7 +210,10 @@ class _NavItem extends StatelessWidget {
               icon,
               size: isHome ? 29 : 23,
               shadows: const [
-                Shadow(color: Color(0x66403482), offset: Offset(0, 2), blurRadius: 4),
+                Shadow(
+                    color: Color(0x66403482),
+                    offset: Offset(0, 2),
+                    blurRadius: 4),
               ],
               color: isSelected
                   ? const Color(0xFF2B234A)
@@ -254,7 +257,20 @@ class ClayCard extends StatelessWidget {
         margin: margin,
         padding: padding,
         decoration: BoxDecoration(
-          color: baseColor,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.lerp(baseColor, Colors.white.withValues(alpha: baseColor.a),
+                  0.26)!,
+              baseColor,
+              Color.lerp(
+                  baseColor,
+                  ClayColors.primaryContainer.withValues(alpha: baseColor.a),
+                  0.10)!,
+            ],
+            stops: const [0, 0.55, 1],
+          ),
           borderRadius: BorderRadius.circular(borderRadius),
           border: border ??
               Border.all(
@@ -626,7 +642,15 @@ class ClayPillButton extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: color,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.lerp(color, Colors.white, 0.16)!,
+              color,
+              Color.lerp(color, ClayColors.textDark, 0.14)!,
+            ],
+          ),
           borderRadius: BorderRadius.circular(height / 2),
           boxShadow: [
             BoxShadow(
@@ -645,27 +669,30 @@ class ClayPillButton extends StatelessWidget {
             width: 0.8,
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, color: textColor, size: 16),
-              const SizedBox(width: 4),
-            ],
-            Flexible(
-              child: Text(
-                text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.inter(
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w700,
-                  color: textColor,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, color: textColor, size: 16),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

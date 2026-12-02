@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 enum FileScanArea {
   everywhere('Everywhere on device'),
@@ -68,7 +68,7 @@ class GeneralSettingsNotifier extends StateNotifier<GeneralSettings> {
   Future<void> _load() async {
     final initial = state;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
@@ -82,7 +82,7 @@ class GeneralSettingsNotifier extends StateNotifier<GeneralSettings> {
 
   Future<void> _save() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.setString(_storageKey, jsonEncode(state.toJson()));
     } catch (_) {}
   }

@@ -1,3 +1,5 @@
+import 'audiobook_artwork_uri.dart';
+import '../../../shared/services/providers.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -21,6 +23,8 @@ String libraryAudioRoute(AudioTrack track) => Uri(
       },
     ).toString();
 
+int _launcherStateRevision = 0;
+
 Future<void> publishLauncherAudio({
   required String route,
   required String title,
@@ -32,15 +36,20 @@ Future<void> publishLauncherAudio({
   required double speed,
 }) async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  final revision = ++_launcherStateRevision;
+  final art = await audiobookArtworkUri(cover);
+  if (revision != _launcherStateRevision) return;
   try {
     await launcherPlaybackChannel.invokeMethod<void>('state', {
       'json': jsonEncode({
         'route': route,
         'title': title,
         'subtitle': subtitle,
-        'cover': cover != null && cover.length < 200000 ? cover : '',
+        'cover':
+            art?.scheme == 'file' ? art!.toFilePath() : art?.toString() ?? '',
         'playing': playing,
-        'percent': duration > 0 ? (position * 100 ~/ duration).clamp(0, 100) : 0,
+        'percent':
+            duration > 0 ? (position * 100 ~/ duration).clamp(0, 100) : 0,
         'speed': '${speed}×',
       }),
     });
@@ -89,12 +98,18 @@ void installLauncherPlayback(ProviderContainer container) {
         final standalone = container.read(audiobookPlaybackServiceProvider);
         await standalone.pause();
         final params = uri.queryParameters;
+        final book = container
+            .read(booksProvider)
+            .valueOrNull
+            ?.where((item) => item.id == parts[1])
+            .firstOrNull;
         await playback.loadAudio(
           track: AudioTrack(
             id: parts[2],
             bookId: parts[1],
             fileName: params['title'],
-            author: params['author'],
+            author: params['author'] ?? book?.author,
+            coverUrl: book?.effectiveCoverUrl,
             format: params['format'] ?? 'M4B',
           ),
         );
@@ -127,7 +142,8 @@ void installLauncherPlayback(ProviderContainer container) {
     try {
       while (requested) {
         requested = false;
-        final commands = await launcherPlaybackChannel.invokeListMethod<Map>('take');
+        final commands =
+            await launcherPlaybackChannel.invokeListMethod<Map>('take');
         for (final command in commands ?? const <Map>[]) {
           try {
             await handle(command);
@@ -154,18 +170,22 @@ void installLauncherPlayback(ProviderContainer container) {
     if (previous?.currentTrack == track &&
         previous?.isPlaying == state.isPlaying &&
         previous?.playbackSpeed == state.playbackSpeed &&
-        (previous?.position.inSeconds ?? 0) ~/ 15 == state.position.inSeconds ~/ 15) {
+        (previous?.position.inSeconds ?? 0) ~/ 15 ==
+            state.position.inSeconds ~/ 15) {
       return;
     }
     if (!state.isPlaying &&
-        container.read(audiobookPlaybackServiceProvider).player?.playing == true) {
+        container.read(audiobookPlaybackServiceProvider).player?.playing ==
+            true) {
       return;
     }
     unawaited(publishLauncherAudio(
       route: libraryAudioRoute(track),
       title: track.fileName,
-      subtitle: state.chapters.elementAtOrNull(state.currentChapterIndex)?.title ??
-          track.author ?? '',
+      subtitle:
+          state.chapters.elementAtOrNull(state.currentChapterIndex)?.title ??
+              track.author ??
+              '',
       cover: track.coverUrl,
       playing: state.isPlaying,
       position: state.position.inMilliseconds,

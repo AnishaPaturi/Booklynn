@@ -129,7 +129,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with WidgetsB
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF3EEFC),
+                color: const Color(0xFFF4F0FA),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: ClayColors.clayBorder),
               ),
@@ -268,7 +268,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> with WidgetsB
     final totalFormatted = _formatBytes(totalBytes);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF3EEFC),
+      backgroundColor: const Color(0xFFF4F0FA),
       body: Stack(
         children: [
           // Soft pastel lavender gradient canvas

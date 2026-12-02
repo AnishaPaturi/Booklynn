@@ -1,0 +1,58 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// The account is captured when a store opens so pending writes cannot be
+/// redirected into a different account's keys.
+class AccountPreferences {
+  AccountPreferences(this._prefs, String? accountId, {bool scoped = true})
+      : _prefix = scoped ? 'booklynn.account.${accountId ?? 'signed-out'}.' : '';
+
+  final SharedPreferences _prefs;
+  final String _prefix;
+
+  static bool get isScoped => !kIsWeb && Platform.isAndroid;
+
+  static String? _accountId(SharedPreferences prefs) {
+    if (prefs.getString('sanctuary_auth_token')?.isNotEmpty != true) return null;
+    try {
+      final user = jsonDecode(prefs.getString('sanctuary_auth_user') ?? '');
+      final id = user['userId'] ?? user['id'];
+      return id is String && RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id)
+          ? id
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<AccountPreferences> getInstance() async {
+    final prefs = await SharedPreferences.getInstance();
+    return AccountPreferences(prefs, _accountId(prefs), scoped: isScoped);
+  }
+
+  static Future<Directory> documentsDirectory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final owner = _accountId(prefs) ?? 'signed-out';
+    final root = await getApplicationDocumentsDirectory();
+    return isScoped ? Directory('${root.path}/booklynn-accounts/$owner') : root;
+  }
+
+  String? getString(String key) => _prefs.getString('$_prefix$key');
+  bool? getBool(String key) => _prefs.getBool('$_prefix$key');
+  double? getDouble(String key) => _prefs.getDouble('$_prefix$key');
+  List<String>? getStringList(String key) => _prefs.getStringList('$_prefix$key');
+  Set<String> getKeys() => _prefs.getKeys()
+      .where((key) => key.startsWith(_prefix))
+      .map((key) => key.substring(_prefix.length)).toSet();
+
+  Future<bool> setString(String key, String value) => _prefs.setString('$_prefix$key', value);
+  Future<bool> setBool(String key, bool value) => _prefs.setBool('$_prefix$key', value);
+  Future<bool> setDouble(String key, double value) => _prefs.setDouble('$_prefix$key', value);
+  Future<bool> setStringList(String key, List<String> value) => _prefs.setStringList('$_prefix$key', value);
+  Future<bool> remove(String key) => _prefs.remove('$_prefix$key');
+  Future<void> reload() => _prefs.reload();
+}

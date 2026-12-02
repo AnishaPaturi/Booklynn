@@ -75,13 +75,19 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
   }
 
   Future<void> _runScan({bool useBackgroundSnapshot = false}) async {
-    if (_scanInProgress) return;
+    if (_scanInProgress || ref.read(batchImportProvider).isImporting) return;
     _scanInProgress = true;
     try {
       ref.read(bookSelectionProvider.notifier).deselectAll();
-      await ref
-          .read(discoveryEngineProvider)
-          .runDiscovery(useBackgroundSnapshot: useBackgroundSnapshot);
+      final engine = ref.read(discoveryEngineProvider);
+      final batch = ref.read(batchImportProvider.notifier);
+      final found = await engine.runDiscovery(
+          useBackgroundSnapshot: useBackgroundSnapshot);
+      if (mounted &&
+          !useBackgroundSnapshot &&
+          found.any((item) => item.isImportable)) {
+        await batch.startImport(found);
+      }
     } finally {
       _scanInProgress = false;
     }
@@ -137,6 +143,11 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
     final selectedKeys = ref.watch(bookSelectionProvider);
     final selectionNotifier = ref.read(bookSelectionProvider.notifier);
     final batchImportState = ref.watch(batchImportProvider);
+    ref.listen(batchImportProvider, (previous, next) {
+      if (previous?.isImporting == true && !next.isImporting) {
+        engine.recordImported(next);
+      }
+    });
     final batchImportNotifier = ref.read(batchImportProvider.notifier);
 
     final allBooks = engine.classifiedBooks;
@@ -157,7 +168,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: const Color(0xFFF4F0FB),
+          backgroundColor: const Color(0xFFF4F0FA),
           drawer: isWide
               ? null
               : Drawer(

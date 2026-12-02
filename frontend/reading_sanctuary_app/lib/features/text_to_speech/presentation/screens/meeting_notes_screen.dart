@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 import '../../data/services/reading_assistant_client.dart';
 import '../providers/tts_provider.dart';
@@ -38,7 +38,7 @@ class _MeetingNotesScreenState extends ConsumerState<MeetingNotesScreen> {
 
   Future<void> _load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final raw = prefs.getString(_key);
       if (mounted && raw != null) {
         _notes = Map<String, dynamic>.from(jsonDecode(raw) as Map);
@@ -201,7 +201,7 @@ class _MeetingNotesScreenState extends ConsumerState<MeetingNotesScreen> {
             'recap': _recap
           },
         };
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         if (!await prefs.setString(_key, jsonEncode(updates))) {
           throw StateError('Could not save the note.');
         }

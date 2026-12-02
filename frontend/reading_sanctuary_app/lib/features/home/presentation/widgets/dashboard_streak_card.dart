@@ -161,52 +161,22 @@ class DashboardStreakCard extends ConsumerWidget {
           const Divider(height: 1, color: Color(0xFFEDE4FA)),
           const SizedBox(height: 12),
 
-          // Actions row: Mark Today Complete, Streak Freeze & Freezes Available
           Wrap(
             spacing: 10,
             runSpacing: 8,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              // Mark Today Complete Button
-              ElevatedButton.icon(
-                onPressed: isComplete
-                    ? null
-                    : () async {
-                        final repo = ref.read(analyticsRepositoryProvider);
-                        await repo.markTodayComplete();
-                        ref.invalidate(readingStreakProvider);
-                        ref.invalidate(dailyActivityProvider);
-                      },
-                icon: Icon(
-                  isComplete ? Icons.check_circle_rounded : Icons.check_rounded,
-                  size: 16,
-                  color: isComplete ? const Color(0xFF2E7D32) : Colors.white,
-                ),
-                label: Text(
-                  isComplete ? 'Today Complete!' : 'Mark Today Complete',
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: isComplete ? const Color(0xFF2E7D32) : Colors.white,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isComplete
-                      ? const Color(0xFFE8F5E9)
-                      : ClayColors.deepPurple,
-                  disabledBackgroundColor: const Color(0xFFE8F5E9),
-                  elevation: isComplete ? 0 : 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: isComplete
-                        ? const BorderSide(color: Color(0xFFA5D6A7))
-                        : BorderSide.none,
-                  ),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                ),
-              ),
+              if (isComplete)
+                Chip(
+                  avatar: const Icon(Icons.check_circle_rounded, size: 16),
+                  label: Text(streak.currentStreakDays > 1
+                      ? 'You kept your streak going!'
+                      : 'Today’s visit counted'),
+                  backgroundColor: const Color(0xFFE8F5E9),
+                )
+              else
+                const Text('Your streak updates when you open Booklynn.'),
 
               // Streak Freeze Button & Availability
               OutlinedButton.icon(

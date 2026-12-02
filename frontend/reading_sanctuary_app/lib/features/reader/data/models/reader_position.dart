@@ -3,6 +3,9 @@ class ReaderPosition {
   final String locationValue;
   final int? pageNumber;
   final int? totalPages;
+  final String? pageLabel;
+  final String? textAnchor;
+  final int? spineIndex;
   final double progressPercentage;
 
   const ReaderPosition({
@@ -10,6 +13,9 @@ class ReaderPosition {
     required this.locationValue,
     this.pageNumber,
     this.totalPages,
+    this.pageLabel,
+    this.textAnchor,
+    this.spineIndex,
     required this.progressPercentage,
   });
 
@@ -19,6 +25,9 @@ class ReaderPosition {
       locationValue: json['locationValue'] as String,
       pageNumber: json['pageNumber'] as int?,
       totalPages: json['totalPages'] as int?,
+      pageLabel: json['pageLabel'] as String?,
+      textAnchor: json['textAnchor'] as String?,
+      spineIndex: json['spineIndex'] as int?,
       progressPercentage: (json['progressPercentage'] as num).toDouble(),
     );
   }
@@ -29,6 +38,9 @@ class ReaderPosition {
       'locationValue': locationValue,
       'pageNumber': pageNumber,
       'totalPages': totalPages,
+      if (pageLabel != null) 'pageLabel': pageLabel,
+      if (textAnchor != null) 'textAnchor': textAnchor,
+      if (spineIndex != null) 'spineIndex': spineIndex,
       'progressPercentage': progressPercentage,
     };
   }
@@ -38,6 +50,9 @@ class ReaderPosition {
     String? locationValue,
     int? pageNumber,
     int? totalPages,
+    String? pageLabel,
+    String? textAnchor,
+    int? spineIndex,
     double? progressPercentage,
   }) {
     return ReaderPosition(
@@ -45,6 +60,9 @@ class ReaderPosition {
       locationValue: locationValue ?? this.locationValue,
       pageNumber: pageNumber ?? this.pageNumber,
       totalPages: totalPages ?? this.totalPages,
+      pageLabel: pageLabel ?? this.pageLabel,
+      textAnchor: textAnchor ?? this.textAnchor,
+      spineIndex: spineIndex ?? this.spineIndex,
       progressPercentage: progressPercentage ?? this.progressPercentage,
     );
   }

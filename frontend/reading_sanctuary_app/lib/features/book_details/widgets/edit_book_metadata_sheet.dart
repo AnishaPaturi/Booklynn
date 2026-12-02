@@ -265,7 +265,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     return Container(
       height: MediaQuery.of(context).size.height * 0.9,
       decoration: const BoxDecoration(
-        color: Color(0xFFF9F6FE),
+        color: Color(0xFFFAF8FF),
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(

@@ -21,6 +21,12 @@ class AuthApiService {
 
   Future<AuthUser> login(
       {required String email, required String password}) async {
+    await _apiClient.waitForHostedAuth();
+    return _login(email: email, password: password);
+  }
+
+  Future<AuthUser> _login(
+      {required String email, required String password}) async {
     final response = await _apiClient.post('/auth/login', body: {
       'email': email.trim(),
       'password': password.trim(),
@@ -31,6 +37,7 @@ class AuthApiService {
   }
 
   Future<AuthUser> loginWithGoogle({required String idToken}) async {
+    await _apiClient.waitForHostedAuth();
     final response =
         await _apiClient.post('/auth/google', body: {'idToken': idToken});
     if (response is Map<String, dynamic>) return AuthUser.fromJson(response);
@@ -44,6 +51,7 @@ class AuthApiService {
     String? username,
     String? gender,
   }) async {
+    await _apiClient.waitForHostedAuth();
     final trimmedEmail = email.trim();
     final trimmedPassword = password.trim();
     final response = await _apiClient.post('/users/register', body: {
@@ -58,7 +66,7 @@ class AuthApiService {
           message: 'Failed to create user account', statusCode: 500);
     }
     final loggedInUser =
-        await login(email: trimmedEmail, password: trimmedPassword);
+        await _login(email: trimmedEmail, password: trimmedPassword);
     if (gender != null && gender.trim().isNotEmpty) {
       return loggedInUser.copyWith(gender: gender.trim());
     }

@@ -96,6 +96,46 @@ class ApiClient {
     }
   }
 
+  /// Wait for the free Render service before sending credentials or a
+  /// registration request. Only the read-only health check is retried.
+  Future<void> waitForHostedAuth() async {
+    final api = Uri.parse(baseUrl);
+    if (api.scheme != 'https' || !api.host.endsWith('.onrender.com')) return;
+
+    final health = api.resolve('/actuator/health');
+    final timer = Stopwatch()..start();
+    const limit = Duration(minutes: 5);
+    while (timer.elapsed < limit) {
+      final remaining = limit - timer.elapsed;
+      const probeTimeout = Duration(seconds: 12);
+      try {
+        final response = await _client
+            .get(health, headers: const {'Accept': 'application/json'})
+            .timeout(remaining < probeTimeout ? remaining : probeTimeout);
+        if (response.statusCode == 200) {
+          final body = jsonDecode(response.body);
+          if (body is Map && body['status'] == 'UP') return;
+        }
+      } on TimeoutException {
+        // The next probe can succeed once Render has started.
+      } on http.ClientException {
+        // The platform may report the connection as temporarily unavailable.
+      } on SocketException {
+        // The platform may report the connection as temporarily unavailable.
+      } on FormatException {
+        // Render may return its HTML startup page.
+      }
+
+      final wait = limit - timer.elapsed;
+      const interval = Duration(seconds: 4);
+      if (wait > Duration.zero) {
+        await Future<void>.delayed(wait < interval ? wait : interval);
+      }
+    }
+    throw const NetworkException(
+        'Booklynn’s server is still starting or unreachable. Please try again.');
+  }
+
   Future<dynamic> get(
     String endpoint, {
     Map<String, dynamic>? queryParameters,

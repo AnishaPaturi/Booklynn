@@ -1,3 +1,4 @@
+import '../../../../shared/services/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -18,6 +19,7 @@ class AudiobookScreen extends ConsumerStatefulWidget {
   final String? format;
   final bool isTtsMode;
   final int? ttsStartPage;
+  final int? ttsStartChapter;
 
   const AudiobookScreen({
     super.key,
@@ -28,6 +30,7 @@ class AudiobookScreen extends ConsumerStatefulWidget {
     this.format,
     this.isTtsMode = false,
     this.ttsStartPage,
+    this.ttsStartChapter,
   });
 
   @override
@@ -46,6 +49,14 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
   }
 
   void _loadAudioTrack() {
+    if (!mounted) return;
+    final book = ref
+        .read(booksProvider)
+        .valueOrNull
+        ?.where((item) => item.id == widget.bookId)
+        .firstOrNull;
+    final attachment =
+        book?.files.where((item) => item.id == widget.fileId).firstOrNull;
     final track = AudioTrack(
       id: widget.fileId,
       bookId: widget.bookId,
@@ -53,7 +64,9 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
       title: widget.bookTitle ?? 'Audiobook',
       format: widget.format ?? 'MP3',
       fileSizeBytes: 0,
-      author: widget.author,
+      author: widget.author ?? book?.author,
+      coverUrl: book?.effectiveCoverUrl,
+      durationMs: (attachment?.durationSeconds ?? 0) * 1000,
     );
 
     ref.read(audiobookProvider.notifier).loadAudio(
@@ -71,6 +84,7 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
         bookTitle: widget.bookTitle,
         fileFormat: widget.format,
         initialPage: widget.ttsStartPage,
+        initialChapter: widget.ttsStartChapter,
       );
     }
 
@@ -118,23 +132,51 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
       );
     }
 
-    final currentTitle = widget.bookTitle ??
-        audioState.currentTrack?.title ??
-        'The Silent Patient';
+    final currentTitle = audioState.currentTrack?.fileName.isNotEmpty == true
+        ? audioState.currentTrack!.fileName
+        : widget.bookTitle ?? 'Audiobook';
     final currentAuthor =
-        widget.author ?? audioState.currentTrack?.author ?? 'Alex Michaelides';
+        audioState.currentTrack?.author ?? widget.author ?? '';
     final chapterTitle = audioState.currentChapter?.title ??
         (audioState.chapters.isNotEmpty
             ? 'Chapter ${(audioState.currentChapterIndex + 1).toString().padLeft(2, '0')}'
-            : 'Chapter 08');
+            : currentTitle);
+
+    final chapters = audioState.chapters;
+    final index = audioState.currentChapterIndex;
+    final total = audioState.duration;
+    final elapsed = audioState.position;
+    final chapter = audioState.currentChapter;
+    final start = chapter?.start ?? Duration.zero;
+    final end = chapter != null &&
+            chapter.end > start &&
+            (total == Duration.zero || chapter.end <= total)
+        ? chapter.end
+        : total;
+    final span = end > start ? end - start : Duration.zero;
+    final chapterElapsed = elapsed > start ? elapsed - start : Duration.zero;
+    final notifier = ref.read(audiobookProvider.notifier);
 
     return Scaffold(
       body: ClayAudioPlayerView(
         title: currentTitle,
         author: currentAuthor,
         chapterTitle: chapterTitle,
-        position: audioState.position,
-        duration: audioState.duration,
+        coverPath: audioState.currentTrack?.coverUrl,
+        position: chapterElapsed,
+        duration: span,
+        bookProgress: total > Duration.zero
+            ? (elapsed.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0)
+            : null,
+        bookRemaining: total > elapsed ? total - elapsed : Duration.zero,
+        chapterNumberLabel: chapters.isEmpty
+            ? 'Chapter 1 of 1'
+            : 'Chapter ${index + 1} of ${chapters.length}',
+        onPreviousChapter:
+            index > 0 ? () => notifier.playChapter(index - 1) : null,
+        onNextChapter: index + 1 < chapters.length
+            ? () => notifier.playChapter(index + 1)
+            : null,
         isPlaying: audioState.isPlaying,
         isLoading: audioState.isLoading,
         playbackSpeed: audioState.playbackSpeed,
@@ -154,7 +196,7 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
           ref.read(audiobookProvider.notifier).skipForward();
         },
         onSeek: (pos) {
-          ref.read(audiobookProvider.notifier).seek(pos);
+          notifier.seek(start + pos);
         },
         onChapters: () {
           AudiobookChapterListSheet.show(

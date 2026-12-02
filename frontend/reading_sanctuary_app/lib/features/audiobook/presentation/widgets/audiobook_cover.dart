@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -12,7 +13,7 @@ final _browserCoverProvider =
   (ref, path) => readBrowserCover(path),
 );
 
-class AudiobookCover extends StatelessWidget {
+class AudiobookCover extends StatefulWidget {
   final String? coverPath;
   final Uint8List? coverBytes;
   final String title;
@@ -37,11 +38,43 @@ class AudiobookCover extends StatelessWidget {
   });
 
   @override
+  State<AudiobookCover> createState() => _AudiobookCoverState();
+}
+
+class _AudiobookCoverState extends State<AudiobookCover> {
+  Uint8List? _embeddedBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _decodeEmbeddedCover();
+  }
+
+  @override
+  void didUpdateWidget(covariant AudiobookCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.coverPath != widget.coverPath) _decodeEmbeddedCover();
+  }
+
+  void _decodeEmbeddedCover() {
+    _embeddedBytes = null;
+    final path = widget.coverPath;
+    if (path == null || !path.startsWith('data:image/')) return;
+    final separator = path.indexOf(',');
+    if (separator < 0) return;
+    try {
+      _embeddedBytes = base64Decode(path.substring(separator + 1));
+    } on FormatException {
+      // Invalid artwork uses the same fallback as an unavailable file.
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     Widget imageWidget;
 
-    final path = coverPath;
-    final bytes = coverBytes;
+    final path = widget.coverPath;
+    final bytes = widget.coverBytes ?? _embeddedBytes;
     if (bytes != null) {
       imageWidget = _memoryImage(context, bytes);
     } else if (path != null && path.startsWith(browserCoverPrefix)) {
@@ -53,14 +86,14 @@ class AudiobookCover extends StatelessWidget {
               : _memoryImage(context, stored);
         },
       );
-    } else if (path != null && path.isNotEmpty) {
-      if (coverPath!.startsWith('http://') ||
-          coverPath!.startsWith('https://')) {
+    } else if (path != null && path.isNotEmpty && !path.startsWith('data:')) {
+      if (path.startsWith('http://') || path.startsWith('https://')) {
         imageWidget = Image.network(
-          coverPath!,
-          width: width,
-          height: height,
-          fit: fit,
+          path,
+          gaplessPlayback: true,
+          width: widget.width,
+          height: widget.height,
+          fit: widget.fit,
           errorBuilder: (_, __, ___) => _buildFallback(context),
         );
       } else if (!kIsWeb) {
@@ -68,9 +101,10 @@ class AudiobookCover extends StatelessWidget {
         if (file.existsSync()) {
           imageWidget = Image.file(
             file,
-            width: width,
-            height: height,
-            fit: fit,
+            gaplessPlayback: true,
+            width: widget.width,
+            height: widget.height,
+            fit: widget.fit,
             errorBuilder: (_, __, ___) => _buildFallback(context),
           );
         } else {
@@ -84,11 +118,11 @@ class AudiobookCover extends StatelessWidget {
     }
 
     return Container(
-      width: width,
-      height: height,
+      width: widget.width,
+      height: widget.height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: showShadow
+        borderRadius: BorderRadius.circular(widget.borderRadius),
+        boxShadow: widget.showShadow
             ? [
                 BoxShadow(
                   color: Colors.black.withOpacity(0.35),
@@ -99,7 +133,7 @@ class AudiobookCover extends StatelessWidget {
             : null,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: BorderRadius.circular(widget.borderRadius),
         child: imageWidget,
       ),
     );
@@ -107,18 +141,19 @@ class AudiobookCover extends StatelessWidget {
 
   Widget _memoryImage(BuildContext context, Uint8List bytes) => Image.memory(
         bytes,
-        width: width,
-        height: height,
-        fit: fit,
+        gaplessPlayback: true,
+        width: widget.width,
+        height: widget.height,
+        fit: widget.fit,
         errorBuilder: (_, __, ___) => _buildFallback(context),
       );
 
   Widget _buildFallback(BuildContext context) {
-    final effectiveWidth = width.isFinite ? width : 120.0;
+    final effectiveWidth = widget.width.isFinite ? widget.width : 120.0;
     final isCompact = effectiveWidth <= 64.0;
     return Container(
-      width: width,
-      height: height,
+      width: widget.width,
+      height: widget.height,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -152,7 +187,7 @@ class AudiobookCover extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  title,
+                  widget.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
@@ -162,10 +197,10 @@ class AudiobookCover extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (author != null) ...[
+                if (widget.author != null) ...[
                   const SizedBox(height: 2),
                   Text(
-                    author!,
+                    widget.author!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,

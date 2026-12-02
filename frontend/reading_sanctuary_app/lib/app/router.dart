@@ -191,7 +191,24 @@ final routerProvider = Provider<GoRouter>((ref) {
                 _page(state, const VoiceRecorderScreen()),
           ),
           GoRoute(
+            path: '/read-aloud/:bookId',
+            name: 'readAloud',
+            builder: (context, state) {
+              final query = state.uri.queryParameters;
+              return TtsScreen(
+                key: state.pageKey,
+                bookId: state.pathParameters['bookId']!,
+                fileId: query['file'] ?? '',
+                bookTitle: query['title'],
+                fileFormat: query['format'],
+                initialPage: int.tryParse(query['page'] ?? ''),
+                initialChapter: int.tryParse(query['chapter'] ?? ''),
+              );
+            },
+          ),
+          GoRoute(
             path: '/listen/:bookId/:fileId',
+            name: 'listen',
             builder: (context, state) {
               final bookId = state.pathParameters['bookId']!;
               final fileId = state.pathParameters['fileId']!;
@@ -217,6 +234,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                     isTtsMode: isTts,
                     ttsStartPage:
                         int.tryParse(state.uri.queryParameters['page'] ?? ''),
+                    ttsStartChapter: int.tryParse(
+                        state.uri.queryParameters['chapter'] ?? ''),
                   );
                 },
               );

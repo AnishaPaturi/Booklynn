@@ -62,7 +62,7 @@ class _AddNoteDialogState extends State<AddNoteDialog> {
         widget.selectedText != null && widget.selectedText!.trim().isNotEmpty;
 
     return AlertDialog(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFAF8FF),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: Row(
         children: [

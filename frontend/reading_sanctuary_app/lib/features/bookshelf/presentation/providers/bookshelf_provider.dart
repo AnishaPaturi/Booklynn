@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
@@ -11,6 +12,7 @@ final bookshelfApiServiceProvider = Provider<BookshelfApiService>((ref) {
 });
 
 final bookshelfRepositoryProvider = Provider<BookshelfRepository>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   return BookshelfRepository(apiService: ref.watch(bookshelfApiServiceProvider));
 });
 

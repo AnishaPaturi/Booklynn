@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
@@ -59,7 +59,7 @@ class JournalNotifier extends StateNotifier<List<JournalEntry>> {
 
   Future<void> _load() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final data = prefs.getString(_storageKey);
       if (data != null && data.isNotEmpty) {
         final decoded = jsonDecode(data);
@@ -82,7 +82,7 @@ class JournalNotifier extends StateNotifier<List<JournalEntry>> {
 
   Future<void> _save() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final jsonList = state.map((e) => e.toJson()).toList();
       await prefs.setString(_storageKey, jsonEncode(jsonList));
     } catch (_) {}
@@ -164,7 +164,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: const Color(0xFFF3EEFC),
+          backgroundColor: const Color(0xFFF4F0FA),
           drawer: isWide
               ? null
               : Drawer(

@@ -25,7 +25,7 @@ class BookCoverGrid extends StatelessWidget {
     int? totalCount,
     this.onMoreTap,
     this.shelfWoodColor = const Color(0xFFDDD2F5),
-    this.accentColor = const Color(0xFF6B45B3),
+    this.accentColor = const Color(0xFF6C5CE7),
   }) : totalCount = totalCount ?? books.length;
 
   @override

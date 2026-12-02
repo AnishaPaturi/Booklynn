@@ -8,7 +8,8 @@ import '../../../../core/network/api_config.dart';
 import '../../../offline/services/download_manager.dart';
 
 class ReaderFileService {
-  static const MethodChannel _safChannel = MethodChannel('reading_sanctuary/saf');
+  static const MethodChannel _safChannel =
+      MethodChannel('reading_sanctuary/saf');
 
   final String baseUrl;
   final String? Function() tokenProvider;
@@ -78,8 +79,7 @@ class ReaderFileService {
 
     // 1. Check offline storage first.
     if (downloadManager != null) {
-      final localBytes =
-          await downloadManager!.getLocalFileBytes(fileId);
+      final localBytes = await downloadManager!.getLocalFileBytes(fileId);
 
       if (localBytes != null && localBytes.isNotEmpty) {
         debugPrint(
@@ -97,7 +97,8 @@ class ReaderFileService {
         if (await directFile.exists()) {
           final bytes = await directFile.readAsBytes();
           if (bytes.isNotEmpty) {
-            debugPrint('ReaderFileService: Loaded direct file from disk ($fileId)');
+            debugPrint(
+                'ReaderFileService: Loaded direct file from disk ($fileId)');
             return bytes;
           }
         }
@@ -109,6 +110,14 @@ class ReaderFileService {
         debugPrint('ReaderFileService: Streamed SAF URI directly ($fileId)');
         return safBytes;
       }
+    }
+
+    if (bookId.startsWith('local_') ||
+        fileId.startsWith('/') ||
+        fileId.startsWith('content://')) {
+      throw const FileSystemException(
+        'Booklynn could not open this local file. Check that it still exists and that storage access is allowed.',
+      );
     }
 
     // 2. Retrieve authentication token.
@@ -132,10 +141,12 @@ class ReaderFileService {
 
     debugPrint('ReaderFileService: Downloading $url');
 
-    final response = await http.get(
-      url,
-      headers: headers,
-    );
+    final response = await http
+        .get(
+          url,
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 30));
 
     // 4. Successful download.
     if (response.statusCode == 200) {
@@ -204,7 +215,8 @@ class ReaderFileService {
     } finally {
       if (sessionId != null && sessionId.isNotEmpty) {
         try {
-          await _safChannel.invokeMethod('closeDocumentStream', {'sessionId': sessionId});
+          await _safChannel
+              .invokeMethod('closeDocumentStream', {'sessionId': sessionId});
         } catch (_) {}
       }
     }

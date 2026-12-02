@@ -1,3 +1,63 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="horizontal" android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="8dp" android:background="@drawable/widget_audio_background"><ImageView android:id="@+id/widget_playback_cover" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginEnd="8dp" android:scaleType="centerCrop" android:src="@mipmap/ic_launcher" /><LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content">
-<TextView android:id="@+id/widget_playback_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#2B234A" android:textStyle="bold" android:ellipsize="end" android:maxLines="1" android:text="Now playing"/>
-<TextView android:id="@+id/widget_playback_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#51446F" android:ellipsize="end" android:maxLines="1"/></LinearLayout><TextView android:id="@+id/widget_playback_toggle" android:background="@drawable/widget_audio_button" android:layout_width="48dp" android:layout_height="40dp" android:gravity="center" android:textStyle="bold" android:textColor="#FAF8FF" android:text="Play" /></LinearLayout>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="10dp"
+    android:background="@drawable/widget_clay_card_warm">
+
+    <ImageView
+        android:id="@+id/widget_playback_cover"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:layout_marginEnd="12dp"
+        android:padding="4dp"
+        android:background="@drawable/widget_reader_book_card"
+        android:scaleType="centerCrop"
+        android:src="@mipmap/ic_launcher"/>
+
+    <LinearLayout
+        android:orientation="vertical"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/widget_playback_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#251C42"
+            android:textSize="13.5sp"
+            android:fontFamily="sans-serif-rounded"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="Now playing"/>
+
+        <TextView
+            android:id="@+id/widget_playback_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#51446F"
+            android:textSize="11.5sp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:visibility="gone"/>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_playback_toggle"
+        android:background="@drawable/widget_reader_pill_button"
+        android:layout_marginStart="10dp"
+        android:layout_width="64dp"
+        android:layout_height="38dp"
+        android:gravity="center"
+        android:textStyle="bold"
+        android:textSize="14sp"
+        android:fontFamily="sans-serif-rounded"
+        android:textColor="#FFFFFF"
+        android:text="Play"/>
+</LinearLayout>

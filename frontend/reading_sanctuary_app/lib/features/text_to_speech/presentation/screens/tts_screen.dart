@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../../domain/services/narration_skip.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../providers/tts_provider.dart';
 import 'reading_assistant_screen.dart';
@@ -55,7 +55,8 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
             fileFormat: widget.fileFormat,
             initialChapter: widget.initialChapter,
             initialPage: widget.initialPage,
-            autoPlay: widget.initialPage != null,
+            autoPlay:
+                widget.initialPage != null || widget.initialChapter != null,
           );
     });
   }
@@ -66,7 +67,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
   bool _followSpeech = true;
 
   Future<void> _loadDisplay() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     if (!mounted) return;
     setState(() {
       _display = ReadAlongPreset.values.firstWhere(
@@ -129,7 +130,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
       _display = result.$1;
       _followSpeech = result.$2;
     });
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     await prefs.setString(_displayKey, result.$1.name);
     await prefs.setBool(_followKey, result.$2);
   }
@@ -408,6 +409,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                                         bookTitle: widget.bookTitle,
                                         fileFormat: widget.fileFormat,
                                         initialChapter: widget.initialChapter,
+                                        initialPage: widget.initialPage,
                                       );
                                     }
                                   },

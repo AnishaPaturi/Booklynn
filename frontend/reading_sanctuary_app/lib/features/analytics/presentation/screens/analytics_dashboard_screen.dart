@@ -33,7 +33,7 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
       backgroundColor: ClayColors.background,
       body: RefreshIndicator(
         color: ClayColors.deepPurple,
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFFAF8FF),
         onRefresh: () async {
           ref.invalidate(analyticsOverviewProvider);
           ref.invalidate(dailyActivityProvider);

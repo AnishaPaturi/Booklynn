@@ -67,7 +67,8 @@ class BookshelfSection extends ConsumerWidget {
       onBookLongPress: onBookLongPress,
       onHeaderTap: onHeaderTap,
       onAddBooksTap: onAddBooksTap,
-      decorationType: BookshelfDecorationType.values[decorationSeed % BookshelfDecorationType.values.length],
+      decorationType: BookshelfDecorationType
+          .values[decorationSeed % BookshelfDecorationType.values.length],
       bookWidth: bookWidth,
       bookHeight: bookHeight,
     );
@@ -95,7 +96,8 @@ class BookshelfSection extends ConsumerWidget {
     );
   }
 
-  Widget _buildShelfHeader(BuildContext context, int count, Color primaryAccent) {
+  Widget _buildShelfHeader(
+      BuildContext context, int count, Color primaryAccent) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: InkWell(
@@ -162,7 +164,8 @@ class BookshelfSection extends ConsumerWidget {
                         ),
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 3),
                           decoration: BoxDecoration(
                             color: const Color(0xFFE1D8F4),
                             borderRadius: BorderRadius.circular(999),
@@ -224,27 +227,51 @@ class BookshelfSection extends ConsumerWidget {
     final isSpines = sizeSettings.viewMode == 'spines';
 
     // Maximum shelf container height to accommodate resized books without clipping
-    final double maxShelfHeight = (bookHeight * 1.45) + 8;
+    final maxShelfHeight = isSpines && !sizeSettings.isResizeModeActive
+        ? books.fold(bookHeight, (height, book) {
+              final scaled = bookHeight * sizeSettings.factorFor(book.id);
+              return scaled > height ? scaled : height;
+            }) +
+            8
+        : (bookHeight * 1.45) + 8;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
+        Container(
           height: maxShelfHeight,
+          decoration: isSpines
+              ? const BoxDecoration(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0xFFF0E5FA),
+                      Color(0xFFFAF8FF),
+                      Color(0xFFE6D8F2)
+                    ],
+                  ),
+                )
+              : null,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             itemCount: totalItems,
-            separatorBuilder: (_, __) => SizedBox(width: isSpines ? 6 : 14),
+            separatorBuilder: (_, __) => SizedBox(width: isSpines ? 3 : 14),
             itemBuilder: (context, index) {
               if (index < books.length) {
                 final book = books[index];
                 final factor = sizeSettings.factorFor(book.id);
                 final isSelected = sizeSettings.selectedBookId == book.id;
 
-                final currentH = bookHeight * factor;
-                final currentW = isSpines ? (36 * factor) : (bookWidth * factor);
+                final currentH = bookHeight *
+                    factor *
+                    (isSpines ? BookshelfBookSpine.heightFactorFor(book) : 1);
+                final currentW =
+                    (isSpines ? BookshelfBookSpine.widthFor(book) : bookWidth) *
+                        factor;
 
                 return Align(
                   alignment: Alignment.bottomCenter,
@@ -253,10 +280,12 @@ class BookshelfSection extends ConsumerWidget {
                     decoration: isSelected && !isSpines
                         ? BoxDecoration(
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFFFB300), width: 3),
+                            border: Border.all(
+                                color: const Color(0xFFFFB300), width: 3),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFFFFB300).withValues(alpha: 0.5),
+                                color: const Color(0xFFFFB300)
+                                    .withValues(alpha: 0.5),
                                 blurRadius: 10,
                               ),
                             ],
@@ -270,12 +299,16 @@ class BookshelfSection extends ConsumerWidget {
                             isSelected: isSelected,
                             onTap: () {
                               if (sizeSettings.isResizeModeActive) {
-                                ref.read(bookSizeProvider.notifier).selectBook(book.id);
+                                ref
+                                    .read(bookSizeProvider.notifier)
+                                    .selectBook(book.id);
                               } else {
                                 onBookTap(book);
                               }
                             },
-                            onLongPress: onBookLongPress != null ? () => onBookLongPress!(book) : null,
+                            onLongPress: onBookLongPress != null
+                                ? () => onBookLongPress!(book)
+                                : null,
                           )
                         : BookshelfBookItem(
                             book: book,
@@ -283,12 +316,16 @@ class BookshelfSection extends ConsumerWidget {
                             height: currentH,
                             onTap: () {
                               if (sizeSettings.isResizeModeActive) {
-                                ref.read(bookSizeProvider.notifier).selectBook(book.id);
+                                ref
+                                    .read(bookSizeProvider.notifier)
+                                    .selectBook(book.id);
                               } else {
                                 onBookTap(book);
                               }
                             },
-                            onLongPress: onBookLongPress != null ? () => onBookLongPress!(book) : null,
+                            onLongPress: onBookLongPress != null
+                                ? () => onBookLongPress!(book)
+                                : null,
                           ),
                   ),
                 );
@@ -306,7 +343,7 @@ class BookshelfSection extends ConsumerWidget {
         ),
 
         // 3D Soft Lilac Tactile Shelf Plank
-        _buildLilacShelfPlank(),
+        _buildLilacShelfPlank(spines: isSpines),
       ],
     );
   }
@@ -367,20 +404,26 @@ class BookshelfSection extends ConsumerWidget {
     );
   }
 
-  Widget _buildLilacShelfPlank() {
+  Widget _buildLilacShelfPlank({bool spines = false}) {
     return Container(
-      height: 16,
+      height: spines ? 12 : 16,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Color(0xFFD9C9F7),
-            Color(0xFFB79FE5),
-            Color(0xFF9378C8),
-          ],
-          stops: [0.0, 0.52, 1.0],
+          colors: spines
+              ? const [
+                  Color(0xFFF8DCCB),
+                  Color(0xFFD5AAC6),
+                  Color(0xFFA279AE),
+                ]
+              : const [
+                  Color(0xFFD9C9F7),
+                  Color(0xFFB79FE5),
+                  Color(0xFF9378C8),
+                ],
+          stops: const [0.0, 0.52, 1.0],
         ),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.65),

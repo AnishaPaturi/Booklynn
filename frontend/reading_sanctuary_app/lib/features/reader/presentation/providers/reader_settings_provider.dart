@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../data/models/reader_settings.dart';
 
 final readerSettingsProvider =
@@ -28,29 +28,39 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
   Future<void> _load() async {
     final initial = state;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final raw = prefs.getString(_key) ?? prefs.getString(_storageKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
           if (!mounted || !identical(state, initial)) return;
-          state = ReaderSettings.fromJson(Map<String, dynamic>.from(decoded));
+          final saved =
+              ReaderSettings.fromJson(Map<String, dynamic>.from(decoded));
+          final hasExplicitDayMode = decoded.containsKey('epubDayMode');
+          state = saved.copyWith(
+            themeMode: decoded['epubDayMode'] == true
+                ? ReaderThemeMode.light
+                : ReaderThemeMode.nightContrast,
+            hasThemeOverride: hasExplicitDayMode,
+          );
         }
       }
     } catch (_) {}
   }
 
   Future<void> _save() async {
-    final snapshot = jsonEncode(state.toJson());
+    final snapshot = jsonEncode({
+      ...state.toJson(),
+      'epubDayMode': state.themeMode == ReaderThemeMode.light,
+    });
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.setString(_key, snapshot);
     } catch (_) {}
   }
 
   void applyReadingPreset({required bool largeContrast}) {
     state = state.copyWith(
-      themeMode: largeContrast ? ReaderThemeMode.dark : ReaderThemeMode.sepia,
       fontSize: largeContrast ? 30 : 21,
       lineSpacing: largeContrast ? 1.8 : 2.0,
       font: ReaderFont.sansSerif,
@@ -65,8 +75,21 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
     _save();
   }
 
-  void updateTheme(ReaderThemeMode themeMode) {
-    state = state.copyWith(themeMode: themeMode);
+  void toggleEpubDayNight() {
+    state = state.copyWith(
+      themeMode: state.themeMode == ReaderThemeMode.light
+          ? ReaderThemeMode.nightContrast
+          : ReaderThemeMode.light,
+      hasThemeOverride: true,
+    );
+    _save();
+  }
+
+  void setThemeMode(ReaderThemeMode mode) {
+    state = state.copyWith(
+      themeMode: mode,
+      hasThemeOverride: true,
+    );
     _save();
   }
 

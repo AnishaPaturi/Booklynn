@@ -124,12 +124,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                         Text(
                           'Booklynn',
                           textAlign: TextAlign.center,
-                          style: GoogleFonts.inter(
-                            fontSize: 32,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                            color: ClayColors.textDark,
-                          ),
+                          style: Theme.of(context)
+                              .textTheme
+                              .displaySmall
+                              ?.copyWith(color: ClayColors.textDark),
                         ),
                         const SizedBox(height: 10),
                         Container(

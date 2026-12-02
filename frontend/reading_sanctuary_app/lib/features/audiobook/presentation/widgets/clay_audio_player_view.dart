@@ -1,8 +1,5 @@
-import '../../services/browser_audiobook_files.dart';
 import 'audiobook_cover.dart';
-import 'dart:io';
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../utils/audiobook_duration_utils.dart';
@@ -32,6 +29,7 @@ class ClayAudioPlayerView extends StatelessWidget {
   final VoidCallback? onNextChapter;
   final VoidCallback? onReturnToPosition;
   final double? bookProgress;
+  final Duration? bookRemaining;
   final String? chapterNumberLabel;
   final VoidCallback onSleepTimer;
   final VoidCallback onBookmark;
@@ -63,6 +61,7 @@ class ClayAudioPlayerView extends StatelessWidget {
     this.onNextChapter,
     this.onReturnToPosition,
     this.bookProgress,
+    this.bookRemaining,
     this.chapterNumberLabel,
     required this.onSleepTimer,
     required this.onBookmark,
@@ -231,7 +230,15 @@ class ClayAudioPlayerView extends StatelessWidget {
                               value: progress.clamp(0.0, 1.0),
                               semanticsLabel: 'Book progress',
                             ),
-                            Text('${(progress * 100).round()}% of book'),
+                            Wrap(
+                              spacing: 12,
+                              children: [
+                                Text('${(progress * 100).round()}% of book'),
+                                if (bookRemaining case final time?)
+                                  Text(
+                                      '${AudiobookDurationUtils.formatDuration(Duration(milliseconds: (time.inMilliseconds / math.max(playbackSpeed, 0.1)).round()))} left at ${playbackSpeed}×'),
+                              ],
+                            ),
                           ],
                           if (chapterNumberLabel case final label?)
                             Row(
@@ -277,6 +284,7 @@ class ClayAudioPlayerView extends StatelessWidget {
                             position: position,
                             duration: duration,
                             onSeek: onSeek,
+                            showRemaining: chapterNumberLabel != null,
                           ),
 
                           if (onReturnToPosition != null)
@@ -460,17 +468,25 @@ class Clay3DBookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasRealCover = coverPath != null &&
-        coverPath!.isNotEmpty &&
-        (coverPath!.startsWith(browserCoverPrefix) ||
-            coverPath!.startsWith('http') ||
-            (!kIsWeb && File(coverPath!).existsSync()));
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxH =
             constraints.maxHeight.isFinite ? constraints.maxHeight : 260.0;
         final bookHeight = (maxH * 0.94).clamp(0.0, 270.0);
+        if (coverPath?.isNotEmpty ?? false) {
+          final coverSize = constraints.maxWidth.isFinite
+              ? bookHeight.clamp(0.0, constraints.maxWidth).toDouble()
+              : bookHeight;
+          return AudiobookCover(
+            coverPath: coverPath,
+            title: title,
+            author: author,
+            width: coverSize,
+            height: coverSize,
+            borderRadius: 18,
+            fit: BoxFit.contain,
+          );
+        }
         final bookWidth = bookHeight * 0.76;
 
         return Container(
@@ -581,16 +597,7 @@ class Clay3DBookCover extends StatelessWidget {
                         // Main Cover Art
                         Positioned.fill(
                           left: 22,
-                          child: hasRealCover
-                              ? (coverPath!.startsWith(browserCoverPrefix)
-                                  ? AudiobookCover(
-                                      coverPath: coverPath,
-                                      title: title,
-                                      width: double.infinity,
-                                      height: double.infinity,
-                                      showShadow: false)
-                                  : _buildImageCover(coverPath!))
-                              : _buildProcedural3DCover(bookWidth, bookHeight),
+                          child: _buildProcedural3DCover(bookWidth, bookHeight),
                         ),
                       ],
                     ),
@@ -601,24 +608,6 @@ class Clay3DBookCover extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildImageCover(String path) {
-    if (path.startsWith('http')) {
-      return Image.network(
-        path,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildProcedural3DCover(180, 240),
-      );
-    }
-    if (kIsWeb) {
-      return _buildProcedural3DCover(180, 240);
-    }
-    return Image.file(
-      File(path),
-      fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) => _buildProcedural3DCover(180, 240),
     );
   }
 
@@ -831,12 +820,14 @@ class ClayRecessedProgressBar extends StatefulWidget {
   final Duration position;
   final Duration duration;
   final ValueChanged<Duration> onSeek;
+  final bool showRemaining;
 
   const ClayRecessedProgressBar({
     super.key,
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.showRemaining = false,
   });
 
   @override
@@ -867,7 +858,7 @@ class _ClayRecessedProgressBarState extends State<ClayRecessedProgressBar> {
 
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTapDown: (details) {
+              onTapUp: (details) {
                 final localX = details.localPosition.dx.clamp(0.0, trackWidth);
                 final r = (localX / trackWidth).clamp(0.0, 1.0);
                 widget.onSeek(Duration(milliseconds: (r * totalMs).toInt()));
@@ -882,10 +873,11 @@ class _ClayRecessedProgressBarState extends State<ClayRecessedProgressBar> {
                 if (_dragRatio != null) {
                   final target =
                       Duration(milliseconds: (_dragRatio! * totalMs).toInt());
-                  _dragRatio = null;
+                  setState(() => _dragRatio = null);
                   widget.onSeek(target);
                 }
               },
+              onHorizontalDragCancel: () => setState(() => _dragRatio = null),
               child: Container(
                 width: trackWidth,
                 height: 18,
@@ -962,7 +954,9 @@ class _ClayRecessedProgressBarState extends State<ClayRecessedProgressBar> {
                 ),
               ),
               Text(
-                AudiobookDurationUtils.formatDuration(widget.duration),
+                widget.showRemaining
+                    ? '−${AudiobookDurationUtils.formatDuration(widget.duration - displayedPosition)}'
+                    : AudiobookDurationUtils.formatDuration(widget.duration),
                 style: GoogleFonts.inter(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,

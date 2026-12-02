@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:async';
 import '../../data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -65,6 +66,7 @@ final bookFilePickerServiceProvider = Provider<BookFilePickerService>((ref) {
 });
 
 final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   if (usesAndroidLocalLibrary) return LocalBookImportService();
   final apiClient = ref.watch(apiClientProvider);
   return BookUploadService(apiClient: apiClient);

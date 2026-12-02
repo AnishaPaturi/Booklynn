@@ -1,5 +1,52 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="12dp" android:background="@drawable/widget_audio_background">
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Continue Listening" android:textColor="#2B234A" android:textStyle="bold" android:textSize="16sp"/>
-    <GridView android:numColumns="4" android:verticalSpacing="4dp" android:horizontalSpacing="4dp" android:id="@+id/widget_audiobook_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-    <TextView android:id="@+id/widget_audiobook_empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="8dp" android:text="Audiobooks you start will appear here." android:textColor="#2B234A"/>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:gravity="center_horizontal"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="14dp"
+    android:background="@drawable/widget_clay_card_warm">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="42dp"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:gravity="center"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:background="@drawable/widget_reader_pill_button"
+        android:text="Continue listening"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold"
+        android:textSize="16sp"
+        android:fontFamily="sans-serif-rounded"/>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="10dp"
+        android:padding="12dp"
+        android:orientation="vertical"
+        android:background="@drawable/widget_transcript_well">
+
+        <GridView
+            android:numColumns="4"
+            android:verticalSpacing="8dp"
+            android:horizontalSpacing="8dp"
+            android:id="@+id/widget_audiobook_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"/>
+
+        <TextView
+            android:id="@+id/widget_audiobook_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:lineSpacingMultiplier="1.15"
+            android:text="Audiobooks you start will appear here."
+            android:textColor="#251C42"
+            android:textSize="13.5sp"/>
+    </LinearLayout>
 </LinearLayout>

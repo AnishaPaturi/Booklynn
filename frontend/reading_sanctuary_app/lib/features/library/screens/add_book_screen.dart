@@ -1,6 +1,8 @@
+import '../../../shared/models/metadata_text.dart';
 import '../../bookshelf/presentation/widgets/spine_artwork.dart';
 import '../data/services/local_book_import_service.dart';
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -42,6 +44,42 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   int _selectedColorIndex = 0;
   bool _manualMode = false;
   bool _isSavingManual = false;
+  DateTime? _manualStart;
+  DateTime? _manualFinish;
+  String? _manualCover;
+
+  Future<void> _pickManualDate(bool finish) async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: (finish ? _manualFinish ?? _manualStart : _manualStart) ??
+          _manualFinish ??
+          now,
+      firstDate: finish ? _manualStart ?? DateTime(1900) : DateTime(1900),
+      lastDate: finish ? now : _manualFinish ?? now,
+    );
+    if (date == null || !mounted) return;
+    setState(() {
+      if (finish) {
+        _manualFinish = date;
+      } else {
+        _manualStart = date;
+      }
+    });
+  }
+
+  Future<void> _pickManualCover() async {
+    final picked = await FilePicker.platform
+        .pickFiles(type: FileType.image, withData: true);
+    final bytes = picked?.files.single.bytes;
+    if (!mounted || bytes == null) return;
+    if (bytes.length > 8 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Choose a cover image under 8 MB.')));
+      return;
+    }
+    setState(() => _manualCover = 'data:image/*;base64,${base64Encode(bytes)}');
+  }
 
   final List<List<Color>> _colorPalettes = const [
     [Color(0xFF9482E6), Color(0xFF6550C7)],
@@ -71,6 +109,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   void initState() {
     super.initState();
     _manualMode = widget.isManual;
+    if (widget.isManual) _status = ReadingStatus.completed;
     if (widget.autoPick && !widget.isManual) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -98,7 +137,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       _authorController.text = metadata.author!;
     }
     if (metadata.description != null && metadata.description!.isNotEmpty) {
-      _descController.text = metadata.description!;
+      _descController.text = readableMetadata(metadata.description!);
     }
     if (metadata.pages != null && metadata.pages! > 0) {
       _pagesController.text = metadata.pages.toString();
@@ -151,16 +190,49 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     );
     uploadNotifier.updateMetadata(editedMetadata);
 
+    String? existingBookId;
+    if (usesAndroidLocalLibrary) {
+      final books = await ref.read(booksProvider.future);
+      if (!mounted) return;
+      final matches = books
+          .where((book) =>
+              book.id.startsWith('local_') &&
+              LocalBookImportService.matchesMetadata(book, editedMetadata))
+          .toList();
+      if (matches.length > 1) {
+        existingBookId = await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: const Text('Attach to which book?'),
+            children: [
+              for (final book in matches)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, book.id),
+                  child: ListTile(
+                    title: Text(book.title),
+                    subtitle: Text(book.completionDate == null
+                        ? book.author
+                        : MaterialLocalizations.of(context)
+                            .formatMediumDate(book.completionDate!)),
+                  ),
+                ),
+            ],
+          ),
+        );
+        if (existingBookId == null || !mounted) return;
+      }
+    }
     final confirmedBook = await uploadNotifier.confirmAndSaveBook(
+      existingBookId: existingBookId,
       readingStatus: _readingStatusToApiString(_status),
     );
 
     if (confirmedBook != null && mounted) {
       if (widget.targetShelfId != null && widget.targetShelfId!.isNotEmpty) {
         await ref.read(bookshelfListNotifierProvider.notifier).addBookToShelf(
-          widget.targetShelfId!,
-          confirmedBook.id,
-        );
+              widget.targetShelfId!,
+              confirmedBook.id,
+            );
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -189,13 +261,18 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     final description = _descController.text.trim();
 
     final newBook = Book(
-      id: 'book-${DateTime.now().millisecondsSinceEpoch}',
+      id: '${usesAndroidLocalLibrary ? "local_" : ""}book-${DateTime.now().microsecondsSinceEpoch}',
+      startDate: _manualStart,
+      completionDate: _status == ReadingStatus.completed ? _manualFinish : null,
+      coverImageUrl: _manualCover,
       title: title,
       author: author,
       genre: _selectedGenre,
       description: description,
       status: _status,
-      progress: _status == ReadingStatus.completed ? 1.0 : (_status == ReadingStatus.currentlyReading ? 0.05 : 0.0),
+      progress: _status == ReadingStatus.completed
+          ? 1.0
+          : (_status == ReadingStatus.currentlyReading ? 0.05 : 0.0),
       pages: pages,
       formats: const [BookFormat.ebook],
       files: const [],
@@ -208,9 +285,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
 
       if (widget.targetShelfId != null && widget.targetShelfId!.isNotEmpty) {
         await ref.read(bookshelfListNotifierProvider.notifier).addBookToShelf(
-          widget.targetShelfId!,
-          newBook.id,
-        );
+              widget.targetShelfId!,
+              newBook.id,
+            );
       }
 
       if (mounted) {
@@ -253,7 +330,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: ClayColors.textDark, size: 20),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              color: ClayColors.textDark, size: 20),
           onPressed: () {
             ref.read(bookUploadProvider.notifier).reset();
             context.pop();
@@ -275,7 +353,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               ? _buildUploadingView(uploadState)
               : (isReviewing
                   ? _buildReviewAndEditView(uploadState)
-                  : (_manualMode ? _buildManualEntryView() : _buildUploadFirstView(uploadState))),
+                  : (_manualMode
+                      ? _buildManualEntryView()
+                      : _buildUploadFirstView(uploadState))),
         ),
       ),
     );
@@ -325,12 +405,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                     ),
                   ],
                 ),
-                child: const Icon(Icons.cloud_upload_rounded, color: Colors.white, size: 36),
+                child: const Icon(Icons.cloud_upload_rounded,
+                    color: Colors.white, size: 36),
               ),
               const SizedBox(height: 20),
 
               Text(
-                usesAndroidLocalLibrary ? 'Import your book' : 'Upload your book',
+                usesAndroidLocalLibrary
+                    ? 'Import your book'
+                    : 'Upload your book',
                 style: GoogleFonts.inter(
                   fontSize: 21,
                   fontWeight: FontWeight.w700,
@@ -352,7 +435,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               const Wrap(
                 spacing: 8,
                 children: [
-                  _FormatBadge(label: 'PDF', icon: Icons.picture_as_pdf_rounded),
+                  _FormatBadge(
+                      label: 'PDF', icon: Icons.picture_as_pdf_rounded),
                   _FormatBadge(label: 'EPUB', icon: Icons.book_rounded),
                   _FormatBadge(label: 'MP3', icon: Icons.headphones_rounded),
                   _FormatBadge(label: 'M4B', icon: Icons.audio_file_rounded),
@@ -375,13 +459,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               // Choose a File Button
               ClayButton(
                 label: 'Choose a file',
-                onPressed: () => ref.read(bookUploadProvider.notifier).pickAndScanBook(),
+                onPressed: () =>
+                    ref.read(bookUploadProvider.notifier).pickAndScanBook(),
               ),
 
               if (state.errorMessage != null) ...[
                 const SizedBox(height: 16),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFDE8E8),
                     borderRadius: BorderRadius.circular(14),
@@ -389,12 +475,14 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline_rounded, color: Color(0xFFC81E1E), size: 18),
+                      const Icon(Icons.error_outline_rounded,
+                          color: Color(0xFFC81E1E), size: 18),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           state.errorMessage!,
-                          style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFFC81E1E)),
+                          style: GoogleFonts.inter(
+                              fontSize: 12.5, color: const Color(0xFFC81E1E)),
                         ),
                       ),
                     ],
@@ -423,11 +511,14 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              _buildStepRow('1', 'Upload your book file', 'PDF, EPUB, MP3, or M4B'),
+              _buildStepRow(
+                  '1', 'Upload your book file', 'PDF, EPUB, MP3, or M4B'),
               const SizedBox(height: 12),
-              _buildStepRow('2', 'We automatically identify the book', 'Title, author, cover, pages, duration'),
+              _buildStepRow('2', 'We automatically identify the book',
+                  'Title, author, cover, pages, duration'),
               const SizedBox(height: 12),
-              _buildStepRow('3', 'Review and modify the details', 'Personalize status, genre, and reading notes'),
+              _buildStepRow('3', 'Review and modify the details',
+                  'Personalize status, genre, and reading notes'),
             ],
           ),
         ),
@@ -438,7 +529,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         Center(
           child: TextButton.icon(
             onPressed: () => setState(() => _manualMode = true),
-            icon: const Icon(Icons.edit_note_rounded, color: ClayColors.deepPurple, size: 20),
+            icon: const Icon(Icons.edit_note_rounded,
+                color: ClayColors.deepPurple, size: 20),
             label: Text(
               'Or enter details manually',
               style: GoogleFonts.inter(
@@ -468,7 +560,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           alignment: Alignment.center,
           child: Text(
             number,
-            style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: ClayColors.deepPurple),
+            style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: ClayColors.deepPurple),
           ),
         ),
         const SizedBox(width: 12),
@@ -478,12 +573,18 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
             children: [
               Text(
                 title,
-                style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+                style: GoogleFonts.inter(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: ClayColors.textDark),
               ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w400, color: ClayColors.textMuted),
+                style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                    color: ClayColors.textMuted),
               ),
             ],
           ),
@@ -497,7 +598,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   // ==========================================
   Widget _buildUploadingView(BookUploadState state) {
     final fileName = state.selectedFile?.name ?? 'Book File';
-    final fileSize = state.selectedFile != null ? _formatFileSize(state.selectedFile!.size) : '';
+    final fileSize = state.selectedFile != null
+        ? _formatFileSize(state.selectedFile!.size)
+        : '';
     final isExtracting = state.status == BookUploadStatus.extracting;
 
     return Column(
@@ -530,7 +633,11 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               const SizedBox(height: 24),
 
               Text(
-                isExtracting ? 'Analyzing Book Metadata...' : (usesAndroidLocalLibrary ? 'Saving book to this device…' : 'Uploading Book...'),
+                isExtracting
+                    ? 'Analyzing Book Metadata...'
+                    : (usesAndroidLocalLibrary
+                        ? 'Saving book to this device…'
+                        : 'Uploading Book...'),
                 style: GoogleFonts.inter(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
@@ -559,7 +666,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                   value: isExtracting ? null : state.uploadProgress,
                   minHeight: 10,
                   backgroundColor: const Color(0xFFEADBFA),
-                  valueColor: const AlwaysStoppedAnimation<Color>(ClayColors.deepPurple),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                      ClayColors.deepPurple),
                 ),
               ),
               const SizedBox(height: 28),
@@ -609,7 +717,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 children: [
                   _FormatBadge(
                     label: (metadata?.format ?? file.extension).toUpperCase(),
-                    icon: (file.extension.toLowerCase() == 'mp3' || file.extension.toLowerCase() == 'm4b')
+                    icon: (file.extension.toLowerCase() == 'mp3' ||
+                            file.extension.toLowerCase() == 'm4b')
                         ? Icons.headphones_rounded
                         : Icons.menu_book_rounded,
                   ),
@@ -630,13 +739,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                         ),
                         Text(
                           _formatFileSize(file.size),
-                          style: GoogleFonts.inter(fontSize: 11.5, color: ClayColors.textMuted),
+                          style: GoogleFonts.inter(
+                              fontSize: 11.5, color: ClayColors.textMuted),
                         ),
                       ],
                     ),
                   ),
                   TextButton(
-                    onPressed: () => ref.read(bookUploadProvider.notifier).pickAndScanBook(),
+                    onPressed: () =>
+                        ref.read(bookUploadProvider.notifier).pickAndScanBook(),
                     child: Text(
                       'Replace',
                       style: GoogleFonts.inter(
@@ -661,9 +772,13 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           TextFormField(
             controller: _titleController,
             textCapitalization: TextCapitalization.words,
-            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+            style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: ClayColors.textDark),
             decoration: _inputDecoration('Book Title', Icons.book_outlined),
-            validator: (v) => v == null || v.trim().isEmpty ? 'Please enter a title' : null,
+            validator: (v) =>
+                v == null || v.trim().isEmpty ? 'Please enter a title' : null,
           ),
           const SizedBox(height: 16),
 
@@ -672,9 +787,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           TextFormField(
             controller: _authorController,
             textCapitalization: TextCapitalization.words,
-            style: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w600, color: ClayColors.textDark),
-            decoration: _inputDecoration('Author name', Icons.person_outline_rounded),
-            validator: (v) => v == null || v.trim().isEmpty ? 'Please enter author name' : null,
+            style: GoogleFonts.inter(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: ClayColors.textDark),
+            decoration:
+                _inputDecoration('Author name', Icons.person_outline_rounded),
+            validator: (v) => v == null || v.trim().isEmpty
+                ? 'Please enter author name'
+                : null,
           ),
           const SizedBox(height: 16),
 
@@ -700,7 +821,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 backgroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: isSel ? ClayColors.deepPurple : const Color(0xFFE2DCF0)),
+                  side: BorderSide(
+                      color: isSel
+                          ? ClayColors.deepPurple
+                          : const Color(0xFFE2DCF0)),
                 ),
               );
             }).toList(),
@@ -720,12 +844,20 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                     DropdownButtonFormField<ReadingStatus>(
                       isExpanded: true,
                       initialValue: _status,
-                      decoration: _inputDecoration(null, Icons.auto_stories_rounded),
+                      decoration:
+                          _inputDecoration(null, Icons.auto_stories_rounded),
                       items: const [
-                        DropdownMenuItem(value: ReadingStatus.wantToRead, child: Text('Want to Read')),
-                        DropdownMenuItem(value: ReadingStatus.currentlyReading, child: Text('Currently Reading')),
-                        DropdownMenuItem(value: ReadingStatus.completed, child: Text('Completed')),
-                        DropdownMenuItem(value: ReadingStatus.dnf, child: Text('DNF')),
+                        DropdownMenuItem(
+                            value: ReadingStatus.wantToRead,
+                            child: Text('Want to Read')),
+                        DropdownMenuItem(
+                            value: ReadingStatus.currentlyReading,
+                            child: Text('Currently Reading')),
+                        DropdownMenuItem(
+                            value: ReadingStatus.completed,
+                            child: Text('Completed')),
+                        DropdownMenuItem(
+                            value: ReadingStatus.dnf, child: Text('DNF')),
                       ],
                       onChanged: (val) {
                         if (val != null) setState(() => _status = val);
@@ -740,13 +872,19 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildLabel(metadata?.durationSeconds != null ? 'Duration' : 'Pages'),
+                    _buildLabel(metadata?.durationSeconds != null
+                        ? 'Duration'
+                        : 'Pages'),
                     TextFormField(
-                      controller: metadata?.durationSeconds != null ? _durationController : _pagesController,
+                      controller: metadata?.durationSeconds != null
+                          ? _durationController
+                          : _pagesController,
                       keyboardType: TextInputType.number,
                       decoration: _inputDecoration(
                         metadata?.durationSeconds != null ? 'Mins' : 'Pages',
-                        metadata?.durationSeconds != null ? Icons.timer_rounded : Icons.menu_book_rounded,
+                        metadata?.durationSeconds != null
+                            ? Icons.timer_rounded
+                            : Icons.menu_book_rounded,
                       ),
                       validator: (v) {
                         if (metadata?.durationSeconds == null) {
@@ -783,7 +921,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                       gradient: LinearGradient(colors: colors),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: isSel ? ClayColors.deepPurple : Colors.transparent,
+                        color:
+                            isSel ? ClayColors.deepPurple : Colors.transparent,
                         width: 3,
                       ),
                       boxShadow: [
@@ -794,7 +933,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                         ),
                       ],
                     ),
-                    child: isSel ? const Icon(Icons.check_rounded, color: Colors.white, size: 22) : null,
+                    child: isSel
+                        ? const Icon(Icons.check_rounded,
+                            color: Colors.white, size: 22)
+                        : null,
                   ),
                 );
               },
@@ -808,7 +950,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
             controller: _descController,
             maxLines: 3,
             style: GoogleFonts.inter(fontSize: 13.5),
-            decoration: _inputDecoration('Summary, notes, or thoughts...', Icons.notes_rounded),
+            decoration: _inputDecoration(
+                'Summary, notes, or thoughts...', Icons.notes_rounded),
           ),
           const SizedBox(height: 28),
 
@@ -845,7 +988,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   Widget _buildCoverPreview(String? coverBase64) {
     if (coverBase64 != null && coverBase64.isNotEmpty) {
       try {
-        final cleanData = coverBase64.contains(',') ? coverBase64.split(',')[1] : coverBase64;
+        final cleanData =
+            coverBase64.contains(',') ? coverBase64.split(',')[1] : coverBase64;
         final bytes = base64Decode(cleanData.trim());
         return Container(
           width: 110,
@@ -873,7 +1017,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       width: 110,
       height: 160,
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+        gradient: LinearGradient(
+            colors: colors,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -897,7 +1044,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           ),
           const Spacer(),
           Text(
-            _titleController.text.isNotEmpty ? _titleController.text : 'Book Title',
+            _titleController.text.isNotEmpty
+                ? _titleController.text
+                : 'Book Title',
             style: GoogleFonts.inter(
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -908,7 +1057,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            _authorController.text.isNotEmpty ? _authorController.text : 'Author',
+            _authorController.text.isNotEmpty
+                ? _authorController.text
+                : 'Author',
             style: GoogleFonts.inter(
               fontSize: 9.5,
               fontWeight: FontWeight.w500,
@@ -941,30 +1092,38 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
             ],
           ),
           const SizedBox(height: 8),
-
           Center(child: _buildCoverPreview(null)),
           const SizedBox(height: 20),
-
           _buildLabel('Book Title *'),
           TextFormField(
             controller: _titleController,
             textCapitalization: TextCapitalization.words,
-            style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w600, color: ClayColors.textDark),
-            decoration: _inputDecoration('Enter book title', Icons.book_outlined),
-            validator: (v) => v == null || v.trim().isEmpty ? 'Please enter the book title' : null,
+            style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: ClayColors.textDark),
+            decoration:
+                _inputDecoration('Enter book title', Icons.book_outlined),
+            validator: (v) => v == null || v.trim().isEmpty
+                ? 'Please enter the book title'
+                : null,
           ),
           const SizedBox(height: 16),
-
           _buildLabel('Author *'),
           TextFormField(
             controller: _authorController,
             textCapitalization: TextCapitalization.words,
-            style: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w600, color: ClayColors.textDark),
-            decoration: _inputDecoration('Enter author name', Icons.person_outline_rounded),
-            validator: (v) => v == null || v.trim().isEmpty ? 'Please enter the author name' : null,
+            style: GoogleFonts.inter(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: ClayColors.textDark),
+            decoration: _inputDecoration(
+                'Enter author name', Icons.person_outline_rounded),
+            validator: (v) => v == null || v.trim().isEmpty
+                ? 'Please enter the author name'
+                : null,
           ),
           const SizedBox(height: 16),
-
           _buildLabel('Genre'),
           Wrap(
             spacing: 8,
@@ -986,13 +1145,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 backgroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: isSel ? ClayColors.deepPurple : const Color(0xFFE2DCF0)),
+                  side: BorderSide(
+                      color: isSel
+                          ? ClayColors.deepPurple
+                          : const Color(0xFFE2DCF0)),
                 ),
               );
             }).toList(),
           ),
           const SizedBox(height: 16),
-
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1005,11 +1166,18 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                     DropdownButtonFormField<ReadingStatus>(
                       isExpanded: true,
                       initialValue: _status,
-                      decoration: _inputDecoration(null, Icons.auto_stories_rounded),
+                      decoration:
+                          _inputDecoration(null, Icons.auto_stories_rounded),
                       items: const [
-                        DropdownMenuItem(value: ReadingStatus.wantToRead, child: Text('Want to Read')),
-                        DropdownMenuItem(value: ReadingStatus.currentlyReading, child: Text('Currently Reading')),
-                        DropdownMenuItem(value: ReadingStatus.completed, child: Text('Completed')),
+                        DropdownMenuItem(
+                            value: ReadingStatus.wantToRead,
+                            child: Text('Want to Read')),
+                        DropdownMenuItem(
+                            value: ReadingStatus.currentlyReading,
+                            child: Text('Currently Reading')),
+                        DropdownMenuItem(
+                            value: ReadingStatus.completed,
+                            child: Text('Completed')),
                       ],
                       onChanged: (val) {
                         if (val != null) setState(() => _status = val);
@@ -1028,7 +1196,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                     TextFormField(
                       controller: _pagesController,
                       keyboardType: TextInputType.number,
-                      decoration: _inputDecoration('Total pages', Icons.menu_book_rounded),
+                      decoration: _inputDecoration(
+                          'Total pages', Icons.menu_book_rounded),
                       validator: (v) {
                         final num = int.tryParse(v?.trim() ?? '');
                         if (num == null || num <= 0) return 'Invalid';
@@ -1041,7 +1210,6 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
             ],
           ),
           const SizedBox(height: 16),
-
           _buildLabel('Cover Theme'),
           SizedBox(
             height: 48,
@@ -1061,7 +1229,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                       gradient: LinearGradient(colors: colors),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: isSel ? ClayColors.deepPurple : Colors.transparent,
+                        color:
+                            isSel ? ClayColors.deepPurple : Colors.transparent,
                         width: 3,
                       ),
                       boxShadow: [
@@ -1072,23 +1241,48 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                         ),
                       ],
                     ),
-                    child: isSel ? const Icon(Icons.check_rounded, color: Colors.white, size: 22) : null,
+                    child: isSel
+                        ? const Icon(Icons.check_rounded,
+                            color: Colors.white, size: 22)
+                        : null,
                   ),
                 );
               },
             ),
           ),
           const SizedBox(height: 16),
-
           _buildLabel('Description / Notes (Optional)'),
           TextFormField(
             controller: _descController,
             maxLines: 3,
             style: GoogleFonts.inter(fontSize: 13.5),
-            decoration: _inputDecoration('Enter summary, themes, or personal notes...', Icons.notes_rounded),
+            decoration: _inputDecoration(
+                'Enter summary, themes, or personal notes...',
+                Icons.notes_rounded),
           ),
           const SizedBox(height: 28),
-
+          if (_manualCover case final cover?)
+            Image.memory(base64Decode(cover.split(',').last), height: 120),
+          OutlinedButton.icon(
+            onPressed: _pickManualCover,
+            icon: const Icon(Icons.image_outlined),
+            label: Text(_manualCover == null ? 'Choose cover' : 'Change cover'),
+          ),
+          OutlinedButton(
+            onPressed: () => _pickManualDate(false),
+            child: Text(_manualStart == null
+                ? 'Choose start date'
+                : MaterialLocalizations.of(context)
+                    .formatMediumDate(_manualStart!)),
+          ),
+          if (_status == ReadingStatus.completed)
+            OutlinedButton(
+              onPressed: () => _pickManualDate(true),
+              child: Text(_manualFinish == null
+                  ? 'Choose finish date'
+                  : MaterialLocalizations.of(context)
+                      .formatMediumDate(_manualFinish!)),
+            ),
           ClayButton(
             label: 'Add to Library',
             isLoading: _isSavingManual,

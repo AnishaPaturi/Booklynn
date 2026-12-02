@@ -88,6 +88,11 @@ class LauncherAudioReceiver : BroadcastReceiver() {
         if (!BooklynnWidgetData.signedIn(context)) return
         val route = intent.getStringExtra("route") ?: return
         val command = intent.getStringExtra("command") ?: return
+        val catalog = BooklynnWidgetData.list(context, "listening_catalog")
+        val current = LauncherAudioCommands.state(context).optString("route")
+        if (route != current && (0 until catalog.length()).none {
+                catalog.optJSONObject(it)?.optString("route") == route
+            }) return
         if (command !in setOf("toggle", "rewind", "forward") ||
             !(route.startsWith("/audiobooks/") || route.startsWith("/listen/"))) return
         val pending = goAsync()
@@ -115,8 +120,10 @@ abstract class LauncherPlaybackWidget(private val expanded: Boolean) : AppWidget
                 if (expanded) R.layout.widget_playback_expanded else R.layout.widget_playback_compact)
             views.setTextViewText(R.id.widget_playback_title,
                 state.optString("title").ifBlank { match?.optString("title") ?: "Start an audiobook in Booklynn" })
-            views.setTextViewText(R.id.widget_playback_subtitle,
-                state.optString("subtitle").ifBlank { match?.optString("author").orEmpty() })
+            val subtitle = state.optString("subtitle").ifBlank { match?.optString("author").orEmpty() }
+            views.setTextViewText(R.id.widget_playback_subtitle, subtitle)
+            views.setViewVisibility(R.id.widget_playback_subtitle,
+                if (subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
             val cover = state.optString("cover").ifBlank { match?.optString("cover").orEmpty() }
             LauncherAudioCommands.artwork(cover)?.let { views.setImageViewBitmap(R.id.widget_playback_cover, it) }
             val playing = state.optBoolean("playing")
@@ -132,8 +139,14 @@ abstract class LauncherPlaybackWidget(private val expanded: Boolean) : AppWidget
                 }
             }
             if (expanded) {
-                views.setProgressBar(R.id.widget_playback_progress, 100, state.optInt("percent"), false)
-                views.setTextViewText(R.id.widget_playback_speed, state.optString("speed"))
+                val percent = state.optInt("percent")
+                views.setProgressBar(R.id.widget_playback_progress, 100, percent, false)
+                views.setViewVisibility(R.id.widget_playback_progress,
+                    if (playing || percent > 0) android.view.View.VISIBLE else android.view.View.GONE)
+                val speed = state.optString("speed")
+                views.setTextViewText(R.id.widget_playback_speed, speed)
+                views.setViewVisibility(R.id.widget_playback_speed,
+                    if (speed.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
             }
             manager.updateAppWidget(id, views)
         }

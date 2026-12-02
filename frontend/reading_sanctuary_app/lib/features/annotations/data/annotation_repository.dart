@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../domain/annotation_type.dart';
 import '../domain/book_annotation.dart';
@@ -234,7 +234,7 @@ class DefaultAnnotationRepository implements AnnotationRepository {
 
   Future<List<BookAnnotation>> _getLocalAnnotations(String bookFileId) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final str = prefs.getString('$_keyPrefix$bookFileId');
       if (str != null && str.isNotEmpty) {
         final list = jsonDecode(str) as List;
@@ -252,7 +252,7 @@ class DefaultAnnotationRepository implements AnnotationRepository {
   Future<void> _saveLocalList(
       String bookFileId, List<BookAnnotation> list) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final data = list.map((a) => a.toJson()).toList();
       await prefs.setString('$_keyPrefix$bookFileId', jsonEncode(data));
     } catch (e) {
@@ -262,7 +262,7 @@ class DefaultAnnotationRepository implements AnnotationRepository {
 
   Future<List<Map<String, dynamic>>> _getPendingQueue() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final str = prefs.getString(_pendingSyncKey);
       if (str != null && str.isNotEmpty) {
         return List<Map<String, dynamic>>.from(jsonDecode(str));
@@ -273,7 +273,7 @@ class DefaultAnnotationRepository implements AnnotationRepository {
 
   Future<void> _markPending(String id, String bookFileId, String action) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final queue = await _getPendingQueue();
       queue.removeWhere((item) => item['id'] == id);
       queue.add({
@@ -288,7 +288,7 @@ class DefaultAnnotationRepository implements AnnotationRepository {
 
   Future<void> _clearPending(String id) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       final queue = await _getPendingQueue();
       queue.removeWhere((item) => item['id'] == id);
       await prefs.setString(_pendingSyncKey, jsonEncode(queue));

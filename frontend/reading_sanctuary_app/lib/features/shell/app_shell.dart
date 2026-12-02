@@ -1,5 +1,8 @@
+import '../audiobook/services/audiobook_artwork_uri.dart';
+import '../audiobook/data/repositories/audiobook_repository.dart';
 import '../analytics/application/analytics_providers.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../authentication/presentation/providers/auth_provider.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../audiobook/presentation/providers/audiobook_provider.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
@@ -18,6 +21,9 @@ import '../reader/presentation/providers/reader_settings_provider.dart';
 import '../../shared/services/providers.dart';
 import '../audiobook/presentation/widgets/mini_audio_player.dart';
 import '../book_discovery/services/folder_import_review.dart';
+import '../book_discovery/services/platform_file_stream_service.dart';
+import '../library/data/models/selected_book_file.dart';
+import '../library/presentation/providers/book_upload_provider.dart';
 import '../library/data/services/local_book_import_service.dart';
 import '../home/presentation/providers/home_reading_progress_provider.dart';
 import '../reader/data/reading_progress_sync_service.dart';
@@ -66,6 +72,84 @@ class _AppShellState extends ConsumerState<AppShell>
   final _navigationScaffold = GlobalKey<ScaffoldState>();
   static const _widgets = MethodChannel('booklynn/launcher_widgets');
 
+  bool _openingExternalFile = false;
+
+  Future<void> _openExternalFiles() async {
+    if (!mounted || _openingExternalFile) return;
+    _openingExternalFile = true;
+    try {
+      while (mounted) {
+        final file = await _widgets.invokeMapMethod<String, dynamic>(
+          'takeExternalFile',
+        );
+        if (!mounted || file == null) return;
+        final importer = ref.read(bookUploadServiceProvider);
+        if (importer is! LocalBookImportService) return;
+        final account = ref.read(authNotifierProvider).user?.id;
+        final path = file['path'] as String;
+        final extension = file['extension'] as String;
+        final size = (file['size'] as num).toInt();
+        final isContent = path.startsWith('content://');
+        String? uploadId;
+        try {
+          final metadata = await importer.uploadBook(SelectedBookFile(
+            name: file['name'] as String,
+            extension: extension,
+            size: size,
+            path: isContent ? null : path,
+            readStream: isContent
+                ? PlatformFileStreamService()
+                    .streamAndroidContentUri(path, size)
+                : null,
+          ));
+          uploadId = metadata.uploadId!;
+          if (!mounted || ref.read(authNotifierProvider).user?.id != account) {
+            return;
+          }
+          final book = await importer.confirmBook(
+            uploadId: uploadId,
+            metadata: metadata,
+            readingStatus: 'wantToRead',
+          );
+          if (!mounted || ref.read(authNotifierProvider).user?.id != account) {
+            return;
+          }
+          ref.invalidate(booksProvider);
+          final attachment = book.files.firstWhere(
+            (item) => item.format.extensionName == extension,
+          );
+          if (attachment.format.isAudio) {
+            unawaited(context.pushNamed<void>('listen', pathParameters: {
+              'bookId': book.id,
+              'fileId': attachment.id,
+            }));
+          } else {
+            final route = Uri(
+              pathSegments: ['', 'reader', book.id, attachment.id],
+              queryParameters: {
+                'title': book.title,
+                'format': attachment.format.label
+              },
+            );
+            unawaited(context.push<void>(route.toString()));
+          }
+        } finally {
+          if (uploadId != null) await importer.discard(uploadId);
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        final message =
+            error is PlatformException ? error.message : error.toString();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message ?? 'Could not open this attachment.')),
+        );
+      }
+    } finally {
+      _openingExternalFile = false;
+    }
+  }
+
   Future<void> _openWidgetTarget() async {
     try {
       final route = await _widgets.invokeMethod<String>('takeRoute');
@@ -83,13 +167,14 @@ class _AppShellState extends ConsumerState<AppShell>
     final audiobooks = ref.read(visibleLocalAudiobooksProvider);
     final attached = ref.read(attachedLibraryAudioProvider);
     final playback = ref.read(audiobookProvider);
-    final currentlyPlaying = playback.isPlaying ? playback.currentTrack?.bookId : null;
+    final currentlyPlaying =
+        playback.isPlaying ? playback.currentTrack?.bookId : null;
     final readingProgress = ref.read(homeProgressByFileIdProvider);
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     if (!mounted) return;
     bool hasAudioProgress(BookFile file) {
       try {
-        final stored = prefs.getString('booklynn_audio_position:${file.id}');
+        final stored = prefs.getString(localAudioPositionKey(file.id));
         if (stored == null) return false;
         final progress = jsonDecode(stored) as Map;
         return progress['isCompleted'] != true &&
@@ -99,8 +184,11 @@ class _AppShellState extends ConsumerState<AppShell>
       }
     }
 
-    String? widgetCover(String? cover) =>
-        cover != null && cover.length < 200000 ? cover : null;
+    Future<String?> widgetCover(String? cover) async {
+      final uri = await audiobookArtworkUri(cover);
+      return uri?.scheme == 'file' ? uri!.toFilePath() : uri?.toString();
+    }
+
     try {
       await _widgets.invokeMethod<void>('updateCatalog', {
         'pdfs': jsonEncode([
@@ -113,12 +201,21 @@ class _AppShellState extends ConsumerState<AppShell>
                       final progress = readingProgress[file.id];
                       return progress != null &&
                           ((progress.currentPage ?? 1) > 1 ||
-                              (progress.progressPercentage > 0 && progress.progressPercentage < 100));
+                              (progress.progressPercentage > 0 &&
+                                  progress.progressPercentage < 100));
                     })))
               for (final file in book.files)
-                if ((file.format == BookFileFormat.pdf || file.format == BookFileFormat.epub) &&
-                    file.id.startsWith('/'))
-                  {'path': file.id, 'title': book.title, 'format': file.format.label},
+                if ((file.format == BookFileFormat.pdf ||
+                        file.format == BookFileFormat.epub) &&
+                    (file.id.startsWith('/') ||
+                        file.id.startsWith('content://') ||
+                        (file.storageKey?.startsWith('content://') ?? false)))
+                  {
+                    'id': file.id,
+                    'path': file.id,
+                    'title': book.title,
+                    'format': file.format.label
+                  },
         ]),
         'listening': jsonEncode([
           for (final book in audiobooks)
@@ -126,7 +223,7 @@ class _AppShellState extends ConsumerState<AppShell>
               {
                 'title': book.title,
                 'author': book.author,
-                'cover': widgetCover(book.coverPath),
+                'cover': await widgetCover(book.coverPath),
                 'route': '/audiobooks/${Uri.encodeComponent(book.id)}/player',
               },
           for (final book in attached.values)
@@ -136,7 +233,11 @@ class _AppShellState extends ConsumerState<AppShell>
                 {
                   'title': book.title,
                   'author': book.author,
-                  'cover': widgetCover(book.effectiveCoverUrl),
+                  'cover': await widgetCover(
+                      playback.currentTrack?.bookId == book.id
+                          ? playback.currentTrack?.coverUrl ??
+                              book.effectiveCoverUrl
+                          : book.effectiveCoverUrl),
                   'route': Uri(
                     path:
                         '/listen/${Uri.encodeComponent(book.id)}/${Uri.encodeComponent(file.id)}',
@@ -154,11 +255,41 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
+  String? _recordedVisit;
+  String? _pendingVisit;
+
+  Future<void> _recordDailyVisit() async {
+    if (!mounted) return;
+    final account = ref.read(authNotifierProvider).user?.id;
+    if (account == null) return;
+    final date = DateTime.now().toIso8601String().split('T').first;
+    final visit = '$account:$date';
+    if (_recordedVisit == visit || _pendingVisit == visit) return;
+
+    _pendingVisit = visit;
+    try {
+      final streak =
+          await ref.read(analyticsRepositoryProvider).markTodayComplete();
+      if (!mounted || ref.read(authNotifierProvider).user?.id != account)
+        return;
+      if (streak.isTodayComplete) {
+        _recordedVisit = visit;
+        ref.invalidate(readingStreakProvider);
+        ref.invalidate(dailyActivityProvider);
+      }
+    } catch (_) {
+      // A later foreground visit can retry when the service is available.
+    } finally {
+      if (_pendingVisit == visit) _pendingVisit = null;
+    }
+  }
+
   Timer? _folderTimer;
   bool _reviewingFolders = false;
 
   bool get _canPromptForBooks =>
       mounted &&
+      !_openingExternalFile &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
       const {'/home', '/dashboard', '/library'}.contains(widget.location) &&
       ModalRoute.of(context)?.isCurrent != false;
@@ -189,12 +320,16 @@ class _AppShellState extends ConsumerState<AppShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => unawaited(_recordDailyVisit()));
     if (usesAndroidLocalLibrary) {
       _widgets.setMethodCallHandler((call) async {
         if (call.method == 'widgetRouteAvailable') await _openWidgetTarget();
+        if (call.method == 'externalFileAvailable') await _openExternalFiles();
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(_openWidgetTarget());
+        unawaited(_openExternalFiles());
         unawaited(_publishWidgetCatalog());
       });
       WidgetsBinding.instance.addPostFrameCallback(
@@ -216,7 +351,7 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      if (usesAndroidLocalLibrary) ref.invalidate(readingStreakProvider);
+      unawaited(_recordDailyVisit());
       if (usesAndroidLocalLibrary) ref.invalidate(booksProvider);
       ref.invalidate(deletedBooksProvider);
       ref.invalidate(audiobookLibraryProvider);
@@ -261,7 +396,8 @@ class _AppShellState extends ConsumerState<AppShell>
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 850;
     final showMenu = !immersiveReader && !_pagesWithMenu.contains(location);
-    final hasHeaderMenu = location == '/voice-recorder';
+    final hasHeaderMenu =
+        location == '/voice-recorder' || location == '/audiobooks/read-aloud';
     final showBar = !immersiveReader &&
         location != '/calendar' &&
         (isWide || !_pagesWithMobileBar.contains(location));
@@ -269,12 +405,12 @@ class _AppShellState extends ConsumerState<AppShell>
       'dashboard' => '/home',
       'bookshelf' => '/bookshelves',
       'book' || 'reader' || 'add-book' => '/library',
-      'listen' => '/audiobooks',
+      'listen' || 'read-aloud' => '/audiobooks',
       _ => location,
     };
     return Scaffold(
       key: _navigationScaffold,
-      backgroundColor: const Color(0xFFF4F0FB),
+      backgroundColor: const Color(0xFFF4F0FA),
       drawer: showMenu
           ? Drawer(
               width: 220,
@@ -304,8 +440,9 @@ class _AppShellState extends ConsumerState<AppShell>
                 ),
               ),
             ),
-          Expanded(child: widget.child),
-          if (!immersiveReader) const MiniAudioPlayer(),
+          Expanded(key: const ValueKey('route-content'), child: widget.child),
+          if (!immersiveReader && segments.firstOrNull != 'read-aloud')
+            const MiniAudioPlayer(),
           if (showBar)
             SafeArea(
               top: false,

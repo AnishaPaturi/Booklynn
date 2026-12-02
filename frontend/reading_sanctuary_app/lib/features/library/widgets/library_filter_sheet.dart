@@ -261,12 +261,12 @@ class _FilterChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF6B45B3) : BookshelfTheme.searchPill,
+          color: isSelected ? const Color(0xFF6C5CE7) : BookshelfTheme.searchPill,
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             if (isSelected)
               BoxShadow(
-                color: const Color(0xFF6B45B3).withValues(alpha: 0.3),
+                color: const Color(0xFF6C5CE7).withValues(alpha: 0.3),
                 blurRadius: 6,
                 offset: const Offset(0, 2),
               ),

@@ -1,10 +1,192 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="8dp" android:background="@drawable/widget_background">
-    <Button android:id="@+id/widget_choose" android:background="@drawable/widget_audio_button" android:textColor="#FAF8FF" android:textAllCaps="false" android:layout_marginBottom="6dp" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Choose book"/>
-    <ImageView android:id="@+id/widget_pdf_image" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter" android:contentDescription="PDF page"/>
-    <TextView android:id="@+id/widget_epub_text" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:padding="8dp" android:textColor="#2B234A" android:textSize="14sp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="19sp" android:autoSizeStepGranularity="1sp"/>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="horizontal">
-        <Button android:id="@+id/widget_pdf_previous" android:background="@drawable/widget_clay_chip" android:textColor="#2B234A" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="‹" android:contentDescription="Previous page"/>
-        <TextView android:id="@+id/widget_pdf_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:textColor="#2B234A"/>
-        <Button android:id="@+id/widget_pdf_next" android:background="@drawable/widget_clay_chip" android:textColor="#2B234A" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="›" android:contentDescription="Next page"/>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp"
+    android:background="@drawable/widget_reader_background">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:layout_marginBottom="10dp">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="6dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_sparkles"/>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Booklynn reader"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:textSize="17sp"
+            android:fontFamily="sans-serif-rounded"/>
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/widget_choose"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginBottom="12dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:background="@drawable/widget_reader_nav_pill"
+        android:text="Currently reading"
+        android:textAllCaps="false"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold"
+        android:textSize="16sp"
+        android:fontFamily="sans-serif-rounded"
+        android:ellipsize="end"
+        android:maxLines="1"/>
+
+    <GridView
+        android:id="@+id/widget_reader_shelf"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:numColumns="2"
+        android:verticalSpacing="12dp"
+        android:horizontalSpacing="12dp"
+        android:stretchMode="columnWidth"/>
+
+    <TextView
+        android:id="@+id/widget_reader_empty"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:padding="12dp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone"
+        android:text="Your PDF and EPUB books will appear here."/>
+
+    <ImageView
+        android:id="@+id/widget_pdf_image"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scaleType="fitCenter"
+        android:padding="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/widget_reader_paper_well"
+        android:contentDescription="Book page"/>
+
+    <TextView
+        android:id="@+id/widget_epub_text"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone"
+        android:padding="14dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/widget_reader_paper_well"
+        android:lineSpacingMultiplier="1.15"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="10sp"
+        android:autoSizeMaxTextSize="19sp"
+        android:autoSizeStepGranularity="1sp"/>
+
+    <TextView
+        android:id="@+id/widget_pdf_text"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone"
+        android:padding="14dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/widget_reader_paper_well"
+        android:lineSpacingMultiplier="1.15"
+        android:fontFamily="sans-serif"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:breakStrategy="simple"/>
+
+    <LinearLayout
+        android:id="@+id/widget_reader_navigation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/widget_pdf_previous"
+            android:background="@drawable/widget_reader_nav_pill"
+            android:textColor="#FFFFFF"
+            android:layout_width="64dp"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="‹"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:contentDescription="Previous page"/>
+
+        <Button
+            android:id="@+id/widget_pdf_font_smaller"
+            android:background="@drawable/widget_reader_nav_pill"
+            android:layout_width="34dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="−"
+            android:textSize="16sp"
+            android:textColor="#FFFFFF"
+            android:visibility="gone"
+            android:contentDescription="Decrease PDF font size"/>
+
+        <TextView
+            android:id="@+id/widget_pdf_status"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:textSize="12sp"/>
+
+        <Button
+            android:id="@+id/widget_pdf_font_larger"
+            android:background="@drawable/widget_reader_nav_pill"
+            android:layout_width="34dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="+"
+            android:textSize="16sp"
+            android:textColor="#FFFFFF"
+            android:visibility="gone"
+            android:contentDescription="Increase PDF font size"/>
+
+        <Button
+            android:id="@+id/widget_pdf_next"
+            android:background="@drawable/widget_reader_nav_pill"
+            android:textColor="#FFFFFF"
+            android:layout_width="64dp"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:padding="0dp"
+            android:text="›"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:contentDescription="Next page"/>
     </LinearLayout>
 </LinearLayout>

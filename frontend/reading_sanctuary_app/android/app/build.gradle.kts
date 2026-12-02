@@ -49,6 +49,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles("proguard-rules.pro")
             signingConfig = signingConfigs.findByName("upload")
                 ?: signingConfigs.getByName("debug")
         }
@@ -62,6 +63,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:language-id:17.0.6")
 }

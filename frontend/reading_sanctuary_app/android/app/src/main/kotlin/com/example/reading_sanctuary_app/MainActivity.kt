@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.annotation.NonNull
@@ -33,11 +34,13 @@ class MainActivity : AudioServiceActivity() {
         private const val REQUEST_CODE_OPEN_DOCUMENT_TREE = 4242
     }
 
+    private val pendingFileOpens = ArrayDeque<Intent>()
     private var launcherWidgetChannel: MethodChannel? = null
     private var voiceRecorder: VoiceRecorder? = null
     private val voiceover by lazy { VoiceoverSpeech(this) }
     private var pendingDictation: MethodChannel.Result? = null
     private var pendingOcr: MethodChannel.Result? = null
+    private var captureSpine = false
     private var captureFile: java.io.File? = null
 
     private var pendingFolderPickerResult: MethodChannel.Result? = null
@@ -93,12 +96,54 @@ class MainActivity : AudioServiceActivity() {
                     LauncherAudioCommands.refreshViews(this)
                     BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
                     BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
+                    BooklynnWidgetData.refresh(this, ReadingStreakWidgetProvider::class.java)
                     result.success(null)
+                }
+                "takeExternalFile" -> {
+                    // A cold-start intent stays available while the user signs in.
+                    enqueueExternalFile(intent)
+                    val next = pendingFileOpens.removeFirstOrNull()
+                    if (next == null) {
+                        result.success(null)
+                    } else {
+                        backgroundExecutor.execute {
+                            try {
+                                val file = describeExternalFile(next)
+                                mainHandler.post { result.success(file) }
+                            } catch (_: Exception) {
+                                mainHandler.post {
+                                    result.error("OPEN_FILE", "Booklynn could not read this attachment.", null)
+                                }
+                            }
+                        }
+                    }
                 }
                 "getReadingCheckIns" -> result.success(ReadingStreakWidgetProvider.dates(this).toList())
                 "markReadingCheckIn" -> {
                     ReadingStreakWidgetProvider.checkIn(this)
                     result.success(ReadingStreakWidgetProvider.dates(this).toList())
+                }
+                "audioMetadata" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank()) {
+                        result.success(null)
+                    } else backgroundExecutor.execute {
+                        val retriever = android.media.MediaMetadataRetriever()
+                        val metadata = runCatching {
+                            if (path.startsWith("content://")) retriever.setDataSource(this, Uri.parse(path))
+                            else retriever.setDataSource(path)
+                            mapOf(
+                                "title" to retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE),
+                                "artist" to retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                                "albumArtist" to retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                                "album" to retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                                "duration" to retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(),
+                                "picture" to retriever.embeddedPicture?.takeIf { it.size <= 8 * 1024 * 1024 }
+                            )
+                        }.getOrNull()
+                        runCatching { retriever.release() }
+                        runOnUiThread { result.success(metadata) }
+                    }
                 }
                 "updateCatalog" -> {
                     prefs.edit().putString("pdf_catalog", call.argument<String>("pdfs") ?: "[]")
@@ -199,6 +244,9 @@ class MainActivity : AudioServiceActivity() {
                     intent.setAction(ReaderSpeechService.UPDATE)
                         .putExtra("playing", playing)
                         .putExtra("title", call.argument<String>("title"))
+                        .putExtra("artwork", call.argument<String>("artwork"))
+                        .putExtra("position", (call.argument<Number>("position")?.toLong() ?: 0L))
+                        .putExtra("duration", (call.argument<Number>("duration")?.toLong() ?: 0L))
                     try {
                         if (playing && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                             startForegroundService(intent)
@@ -239,6 +287,7 @@ class MainActivity : AudioServiceActivity() {
                         result.success(if (task.isSuccessful) task.result.takeUnless { it == "und" } else null)
                     }
                 }
+                "takeSpinePhoto" -> openOcrImage(true, result, returnPhoto = true)
                 "recognizeImage" -> openOcrImage(call.argument<Boolean>("camera") == true, result)
                 "installVoiceData" -> {
                     val engine = call.argument<String>("engine")
@@ -514,12 +563,13 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun openOcrImage(camera: Boolean, result: MethodChannel.Result) {
+    private fun openOcrImage(camera: Boolean, result: MethodChannel.Result, returnPhoto: Boolean = false) {
         if (pendingOcr != null) {
             result.error("OCR_BUSY", "Image recognition is already running.", null)
             return
         }
         pendingOcr = result
+        captureSpine = returnPhoto
         try {
             val intent = if (camera) {
                 val directory = java.io.File(cacheDir, "reader_capture").apply { mkdirs() }
@@ -550,6 +600,8 @@ class MainActivity : AudioServiceActivity() {
 
     private fun finishOcrImage(resultCode: Int, data: Intent?) {
         val result = pendingOcr ?: return
+        val returnPhoto = captureSpine
+        captureSpine = false
         val photo = captureFile
         captureFile = null
         val uri = photo?.let(Uri::fromFile) ?: data?.data
@@ -561,6 +613,17 @@ class MainActivity : AudioServiceActivity() {
         }
         backgroundExecutor.execute {
             try {
+                if (returnPhoto) {
+                    checkNotNull(photo)
+                    check(photo.length() in 1..32L * 1024 * 1024) { "Photo is empty or exceeds 32 MB." }
+                    val bytes = photo.readBytes()
+                    photo.delete()
+                    runOnUiThread {
+                        pendingOcr = null
+                        result.success(bytes)
+                    }
+                    return@execute
+                }
                 val image = com.google.mlkit.vision.common.InputImage.fromFilePath(this, uri)
                 val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
                     com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
@@ -972,8 +1035,62 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun enqueueExternalFile(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_VIEW) return
+        val uri = incoming.data ?: return
+        if (uri.scheme != "content" && uri.scheme != "file") return
+        pendingFileOpens.addLast(Intent(incoming))
+        // Preserve the original URI grant while consuming the launch only once.
+        incoming.action = null
+    }
+
+    private fun describeExternalFile(incoming: Intent): Map<String, Any> {
+        val uri = requireNotNull(incoming.data)
+        var name = uri.lastPathSegment?.substringAfterLast('/') ?: "Attachment"
+        var size = -1L
+        if (uri.scheme == "content") {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameColumn >= 0) name = cursor.getString(nameColumn) ?: name
+                    if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn)
+                }
+            }
+        } else {
+            size = File(requireNotNull(uri.path)).length()
+        }
+        val suffix = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val extension = when {
+            suffix in setOf("pdf", "mp3", "m4a", "m4b") -> suffix
+            else -> when (incoming.type?.lowercase(Locale.ROOT)) {
+                "application/pdf" -> "pdf"
+                "audio/mpeg", "audio/mp3", "audio/x-mp3" -> "mp3"
+                "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
+                "audio/m4b", "audio/x-m4b" -> "m4b"
+                else -> throw IllegalArgumentException("Unsupported attachment")
+            }
+        }
+        if (suffix != extension) name = "$name.$extension"
+        return mapOf(
+            "path" to (if (uri.scheme == "file") requireNotNull(uri.path) else uri.toString()),
+            "name" to name,
+            "extension" to extension,
+            "size" to size
+        )
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            enqueueExternalFile(this.intent)
+            enqueueExternalFile(intent)
+            launcherWidgetChannel?.invokeMethod("externalFileAvailable", null)
+        }
         if (intent.action == "com.example.reading_sanctuary_app.OPEN_WIDGET_AUDIOBOOK") {
             setIntent(intent)
             launcherWidgetChannel?.invokeMethod("widgetRouteAvailable", null)

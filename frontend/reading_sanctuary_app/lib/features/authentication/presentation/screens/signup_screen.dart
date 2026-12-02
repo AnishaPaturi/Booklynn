@@ -117,6 +117,12 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         _buildGenderSelector(),
         const SizedBox(height: 22),
         ClayButton(label: 'Sign Up', isLoading: authState.isLoading, onPressed: _handleSignUp),
+        if (authState.isLoading)
+          const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Text('Connecting to Booklynn. This can take a few minutes.',
+                textAlign: TextAlign.center),
+          ),
         const SizedBox(height: 20),
         Row(children: [
           Expanded(child: Container(height: 1, color: AuthPalette.dividerLine)),

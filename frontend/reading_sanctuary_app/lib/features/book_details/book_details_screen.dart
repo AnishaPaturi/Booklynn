@@ -1,3 +1,4 @@
+import '../book_discovery/services/local_device_books_service.dart';
 import '../library/data/services/local_book_import_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -136,6 +137,37 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
     }
   }
 
+  Future<void> _removeBookFiles(Book book) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove book files?'),
+        content: const Text(
+            'Booklynn will remove its copies from this device. Your cover, shelf entry and reading history stay.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Remove files')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await LocalDeviceBooksService().removeManagedFiles(book.id);
+      if (!mounted) return;
+      ref.invalidate(booksProvider);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Book files removed.')));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Some book files could not be removed.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ref.watch(booksProvider).when(
@@ -202,6 +234,13 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
             }
 
             Future<void> updatePage() async {
+              if (b.pages <= 0) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                      content: Text('This edition has no fixed page count.')),
+                );
+                return;
+              }
               final page = await showDialog<int>(
                 context: context,
                 builder: (_) =>
@@ -388,8 +427,15 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                     return;
                   }
                   final formatName = docFile.format.label;
-                  context.push(
-                    '/listen/${b.id}/${docFile.id}?title=${Uri.encodeComponent(b.title)}&author=${Uri.encodeComponent(b.author)}&format=$formatName&mode=tts',
+                  context.pushNamed(
+                    'readAloud',
+                    pathParameters: {'bookId': b.id},
+                    queryParameters: {
+                      'file': docFile.id,
+                      'title': b.title,
+                      'author': b.author,
+                      'format': formatName,
+                    },
                   );
                 }
               },
@@ -407,17 +453,18 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                     ? file.format.isAudio
                     : file.format == selectedDocument)
                 .firstOrNull;
-            final downloadBtn =
-                usesAndroidLocalLibrary || downloadable == null || b.id.startsWith('local_')
-                    ? const SizedBox.shrink()
-                    : OfflineDownloadButton(
-                        bookId: b.id,
-                        fileId: downloadable.id,
-                        bookTitle: b.title,
-                        fileName: downloadable.fileName,
-                        format: downloadable.format.label,
-                        isClayPill: true,
-                      );
+            final downloadBtn = usesAndroidLocalLibrary ||
+                    downloadable == null ||
+                    b.id.startsWith('local_')
+                ? const SizedBox.shrink()
+                : OfflineDownloadButton(
+                    bookId: b.id,
+                    fileId: downloadable.id,
+                    bookTitle: b.title,
+                    fileName: downloadable.fileName,
+                    format: downloadable.format.label,
+                    isClayPill: true,
+                  );
             final originalLocations = b.id.startsWith('local_')
                 ? attachments
                     .map((file) => file.id)
@@ -674,7 +721,9 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                                         999),
                                                           ),
                                                           child: Text(
-                                                            '${b.pages} pages',
+                                                            b.pages > 0
+                                                                ? '${b.pages} pages'
+                                                                : 'Pages unavailable',
                                                             style: GoogleFonts
                                                                 .inter(
                                                               fontSize: 11.5,
@@ -902,7 +951,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           ),
                                           const SizedBox(height: 6),
                                           Text(
-                                            '${(b.progress * 100).round()}% completed · page ${b.currentPage} of ${b.pages}',
+                                            '${(b.progress * 100).round()}% completed'
+                                            '${b.pages > 0 ? ' · page ${b.currentPage} of ${b.pages}' : ''}',
                                             style: GoogleFonts.inter(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,
@@ -1398,6 +1448,30 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                 value:
                                                     b.isbn ?? 'Not specified',
                                               ),
+                                              if (b.id.startsWith('local_') &&
+                                                  b.files.any((file) =>
+                                                      file.storageKey
+                                                          ?.startsWith(
+                                                              'sha256:') ??
+                                                      false))
+                                                TextButton.icon(
+                                                  onPressed: () =>
+                                                      _removeBookFiles(b),
+                                                  icon: const Icon(Icons
+                                                      .delete_sweep_outlined),
+                                                  label: const Text(
+                                                      'Remove book files'),
+                                                ),
+                                              if (b.rereadSessions
+                                                  .isNotEmpty) ...[
+                                                const Divider(),
+                                                const Text('Rereads'),
+                                                for (final date in b
+                                                    .rereadSessions.reversed)
+                                                  Text(DateFormat.yMMMd()
+                                                      .add_jm()
+                                                      .format(date.toLocal())),
+                                              ],
                                               if (b.startDate != null ||
                                                   b.completionDate != null) ...[
                                                 const Divider(

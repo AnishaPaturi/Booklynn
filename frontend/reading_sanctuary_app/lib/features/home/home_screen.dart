@@ -1,3 +1,4 @@
+import '../audiobook/presentation/providers/audiobook_provider.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +51,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final booksAsync = ref.watch(catalogBooksProvider);
     final progressMap = ref.watch(homeProgressByFileIdProvider);
+    ref.watch(audiobookProvider.select((state) => (
+      state.currentTrack?.bookId, state.isPlaying,
+      state.currentChapterIndex, state.chapters.length,
+    )));
 
     ref.listen<AsyncValue<List<Book>>>(booksProvider, (_, next) {
       final books = next.valueOrNull;
@@ -216,14 +221,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             b.status != ReadingStatus.completed &&
             b.status != ReadingStatus.dnf &&
             (b.status == ReadingStatus.currentlyReading ||
-             b.lastOpenedAt != null ||
-             _hasActiveReadingProgress(b, progressMap)))
+                b.lastOpenedAt != null ||
+                _hasActiveReadingProgress(b, progressMap)))
         .toList();
 
+    final activeAudio = ref.read(audiobookProvider);
+    final activeAudioBook =
+        activeAudio.isPlaying ? activeAudio.currentTrack?.bookId : null;
     final listeningBooks = books
         .where((b) =>
             b.formats.contains(BookFormat.audiobook) &&
-            (b.status == ReadingStatus.currentlyReading ||
+            (b.id == activeAudioBook ||
+                b.status == ReadingStatus.currentlyReading ||
                 (b.progress > 0 && b.progress < 1.0) ||
                 _hasActiveListeningProgress(b, progressMap)))
         .toList();
@@ -586,12 +595,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ? audioProgress.progressPercentage
             : (book.progress * 100.0);
     final int progressPct = rawPct.round().clamp(0, 100);
-    const totalChapters = 14;
-    final currentChapter =
-        ((progressPct / 100.0) * totalChapters).clamp(1, totalChapters).round();
-    final hoursRemaining = ((1.0 - (progressPct / 100.0)) * 8.0)
-        .clamp(0.0, 20.0)
-        .toStringAsFixed(1);
+    final activeAudio = ref.read(audiobookProvider);
+    final active = activeAudio.currentTrack?.bookId == book.id
+        ? (activeAudio.currentChapterIndex, activeAudio.chapters.length)
+        : (0, 0);
+    final durationMs = audioProgress?.audioDurationMs ??
+        ((book.files
+                    .where((file) => file.format.isAudio)
+                    .firstOrNull
+                    ?.durationSeconds ??
+                0) *
+            1000);
+    final remainingMs = durationMs -
+        (audioProgress?.audioPositionMs ??
+            (durationMs * progressPct / 100).round());
+    final hoursRemaining = durationMs > 0
+        ? (remainingMs.clamp(0, durationMs) / 3600000).toStringAsFixed(1)
+        : null;
 
     return ClayCard(
       color: const Color(0xFFF8EFDC),
@@ -713,7 +733,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            'Chapter $currentChapter of $totalChapters',
+                            active.$2 > 0
+                                ? 'Chapter ${active.$1 + 1} of ${active.$2}'
+                                : 'Audiobook',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.plusJakartaSans(
@@ -759,7 +781,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        '$hoursRemaining hrs left',
+                        hoursRemaining == null
+                            ? 'Duration unavailable'
+                            : '$hoursRemaining hrs left',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.plusJakartaSans(
@@ -821,7 +845,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ReadingProgress? progress,
   ) async {
     if (book.id.startsWith('local-audio:')) {
-      await context.push('/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}/player');
+      await context.push(
+          '/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}/player');
       return;
     }
     if (progress != null) {

@@ -16,8 +16,11 @@ class MiniAudioPlayer extends ConsumerWidget {
     final ttsState = ref.watch(ttsProvider);
     final theme = Theme.of(context);
 
-    final bool isNewAudioActive = newPlayback.currentBook != null;
-    final bool isAudioActive = isNewAudioActive || audioState.currentTrack != null;
+    ref.watch(standalonePlaybackStatusProvider);
+    final bool isNewAudioActive = newPlayback.currentBook != null &&
+        (!audioState.isPlaying || newPlayback.player?.playing == true);
+    final bool isAudioActive =
+        isNewAudioActive || audioState.currentTrack != null;
     final bool isTtsActive = ttsState.document != null;
 
     if (!isAudioActive && !isTtsActive) {
@@ -52,10 +55,12 @@ class MiniAudioPlayer extends ConsumerWidget {
                 value: progress,
                 minHeight: 2.5,
                 backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
+                valueColor:
+                    AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: Row(
                   children: [
                     AudiobookCover(
@@ -98,7 +103,9 @@ class MiniAudioPlayer extends ConsumerWidget {
                     ),
                     IconButton(
                       icon: Icon(
-                        isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded,
+                        isPlaying
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_filled_rounded,
                         size: 32,
                         color: theme.colorScheme.primary,
                       ),
@@ -121,9 +128,10 @@ class MiniAudioPlayer extends ConsumerWidget {
 
     final bool isAudio = audioState.currentTrack != null;
     final String title = isAudio
-        ? (audioState.currentTrack?.title ?? 'Audiobook')
+        ? (audioState.currentTrack?.fileName ?? 'Audiobook')
         : (ttsState.bookTitle ?? 'Text-to-Speech');
-    final String subtitle = isAudio ? 'Audiobook' : 'TTS Chapter ${ttsState.currentChapter}';
+    final String subtitle =
+        isAudio ? 'Audiobook' : 'TTS Chapter ${ttsState.currentChapter}';
     final bool isPlaying = isAudio ? audioState.isPlaying : ttsState.isSpeaking;
 
     final double progress = isAudio
@@ -144,11 +152,29 @@ class MiniAudioPlayer extends ConsumerWidget {
         onTap: () {
           if (isAudio && audioState.currentTrack != null) {
             final track = audioState.currentTrack!;
-            context.push('/listen/${track.bookId}/${track.fileId}');
-          } else if (!isAudio && ref.read(ttsProvider.notifier).savedSourceId != null) {
-            context.push('/audiobooks/read-aloud/${ref.read(ttsProvider.notifier).savedSourceId}');
-          } else if (!isAudio && ttsState.bookId != null && ttsState.fileId != null) {
-            context.push('/listen/${ttsState.bookId}/${ttsState.fileId}?mode=tts');
+            context.pushNamed('listen', pathParameters: {
+              'bookId': track.bookId,
+              'fileId': track.fileId
+            }, queryParameters: {
+              'format': track.format,
+              'title': track.fileName,
+              if (track.author case final author?) 'author': author
+            });
+          } else if (!isAudio &&
+              ref.read(ttsProvider.notifier).savedSourceId != null) {
+            context.push(
+                '/audiobooks/read-aloud/${ref.read(ttsProvider.notifier).savedSourceId}');
+          } else if (!isAudio &&
+              ttsState.bookId != null &&
+              ttsState.fileId != null) {
+            context.pushNamed('readAloud', pathParameters: {
+              'bookId': ttsState.bookId!
+            }, queryParameters: {
+              'file': ttsState.fileId!,
+              if (ttsState.bookTitle case final title?) 'title': title,
+              if (ttsState.document case final document?)
+                'format': document.format,
+            });
           }
         },
         child: Column(
@@ -158,25 +184,23 @@ class MiniAudioPlayer extends ConsumerWidget {
               value: progress,
               minHeight: 2.5,
               backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
+              valueColor:
+                  AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      isAudio ? Icons.headphones_rounded : Icons.record_voice_over_rounded,
-                      color: theme.colorScheme.onPrimaryContainer,
-                      size: 22,
-                    ),
-                  ),
+                  if (isAudio)
+                    AudiobookCover(
+                      coverPath: audioState.currentTrack?.coverUrl,
+                      title: title,
+                      width: 42,
+                      height: 42,
+                      showShadow: false,
+                    )
+                  else
+                    const Icon(Icons.record_voice_over_rounded, size: 32),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -202,7 +226,9 @@ class MiniAudioPlayer extends ConsumerWidget {
                   ),
                   IconButton(
                     icon: Icon(
-                      isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled,
+                      isPlaying
+                          ? Icons.pause_circle_filled
+                          : Icons.play_circle_filled,
                       size: 32,
                       color: theme.colorScheme.primary,
                     ),

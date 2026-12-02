@@ -88,7 +88,7 @@ class _AdvancedFilterSheetState extends State<AdvancedFilterSheet> {
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
       decoration: const BoxDecoration(
-        color: Color(0xFFF9F6FE),
+        color: Color(0xFFFAF8FF),
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),

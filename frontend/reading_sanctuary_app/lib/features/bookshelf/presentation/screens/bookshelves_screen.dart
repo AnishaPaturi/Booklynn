@@ -63,6 +63,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      showDragHandle: false,
       builder: (_) => BookPreviewSheet(book: book),
     );
   }
@@ -98,7 +99,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFFAF8FF),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
           'Delete Bookshelf?',
@@ -151,7 +152,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         return Container(
           height: MediaQuery.of(ctx).size.height * 0.7,
           decoration: const BoxDecoration(
-            color: Color(0xFFF9F6FE),
+            color: Color(0xFFFAF8FF),
             borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -370,7 +371,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: const Color(0xFFF4F0FB),
+          backgroundColor: const Color(0xFFF4F0FA),
           drawer: isWide
               ? null
               : Drawer(

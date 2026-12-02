@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/classified_book.dart';
+import '../models/batch_import_state.dart';
 import '../models/duplicate_status.dart';
 import 'book_scanner_service.dart';
 import 'duplicate_detection_service.dart';
@@ -78,6 +79,26 @@ class DiscoveryEngine extends ChangeNotifier {
 
   List<ClassifiedBook> get invalidOrErrorBooks =>
       _classifiedBooks.where((b) => b.hasError).toList();
+
+  void recordImported(BatchImportState result) {
+    final imported = {
+      for (final item in result.items.values)
+        if (item.isCompleted && item.importedBook != null)
+          item.book.file.pathOrUri: item.importedBook!,
+    };
+    if (_disposed || imported.isEmpty) return;
+    _classifiedBooks = _classifiedBooks.map((item) {
+      final book = imported[item.file.pathOrUri];
+      return book == null
+          ? item
+          : item.copyWith(
+              classification: DuplicateClassification.alreadyImported,
+              existingBookId: book.id,
+              existingBookTitle: book.title,
+            );
+    }).toList();
+    notifyListeners();
+  }
 
   /// Runs the full end-to-end discovery and classification pipeline.
   /// IMPORTANT: No files are uploaded or imported during discovery.

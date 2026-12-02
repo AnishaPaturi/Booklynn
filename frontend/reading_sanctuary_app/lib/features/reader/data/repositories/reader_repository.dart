@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../../../core/network/api_config.dart';
 import '../models/reader_annotations.dart';
 import '../models/reader_position.dart';
@@ -109,12 +109,12 @@ class HttpReaderRepository implements ReaderRepository {
     required ReaderPosition position,
   }) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.setString(
           '$_localProgressPrefix$fileId', jsonEncode(position.toJson()));
       if (!kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&
-          fileId.startsWith('/') &&
+          (fileId.startsWith('/') || fileId.startsWith('content://')) &&
           position.locationType == 'PDF_PAGE') {
         await const MethodChannel('booklynn/launcher_widgets')
             .invokeMethod<void>('refreshPdf');
@@ -131,8 +131,9 @@ class HttpReaderRepository implements ReaderRepository {
   }) async {
     ReaderPosition? localPosition;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (fileId.startsWith('/')) await prefs.reload();
+      final prefs = await AccountPreferences.getInstance();
+      if ((fileId.startsWith('/') || fileId.startsWith('content://')))
+        await prefs.reload();
       final str = prefs.getString('$_localProgressPrefix$fileId');
       if (str != null && str.isNotEmpty) {
         localPosition =
@@ -190,7 +191,19 @@ class HttpReaderRepository implements ReaderRepository {
     // 1. Save local immediately
     await saveLocalPosition(bookId: bookId, fileId: fileId, position: position);
 
-    if (bookId.startsWith('local_')) return position;
+    if (bookId.startsWith('local_')) {
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          position.locationType == 'EPUB_CFI') {
+        try {
+          await const MethodChannel('booklynn/launcher_widgets')
+              .invokeMethod<void>('refreshPdf');
+        } on PlatformException catch (_) {
+          // The saved location remains available even when refresh fails.
+        } on MissingPluginException catch (_) {}
+      }
+      return position;
+    }
 
     // 2. Call unified /reading-progress endpoint
     try {
@@ -239,7 +252,7 @@ class HttpReaderRepository implements ReaderRepository {
     required String fileId,
   }) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.remove('$_localProgressPrefix$fileId');
     } catch (_) {}
     if (bookId.startsWith('local_')) return;

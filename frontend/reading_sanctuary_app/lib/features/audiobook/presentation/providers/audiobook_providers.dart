@@ -1,3 +1,5 @@
+import 'audiobook_library_provider.dart';
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/datasources/audiobook_local_datasource.dart';
 import '../../data/models/audiobook_bookmark.dart';
@@ -13,26 +15,32 @@ import '../../services/audiobook_playback_service.dart';
 import '../../services/audiobook_bookmark_service.dart';
 import '../../services/audiobook_duplicate_detection_service.dart';
 
-final audiobookLocalDatasourceProvider = Provider<AudiobookLocalDatasource>((ref) {
+final audiobookLocalDatasourceProvider =
+    Provider<AudiobookLocalDatasource>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final ds = AudiobookLocalDatasource();
   return ds;
 });
 
-final audiobookDuplicateDetectionServiceProvider = Provider<AudiobookDuplicateDetectionService>((ref) {
+final audiobookDuplicateDetectionServiceProvider =
+    Provider<AudiobookDuplicateDetectionService>((ref) {
   return AudiobookDuplicateDetectionService(
     dataSource: ref.watch(audiobookLocalDatasourceProvider),
   );
 });
 
-final audiobookMetadataServiceProvider = Provider<AudiobookMetadataService>((ref) {
+final audiobookMetadataServiceProvider =
+    Provider<AudiobookMetadataService>((ref) {
   return AudiobookMetadataService();
 });
 
-final audiobookArtworkServiceProvider = Provider<AudiobookArtworkService>((ref) {
+final audiobookArtworkServiceProvider =
+    Provider<AudiobookArtworkService>((ref) {
   return AudiobookArtworkService();
 });
 
-final audiobookScannerServiceProvider = Provider<AudiobookScannerService>((ref) {
+final audiobookScannerServiceProvider =
+    Provider<AudiobookScannerService>((ref) {
   return AudiobookScannerService(
     metadataService: ref.watch(audiobookMetadataServiceProvider),
     artworkService: ref.watch(audiobookArtworkServiceProvider),
@@ -46,40 +54,49 @@ final audiobookImportServiceProvider = Provider<AudiobookImportService>((ref) {
   );
 });
 
-final audiobookChapterServiceProvider = Provider<AudiobookChapterService>((ref) {
+final audiobookChapterServiceProvider =
+    Provider<AudiobookChapterService>((ref) {
   return AudiobookChapterService(
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
   );
 });
 
-final audiobookSleepTimerServiceProvider = Provider<AudiobookSleepTimerService>((ref) {
+final audiobookSleepTimerServiceProvider =
+    Provider<AudiobookSleepTimerService>((ref) {
   final service = AudiobookSleepTimerService();
   ref.onDispose(service.dispose);
   return service;
 });
 
-final audiobookHistoryServiceProvider = Provider<AudiobookHistoryService>((ref) {
+final audiobookHistoryServiceProvider =
+    Provider<AudiobookHistoryService>((ref) {
   return AudiobookHistoryService(
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
   );
 });
 
-final audiobookBookmarkServiceProvider = Provider<AudiobookBookmarkService>((ref) {
+final audiobookBookmarkServiceProvider =
+    Provider<AudiobookBookmarkService>((ref) {
   return AudiobookBookmarkService(
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
   );
 });
 
-final audiobookPlaybackServiceProvider = Provider<AudiobookPlaybackService>((ref) {
+final audiobookPlaybackServiceProvider =
+    Provider<AudiobookPlaybackService>((ref) {
   final service = AudiobookPlaybackService(
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
     chapterService: ref.watch(audiobookChapterServiceProvider),
     sleepTimerService: ref.watch(audiobookSleepTimerServiceProvider),
     historyService: ref.watch(audiobookHistoryServiceProvider),
+    onProgressSaved: () => ref.read(audiobookLibraryProvider.notifier).refresh(),
   );
   ref.onDispose(service.dispose);
   return service;
 });
+
+final standalonePlaybackStatusProvider = StreamProvider(
+    (ref) => ref.watch(audiobookPlaybackServiceProvider).playbackStatusStream);
 
 final audiobookNightAppearanceProvider = StreamProvider<bool>((ref) {
   final timer = ref.watch(audiobookSleepTimerServiceProvider);

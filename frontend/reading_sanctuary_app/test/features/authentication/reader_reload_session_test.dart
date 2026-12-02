@@ -1,3 +1,8 @@
+import 'package:reading_sanctuary_app/features/text_to_speech/data/models/tts_document.dart';
+import 'package:reading_sanctuary_app/features/text_to_speech/data/repositories/tts_repository.dart';
+import 'package:reading_sanctuary_app/features/text_to_speech/data/services/tts_service.dart';
+import 'package:reading_sanctuary_app/features/text_to_speech/presentation/providers/tts_provider.dart';
+import 'package:reading_sanctuary_app/features/text_to_speech/presentation/screens/tts_screen.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -21,6 +26,62 @@ import 'package:reading_sanctuary_app/features/reader/presentation/providers/rea
 import 'package:reading_sanctuary_app/features/reader/presentation/widgets/reader_loading.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _ReadAloudSpeech extends TtsService {
+  final spoken = <String>[];
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<bool> refreshSystemEngine(
+          {required double speechRate, required double pitch}) async =>
+      false;
+
+  @override
+  Future<String?> identifySpeechLanguage(String text,
+          {int minimumLength = 80}) async =>
+      null;
+
+  @override
+  Future<List<Map<String, String>>> getVoices() async => [];
+
+  @override
+  Future<Map<String, String>?> getDefaultVoice() async => null;
+
+  @override
+  Future<void> updateMedia(String? title, {required bool playing}) async {}
+
+  @override
+  Future<void> speak(String text) async => spoken.add(text);
+}
+
+class _ReadAloudRepository extends HttpTtsRepository {
+  _ReadAloudRepository()
+      : super(baseUrl: 'http://localhost', tokenProvider: () => null);
+  String? loadedFile;
+
+  @override
+  Future<TtsPosition?> getPosition(
+          {required String bookId,
+          required String fileId,
+          bool pdfPage = false}) async =>
+      null;
+
+  @override
+  Future<TtsDocument> extractText(
+      {required String bookId, required String fileId, int chapter = 1}) async {
+    loadedFile = fileId;
+    return TtsDocument(
+        bookId: bookId,
+        bookFileId: fileId,
+        format: 'txt',
+        chapter: chapter,
+        title: 'Local narration',
+        chunks: const [TtsChunk(index: 0, text: 'The owl opened the book.')],
+        hasNextChapter: false);
+  }
+}
+
 class _DelayedSessionStorage implements AuthSessionStorage {
   final Completer<AuthSessionData?> _completer;
   int loadCalls = 0;
@@ -36,7 +97,8 @@ class _DelayedSessionStorage implements AuthSessionStorage {
   }
 
   @override
-  Future<void> saveSession({required String token, required AuthUser user}) async {
+  Future<void> saveSession(
+      {required String token, required AuthUser user}) async {
     saveCalls++;
   }
 
@@ -51,7 +113,9 @@ class _FakeAuthApiService extends AuthApiService {
   int fetchProfileCalls = 0;
 
   _FakeAuthApiService({this.throwUnauthorizedOnProfile = false})
-      : super(apiClient: ApiClient(baseUrl: 'http://localhost', tokenProvider: () => null));
+      : super(
+            apiClient: ApiClient(
+                baseUrl: 'http://localhost', tokenProvider: () => null));
 
   @override
   Future<AuthUser> fetchUserProfile() async {
@@ -92,7 +156,8 @@ class _FakeReaderRepository implements ReaderRepository {
   _FakeReaderRepository({this.position});
 
   @override
-  Future<ReaderPosition?> getPosition({required String bookId, required String fileId}) async =>
+  Future<ReaderPosition?> getPosition(
+          {required String bookId, required String fileId}) async =>
       position;
 
   @override
@@ -111,10 +176,12 @@ class _FakeReaderRepository implements ReaderRepository {
       position;
 
   @override
-  Future<void> resetPosition({required String bookId, required String fileId}) async {}
+  Future<void> resetPosition(
+      {required String bookId, required String fileId}) async {}
 
   @override
-  Future<List<ReaderBookmark>> getBookmarks({required String bookId}) async => const [];
+  Future<List<ReaderBookmark>> getBookmarks({required String bookId}) async =>
+      const [];
 
   @override
   Future<ReaderBookmark> createBookmark({
@@ -129,10 +196,12 @@ class _FakeReaderRepository implements ReaderRepository {
       throw UnimplementedError();
 
   @override
-  Future<void> deleteBookmark({required String bookId, required String bookmarkId}) async {}
+  Future<void> deleteBookmark(
+      {required String bookId, required String bookmarkId}) async {}
 
   @override
-  Future<List<ReaderHighlight>> getHighlights({required String bookId}) async => const [];
+  Future<List<ReaderHighlight>> getHighlights({required String bookId}) async =>
+      const [];
 
   @override
   Future<ReaderHighlight> createHighlight({
@@ -149,10 +218,12 @@ class _FakeReaderRepository implements ReaderRepository {
       throw UnimplementedError();
 
   @override
-  Future<void> deleteHighlight({required String bookId, required String highlightId}) async {}
+  Future<void> deleteHighlight(
+      {required String bookId, required String highlightId}) async {}
 
   @override
-  Future<List<ReaderBookNote>> getNotes({required String bookId}) async => const [];
+  Future<List<ReaderBookNote>> getNotes({required String bookId}) async =>
+      const [];
 
   @override
   Future<ReaderBookNote> createNote({
@@ -163,7 +234,8 @@ class _FakeReaderRepository implements ReaderRepository {
       throw UnimplementedError();
 
   @override
-  Future<void> deleteNote({required String bookId, required String noteId}) async {}
+  Future<void> deleteNote(
+      {required String bookId, required String noteId}) async {}
 }
 
 void main() {
@@ -171,7 +243,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('restoreSession deduplicates concurrent calls and marks restored state', () async {
+  test('restoreSession deduplicates concurrent calls and marks restored state',
+      () async {
     final completer = Completer<AuthSessionData?>();
     final storage = _DelayedSessionStorage(completer);
     final api = _FakeAuthApiService();
@@ -180,7 +253,8 @@ void main() {
       overrides: [
         authSessionStorageProvider.overrideWithValue(storage),
         authApiServiceProvider.overrideWithValue(api),
-        googleSignInProvider.overrideWithValue(GoogleSignIn(clientId: 'test-client')),
+        googleSignInProvider
+            .overrideWithValue(GoogleSignIn(clientId: 'test-client')),
       ],
     );
     addTearDown(container.dispose);
@@ -213,7 +287,9 @@ void main() {
     expect(container.read(authNotifierProvider).isAuthenticated, isTrue);
   });
 
-  test('expired stored token triggers authSessionExpiredProvider and clears session', () async {
+  test(
+      'expired stored token triggers authSessionExpiredProvider and clears session',
+      () async {
     final completer = Completer<AuthSessionData?>();
     final storage = _DelayedSessionStorage(completer);
     final api = _FakeAuthApiService(throwUnauthorizedOnProfile: true);
@@ -222,7 +298,8 @@ void main() {
       overrides: [
         authSessionStorageProvider.overrideWithValue(storage),
         authApiServiceProvider.overrideWithValue(api),
-        googleSignInProvider.overrideWithValue(GoogleSignIn(clientId: 'test-client')),
+        googleSignInProvider
+            .overrideWithValue(GoogleSignIn(clientId: 'test-client')),
       ],
     );
     addTearDown(container.dispose);
@@ -238,7 +315,8 @@ void main() {
       ),
     );
 
-    final restored = await container.read(authNotifierProvider.notifier).restoreSession();
+    final restored =
+        await container.read(authNotifierProvider.notifier).restoreSession();
     expect(restored, isFalse);
 
     expect(container.read(authSessionRestoredProvider), isTrue);
@@ -248,7 +326,8 @@ void main() {
     expect(storage.clearCalls, 1);
   });
 
-  testWidgets('reader route preserves URL while restoring and redirects with expired flag when invalid',
+  testWidgets(
+      'reader route preserves URL while restoring and redirects with expired flag when invalid',
       (tester) async {
     final completer = Completer<AuthSessionData?>();
     final storage = _DelayedSessionStorage(completer);
@@ -260,7 +339,8 @@ void main() {
         overrides: [
           authSessionStorageProvider.overrideWithValue(storage),
           authApiServiceProvider.overrideWithValue(api),
-          googleSignInProvider.overrideWithValue(GoogleSignIn(clientId: 'test-client')),
+          googleSignInProvider
+              .overrideWithValue(GoogleSignIn(clientId: 'test-client')),
         ],
         child: Consumer(
           builder: (context, ref, _) {
@@ -301,13 +381,15 @@ void main() {
     expect(find.byType(LoginScreen), findsOneWidget);
     final loginUri = router.routerDelegate.currentConfiguration.uri;
     expect(loginUri.path, '/login');
-    expect(loginUri.queryParameters['redirect'], '/reader/book-1/file-1?title=Dune&format=EPUB');
+    expect(loginUri.queryParameters['redirect'],
+        '/reader/book-1/file-1?title=Dune&format=EPUB');
     expect(loginUri.queryParameters['expired'], '1');
     expect(storage.loadCalls, 1);
     expect(api.fetchProfileCalls, 1);
   });
 
-  testWidgets('reader route redirects to login without expired flag when no session exists',
+  testWidgets(
+      'reader route redirects to login without expired flag when no session exists',
       (tester) async {
     final completer = Completer<AuthSessionData?>();
     final storage = _DelayedSessionStorage(completer);
@@ -319,7 +401,8 @@ void main() {
         overrides: [
           authSessionStorageProvider.overrideWithValue(storage),
           authApiServiceProvider.overrideWithValue(api),
-          googleSignInProvider.overrideWithValue(GoogleSignIn(clientId: 'test-client')),
+          googleSignInProvider
+              .overrideWithValue(GoogleSignIn(clientId: 'test-client')),
         ],
         child: Consumer(
           builder: (context, ref, _) {
@@ -341,12 +424,14 @@ void main() {
     expect(find.byType(LoginScreen), findsOneWidget);
     final loginUri = router.routerDelegate.currentConfiguration.uri;
     expect(loginUri.path, '/login');
-    expect(loginUri.queryParameters['redirect'], '/reader/book-1/file-1?title=Dune&format=EPUB');
+    expect(loginUri.queryParameters['redirect'],
+        '/reader/book-1/file-1?title=Dune&format=EPUB');
     expect(loginUri.queryParameters.containsKey('expired'), isFalse);
     expect(api.fetchProfileCalls, 0);
   });
 
-  testWidgets('valid restored session keeps reader URL, mounts ReaderScreen, and restores EPUB CFI position',
+  testWidgets(
+      'valid restored session keeps reader URL, mounts ReaderScreen, and restores EPUB CFI position',
       (tester) async {
     final completer = Completer<AuthSessionData?>();
     final storage = _DelayedSessionStorage(completer);
@@ -365,8 +450,10 @@ void main() {
         overrides: [
           authSessionStorageProvider.overrideWithValue(storage),
           authApiServiceProvider.overrideWithValue(api),
-          googleSignInProvider.overrideWithValue(GoogleSignIn(clientId: 'test-client')),
+          googleSignInProvider
+              .overrideWithValue(GoogleSignIn(clientId: 'test-client')),
           readerRepositoryProvider.overrideWithValue(fakeRepo),
+          ttsServiceProvider.overrideWithValue(_ReadAloudSpeech()),
           readerFileServiceProvider.overrideWith((ref) {
             final token = ref.watch(authTokenProvider);
             fakeFileService = _FakeReaderFileService(() => token);
@@ -438,7 +525,57 @@ void main() {
     );
     expect(fakeFileService.lastSeenToken, 'valid-jwt-token');
     expect(epubDoc.initialPosition?.locationType, 'EPUB_CFI');
-    expect(epubDoc.initialPosition?.locationValue, 'epubcfi(/6/8[chap04]!/4/2/12)');
+    expect(epubDoc.initialPosition?.locationValue,
+        'epubcfi(/6/8[chap04]!/4/2/12)');
     expect(epubDoc.initialPosition?.progressPercentage, 42.5);
+  });
+  testWidgets(
+      'Read Aloud opens from the real router and sends local text to speech',
+      (tester) async {
+    const fileId = 'content://com.example/document/primary%3ABooks%2Fpages.txt';
+    final storage = _DelayedSessionStorage(Completer<AuthSessionData?>()
+      ..complete(
+        const AuthSessionData(
+            token: 'valid-jwt-token',
+            user: AuthUser(
+                id: 'user-1',
+                email: 'reader@example.com',
+                token: 'valid-jwt-token')),
+      ));
+    final repo = _ReadAloudRepository();
+    final speech = _ReadAloudSpeech();
+    late ProviderContainer container;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authSessionStorageProvider.overrideWithValue(storage),
+        authApiServiceProvider.overrideWithValue(_FakeAuthApiService()),
+        googleSignInProvider
+            .overrideWithValue(GoogleSignIn(clientId: 'test-client')),
+        ttsRepositoryProvider.overrideWithValue(repo),
+        ttsServiceProvider.overrideWithValue(speech),
+      ],
+      child: Consumer(builder: (context, ref, _) {
+        container = ProviderScope.containerOf(context);
+        return MaterialApp.router(routerConfig: ref.watch(routerProvider));
+      }),
+    ));
+    container.read(routerProvider).goNamed('readAloud', pathParameters: {
+      'bookId': 'local_book'
+    }, queryParameters: {
+      'file': fileId,
+      'title': 'Local narration',
+      'format': 'TXT'
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    expect(find.byType(TtsScreen), findsOneWidget);
+    expect(repo.loadedFile, fileId);
+    expect(find.byTooltip('Play'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(speech.spoken, ['The owl opened the book.']);
+    expect(tester.takeException(), isNull);
   });
 }

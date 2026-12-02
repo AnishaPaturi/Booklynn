@@ -153,7 +153,7 @@ class _DictionaryLookupSheetState extends State<DictionaryLookupSheet> {
                     margin: const EdgeInsets.only(top: 4, bottom: 10),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF3EEFC),
+                      color: const Color(0xFFF4F0FA),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(

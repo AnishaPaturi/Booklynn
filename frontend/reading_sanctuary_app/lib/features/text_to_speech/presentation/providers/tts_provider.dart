@@ -1,11 +1,16 @@
+import '../../../audiobook/services/audiobook_artwork_uri.dart';
+import '../../../book_discovery/services/local_device_books_service.dart';
+import '../../../../shared/services/providers.dart' show booksProvider;
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:async';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../domain/services/narration_skip.dart';
 import '../../data/models/tts_document.dart';
 import '../../data/repositories/tts_repository.dart';
+import '../../data/repositories/local_tts_repository.dart';
 import '../../data/services/tts_service.dart';
 import '../../data/services/narration_import_service.dart';
 import '../../data/services/pdf_narration_source.dart';
@@ -18,12 +23,17 @@ import '../../../analytics/data/services/activity_tracking_service.dart';
 
 final ttsRepositoryProvider = Provider<TtsRepository>((ref) {
   final token = ref.watch(authTokenProvider);
-  return HttpTtsRepository(
-    tokenProvider: () => token,
-  );
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    return LocalTtsRepository(
+      tokenProvider: () => token,
+      files: ref.watch(readerFileServiceProvider),
+    );
+  }
+  return HttpTtsRepository(tokenProvider: () => token);
 });
 
 final ttsServiceProvider = Provider<TtsService>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final service = TtsService();
   ref.onDispose(service.dispose);
   return service;
@@ -88,6 +98,7 @@ class TtsState {
     String? fileId,
     String? bookTitle,
     TtsDocument? document,
+    bool clearDocument = false,
     bool? isSpeaking,
     bool? isPaused,
     bool? isLoading,
@@ -112,7 +123,7 @@ class TtsState {
       bookId: bookId ?? this.bookId,
       fileId: fileId ?? this.fileId,
       bookTitle: bookTitle ?? this.bookTitle,
-      document: document ?? this.document,
+      document: clearDocument ? null : document ?? this.document,
       isSpeaking: isSpeaking ?? this.isSpeaking,
       isPaused: isPaused ?? this.isPaused,
       isLoading: isLoading ?? this.isLoading,
@@ -152,6 +163,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
   Future<List<ReaderChapter>> pdfChapters() async =>
       await _pdfSource?.chapters() ?? [];
   int _revision = 0;
+  bool _queriedVoices = false;
 
   TtsNotifier({
     required TtsService ttsService,
@@ -166,7 +178,11 @@ class TtsNotifier extends StateNotifier<TtsState> {
   }
 
   Future<void> _initTts() async {
-    await _ttsService.initialize();
+    try {
+      await _ttsService.initialize().timeout(const Duration(seconds: 10));
+    } catch (error) {
+      debugPrint('Could not initialize speech: $error');
+    }
     if (!mounted) return;
     _ttsService.onTransport = (action) async {
       switch (action) {
@@ -206,6 +222,12 @@ class TtsNotifier extends StateNotifier<TtsState> {
           (state.currentChunk + start / length) / state.totalChunks,
         ),
       );
+      final now = DateTime.now();
+      if (_lastMediaProgress == null ||
+          now.difference(_lastMediaProgress!) >= const Duration(seconds: 2)) {
+        _lastMediaProgress = now;
+        unawaited(_publishMedia(true));
+      }
       _scheduleSavePosition();
     };
 
@@ -222,13 +244,16 @@ class TtsNotifier extends StateNotifier<TtsState> {
       );
     };
 
-    final voices = await _ttsService.getVoices();
+    _queriedVoices = true;
+    final voices = await _ttsService
+        .getVoices()
+        .timeout(const Duration(seconds: 2), onTimeout: () => []);
     List<String>? stored;
     Map<String, String>? selectedVoice;
     var rate = 1.0;
     var pitch = 1.0;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       stored = prefs.getStringList('tts_narration_skips');
       final maxRate = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
           ? 2.5
@@ -281,6 +306,15 @@ class TtsNotifier extends StateNotifier<TtsState> {
     int? initialPage,
     bool autoPlay = false,
   }) async {
+    if (bookId.isEmpty || fileId.isEmpty) {
+      state = state.copyWith(
+        isLoading: false,
+        clearDocument: true,
+        errorMessage:
+            'This book has no readable attachment. Open it from the library.',
+      );
+      return;
+    }
     if (_savedSourceId != null) {
       await stop();
       if (!mounted) return;
@@ -288,12 +322,14 @@ class TtsNotifier extends StateNotifier<TtsState> {
     }
     if (!kIsWeb &&
         defaultTargetPlatform == TargetPlatform.android &&
-        fileFormat?.trim().toLowerCase() == 'pdf' &&
+        (fileFormat?.trim().toLowerCase() ?? narrationFileExtension(fileId)) ==
+            'pdf' &&
         _ref != null) {
       await _openPdf(bookId, fileId, bookTitle, initialPage, autoPlay);
       return;
     }
-    if (state.bookId == bookId &&
+    if (initialChapter == null &&
+        state.bookId == bookId &&
         state.fileId == fileId &&
         state.document != null &&
         (state.isSpeaking || state.isPaused) &&
@@ -308,6 +344,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
       bookId: bookId,
       fileId: fileId,
       bookTitle: bookTitle,
+      clearDocument: true,
       isLoading: true,
       clearError: true,
     );
@@ -321,7 +358,8 @@ class TtsNotifier extends StateNotifier<TtsState> {
 
       final chapterToLoad =
           initialChapter ?? (savedPos != null ? savedPos.chapterIndex : 1);
-      final restoreChunk = savedPos?.chapterIndex == chapterToLoad;
+      final restoreChunk =
+          initialChapter == null && savedPos?.chapterIndex == chapterToLoad;
       final chunkToRestore = restoreChunk ? savedPos!.chunkIndex : 0;
       final offsetToRestore = restoreChunk ? savedPos!.characterOffset : 0;
       final progressToRestore =
@@ -337,7 +375,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
       state = state.copyWith(
         document: doc,
         isLoading: false,
-        currentChapter: chapterToLoad,
+        currentChapter: doc.chapter,
         currentChunk: (chunkToRestore < doc.chunks.length) ? chunkToRestore : 0,
         characterOffset: offsetToRestore,
         clearSpokenWord: true,
@@ -382,6 +420,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
       bookId: bookId,
       fileId: fileId,
       bookTitle: title,
+      clearDocument: true,
       isLoading: true,
       clearError: true,
     );
@@ -392,8 +431,9 @@ class TtsNotifier extends StateNotifier<TtsState> {
         bookTitle: title ?? 'PDF',
         fileFormat: 'PDF',
       );
-      final readerDocument =
-          await _ref!.read(readerDocumentProvider(args).future);
+      final readerDocument = await _ref!
+          .read(readerDocumentProvider(args).future)
+          .timeout(const Duration(seconds: 35));
       if (!mounted || revision != _revision) return;
       final source = await PdfNarrationSource.open(readerDocument);
       if (!mounted || revision != _revision) {
@@ -402,7 +442,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
       }
       _pdfSource = source;
       if (source.pageCount == 0) throw StateError('This PDF has no pages.');
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       if (!mounted || revision != _revision) return;
       final saved = initialPage == null
           ? prefs.getStringList(_pdfPositionKey(bookId, fileId))
@@ -521,7 +561,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final source = await NarrationImportService().get(id);
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       if (!mounted || revision != _revision) return;
       if (source == null)
         throw StateError('This source is no longer available.');
@@ -607,7 +647,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
     await _ready;
     if (!mounted) return;
     state = state.copyWith(skipOptions: Set.unmodifiable(options));
-    final preferences = await SharedPreferences.getInstance();
+    final preferences = await AccountPreferences.getInstance();
     await preferences.setStringList(
       'tts_narration_skips',
       options.map((option) => option.name).toList(),
@@ -794,6 +834,38 @@ class TtsNotifier extends StateNotifier<TtsState> {
     }
   }
 
+  String? _mediaCoverSource;
+  Future<Uri?>? _mediaCover;
+  DateTime? _lastMediaProgress;
+
+  Future<void> _publishMedia(bool playing) async {
+    final revision = _revision;
+    final books = _ref?.read(booksProvider).valueOrNull;
+    final cover = books
+        ?.where((book) => book.id == state.bookId)
+        .firstOrNull
+        ?.effectiveCoverUrl;
+    if (cover != _mediaCoverSource) {
+      _mediaCoverSource = cover;
+      _mediaCover = audiobookArtworkUri(cover);
+    }
+    final art = await _mediaCover;
+    if (!mounted || revision != _revision) return;
+    final characters = state.document?.chunks
+            .fold<int>(0, (total, chunk) => total + chunk.text.length) ??
+        0;
+    final estimatedPages = _pdfSource?.pageCount ?? 1;
+    final rate = state.speechRate.clamp(0.25, 4.5);
+    final duration = (characters * estimatedPages * 65 / rate).round();
+    final position =
+        (duration * state.progressPercentage.clamp(0, 100) / 100).round();
+    await _ttsService.updateMedia(state.bookTitle,
+        playing: playing,
+        artwork: art?.toString(),
+        position: position,
+        duration: duration);
+  }
+
   Future<void> play() async {
     await _ready;
     if (!mounted || state.isLoading) return;
@@ -821,6 +893,10 @@ class TtsNotifier extends StateNotifier<TtsState> {
         ? smoothPdfNarration(text)
         : text;
     final checkSystemEngine = !state.isSpeaking || state.errorMessage != null;
+    final bookId = state.bookId;
+    if (checkSystemEngine && bookId != null && bookId.startsWith('local_')) {
+      unawaited(LocalDeviceBooksService().recordReadingSession(bookId));
+    }
     final revision = ++_revision;
     final offset = state.characterOffset.clamp(0, text.length - 1);
     final remainder = utterance.substring(offset);
@@ -849,7 +925,8 @@ class TtsNotifier extends StateNotifier<TtsState> {
         final voices = await _ttsService.getVoices();
         if (!mounted || revision != _revision) return;
         state = state.copyWith(availableVoices: voices, clearVoice: true);
-      } else if (state.availableVoices.isEmpty) {
+      } else if (!_queriedVoices && state.availableVoices.isEmpty) {
+        _queriedVoices = true;
         final voices = await _ttsService.getVoices();
         if (!mounted || revision != _revision) return;
         if (voices.isNotEmpty) {
@@ -859,7 +936,8 @@ class TtsNotifier extends StateNotifier<TtsState> {
       if (!mounted || revision != _revision) return;
       await _matchVoiceToDocument(revision);
       if (!mounted || revision != _revision) return;
-      await _ttsService.updateMedia(state.bookTitle, playing: true);
+      _lastMediaProgress = DateTime.now();
+      unawaited(_publishMedia(true));
       if (!mounted || revision != _revision) return;
       await _ttsService.speak(narrated);
     } catch (error) {
@@ -880,7 +958,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
     state = state.copyWith(isSpeaking: false, isPaused: true);
     await _ttsService.stop();
     if (!mounted || revision != _revision) return;
-    await _ttsService.updateMedia(state.bookTitle, playing: false);
+    await _publishMedia(false);
     _ref?.read(activityTrackingServiceProvider).closeSession();
     await savePosition();
   }
@@ -1011,7 +1089,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
       state = state.copyWith(
         document: doc,
         isLoading: false,
-        currentChapter: chapter,
+        currentChapter: doc.chapter,
         currentChunk: 0,
         characterOffset: 0,
         clearSpokenWord: true,
@@ -1082,7 +1160,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
         await _ttsService.clearVoice();
         if (!mounted) return;
         state = state.copyWith(clearVoice: true);
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         await prefs.remove('tts_voice');
         await _applySpeechRate(1.0);
         await _applyPitch(1.0);
@@ -1092,7 +1170,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
         await _ttsService.clearVoice();
         if (!mounted) return;
         state = state.copyWith(clearVoice: true);
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         await prefs.remove('tts_voice');
         await _ttsService.setSpeechRate(state.speechRate);
         await _ttsService.setPitch(state.pitch);
@@ -1105,7 +1183,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
         await _ttsService.setPitch(state.pitch);
         if (!mounted) return;
         state = state.copyWith(selectedVoice: voice);
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         await prefs.setStringList(
           'tts_voice',
           [voice['name'] ?? '', voice['locale'] ?? ''],
@@ -1122,7 +1200,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
     await _ttsService.setSpeechRate(rate);
     if (!mounted) return;
     state = state.copyWith(speechRate: rate);
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     await prefs.setDouble('tts_rate', rate);
   }
 
@@ -1133,7 +1211,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
     await _ttsService.setPitch(pitch);
     if (!mounted) return;
     state = state.copyWith(pitch: pitch);
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     await prefs.setDouble('tts_pitch', pitch);
   }
 
@@ -1153,7 +1231,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
         state.currentChunk.toString(),
         state.characterOffset.toString()
       ];
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.setStringList('narration_source_position:$localId', position);
       return;
     }
@@ -1172,7 +1250,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
     );
 
     if (isPdfPage) {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       await prefs.setStringList(_pdfPositionKey(bookId, fileId), [
         pos.pageNumber.toString(),
         pos.chunkIndex.toString(),

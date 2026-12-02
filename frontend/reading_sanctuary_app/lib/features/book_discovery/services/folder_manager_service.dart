@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,7 @@ class FolderManagerService extends ChangeNotifier {
 
   final PlatformBookScanner scanner;
   final SharedPreferences? _prefs;
+  AccountPreferences? _accountPreferences;
 
   List<ScanFolder> _folders = [];
   bool _isInitialized = false;
@@ -27,7 +29,9 @@ class FolderManagerService extends ChangeNotifier {
 
   /// Loads folders from persistence and verifies permissions.
   Future<void> initialize() async {
-    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final prefs = _accountPreferences ??= _prefs == null
+        ? await AccountPreferences.getInstance()
+        : AccountPreferences(_prefs, null, scoped: false);
     final rawList = prefs.getStringList(_storageKey);
 
     if (rawList != null && rawList.isNotEmpty) {
@@ -167,7 +171,9 @@ class FolderManagerService extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
-    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final prefs = _accountPreferences ??= _prefs == null
+        ? await AccountPreferences.getInstance()
+        : AccountPreferences(_prefs, null, scoped: false);
     final jsonList = _folders.map((f) => jsonEncode(f.toJson())).toList();
     await prefs.setStringList(_storageKey, jsonList);
   }

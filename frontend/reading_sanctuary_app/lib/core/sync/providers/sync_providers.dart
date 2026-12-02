@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/sync_models.dart';
 import '../services/local_storage_db.dart';
@@ -12,6 +13,7 @@ import '../../../features/reader/presentation/providers/reader_provider.dart';
 import '../../../features/reader/presentation/providers/reading_progress_provider.dart';
 
 final localStorageDbProvider = Provider<LocalStorageDb>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final db = LocalStorageDb();
   db.init();
   return db;

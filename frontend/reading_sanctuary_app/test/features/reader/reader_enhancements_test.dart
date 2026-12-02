@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:reading_sanctuary_app/features/reader/data/models/reader_position.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,11 +20,28 @@ import 'package:reading_sanctuary_app/features/reader/presentation/widgets/dicti
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('the native widget EPUB position retains its passage and spine in Dart',
+      () {
+    final position = ReaderPosition.fromJson({
+      'locationType': 'EPUB_WIDGET_ANCHOR',
+      'locationValue': 'widget:13',
+      'pageNumber': 14,
+      'totalPages': 123,
+      'spineIndex': 4,
+      'textAnchor': 'A passage of the current chapter',
+      'progressPercentage': 10.0,
+    });
+    final restored = ReaderPosition.fromJson(position.copyWith().toJson());
+    expect(restored.textAnchor, position.textAnchor);
+    expect(restored.spineIndex, 4);
+    expect(restored.pageNumber, 14);
+  });
+
   test('reader preferences persist independently for each book', () async {
     SharedPreferences.setMockInitialValues({});
     final first = ReaderSettingsNotifier(bookId: 'first');
     final second = ReaderSettingsNotifier(bookId: 'second');
-    first.updateTheme(ReaderThemeMode.dark);
+    first.updateLineSpacing(2);
     second.updateFontSize(25);
     await Future<void>.delayed(Duration.zero);
     first.dispose();
@@ -33,10 +51,45 @@ void main() {
     addTearDown(reopenedFirst.dispose);
     addTearDown(reopenedSecond.dispose);
     await Future<void>.delayed(Duration.zero);
-    expect(reopenedFirst.state.themeMode, ReaderThemeMode.dark);
+    expect(reopenedFirst.state.themeMode, ReaderThemeMode.nightContrast);
+    expect(reopenedFirst.state.lineSpacing, 2);
     expect(reopenedFirst.state.fontSize, 18);
-    expect(reopenedSecond.state.themeMode, ReaderThemeMode.twilight);
+    expect(reopenedSecond.state.themeMode, ReaderThemeMode.nightContrast);
     expect(reopenedSecond.state.fontSize, 25);
+  });
+
+  test('previous reader color preferences are replaced by black and white',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'sanctuary_reader_settings_v1':
+          jsonEncode({'themeMode': 'sepia', 'fontSize': 24}),
+    });
+    final notifier = ReaderSettingsNotifier();
+    addTearDown(notifier.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(notifier.state.themeMode.backgroundColor, Colors.black);
+    expect(notifier.state.themeMode.textColor, Colors.white);
+    expect(notifier.state.fontSize, 24);
+    notifier.applyReadingPreset(largeContrast: false);
+    expect(notifier.state.themeMode, ReaderThemeMode.nightContrast);
+  });
+
+  test('EPUB day and night choices persist independently of legacy colors',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = ReaderSettingsNotifier(bookId: 'epub');
+    addTearDown(first.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(first.state.themeMode, ReaderThemeMode.nightContrast);
+    first.toggleEpubDayNight();
+    expect(first.state.themeMode, ReaderThemeMode.light);
+    await Future<void>.delayed(Duration.zero);
+    final reopened = ReaderSettingsNotifier(bookId: 'epub');
+    addTearDown(reopened.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(reopened.state.themeMode, ReaderThemeMode.light);
+    reopened.toggleEpubDayNight();
+    expect(reopened.state.themeMode, ReaderThemeMode.nightContrast);
   });
 
   setUp(() {
@@ -276,7 +329,8 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
-      expect(await container.read(authNotifierProvider.notifier).restoreSession(),
+      expect(
+          await container.read(authNotifierProvider.notifier).restoreSession(),
           isFalse);
       expect(container.read(authNotifierProvider).isAuthenticated, isFalse);
       final prefs = await SharedPreferences.getInstance();

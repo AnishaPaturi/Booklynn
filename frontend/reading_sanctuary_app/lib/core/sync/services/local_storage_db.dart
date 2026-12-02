@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../models/sync_models.dart';
 import '../../../features/offline/domain/models/download_task.dart';
 
@@ -32,7 +31,7 @@ class LocalStorageDb {
       if (customDirectoryPath != null) {
         _baseDir = Directory(customDirectoryPath!);
       } else {
-        _baseDir = await getApplicationDocumentsDirectory();
+        _baseDir = await AccountPreferences.documentsDirectory();
       }
 
       if (!await _baseDir!.exists()) {
@@ -54,7 +53,7 @@ class LocalStorageDb {
 
   Future<void> _loadStateWeb() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
 
       final metaStr = prefs.getString('sanctuary_metadata');
       if (metaStr != null && metaStr.isNotEmpty) {
@@ -129,7 +128,7 @@ class LocalStorageDb {
   Future<void> _saveMetadata() async {
     try {
       if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         await prefs.setString('sanctuary_metadata', jsonEncode(_metadata));
         return;
       }
@@ -144,7 +143,7 @@ class LocalStorageDb {
   Future<void> _saveOutbox() async {
     try {
       if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         final data = _outbox.map((e) => e.toJson()).toList();
         await prefs.setString('sanctuary_outbox', jsonEncode(data));
         return;
@@ -161,7 +160,7 @@ class LocalStorageDb {
   Future<void> _saveConflicts() async {
     try {
       if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         final data = _conflicts.map((e) => e.toJson()).toList();
         await prefs.setString('sanctuary_conflicts', jsonEncode(data));
         return;
@@ -178,7 +177,7 @@ class LocalStorageDb {
   Future<void> _saveDownloads() async {
     try {
       if (kIsWeb) {
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = await AccountPreferences.getInstance();
         final data = _downloads.map((k, v) => MapEntry(k, v.toJson()));
         await prefs.setString('sanctuary_downloads', jsonEncode(data));
         return;

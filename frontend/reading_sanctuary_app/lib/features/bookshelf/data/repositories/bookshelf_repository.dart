@@ -1,9 +1,10 @@
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../models/bookshelf_model.dart';
 import '../services/bookshelf_api_service.dart';
 
 class BookshelfRepository {
+  late final _accountStore = AccountPreferences.getInstance();
   final BookshelfApiService _apiService;
   static const String _storageKey = 'sanctuary_bookshelves_v2';
 
@@ -170,7 +171,7 @@ class BookshelfRepository {
 
   Future<List<BookshelfModel>> _loadCachedShelves() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _accountStore;
       final data = prefs.getString(_storageKey);
       if (data != null && data.isNotEmpty) {
         final decoded = jsonDecode(data);
@@ -186,7 +187,7 @@ class BookshelfRepository {
 
   Future<void> _cacheShelves(List<BookshelfModel> shelves) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _accountStore;
       final encoded = jsonEncode(shelves.map((s) => s.toJson()).toList());
       await prefs.setString(_storageKey, encoded);
     } catch (_) {}

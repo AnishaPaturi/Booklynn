@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 class VoiceRecorderScreen extends StatefulWidget {
   const VoiceRecorderScreen({super.key});
@@ -52,7 +52,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     final rows = [...?prefs.getStringList(_key)];
     if (_supported) {
       try {
@@ -131,14 +131,14 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       final recording = {
         'path': result['path']!,
         'text': _cleanTranscript(result['text'] ?? ''),
-        'date': DateTime.now().toIso8601String(),
+        'date': DateTime.now().toUtc().toIso8601String(),
       };
       setState(() {
         _transcript = recording['text']!;
         _notice = result['notice'];
         _recordings.insert(0, recording);
       });
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await AccountPreferences.getInstance();
       if (!await prefs.setStringList(
           _key, _recordings.map(jsonEncode).toList())) {
         throw StateError('The recording list could not be saved.');
@@ -242,7 +242,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     // The dialog's exit animation can still access the controller.
     Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
     if (text == null || !mounted) return;
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     final updated = {...recording, 'text': text};
     final saved = await prefs.setStringList(_key, [
       for (final item in _recordings)
@@ -568,9 +568,9 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   }
 
   String _date(BuildContext context, String? value) {
-    final date = DateTime.tryParse(value ?? '');
+    final date = DateTime.tryParse(value ?? '')?.toLocal();
     if (date == null) return 'Recording';
     final localizations = MaterialLocalizations.of(context);
-    return '${localizations.formatMediumDate(date)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
+    return '${localizations.formatMediumDate(date)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}';
   }
 }

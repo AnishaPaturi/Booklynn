@@ -86,7 +86,7 @@ class BookPreviewSheet extends ConsumerWidget {
                         style: GoogleFonts.inter(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
-                          color: const Color(0xFF2E1A48),
+                          color: const Color(0xFF2B234A),
                           height: 1.2,
                         ),
                       ),

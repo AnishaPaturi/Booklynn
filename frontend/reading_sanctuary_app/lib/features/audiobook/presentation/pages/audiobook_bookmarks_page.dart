@@ -37,7 +37,7 @@ class _AudiobookBookmarksPageState
         final isWide = constraints.maxWidth >= 850;
 
         return Scaffold(
-          backgroundColor: const Color(0xFFF3EEFC),
+          backgroundColor: const Color(0xFFF4F0FA),
           bottomNavigationBar: isWide
               ? null
               : const SafeArea(
@@ -269,7 +269,6 @@ class _AudiobookBookmarksPageState
                                                   initialPosition: Duration(
                                                       milliseconds:
                                                           bm.positionMs),
-                                                  autoPlay: true,
                                                 );
                                                 if (context.mounted) {
                                                   context.push(

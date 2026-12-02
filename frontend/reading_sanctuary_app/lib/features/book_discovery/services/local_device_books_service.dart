@@ -3,19 +3,20 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../../shared/models/book.dart';
 import '../models/classified_book.dart';
 
 /// Persists in-place references to books stored in original device folders or SD cards
 /// without copying or duplicating the physical book files.
 class LocalDeviceBooksService {
+  late final _accountStore = AccountPreferences.getInstance();
   static const String _storageKey = 'sanctuary_local_device_books_v1';
   static const String _checksumKey = 'sanctuary_local_device_checksums_v1';
 
   Future<Map<String, String>> _loadChecksums() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _accountStore;
       final raw = prefs.getString(_checksumKey);
       if (raw == null || raw.isEmpty) return {};
       final decoded = jsonDecode(raw);
@@ -28,15 +29,15 @@ class LocalDeviceBooksService {
 
   Future<void> _saveChecksums(Map<String, String> checksums) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _accountStore;
       await prefs.setString(_checksumKey, jsonEncode(checksums));
     } catch (_) {}
   }
 
   Future<List<Book>> getLocalBooks() async {
     try {
-      final prefs = await SharedPreferences.getInstance()
-          .timeout(const Duration(milliseconds: 500));
+      final prefs =
+          await _accountStore.timeout(const Duration(milliseconds: 500));
       final raw = prefs.getString(_storageKey);
       if (raw == null || raw.isEmpty) return <Book>[];
       final decoded = jsonDecode(raw);
@@ -53,7 +54,7 @@ class LocalDeviceBooksService {
 
   Future<List<Book>> getAllStoredLocalBooks() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await _accountStore;
       final raw = prefs.getString(_storageKey);
       if (raw == null || raw.isEmpty) return <Book>[];
       final decoded = jsonDecode(raw);
@@ -148,6 +149,55 @@ class LocalDeviceBooksService {
     await _persistAll(all);
   }
 
+  Future<void> removeManagedFiles(String bookId) async {
+    final all = List<Book>.from(await getAllStoredLocalBooks());
+    final index = all.indexWhere((book) => book.id == bookId);
+    if (index < 0) return;
+    final book = all[index];
+    if (book.status == ReadingStatus.deleted) return;
+    final root = Directory(
+      '${(await getApplicationSupportDirectory()).path}/booklynn-books',
+    ).absolute.path;
+    final remaining = <BookFile>[];
+    for (final attachment in book.files) {
+      final file = File(attachment.id);
+      if (!(attachment.storageKey?.startsWith('sha256:') ?? false) ||
+          file.parent.absolute.path != root) {
+        remaining.add(attachment);
+        continue;
+      }
+      if (!all.any((item) =>
+              item.id != bookId &&
+              item.files.any((other) => other.id == attachment.id)) &&
+          await file.exists()) {
+        await file.delete();
+      }
+    }
+    all[index] = book.copyWith(files: remaining);
+    await _persistAll(all);
+  }
+
+  Future<void> recordReadingSession(String bookId) async {
+    final book =
+        (await getLocalBooks()).where((item) => item.id == bookId).firstOrNull;
+    if (book == null) return;
+    final now = DateTime.now();
+    if (book.status != ReadingStatus.completed) {
+      if (book.startDate == null || book.lastOpenedAt == null) {
+        await saveLocalBook(
+            book.copyWith(startDate: book.startDate ?? now, lastOpenedAt: now));
+      }
+      return;
+    }
+    final last = book.rereadSessions.lastOrNull;
+    if (last != null && now.difference(last) < const Duration(minutes: 30))
+      return;
+    await saveLocalBook(book.copyWith(
+      rereadSessions: [...book.rereadSessions, now],
+      lastOpenedAt: now,
+    ));
+  }
+
   static Future<void>? _trashPurge;
 
   Future<void> purgeExpiredTrash(DateTime now) async {
@@ -179,8 +229,9 @@ class LocalDeviceBooksService {
     all.removeWhere((book) => book.id == bookId);
     // Only managed imports are owned by the app. Linked originals stay in
     // their device folders even after the catalogue entry is purged.
-    if (!kIsWeb && removed.files.any(
-        (file) => file.storageKey?.startsWith('sha256:') ?? false)) {
+    if (!kIsWeb &&
+        removed.files
+            .any((file) => file.storageKey?.startsWith('sha256:') ?? false)) {
       final managedRoot = Directory(
         '${(await getApplicationSupportDirectory()).path}/booklynn-books',
       ).absolute.path;
@@ -188,7 +239,8 @@ class LocalDeviceBooksService {
         if (!(attachment.storageKey?.startsWith('sha256:') ?? false)) continue;
         final file = File(attachment.id);
         if (file.parent.absolute.path == managedRoot &&
-            !all.any((book) => book.files.any((item) => item.id == file.path)) &&
+            !all.any(
+                (book) => book.files.any((item) => item.id == file.path)) &&
             await file.exists()) {
           await file.delete();
         }
@@ -201,7 +253,7 @@ class LocalDeviceBooksService {
   }
 
   Future<void> _persistAll(List<Book> books) async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _accountStore;
     final payload = jsonEncode(books.map((book) => book.toJson()).toList());
     if (!await prefs.setString(_storageKey, payload)) {
       throw StateError('Could not save the local library.');

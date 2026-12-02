@@ -10,7 +10,8 @@ import '../../services/audiobook_media_service.dart';
 
 class AudioPlayerService {
   AudiobookPlayerHandler? _handler;
-  bool _initialized = false;
+  Future<void>? _initialization;
+  int _playRequest = 0;
   AudioTrack? _currentTrack;
   List<AudioChapter> _chapters = [];
   int _currentChapterIndex = 0;
@@ -52,13 +53,11 @@ class AudioPlayerService {
     });
   }
 
-  Future<void> initialize() async {
-    if (_initialized && _handler != null) return;
+  Future<void> initialize() => _initialization ??= _initialize();
 
+  Future<void> _initialize() async {
     _handler = AudiobookPlayerHandler();
-
     await _handler?.configureSession();
-    _initialized = true;
   }
 
   Future<void> loadAudio({
@@ -68,6 +67,7 @@ class AudioPlayerService {
     Duration? initialPosition,
     double initialSpeed = 1.0,
   }) async {
+    ++_playRequest;
     await initialize();
     _currentTrack = track;
 
@@ -89,6 +89,7 @@ class AudioPlayerService {
     Duration initialPosition = Duration.zero,
     double initialSpeed = 1.0,
   }) async {
+    ++_playRequest;
     await initialize();
     _currentTrack = tracks.isNotEmpty ? tracks[initialTrackIndex] : null;
 
@@ -105,22 +106,26 @@ class AudioPlayerService {
 
   void setChapters(List<AudioChapter> chapters) {
     _chapters = List.from(chapters);
+    _handler?.setChapters(_chapters);
     _currentChapterIndex = 0;
   }
 
   Future<void> play() async {
     final handler = _handler;
     if (handler == null) return;
+    final request = ++_playRequest;
     await AudiobookMediaService.activate(handler);
+    if (request != _playRequest) return;
     await handler.play();
   }
 
   Future<void> pause() async {
+    ++_playRequest;
     await _handler?.pause();
   }
 
   Future<void> seek(Duration position) async {
-    await _handler?.seek(position);
+    await _handler?.seekWithinTrack(position);
     _updateCurrentChapter(position);
   }
 
@@ -144,12 +149,6 @@ class AudioPlayerService {
     if (index >= 0 && index < _chapters.length) {
       await seek(_chapters[index].start);
       _currentChapterIndex = index;
-      final handler = _handler;
-      if (handler != null && !handler.player.playing) {
-        unawaited(play().catchError((Object error) {
-          debugPrint('Could not start the selected audiobook chapter: $error');
-        }));
-      }
     }
   }
 
@@ -176,6 +175,7 @@ class AudioPlayerService {
   }
 
   Future<void> stop() async {
+    ++_playRequest;
     await _handler?.stop();
   }
 
@@ -185,6 +185,6 @@ class AudioPlayerService {
       await AudiobookMediaService.detach(handler);
       await handler.dispose();
     }
-    _initialized = false;
+    _initialization = null;
   }
 }

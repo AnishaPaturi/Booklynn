@@ -1,5 +1,38 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_audiobook_row" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="2dp">
-    <ImageView android:id="@+id/widget_audiobook_cover" android:layout_width="match_parent" android:layout_height="40dp" android:scaleType="fitCenter" android:src="@mipmap/ic_launcher" />
-    <TextView android:id="@+id/widget_audiobook_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="10sp" android:textColor="#2B234A" android:textStyle="bold"/>
-    <TextView android:id="@+id/widget_audiobook_author" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:textColor="#51446F" android:textSize="9sp" android:visibility="gone"/>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_audiobook_row"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="6dp"
+    android:gravity="center"
+    android:background="@drawable/widget_reader_book_card">
+
+    <ImageView
+        android:id="@+id/widget_audiobook_cover"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginBottom="4dp"
+        android:scaleType="fitCenter"
+        android:src="@mipmap/ic_launcher"/>
+
+    <TextView
+        android:id="@+id/widget_audiobook_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textSize="10.5sp"
+        android:gravity="center"
+        android:textColor="#251C42"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-rounded"/>
+
+    <TextView
+        android:id="@+id/widget_audiobook_author"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:textColor="#51446F"
+        android:textSize="9sp"
+        android:visibility="gone"/>
 </LinearLayout>

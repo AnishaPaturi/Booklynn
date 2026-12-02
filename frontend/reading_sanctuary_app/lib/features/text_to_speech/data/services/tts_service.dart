@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -41,12 +41,15 @@ class TtsService {
     _retryPiperAt = null;
     narrationEngine.value =
         value ? 'Piper preferred for English' : 'Device voice selected';
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     await prefs.setBool('tts_prefer_piper', value);
   }
 
   bool _mediaActive = false;
+  bool _mediaUpdateSucceeded = false;
   bool _mediaPlaying = false;
+  int? _mediaPosition;
+  String? _mediaArtwork;
   String? _androidEngine;
   Timer? _startupTimer;
   Completer<bool>? _episodeSpeech;
@@ -114,9 +117,9 @@ class TtsService {
 
   Future<void> initialize() async {
     try {
-      preferPiper =
-          (await SharedPreferences.getInstance()).getBool('tts_prefer_piper') ??
-              true;
+      preferPiper = (await AccountPreferences.getInstance())
+              .getBool('tts_prefer_piper') ??
+          (!_android || _piperUrl.isNotEmpty);
       await setSpeechRate(1.0);
       await _tts.setPitch(1.0);
       await _tts.setVolume(1.0);
@@ -151,11 +154,16 @@ class TtsService {
     if (!_android) return false;
     final engine = await _systemEngine();
     if (engine == null || engine == _androidEngine) return false;
-    await _tts.setEngine(engine).timeout(const Duration(seconds: 8));
-    await setSpeechRate(speechRate);
-    await setPitch(pitch);
-    _androidEngine = engine;
-    return true;
+    try {
+      await _tts.setEngine(engine).timeout(const Duration(seconds: 8));
+      await setSpeechRate(speechRate);
+      await setPitch(pitch);
+      _androidEngine = engine;
+      return true;
+    } catch (error) {
+      debugPrint('Could not refresh device speech engine: $error');
+      return false;
+    }
   }
 
   Future<bool> openSpeechSettings() async =>
@@ -245,6 +253,7 @@ class TtsService {
             RegExp(r'[A-Za-z]{2,}').hasMatch(text));
     if (!reading ||
         !preferPiper ||
+        (_android && _piperUrl.isEmpty) ||
         !english ||
         (_retryPiperAt?.isAfter(DateTime.now()) ?? false) ||
         !(_android || kIsWeb) ||
@@ -261,7 +270,7 @@ class TtsService {
           headers: {'Content-Type': 'application/json', 'X-Dub-Request': '1'},
           body: jsonEncode({'text': text}),
         )
-        .timeout(const Duration(seconds: 18))
+        .timeout(const Duration(seconds: 2))
         .catchError((Object error) {
       debugPrint('Local Piper unavailable: $error');
       return http.Response('', 503);
@@ -363,7 +372,9 @@ class TtsService {
       });
     }
     try {
-      final result = await _tts.speak(text, focus: _android);
+      final result = await _tts
+          .speak(text, focus: _android)
+          .timeout(const Duration(seconds: 12));
       if (result != 1 && result != true && result != null) {
         throw StateError('The speech engine could not start.');
       }
@@ -373,31 +384,71 @@ class TtsService {
     }
   }
 
-  Future<void> updateMedia(String? title, {required bool playing}) async {
-    if (!_android ||
-        (!_mediaActive && !playing) ||
-        (_mediaActive && _mediaPlaying == playing)) return;
-    await _media
-        .invokeMethod<void>('update', {'title': title, 'playing': playing});
+  Future<void> updateMedia(
+    String? title, {
+    required bool playing,
+    String? artwork,
+    int? position,
+    int? duration,
+  }) async {
+    if (!_android || (!_mediaActive && !playing)) return;
+    if (_mediaUpdateSucceeded &&
+        _mediaActive &&
+        _mediaPlaying == playing &&
+        _mediaPosition == position &&
+        _mediaArtwork == artwork) return;
     _mediaActive = true;
+    _mediaUpdateSucceeded = true;
     _mediaPlaying = playing;
+    _mediaPosition = position;
+    _mediaArtwork = artwork;
+    try {
+      await _media.invokeMethod<void>('update', {
+        'title': title,
+        'playing': playing,
+        'artwork': artwork,
+        'position': position,
+        'duration': duration,
+      }).timeout(const Duration(seconds: 3));
+    } catch (error) {
+      if (_mediaPlaying == playing &&
+          _mediaPosition == position &&
+          _mediaArtwork == artwork) {
+        _mediaUpdateSucceeded = false;
+      }
+      debugPrint('Could not update Android speech controls: $error');
+    }
   }
 
   Future<void> clearMedia() async {
     if (!_mediaActive) return;
     _mediaActive = false;
-    await _media.invokeMethod<void>('stop');
+    try {
+      await _media
+          .invokeMethod<void>('stop')
+          .timeout(const Duration(seconds: 3));
+    } catch (error) {
+      debugPrint('Could not dismiss Android speech controls: $error');
+    }
   }
 
   Future<void> stop() async {
     _piperRevision++;
-    await _piperProgress?.cancel();
-    await _piperPlayer?.stop();
     _piperActive = false;
     final episode = _episodeSpeech;
     if (episode != null && !episode.isCompleted) episode.complete(false);
     _startupTimer?.cancel();
-    await _tts.stop();
+    try {
+      await _piperProgress?.cancel();
+      await _piperPlayer?.stop().timeout(const Duration(seconds: 3));
+    } catch (error) {
+      debugPrint('Could not stop Piper: $error');
+    }
+    try {
+      await _tts.stop().timeout(const Duration(seconds: 3));
+    } catch (error) {
+      debugPrint('Could not stop Android speech: $error');
+    }
   }
 
   Future<void> setSpeechRate(double rate) async {
@@ -435,7 +486,8 @@ class TtsService {
 
   Future<List<Map<String, String>>> getVoices() async {
     try {
-      final dynamic raw = await _tts.getVoices;
+      final dynamic raw =
+          await _tts.getVoices.timeout(const Duration(seconds: 5));
       if (raw is List) {
         final result = <Map<String, String>>[];
         for (final item in raw) {

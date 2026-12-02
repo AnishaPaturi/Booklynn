@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:xml/xml.dart';
 
@@ -49,7 +49,7 @@ class NarrationImportService {
   static const maxTextLength = 250000;
 
   Future<List<SavedNarrationSource>> list() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     return (prefs.getStringList(_indexKey) ?? [])
         .map((id) => _read(prefs, id))
         .whereType<SavedNarrationSource>()
@@ -57,9 +57,9 @@ class NarrationImportService {
   }
 
   Future<SavedNarrationSource?> get(String id) async =>
-      _read(await SharedPreferences.getInstance(), id);
+      _read(await AccountPreferences.getInstance(), id);
 
-  SavedNarrationSource? _read(SharedPreferences prefs, String id) {
+  SavedNarrationSource? _read(AccountPreferences prefs, String id) {
     final raw = prefs.getString('narration_source:$id');
     if (raw == null) return null;
     try {
@@ -91,7 +91,7 @@ class NarrationImportService {
       type: type,
       url: url,
     );
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await AccountPreferences.getInstance();
     await prefs.setString(
         'narration_source:${source.id}', jsonEncode(source.toJson()));
     await prefs.setStringList(

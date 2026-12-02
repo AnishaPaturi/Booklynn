@@ -76,8 +76,10 @@ class PlatformFileStreamService {
       }
 
       var totalRead = 0;
-      while (totalRead < totalSizeBytes) {
-        final toRead = (totalSizeBytes - totalRead).clamp(0, chunkSize);
+      while (totalSizeBytes < 0 || totalRead < totalSizeBytes) {
+        final toRead = totalSizeBytes < 0
+            ? chunkSize
+            : (totalSizeBytes - totalRead).clamp(0, chunkSize);
         final dynamic raw =
             await _channel.invokeMethod('readDocumentStreamChunk', {
           'sessionId': sessionId,
@@ -94,6 +96,7 @@ class PlatformFileStreamService {
         yield bytes;
       }
     } catch (e) {
+      if (totalSizeBytes < 0) rethrow;
       debugPrint('Error streaming Android SAF URI $uri: $e');
     } finally {
       if (sessionId != null) {

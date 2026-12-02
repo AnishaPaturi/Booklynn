@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/library/data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/network_providers.dart';
@@ -6,12 +7,13 @@ import 'book_repository.dart';
 import 'http_book_repository.dart';
 
 final bookRepositoryProvider = Provider<BookRepository>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   return HttpBookRepository(apiClient: ref.watch(apiClientProvider), localOnly: usesAndroidLocalLibrary);
 });
 
 class BooksNotifier extends AsyncNotifier<List<Book>> {
   @override
-  Future<List<Book>> build() => ref.read(bookRepositoryProvider).getBooks();
+  Future<List<Book>> build() => ref.watch(bookRepositoryProvider).getBooks();
 
   Future<void> setStatus(
     String id,

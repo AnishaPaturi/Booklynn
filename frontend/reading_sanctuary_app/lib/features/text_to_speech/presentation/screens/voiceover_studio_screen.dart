@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../data/services/voiceover_service.dart';
+import '../widgets/tts_clay_widgets.dart';
 
 class _Block {
   _Block(this.text);
@@ -112,25 +114,24 @@ class _VoiceoverStudioScreenState extends State<VoiceoverStudioScreen> {
     var text = '';
     final value = await showDialog<String>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Add script'),
+      barrierColor: const Color(0xFF2B234A).withValues(alpha: 0.28),
+      builder: (dialog) => ClayDialog(
+        title: 'Add script',
+        confirmLabel: 'Add',
+        maxWidth: 400,
+        onCancel: () => Navigator.pop(dialog),
+        onConfirm: () => Navigator.pop(dialog, text),
         content: TextField(
           autofocus: true,
           minLines: 4,
           maxLines: 10,
           maxLength: VoiceoverService.maxScriptLength,
-          decoration: const InputDecoration(
-              hintText: 'Separate paragraphs with a blank line.'),
+          decoration: clayDialogInputDecoration(
+            labelText: 'Script',
+            hintText: 'Separate paragraphs with a blank line.',
+          ),
           onChanged: (value) => text = value,
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialog, text),
-              child: const Text('Add')),
-        ],
       ),
     );
     if (mounted && value != null) await _run(() async => _append(value));
@@ -255,6 +256,7 @@ class _VoiceoverStudioScreenState extends State<VoiceoverStudioScreen> {
                     decoration: const InputDecoration(labelText: 'Block text'),
                     onChanged: (value) => text = value,
                   ),
+                  const SizedBox(height: 12),
                   TextFormField(
                     initialValue: pronunciation,
                     maxLines: 3,
@@ -264,6 +266,7 @@ class _VoiceoverStudioScreenState extends State<VoiceoverStudioScreen> {
                     ),
                     onChanged: (value) => pronunciation = value,
                   ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: delivery,
                     decoration:
@@ -280,6 +283,7 @@ class _VoiceoverStudioScreenState extends State<VoiceoverStudioScreen> {
                     ],
                     onChanged: (value) => refresh(() => delivery = value!),
                   ),
+                  const SizedBox(height: 12),
                   slider('Pitch', pitch, 0.6, 1.5, (value) => pitch = value),
                   slider('Speed', speed, 0.55, 1.8, (value) => speed = value,
                       unit: '×'),
@@ -410,42 +414,71 @@ class _VoiceoverStudioScreenState extends State<VoiceoverStudioScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Voiceover studio')),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(spacing: 8, runSpacing: 8, children: [
-                OutlinedButton(
-                    onPressed: _busy ? null : _paste,
-                    child: const Text('Add script')),
-                OutlinedButton(
-                    onPressed: _busy ? null : _import,
-                    child: const Text('Import PDF, DOCX or TXT')),
-                FilledButton(
-                    onPressed: _busy || _blocks.isEmpty ? null : _export,
-                    child: const Text('Export WAV')),
+  Widget build(BuildContext context) {
+    return TtsClayScaffold(
+      title: 'Voiceover studio',
+      onBack: () => Navigator.maybePop(context),
+      busy: _busy,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 12),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                ClayActionPillButton(
+                  label: 'Add script',
+                  onPressed: _busy ? null : _paste,
+                ),
+                ClayActionPillButton(
+                  label: 'Import PDF, DOCX or TXT',
+                  onPressed: _busy ? null : _import,
+                ),
+                ClayActionPillButton(
+                  label: 'Export WAV',
+                  primary: true,
+                  onPressed: _busy || _blocks.isEmpty ? null : _export,
+                ),
                 if (_showStop)
-                  TextButton(
-                      onPressed: _player.stop,
-                      child: const Text('Stop preview')),
-              ]),
+                  ClayActionPillButton(
+                    label: 'Stop preview',
+                    onPressed: _player.stop,
+                  ),
+              ],
             ),
-            if (_busy) const LinearProgressIndicator(),
-            if (_status case final message?)
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(message, textAlign: TextAlign.center),
+          ),
+          if (_status case final message?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+              child: Center(child: ClayTintedPill(text: message)),
+            ),
+          if (_blocks.isEmpty)
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 0, 32, 48),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: Text(
+                      'Add a script to build your narration timeline.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w400,
+                        color: const Color(0xFF1F1933),
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            if (_blocks.isEmpty)
-              const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Add a script to build your narration timeline.'))
-            else
-              Expanded(
-                  child: ReorderableListView.builder(
-                padding: const EdgeInsets.all(12),
+            )
+          else
+            Expanded(
+              child: ReorderableListView.builder(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
                 buildDefaultDragHandles: false,
                 itemCount: _blocks.length,
                 onReorder: (oldIndex, newIndex) {
@@ -455,64 +488,102 @@ class _VoiceoverStudioScreenState extends State<VoiceoverStudioScreen> {
                     _blocks.insert(newIndex, _blocks.removeAt(oldIndex));
                   });
                 },
-                itemBuilder: (context, index) {
-                  final block = _blocks[index];
-                  final selected = _voices
-                      .where((voice) => voice['id'] == block.voice)
-                      .firstOrNull;
-                  return Card(
-                    key: ObjectKey(block),
-                    child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              if (!_busy)
-                                ReorderableDragStartListener(
-                                    index: index,
-                                    child: const Tooltip(
-                                        message: 'Drag to reorder',
-                                        child: Padding(
-                                            padding: EdgeInsets.only(right: 8),
-                                            child: Icon(Icons.drag_handle)))),
-                              Text('Block ${index + 1}',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
-                              const Spacer(),
-                              IconButton(
-                                tooltip: 'Remove block',
-                                icon: const Icon(Icons.close),
-                                onPressed: _busy
-                                    ? null
-                                    : () =>
-                                        setState(() => _blocks.remove(block)),
-                              ),
-                            ]),
-                            Text(block.text,
-                                maxLines: 3, overflow: TextOverflow.ellipsis),
-                            Wrap(spacing: 8, children: [
-                              TextButton(
-                                  onPressed:
-                                      _busy ? null : () => _chooseVoice(block),
-                                  child: Text(selected == null
-                                      ? 'Device default'
-                                      : _voiceLabel(selected))),
-                              TextButton(
-                                  onPressed: _busy ? null : () => _edit(block),
-                                  child: const Text('Edit')),
-                              TextButton.icon(
-                                  onPressed:
-                                      _busy ? null : () => _preview(block),
-                                  icon: const Icon(Icons.play_arrow),
-                                  label: const Text('Preview')),
-                            ]),
-                          ],
-                        )),
-                  );
-                },
-              )),
-          ],
+                itemBuilder: (context, index) =>
+                    _buildBlockCard(_blocks[index], index),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBlockCard(_Block block, int index) {
+    final selected =
+        _voices.where((voice) => voice['id'] == block.voice).firstOrNull;
+    return Container(
+      key: ObjectKey(block),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: clayPorcelainDecoration(borderRadius: 20),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (!_busy)
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: const Tooltip(
+                        message: 'Drag to reorder',
+                        child: Padding(
+                          padding: EdgeInsets.only(right: 8),
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            color: Color(0xFF6E6685),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Text(
+                    'Block ${index + 1}',
+                    style: GoogleFonts.nunito(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w800,
+                      color: const Color(0xFF1F1933),
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Remove block',
+                    icon: const Icon(Icons.close_rounded,
+                        color: Color(0xFF6E6685), size: 20),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _blocks.remove(block)),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 6, bottom: 8),
+                child: Text(
+                  block.text,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: const Color(0xFF3A3252),
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  TextButton(
+                    onPressed: _busy ? null : () => _chooseVoice(block),
+                    child: Text(selected == null
+                        ? 'Device default'
+                        : _voiceLabel(selected)),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : () => _edit(block),
+                    child: const Text('Edit'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _busy ? null : () => _preview(block),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Preview'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      );
+      ),
+    );
+  }
 }

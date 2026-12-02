@@ -1,4 +1,8 @@
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:io';
+import '../../../book_discovery/services/local_device_books_service.dart';
+import 'dart:convert';
+import '../../../home/presentation/providers/home_reading_progress_provider.dart';
 import '../../services/audiobook_metadata_service.dart';
 import '../../../../core/network/api_config.dart';
 import 'dart:async';
@@ -31,6 +35,7 @@ final audioPositionServiceProvider = Provider<AudioPositionService>((ref) {
 });
 
 final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final service = AudioPlayerService();
   ref.onDispose(service.dispose);
   return service;
@@ -132,12 +137,15 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         _ref = ref,
         super(const AudiobookState()) {
     _activityTracking = _ref.read(activityTrackingServiceProvider);
-    _initStreams();
   }
 
   void _initStreams() {
+    if (_posSub != null) return;
     _posSub = _playerService.positionStream.listen((pos) {
-      state = state.copyWith(position: pos);
+      final chapter =
+          state.chapters.lastIndexWhere((item) => pos >= item.start);
+      state = state.copyWith(
+          position: pos, currentChapterIndex: chapter >= 0 ? chapter : null);
       _checkSleepTimerEndOfChapter(pos);
       _maybeAutoSavePosition(pos);
       _ref.read(activityTrackingServiceProvider).updateProgress(
@@ -160,7 +168,8 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
     });
 
     _statusSub = _playerService.playbackStatusStream.listen((status) {
-      final isPlaying = status == AudioPlaybackStatus.playing;
+      final isPlaying = status != AudioPlaybackStatus.completed &&
+          _playerService.player?.playing == true;
       final isLoading = status == AudioPlaybackStatus.loading;
       final isCompleted = status == AudioPlaybackStatus.completed;
 
@@ -169,7 +178,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       state = state.copyWith(
         status: status,
         isPlaying: isPlaying,
-        isLoading: isLoading,
+        isLoading: isLoading && !isPlaying,
         isCompleted: isCompleted,
       );
 
@@ -182,7 +191,6 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
               playbackSpeed: state.playbackSpeed,
             );
       } else if (!isPlaying && wasPlaying) {
-        savePosition();
         _ref.read(activityTrackingServiceProvider).closeSession();
       }
     });
@@ -192,78 +200,104 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
     required AudioTrack track,
     bool autoPlay = false,
   }) async {
-    state = state.copyWith(
-      currentTrack: track,
-      isLoading: true,
-      clearError: true,
-    );
-
+    final current = state.currentTrack;
+    if (current?.fileId == track.fileId &&
+        current?.bookId == track.bookId &&
+        state.errorMessage == null &&
+        (state.isLoading || _playerService.currentTrack != null)) {
+      if (autoPlay && !state.isLoading && !state.isPlaying) await play();
+      return;
+    }
     try {
+      if (current != null && !state.isLoading) {
+        await _playerService.pause();
+        await savePosition();
+      }
+      if (!mounted) return;
+      state = state.copyWith(
+          currentTrack: track,
+          isLoading: true,
+          isPlaying: false,
+          clearError: true,
+          position: Duration.zero,
+          duration: Duration(milliseconds: track.durationMs),
+          chapters: const [],
+          currentChapterIndex: 0,
+          isCompleted: false);
       final token = _ref.read(authTokenProvider);
-      final baseUrl = ApiConfig.baseUrl;
       final isLocal = !kIsWeb && track.bookId.startsWith('local_');
-      if (isLocal && !await File(track.fileId).exists()) {
+      if (isLocal &&
+          !track.fileId.startsWith('content://') &&
+          !await File(track.fileId).exists()) {
         throw const FileSystemException(
             'The local audiobook file is missing. Import it again.');
       }
       final audioUrl = isLocal
           ? track.fileId
-          : '$baseUrl/books/${track.bookId}/files/${track.fileId}';
+          : '${ApiConfig.baseUrl}/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
       final headers = <String, String>{
         if (!isLocal && token != null && token.isNotEmpty)
           'Authorization': 'Bearer $token',
       };
-
-      // Retrieve saved position
       final saved = await _positionService.getPosition(
-        bookId: track.bookId,
-        fileId: track.fileId,
+          bookId: track.bookId, fileId: track.fileId);
+      final initialPosition = Duration(milliseconds: saved?.positionMs ?? 0);
+      final speed = saved?.playbackSpeed ?? 1.0;
+      final meta = isLocal
+          ? await AudiobookMetadataService().readMetadata(track.fileId)
+          : null;
+      final artwork = meta?.pictureBytes;
+      final loaded = track.copyWith(
+        fileName: meta?.album ?? meta?.title,
+        author: meta?.albumArtist ?? meta?.artist,
+        durationMs: meta?.durationMs,
+        coverUrl: artwork == null
+            ? null
+            : 'data:${meta?.mimeType ?? 'image/jpeg'};base64,${base64Encode(artwork)}',
       );
-
-      Duration? initialPosition;
-      double speed = 1.0;
-      if (saved != null) {
-        initialPosition = Duration(milliseconds: saved.positionMs);
-        speed = saved.playbackSpeed;
-      }
-
+      if (!mounted || state.currentTrack?.fileId != track.fileId) return;
+      state = state.copyWith(currentTrack: loaded);
+      await _playerService.initialize();
+      if (!mounted || state.currentTrack?.fileId != track.fileId) return;
+      _initStreams();
       await _playerService.loadAudio(
         audioUrl: audioUrl,
         headers: headers,
-        track: track,
+        track: loaded,
         initialPosition: initialPosition,
         initialSpeed: speed,
       );
-
+      if (!mounted || state.currentTrack?.fileId != track.fileId) return;
+      final duration = _playerService.player?.duration ??
+          Duration(milliseconds: loaded.durationMs);
+      final chapters = meta?.chapters ?? const [];
+      setChapters([
+        for (var i = 0; i < chapters.length; i++)
+          AudioChapter(
+            id: '${track.id}:$i',
+            trackId: track.id,
+            title: chapters[i].title ?? 'Chapter ${i + 1}',
+            start: Duration(milliseconds: chapters[i].startMs),
+            end: Duration(
+                milliseconds: chapters[i].endMs ??
+                    (i + 1 < chapters.length
+                        ? chapters[i + 1].startMs
+                        : duration.inMilliseconds)),
+          ),
+      ]);
       state = state.copyWith(
-        isLoading: false,
-        playbackSpeed: speed,
-        position: initialPosition ?? Duration.zero,
-      );
-
-      if (isLocal) {
-        final meta =
-            await AudiobookMetadataService().readMetadata(track.fileId);
-        setChapters([
-          for (var i = 0; i < meta.chapters.length; i++)
-            AudioChapter(
-              id: '${track.id}:$i',
-              trackId: track.id,
-              title: meta.chapters[i].title ?? 'Chapter ${i + 1}',
-              start: Duration(milliseconds: meta.chapters[i].startMs),
-              end: Duration(
-                  milliseconds: meta.chapters[i].endMs ??
-                      (i + 1 < meta.chapters.length
-                          ? meta.chapters[i + 1].startMs
-                          : meta.durationMs ?? meta.chapters[i].startMs)),
-            ),
-        ]);
-      }
-
-      if (autoPlay) {
-        await play();
-      }
+          isLoading: false,
+          playbackSpeed: speed,
+          duration: duration,
+          position: _playerService.player?.position ?? initialPosition,
+          currentChapterIndex: state.chapters
+              .lastIndexWhere((chapter) => initialPosition >= chapter.start)
+              .clamp(0, state.chapters.length));
+      if (autoPlay) unawaited(play());
     } catch (e) {
+      if (!mounted ||
+          (state.currentTrack != null &&
+              state.currentTrack?.fileId != track.fileId)) return;
       debugPrint('Error loading audiobook: $e');
       state = state.copyWith(
         isLoading: false,
@@ -274,7 +308,18 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> play() async {
-    await _playerService.play();
+    if (state.isLoading || state.errorMessage != null) return;
+    try {
+      final bookId = state.currentTrack?.bookId;
+      if (bookId != null && bookId.startsWith('local_')) {
+        unawaited(LocalDeviceBooksService().recordReadingSession(bookId));
+      }
+      await _playerService.play();
+    } catch (error) {
+      if (mounted)
+        state = state.copyWith(
+            isPlaying: false, errorMessage: 'Could not start playback: $error');
+    }
   }
 
   Future<void> pause() async {
@@ -283,7 +328,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> togglePlayPause() async {
-    if (state.isPlaying) {
+    if (_playerService.player?.playing == true) {
       await pause();
     } else {
       await play();
@@ -416,6 +461,16 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       updatedAt: DateTime.now(),
     );
 
+    if (track.bookId.startsWith('local_')) {
+      await _positionService.saveImmediately(
+        bookId: track.bookId,
+        fileId: track.fileId,
+        position: pos,
+        isCompleted: state.isCompleted,
+      );
+      if (mounted) _ref.invalidate(homeReadingProgressProvider);
+      return;
+    }
     _positionService.scheduleSave(
       bookId: track.bookId,
       fileId: track.fileId,

@@ -1,3 +1,4 @@
+import 'metadata_text.dart';
 import 'package:flutter/material.dart';
 
 enum ReadingStatus {
@@ -184,6 +185,7 @@ class Book {
     this.purchaseDate,
     this.startDate,
     this.completionDate,
+    this.rereadSessions = const [],
     this.publisher,
     this.isbn,
   });
@@ -226,6 +228,7 @@ class Book {
   final DateTime? purchaseDate;
   final DateTime? startDate;
   final DateTime? completionDate;
+  final List<DateTime> rereadSessions;
   final String? publisher;
   final String? isbn;
 
@@ -303,6 +306,9 @@ class Book {
         if (purchaseDate != null)
           'purchaseDate': purchaseDate!.toIso8601String(),
         if (startDate != null) 'startDate': startDate!.toIso8601String(),
+        if (rereadSessions.isNotEmpty)
+          'rereadSessions':
+              rereadSessions.map((d) => d.toUtc().toIso8601String()).toList(),
         if (completionDate != null)
           'completionDate': completionDate!.toIso8601String(),
         if (publisher != null) 'publisher': publisher,
@@ -398,7 +404,7 @@ class Book {
           json['publisher']?.toString() ??
           'Unknown Author',
       genre: json['genre']?.toString() ?? 'Fiction',
-      description: json['description']?.toString() ?? '',
+      description: readableMetadata(json['description']?.toString() ?? ''),
       status: parseStatus(json['status'] ?? json['readingStatus']),
       progress: (json['progress'] is num
               ? (json['progress'] as num).toDouble()
@@ -406,9 +412,8 @@ class Book {
                   ? ((json['progressPercentage'] as num) / 100.0)
                   : 0.0))
           .clamp(0.0, 1.0),
-      pages: (json['pages'] ?? json['totalPages'] ?? 250) is num
-          ? ((json['pages'] ?? json['totalPages'] ?? 250) as num).toInt()
-          : 250,
+      pages:
+          int.tryParse((json['pages'] ?? json['totalPages']).toString()) ?? 0,
       formats: parseFormats(json['formats']),
       files: parseFiles(json['files']),
       addedAt: json['addedAt'] != null
@@ -463,6 +468,10 @@ class Book {
       purchaseDate: parseDate(json['purchaseDate']),
       startDate: parseDate(json['startDate'] ?? json['startedAt']),
       completionDate: parseDate(json['completionDate'] ?? json['completedAt']),
+      rereadSessions: (json['rereadSessions'] as List? ?? const [])
+          .map(parseDate)
+          .whereType<DateTime>()
+          .toList(),
       publisher: json['publisher']?.toString(),
       isbn: json['isbn']?.toString(),
     );
@@ -507,6 +516,7 @@ class Book {
     DateTime? purchaseDate,
     DateTime? startDate,
     DateTime? completionDate,
+    List<DateTime>? rereadSessions,
     String? publisher,
     String? isbn,
   }) =>
@@ -549,6 +559,7 @@ class Book {
         purchaseDate: purchaseDate ?? this.purchaseDate,
         startDate: startDate ?? this.startDate,
         completionDate: completionDate ?? this.completionDate,
+        rereadSessions: rereadSessions ?? this.rereadSessions,
         publisher: publisher ?? this.publisher,
         isbn: isbn ?? this.isbn,
       );

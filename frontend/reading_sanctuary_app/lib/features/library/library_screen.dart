@@ -128,6 +128,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      showDragHandle: false,
       builder: (_) => AdvancedFilterSheet(
         initialFilter: _filters,
         availableAuthors: authors,
@@ -787,7 +788,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     final manualBtn = _ClaySquareToolbarBtn(
       icon: Icons.edit_note_rounded,
-      tooltip: 'Manual Book Addition',
+      tooltip: 'Log a finished book',
       colors: const [Color(0xFFEDE7FC), Color(0xFFD9CEF5)],
       iconColor: const Color(0xFF472C9E),
       shadowColor: const Color(0x28533B94),

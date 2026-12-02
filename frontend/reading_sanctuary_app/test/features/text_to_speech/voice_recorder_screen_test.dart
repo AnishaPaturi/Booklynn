@@ -2,12 +2,52 @@ import 'package:go_router/go_router.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reading_sanctuary_app/features/text_to_speech/presentation/screens/voice_recorder_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('saved timestamps use the device time zone and clock format',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(500, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const widgets = MethodChannel('booklynn/launcher_widgets');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+        widgets,
+        (call) async => jsonEncode([
+              {
+                'path': '/tmp/timestamp.wav',
+                'text': 'Saved transcript',
+                'date': '2026-12-02T11:15:00+05:30',
+              },
+            ]));
+    addTearDown(() => messenger.setMockMethodCallHandler(widgets, null));
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+      home: const VoiceRecorderScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    final local = DateTime.utc(2026, 12, 2, 5, 45).toLocal();
+    final context = tester.element(find.byType(VoiceRecorderScreen));
+    final l10n = MaterialLocalizations.of(context);
+    final time = l10n.formatTimeOfDay(
+      TimeOfDay.fromDateTime(local),
+      alwaysUse24HourFormat: true,
+    );
+    expect(
+        find.text('${l10n.formatMediumDate(local)} · $time'), findsOneWidget);
+  });
+
   testWidgets('recorder opens the sidebar and system Back goes Home',
       (tester) async {
     SharedPreferences.setMockInitialValues({});

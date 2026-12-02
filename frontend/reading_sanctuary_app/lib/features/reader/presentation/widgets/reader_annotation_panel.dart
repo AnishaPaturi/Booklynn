@@ -48,7 +48,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFFAF8FF),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Text(
           'Add Book Note',

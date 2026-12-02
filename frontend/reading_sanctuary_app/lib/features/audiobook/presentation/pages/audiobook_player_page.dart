@@ -133,6 +133,11 @@ class _AudiobookPlayerPageState extends ConsumerState<AudiobookPlayerPage> {
                 bookProgress: book.totalDurationMs > 0
                     ? (elapsedMs / book.totalDurationMs).clamp(0.0, 1.0)
                     : null,
+                bookRemaining: book.totalDurationMs > 0
+                    ? Duration(
+                        milliseconds: (book.totalDurationMs - elapsedMs)
+                            .clamp(0, book.totalDurationMs))
+                    : null,
                 chapterNumberLabel: chapterIndex < 0
                     ? null
                     : 'Chapter ${chapterIndex + 1} of $chapterCount',
@@ -778,9 +783,7 @@ class _VolumeBoostRow extends StatelessWidget {
                       height: 21,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: value
-                            ? Colors.white
-                            : const Color(0xFF352654),
+                        color: value ? Colors.white : const Color(0xFF352654),
                       ),
                     ),
                   ),

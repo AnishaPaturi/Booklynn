@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,9 @@ import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bo
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_decoration.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_section.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_book_spine.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/spine_artwork.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final sampleBook1 = Book(
@@ -36,8 +41,45 @@ void main() {
     coverColors: const [Color(0xFFE05A7A), Color(0xFF7E57C2)],
   );
 
+  testWidgets('spine shelf uses saved artwork and keeps book taps working',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {'sanctuary_bookshelf_view_mode': 'spines'});
+    final image = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVuoAAAAASUVORK5CYII=');
+    Book? tapped;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        spineArtworkProvider.overrideWith(
+            (ref, id) async => id == sampleBook1.id ? image : null),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+          child: BookshelfSection(
+            title: 'Reading',
+            bookCount: 2,
+            books: [sampleBook1, sampleBook2],
+            onBookTap: (book) => tapped = book,
+          ),
+        )),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final spines = find.byType(BookshelfBookSpine);
+    expect(spines, findsNWidgets(2));
+    expect(find.descendant(of: spines.first, matching: find.byType(Image)),
+        findsOneWidget);
+    expect(find.text(sampleBook2.title), findsOneWidget);
+    expect(tester.getRect(spines.first).bottom,
+        tester.getRect(spines.last).bottom);
+    await tester.tap(spines.last);
+    expect(tapped?.id, sampleBook2.id);
+  });
+
   group('BookshelfBookItem Widget Tests', () {
-    testWidgets('renders BookCover and triggers onTap callback', (tester) async {
+    testWidgets('renders BookCover and triggers onTap callback',
+        (tester) async {
       bool tapped = false;
 
       await tester.pumpWidget(
@@ -58,7 +100,8 @@ void main() {
       expect(tapped, isTrue);
     });
 
-    testWidgets('renders completed badge when status is completed', (tester) async {
+    testWidgets('renders completed badge when status is completed',
+        (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -88,7 +131,8 @@ void main() {
       }
     });
 
-    testWidgets('factory fromIndex cycles through decoration types', (tester) async {
+    testWidgets('factory fromIndex cycles through decoration types',
+        (tester) async {
       final dec0 = BookshelfDecoration.fromIndex(0);
       final dec1 = BookshelfDecoration.fromIndex(1);
       expect(dec0.type, BookshelfDecorationType.pottedPlant);
@@ -97,7 +141,9 @@ void main() {
   });
 
   group('BookshelfSection Widget Tests', () {
-    testWidgets('renders shelf title, book count, horizontal books, and lilac plank', (tester) async {
+    testWidgets(
+        'renders shelf title, book count, horizontal books, and lilac plank',
+        (tester) async {
       Book? clickedBook;
 
       await tester.pumpWidget(
@@ -130,7 +176,8 @@ void main() {
       expect(clickedBook?.id, 'test-1');
     });
 
-    testWidgets('renders empty shelf state when books list is empty', (tester) async {
+    testWidgets('renders empty shelf state when books list is empty',
+        (tester) async {
       bool addTapped = false;
 
       await tester.pumpWidget(
@@ -159,7 +206,8 @@ void main() {
   });
 
   group('BookCover Widget Tests', () {
-    testWidgets('renders styled procedural fallback when coverImageUrl is null', (tester) async {
+    testWidgets('renders styled procedural fallback when coverImageUrl is null',
+        (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -180,7 +228,8 @@ void main() {
 
     testWidgets('handles base64 data URI without throwing', (tester) async {
       // 1x1 transparent PNG base64
-      const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+      const tinyPng =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
       final bookWithBase64 = sampleBook1.copyWith(coverImageUrl: tinyPng);
 

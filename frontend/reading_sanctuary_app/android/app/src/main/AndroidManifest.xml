@@ -55,6 +55,22 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="audio/mpeg" />
+                <data android:mimeType="audio/mp3" />
+                <data android:mimeType="audio/x-mp3" />
+                <data android:mimeType="audio/mp4" />
+                <data android:mimeType="audio/m4a" />
+                <data android:mimeType="audio/x-m4a" />
+                <data android:mimeType="audio/m4b" />
+                <data android:mimeType="audio/x-m4b" />
+            </intent-filter>
         </activity>
 
         <service android:name="com.ryanheise.audioservice.AudioService"
@@ -73,14 +89,13 @@
         </receiver>
 
         <!-- Audiobook Now Playing Widget -->
-
-
-        <activity android:name=".PdfWidgetPickerActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.Dialog" android:excludeFromRecents="true" />
         <activity android:name=".WidgetDictationActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.Dialog" android:excludeFromRecents="true" />
+        <service android:name=".ReaderWidgetShelfService"
+            android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false" />
         <receiver android:name=".PdfReaderWidgetProvider" android:label="Booklynn PDF &amp; EPUB Reader" android:exported="false">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/pdf_reader_widget_info"/>
         </receiver>
         <receiver android:name=".TranscriptWidgetProvider" android:label="Booklynn Dictation" android:exported="false">

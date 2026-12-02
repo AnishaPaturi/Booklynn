@@ -1,5 +1,5 @@
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'dart:io';
-import 'package:path_provider/path_provider.dart';
 import 'audiobook_storage_interface.dart';
 
 class IoAudiobookStorageBackend implements AudiobookStorageBackend {
@@ -15,7 +15,7 @@ class IoAudiobookStorageBackend implements AudiobookStorageBackend {
     try {
       final dir = customDirectoryPath != null
           ? Directory(customDirectoryPath!)
-          : await getApplicationDocumentsDirectory();
+          : await AccountPreferences.documentsDirectory();
 
       if (!await dir.exists()) {
         await dir.create(recursive: true);
