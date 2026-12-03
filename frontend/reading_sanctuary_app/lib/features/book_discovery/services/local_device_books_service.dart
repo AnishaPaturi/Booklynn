@@ -149,7 +149,8 @@ class LocalDeviceBooksService {
     await _persistAll(all);
   }
 
-  Future<void> removeManagedFiles(String bookId) async {
+  Future<void> removeManagedFiles(String bookId,
+      {bool detachReferences = false}) async {
     final all = List<Book>.from(await getAllStoredLocalBooks());
     final index = all.indexWhere((book) => book.id == bookId);
     if (index < 0) return;
@@ -163,7 +164,7 @@ class LocalDeviceBooksService {
       final file = File(attachment.id);
       if (!(attachment.storageKey?.startsWith('sha256:') ?? false) ||
           file.parent.absolute.path != root) {
-        remaining.add(attachment);
+        if (!detachReferences) remaining.add(attachment);
         continue;
       }
       if (!all.any((item) =>

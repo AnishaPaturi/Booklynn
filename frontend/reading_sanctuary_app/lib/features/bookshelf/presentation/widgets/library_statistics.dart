@@ -8,6 +8,7 @@ class LibraryStatistics extends StatefulWidget {
   final int totalBooks;
   final int readCount;
   final int readingCount;
+  final int? wantToReadCount;
   final int? totalShelves;
   final List<Book> allBooks;
 
@@ -16,6 +17,7 @@ class LibraryStatistics extends StatefulWidget {
     required this.totalBooks,
     int? readCount,
     int? readingCount,
+    this.wantToReadCount,
     this.totalShelves,
     int? readThisYear,
     this.allBooks = const [],
@@ -33,13 +35,15 @@ class _LibraryStatisticsState extends State<LibraryStatistics> {
   Widget build(BuildContext context) {
     final total = widget.totalBooks;
     final completed = widget.readCount;
-    final double completionPct = total > 0 ? ((completed / total) * 100.0) : 0.0;
+    final double completionPct =
+        total > 0 ? ((completed / total) * 100.0) : 0.0;
     final currentlyReading = widget.readingCount;
-    final wantToRead = widget.allBooks
-        .where((b) =>
-            b.status == ReadingStatus.wantToRead ||
-            b.status == ReadingStatus.toRead)
-        .length;
+    final wantToRead = widget.wantToReadCount ??
+        widget.allBooks
+            .where((b) =>
+                b.status == ReadingStatus.wantToRead ||
+                b.status == ReadingStatus.toRead)
+            .length;
 
     final ratedBooks = widget.allBooks
         .where((b) =>
@@ -113,7 +117,8 @@ class _LibraryStatisticsState extends State<LibraryStatistics> {
                 ),
                 _buildStatCard(
                   title: currentlyReading.toString(),
-                  subtitle: 'Currently Reading',
+                  subtitle: 'Currently Reading / Listening',
+                  subtitleLines: 2,
                   icon: Icons.timelapse_rounded,
                   iconColor: const Color(0xFFE49D56),
                   badgeBg: const Color(0xFFFBE6D0),
@@ -244,6 +249,7 @@ class _LibraryStatisticsState extends State<LibraryStatistics> {
     required Color iconColor,
     required Color badgeBg,
     required double width,
+    int subtitleLines = 1,
   }) {
     return Container(
       width: width,
@@ -319,7 +325,7 @@ class _LibraryStatisticsState extends State<LibraryStatistics> {
           const SizedBox(height: 6),
           Text(
             subtitle,
-            maxLines: 1,
+            maxLines: subtitleLines,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
               fontSize: 12.5,

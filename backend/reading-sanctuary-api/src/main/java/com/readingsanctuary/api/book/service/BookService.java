@@ -29,6 +29,38 @@ import com.readingsanctuary.api.user.repository.UserRepository;
 
 @Service
 public class BookService {
+    @Autowired
+    private com.readingsanctuary.api.user.service.AccountStorageCleanup attachmentCleanup;
+
+    @Autowired
+    private com.readingsanctuary.api.sync.repository.SyncChangeRepository syncChanges;
+
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> getDeletionState(UUID userId, UUID bookId) {
+        var book = bookRepository.findByIdAndCreatedBy_Id(bookId, userId);
+        if (book.isPresent()) {
+            var deletedAt = book.get().getDeletedAt();
+            return deletedAt == null ? java.util.Map.of("state", "active")
+                    : java.util.Map.of("state", "trash", "deletedAt", deletedAt);
+        }
+        var latest = syncChanges.findLatestChange(userId, "BOOK", bookId.toString(),
+                PageRequest.of(0, 1));
+        if (!latest.isEmpty() && "DELETE".equals(latest.get(0).getOperation())) {
+            return java.util.Map.of("state", "purged");
+        }
+        return java.util.Map.of("state", "unknown");
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 300_000)
+    @Transactional
+    public void purgeExpiredTrash() {
+        var cutoff = OffsetDateTime.now().minusDays(30);
+        for (var book : bookRepository.findTop50ByReadingStatusAndDeletedAtBeforeOrderByDeletedAt(
+                ReadingStatus.DELETED, cutoff)) {
+            permanentlyDeleteBook(book.getId(), book.getCreatedBy().getId());
+        }
+    }
+
 
     private final BookRepository bookRepository;
     private final UserRepository userRepository;
@@ -287,6 +319,10 @@ public class BookService {
     public void restoreBook(UUID bookId, UUID userId) {
 
         Book book = findOwnedBook(bookId, userId);
+        if (book.getDeletedAt() != null
+                && !book.getDeletedAt().isAfter(OffsetDateTime.now().minusDays(30))) {
+            throw new ResponseStatusException(HttpStatus.GONE, "The 30-day restore window has ended");
+        }
 
         if (book.getReadingStatus() != ReadingStatus.DELETED) {
             throw new ResponseStatusException(
@@ -342,6 +378,12 @@ public class BookService {
 
         if (changePublisher != null) {
             changePublisher.publishDelete(userId, "BOOK", bookId.toString(), 3L);
+        }
+
+        if (attachmentCleanup != null) {
+            for (String key : storageKeys) attachmentCleanup.enqueue(false, key);
+            attachmentCleanup.enqueue(true, coverStorageKey);
+            return;
         }
 
         // Clean up attached book format files

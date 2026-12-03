@@ -54,6 +54,9 @@ import com.readingsanctuary.api.user.repository.UserRepository;
 
 @Service
 public class BookUploadService {
+    @Autowired
+    private com.readingsanctuary.api.bookhistory.repository.BookReadingHistoryRepository readingHistory;
+
 
     private static final Logger log = LoggerFactory.getLogger(BookUploadService.class);
 
@@ -329,6 +332,7 @@ public class BookUploadService {
                 requireMissingFormat(book, format);
                 storageService.delete(pendingKey);
                 pendingKey = null;
+                startReread(book);
                 fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
                 duplicate.setBook(book);
                 fileRepository.save(duplicate);
@@ -345,6 +349,7 @@ public class BookUploadService {
             permanentKey = storageService.promoteToPermanent(pendingKey);
             pendingKey = null;
             if (attaching) {
+                startReread(book);
                 fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
             } else {
                 book = new Book();
@@ -503,6 +508,7 @@ public class BookUploadService {
         boolean attaching = book != null;
         if (attaching) {
             requireMissingFormat(book, pending.getFileFormat());
+            startReread(book);
             if (request.existingBookId() != null && pending.getCoverBase64() != null
                     && !pending.getCoverBase64().isBlank()) {
                 saveExtractedCover(book, pending.getCoverBase64());
@@ -832,6 +838,22 @@ public class BookUploadService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "\"" + book.getTitle() + "\" already has a " + format + " file in your library.");
         }
+    }
+
+    private void startReread(Book book) {
+        var previous = book.getReadingStatus();
+        if (previous != ReadingStatus.COMPLETED && previous != ReadingStatus.DNF) {
+            return;
+        }
+        var history = new com.readingsanctuary.api.bookhistory.entity.BookReadingHistory();
+        history.setBook(book);
+        history.setPreviousStatus(previous.name());
+        history.setNewStatus(ReadingStatus.CURRENTLY_READING.name());
+        history.setCurrentPage(0);
+        book.setReadingStatus(ReadingStatus.CURRENTLY_READING);
+        book.setCurrentPage(0);
+        book.setLastReadAt(OffsetDateTime.now());
+        if (readingHistory != null) readingHistory.save(history);
     }
 
     private void fillMissingEditionMetadata(Book book, String cover, Integer pages) {

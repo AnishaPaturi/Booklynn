@@ -74,6 +74,12 @@ public class BookController {
         );
     }
 
+    @GetMapping("/{id}/deletion-state")
+    public java.util.Map<String, Object> getDeletionState(
+            @PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return bookService.getDeletionState(UUID.fromString(jwt.getSubject()), id);
+    }
+
     // Get a book by ID
     @GetMapping("/{id}")
     public ResponseEntity<BookResponse> getBookById(

@@ -35,6 +35,14 @@ class ReadingProgress {
     this.updatedAt,
   });
 
+  bool get isListeningInProgress {
+    if (progressPercentage >= 100) return false;
+    final position = audioPositionMs ?? 0;
+    final duration = audioDurationMs ?? 0;
+    if (duration > 0 && position >= duration) return false;
+    return position > 0 || progressPercentage > 0;
+  }
+
   factory ReadingProgress.fromJson(Map<String, dynamic> json) {
     int? parseOptionalInt(dynamic value) {
       if (value == null) return null;

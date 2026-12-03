@@ -360,6 +360,12 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               ),
               child: ElevatedButton.icon(
                 onPressed: () {
+                  if (format < 0 &&
+                      (b.status == ReadingStatus.completed ||
+                          b.status == ReadingStatus.dnf)) {
+                    context.push('/library/add');
+                    return;
+                  }
                   if (format == 2) {
                     playAudiobook();
                   } else if (selectedDocument != null) {
@@ -378,7 +384,11 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 label: Text(
                   format == 2
                       ? 'Listen Now'
-                      : (b.progress > 0 ? 'Continue Reading' : 'Read Now'),
+                      : (format < 0 &&
+                              (b.status == ReadingStatus.completed ||
+                                  b.status == ReadingStatus.dnf))
+                          ? 'Re-upload a file'
+                          : (b.progress > 0 ? 'Continue Reading' : 'Read Now'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
@@ -1472,6 +1482,10 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                       .add_jm()
                                                       .format(date.toLocal())),
                                               ],
+                                              for (final date in b
+                                                  .rereadCompletions.reversed)
+                                                Text(
+                                                    'Reread finished ${DateFormat.yMMMd().add_jm().format(date.toLocal())}'),
                                               if (b.startDate != null ||
                                                   b.completionDate != null) ...[
                                                 const Divider(

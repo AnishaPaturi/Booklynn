@@ -2,6 +2,7 @@ package com.readingsanctuary.api.readingprogress;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -13,6 +14,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.readingsanctuary.api.audiobook.entity.AudiobookPlaybackPosition;
+import com.readingsanctuary.api.audiobook.repository.AudiobookPlaybackPositionRepository;
 import com.readingsanctuary.api.book.entity.Book;
 import com.readingsanctuary.api.book.enums.ReadingStatus;
 import com.readingsanctuary.api.book.repository.BookRepository;
@@ -73,6 +76,45 @@ class ReadingProgressServiceTest {
         ReflectionTestUtils.setField(bookFile, "id", fileId);
         bookFile.setBook(book);
         bookFile.setFileFormat("PDF");
+    }
+
+    @Test
+    void getAllProgressIncludesSavedAudiobookPositionsAlongsideReaderProgress() {
+        var audioRepository = mock(AudiobookPlaybackPositionRepository.class);
+        ReflectionTestUtils.setField(progressService, "audiobookPositions", audioRepository);
+
+        var reader = new ReadingProgress();
+        reader.setUser(user);
+        reader.setBookFile(bookFile);
+        reader.setCurrentPage(12);
+        reader.setFormat("PDF");
+
+        var audioFile = new BookFile();
+        var audioFileId = UUID.randomUUID();
+        ReflectionTestUtils.setField(audioFile, "id", audioFileId);
+        audioFile.setBook(book);
+        audioFile.setFileFormat("M4B");
+        var audio = new AudiobookPlaybackPosition();
+        audio.setBook(book);
+        audio.setBookFile(audioFile);
+        audio.setPositionMs(300_000);
+        audio.setDurationMs(600_000);
+        audio.setUpdatedAt(OffsetDateTime.now());
+
+        when(progressRepository.findAllByUserIdOrderByUpdatedAtDesc(userId))
+                .thenReturn(List.of(reader));
+        when(audioRepository.findForLibrary(userId)).thenReturn(List.of(audio));
+
+        var entries = progressService.getAllProgress(userId);
+        assertThat(entries).hasSize(2);
+        assertThat(entries.get(0).currentPage()).isEqualTo(12);
+        assertThat(entries.get(1).bookFileId()).isEqualTo(audioFileId);
+        assertThat(entries.get(1).audioPositionMs()).isEqualTo(300_000L);
+        assertThat(entries.get(1).progressPercentage()).isEqualByComparingTo("50");
+
+        audio.setCompleted(true);
+        assertThat(progressService.getAllProgress(userId).get(1).progressPercentage())
+                .isEqualByComparingTo("100");
     }
 
     @Test

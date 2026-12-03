@@ -1,3 +1,6 @@
+import '../../../audiobook/data/models/audiobook.dart';
+import '../../../audiobook/presentation/providers/audiobook_provider.dart';
+import '../../../home/presentation/providers/home_reading_progress_provider.dart';
 import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -320,9 +323,38 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     final allBooks = booksAsync.valueOrNull ?? [];
     final bookSizeState = ref.watch(bookSizeProvider);
 
-    final currentlyReadingBooks = allBooks.where((b) => b.status == ReadingStatus.currentlyReading).toList();
+    final progressByFile = ref.watch(homeProgressByFileIdProvider);
+    final localAudiobooks = ref.watch(visibleLocalAudiobooksProvider);
+    final standaloneAudio = ref.watch(standaloneLibraryAudiobooksProvider);
+    final activeTrack = ref.watch(audiobookProvider.select(
+      (state) => state.isPlaying && !state.isCompleted ? state.currentTrack : null,
+    ));
+    final currentlyReadingBooks = allBooks.where((book) {
+      if (book.status == ReadingStatus.completed ||
+          book.status == ReadingStatus.dnf ||
+          book.status == ReadingStatus.deleted ||
+          book.status == ReadingStatus.onHold) {
+        return false;
+      }
+      if (book.status == ReadingStatus.currentlyReading) return true;
+      if (book.files.where((file) => file.format.isAudio).any((file) {
+        if (activeTrack?.fileId == file.id) return true;
+        return progressByFile[file.id]?.isListeningInProgress ?? false;
+      })) {
+        return true;
+      }
+      return localAudiobooks.any((audio) =>
+          audio.status == AudiobookStatus.current &&
+          (book.id == 'local-audio:${audio.id}' ||
+              (!standaloneAudio.containsKey('local-audio:${audio.id}') &&
+                  matchesAudiobookEdition(book, audio))));
+    }).toList();
+    final activeIds = currentlyReadingBooks.map((book) => book.id).toSet();
     final wantToReadBooks = allBooks
-        .where((b) => b.status == ReadingStatus.wantToRead || b.status == ReadingStatus.toRead)
+        .where((book) =>
+            !activeIds.contains(book.id) &&
+            (book.status == ReadingStatus.wantToRead ||
+                book.status == ReadingStatus.toRead))
         .toList();
     final completedBooks = allBooks.where((b) => b.status == ReadingStatus.completed).toList();
     final dnfBooks = allBooks.where((b) => b.status == ReadingStatus.dnf).toList();
@@ -357,7 +389,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         ? (!isLibraryEmpty && (
             (_searchQuery.isNotEmpty
                 ? (_matchesShelfOrBooks('All Books', allBooks) ||
-                   _matchesShelfOrBooks('Currently Reading', currentlyReadingBooks) ||
+                   _matchesShelfOrBooks('Currently Reading / Listening', currentlyReadingBooks) ||
                    _matchesShelfOrBooks('Want to Read', wantToReadBooks) ||
                    _matchesShelfOrBooks('Completed', completedBooks) ||
                    _matchesShelfOrBooks('Did Not Finish', dnfBooks))
@@ -455,6 +487,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                       totalBooks: allBooks.length,
                                       readCount: completedBooks.length,
                                       readingCount: currentlyReadingBooks.length,
+                                      wantToReadCount: wantToReadBooks.length,
                                       totalShelves: allShelves.length,
                                       allBooks: allBooks,
                                     ),
@@ -537,12 +570,12 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                             ),
                                           // Shelf: Currently Reading
                                           if (_matchesShelfOrBooks(
-                                                  'Currently Reading',
+                                                  'Currently Reading / Listening',
                                                   currentlyReadingBooks) &&
                                               (_searchQuery.isNotEmpty ||
                                                   showCurrentlyReading))
                                             BookshelfSection(
-                                              title: 'Currently Reading',
+                                              title: 'Currently Reading / Listening',
                                               bookCount:
                                                   currentlyReadingBooks.length,
                                               books: _filterBooks(

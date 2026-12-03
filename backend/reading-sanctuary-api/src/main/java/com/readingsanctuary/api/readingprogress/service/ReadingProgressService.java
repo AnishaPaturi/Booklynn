@@ -3,6 +3,7 @@ package com.readingsanctuary.api.readingprogress.service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.readingsanctuary.api.audiobook.repository.AudiobookPlaybackPositionRepository;
 import com.readingsanctuary.api.book.entity.Book;
 import com.readingsanctuary.api.book.enums.ReadingStatus;
 import com.readingsanctuary.api.book.repository.BookRepository;
@@ -35,6 +37,9 @@ public class ReadingProgressService {
     private final BookRepository bookRepository;
     private final UserRepository userRepository;
     private final SyncChangePublisher changePublisher;
+
+    @Autowired
+    private AudiobookPlaybackPositionRepository audiobookPositions;
 
     public ReadingProgressService(
             ReadingProgressRepository progressRepository,
@@ -153,10 +158,30 @@ public class ReadingProgressService {
 
     @Transactional(readOnly = true)
     public List<ReadingProgressResponse> getAllProgress(UUID userId) {
-        return progressRepository.findAllByUserIdOrderByUpdatedAtDesc(userId)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        var progress = new LinkedHashMap<UUID, ReadingProgressResponse>();
+        for (var position : progressRepository.findAllByUserIdOrderByUpdatedAtDesc(userId)) {
+            progress.put(position.getBookFile().getId(), toResponse(position));
+        }
+        if (audiobookPositions != null) {
+            for (var position : audiobookPositions.findForLibrary(userId)) {
+                var file = position.getBookFile();
+                var time = position.getUpdatedAt();
+                var previous = progress.get(file.getId());
+                if (previous != null && previous.updatedAt() != null
+                        && (time == null || previous.updatedAt().isAfter(time))) {
+                    continue;
+                }
+                double percent = position.isCompleted() ? 100
+                        : position.getDurationMs() <= 0 ? 0
+                        : Math.clamp(position.getPositionMs() * 100.0 / position.getDurationMs(), 0, 100);
+                progress.put(file.getId(), new ReadingProgressResponse(
+                        position.getId(), userId, position.getBook().getId(), file.getId(),
+                        file.getFileFormat(), null, null, null, null,
+                        position.getPositionMs(), position.getDurationMs(),
+                        BigDecimal.valueOf(percent), null, time, time, null, time));
+            }
+        }
+        return List.copyOf(progress.values());
     }
 
     public void resetProgress(UUID userId, UUID bookFileId) {

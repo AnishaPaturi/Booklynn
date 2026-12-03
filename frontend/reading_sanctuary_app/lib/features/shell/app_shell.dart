@@ -285,6 +285,7 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   Timer? _folderTimer;
+  Timer? _libraryRefreshTimer;
   bool _reviewingFolders = false;
 
   bool get _canPromptForBooks =>
@@ -322,6 +323,20 @@ class _AppShellState extends ConsumerState<AppShell>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance
         .addPostFrameCallback((_) => unawaited(_recordDailyVisit()));
+    _libraryRefreshTimer = Timer.periodic(const Duration(seconds: 45), (_) {
+      if (mounted &&
+          const {
+            '/home',
+            '/dashboard',
+            '/library',
+            '/audiobooks',
+            '/bookshelves'
+          }.contains(widget.location) &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ref.read(authNotifierProvider).isAuthenticated) {
+        ref.invalidate(booksProvider);
+      }
+    });
     if (usesAndroidLocalLibrary) {
       _widgets.setMethodCallHandler((call) async {
         if (call.method == 'widgetRouteAvailable') await _openWidgetTarget();
@@ -344,6 +359,7 @@ class _AppShellState extends ConsumerState<AppShell>
   void dispose() {
     if (usesAndroidLocalLibrary) _widgets.setMethodCallHandler(null);
     _folderTimer?.cancel();
+    _libraryRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -352,7 +368,8 @@ class _AppShellState extends ConsumerState<AppShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_recordDailyVisit());
-      if (usesAndroidLocalLibrary) ref.invalidate(booksProvider);
+      if (ref.read(authNotifierProvider).isAuthenticated)
+        ref.invalidate(booksProvider);
       ref.invalidate(deletedBooksProvider);
       ref.invalidate(audiobookLibraryProvider);
       if (usesAndroidLocalLibrary) {

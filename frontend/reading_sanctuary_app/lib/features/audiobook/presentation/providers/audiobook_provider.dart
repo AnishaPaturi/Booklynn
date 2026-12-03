@@ -29,7 +29,10 @@ final audiobookRepositoryProvider = Provider<AudiobookRepository>((ref) {
 
 final audioPositionServiceProvider = Provider<AudioPositionService>((ref) {
   final repo = ref.watch(audiobookRepositoryProvider);
-  final service = AudioPositionService(repository: repo);
+  final service = AudioPositionService(
+    repository: repo,
+    onSaved: () => ref.invalidate(homeReadingProgressProvider),
+  );
   ref.onDispose(service.dispose);
   return service;
 });
@@ -297,7 +300,9 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
     } catch (e) {
       if (!mounted ||
           (state.currentTrack != null &&
-              state.currentTrack?.fileId != track.fileId)) return;
+              state.currentTrack?.fileId != track.fileId)) {
+        return;
+      }
       debugPrint('Error loading audiobook: $e');
       state = state.copyWith(
         isLoading: false,
@@ -316,9 +321,10 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       }
       await _playerService.play();
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         state = state.copyWith(
             isPlaying: false, errorMessage: 'Could not start playback: $error');
+      }
     }
   }
 
@@ -468,7 +474,6 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         position: pos,
         isCompleted: state.isCompleted,
       );
-      if (mounted) _ref.invalidate(homeReadingProgressProvider);
       return;
     }
     _positionService.scheduleSave(

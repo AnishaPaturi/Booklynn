@@ -186,6 +186,7 @@ class Book {
     this.startDate,
     this.completionDate,
     this.rereadSessions = const [],
+    this.rereadCompletions = const [],
     this.publisher,
     this.isbn,
   });
@@ -229,6 +230,7 @@ class Book {
   final DateTime? startDate;
   final DateTime? completionDate;
   final List<DateTime> rereadSessions;
+  final List<DateTime> rereadCompletions;
   final String? publisher;
   final String? isbn;
 
@@ -309,6 +311,10 @@ class Book {
         if (rereadSessions.isNotEmpty)
           'rereadSessions':
               rereadSessions.map((d) => d.toUtc().toIso8601String()).toList(),
+        if (rereadCompletions.isNotEmpty)
+          'rereadCompletions': rereadCompletions
+              .map((date) => date.toUtc().toIso8601String())
+              .toList(),
         if (completionDate != null)
           'completionDate': completionDate!.toIso8601String(),
         if (publisher != null) 'publisher': publisher,
@@ -468,6 +474,10 @@ class Book {
       purchaseDate: parseDate(json['purchaseDate']),
       startDate: parseDate(json['startDate'] ?? json['startedAt']),
       completionDate: parseDate(json['completionDate'] ?? json['completedAt']),
+      rereadCompletions: (json['rereadCompletions'] as List? ?? const [])
+          .map(parseDate)
+          .whereType<DateTime>()
+          .toList(),
       rereadSessions: (json['rereadSessions'] as List? ?? const [])
           .map(parseDate)
           .whereType<DateTime>()
@@ -517,6 +527,7 @@ class Book {
     DateTime? startDate,
     DateTime? completionDate,
     List<DateTime>? rereadSessions,
+    List<DateTime>? rereadCompletions,
     String? publisher,
     String? isbn,
   }) =>
@@ -560,6 +571,7 @@ class Book {
         startDate: startDate ?? this.startDate,
         completionDate: completionDate ?? this.completionDate,
         rereadSessions: rereadSessions ?? this.rereadSessions,
+        rereadCompletions: rereadCompletions ?? this.rereadCompletions,
         publisher: publisher ?? this.publisher,
         isbn: isbn ?? this.isbn,
       );

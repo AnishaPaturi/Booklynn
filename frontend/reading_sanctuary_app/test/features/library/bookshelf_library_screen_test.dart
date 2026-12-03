@@ -1,3 +1,5 @@
+import 'package:reading_sanctuary_app/features/home/presentation/providers/home_reading_progress_provider.dart';
+import 'package:reading_sanctuary_app/features/reader/domain/reading_progress.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,9 +74,11 @@ void main() {
     List<Book> books = const [],
     List<BookshelfModel> initialShelves = const [],
     Widget screen = const BookshelvesScreen(),
+    Map<String, ReadingProgress> progress = const {},
   }) {
     return ProviderScope(
       overrides: [
+        homeProgressByFileIdProvider.overrideWithValue(progress),
         bookRepositoryProvider.overrideWithValue(ImmediateBookRepository(books)),
         bookshelfListNotifierProvider.overrideWith((ref) => FakeBookshelfNotifier(initialShelves)),
       ],
@@ -104,7 +108,7 @@ void main() {
     expect(find.byType(LibraryStatistics), findsOneWidget);
     expect(find.text('Total Books'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Currently Reading'), findsOneWidget);
+    expect(find.text('Currently Reading / Listening'), findsOneWidget);
 
     // Verify LibraryToolbar
     expect(find.byType(LibraryToolbar), findsOneWidget);
@@ -122,6 +126,64 @@ void main() {
 
     // Verify ClayBottomNav on mobile
     expect(find.byType(ClayBottomNav), findsOneWidget);
+  });
+
+  testWidgets('Counts saved listening once per title in the active shelf',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Book makeBook(String id, ReadingStatus status, {bool audio = false}) => Book(
+          id: id,
+          title: id,
+          author: 'Author',
+          genre: '',
+          description: '',
+          status: status,
+          progress: 0,
+          pages: 100,
+          formats: [BookFormat.ebook, if (audio) BookFormat.audiobook],
+          files: [
+            if (audio)
+              BookFile(
+                id: '$id-audio',
+                format: BookFileFormat.m4b,
+                fileName: '$id.m4b',
+                fileSize: 1000,
+              ),
+          ],
+          addedAt: DateTime(2026),
+          coverColors: const [],
+        );
+
+    await tester.pumpWidget(buildTestableWidget(
+      books: [
+        makeBook('Listening', ReadingStatus.wantToRead, audio: true),
+        makeBook('Reading and listening', ReadingStatus.currentlyReading, audio: true),
+        makeBook('Completed title', ReadingStatus.completed, audio: true),
+        makeBook('Unread title', ReadingStatus.wantToRead),
+      ],
+      progress: {
+        for (final id in ['Listening', 'Reading and listening', 'Completed title'])
+          '$id-audio': ReadingProgress(
+            bookFileId: '$id-audio',
+            format: 'M4B',
+            audioPositionMs: 120000,
+            audioDurationMs: 240000,
+            progressPercentage: 50,
+          ),
+      },
+    ));
+    await tester.pumpAndSettle();
+
+    final stats = tester.widget<LibraryStatistics>(find.byType(LibraryStatistics));
+    expect(stats.totalBooks, 4);
+    expect(stats.readCount, 1);
+    expect(stats.readingCount, 2);
+    expect(stats.wantToReadCount, 1);
+    expect(find.text('25%'), findsOneWidget);
   });
 
   testWidgets('Renders custom bookshelves when provided', (tester) async {

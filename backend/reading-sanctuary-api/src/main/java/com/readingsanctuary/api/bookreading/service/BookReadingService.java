@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.readingsanctuary.api.book.entity.Book;
+import com.readingsanctuary.api.bookfile.repository.BookFileRepository;
+import com.readingsanctuary.api.user.service.AccountStorageCleanup;
 import com.readingsanctuary.api.book.enums.ReadingStatus;
 import com.readingsanctuary.api.book.repository.BookRepository;
 import com.readingsanctuary.api.bookhistory.entity.BookReadingHistory;
@@ -27,6 +29,14 @@ public class BookReadingService {
     private final BookRepository bookRepository;
     private final BookReadingHistoryRepository historyRepository;
     private final SyncChangePublisher changePublisher;
+    private BookFileRepository files;
+    private AccountStorageCleanup cleanup;
+
+    @Autowired
+    void configureAttachmentCleanup(BookFileRepository files, AccountStorageCleanup cleanup) {
+        this.files = files;
+        this.cleanup = cleanup;
+    }
 
     public BookReadingService(
             BookRepository bookRepository,
@@ -54,6 +64,9 @@ public class BookReadingService {
         Book book = getOwnedBook(bookId, userId);
 
         ReadingStatus previousStatus = book.getReadingStatus();
+        if (book.getDeletedAt() != null || previousStatus == ReadingStatus.DELETED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Restore the book before changing its reading status");
+        }
 
         Integer newCurrentPage = request.currentPage() != null
                 ? request.currentPage()
@@ -111,16 +124,13 @@ public class BookReadingService {
         if (newStatus == ReadingStatus.COMPLETED) {
             if (request.completedAt() != null) {
                 book.setCompletedAt(request.completedAt());
-            } else if (previousStatus != ReadingStatus.COMPLETED
-                    || book.getCompletedAt() == null) {
+            } else if (book.getCompletedAt() == null) {
                 book.setCompletedAt(today);
             }
         } else if (request.completedAt() != null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Completion date is only valid for completed books");
-        } else if (previousStatus == ReadingStatus.COMPLETED) {
-            book.setCompletedAt(null);
         }
 
         if (book.getStartedAt() != null
@@ -170,6 +180,17 @@ public class BookReadingService {
         }
 
         bookRepository.save(book);
+
+        // Only an explicit status change retires attachments. A final-page
+        // progress update must not remove a file the reader is still using.
+        if ((request.status() == ReadingStatus.COMPLETED || request.status() == ReadingStatus.DNF)
+                && files != null && cleanup != null) {
+            var attachments = files.findAllByBook_Id(bookId);
+            for (var attachment : attachments) {
+                cleanup.enqueue(false, attachment.getStorageKey());
+            }
+            files.deleteAll(attachments);
+        }
 
         ReadingResponse response = toResponse(book);
         if (changePublisher != null) {
@@ -236,6 +257,14 @@ public class BookReadingService {
                             / book.getTotalPages()) / 100.0;
         }
 
+        var timeline = historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId());
+        var rereadStarts = timeline.stream()
+                .filter(entry -> "CURRENTLY_READING".equals(entry.getNewStatus())
+                        && ("COMPLETED".equals(entry.getPreviousStatus())
+                            || "DNF".equals(entry.getPreviousStatus())))
+                .map(BookReadingHistory::getChangedAt)
+                .sorted()
+                .toList();
         return new ReadingResponse(
                 book.getId(),
                 book.getTitle(),
@@ -248,7 +277,15 @@ public class BookReadingService {
                 book.getLastReadAt(),
                 book.getDnfAt(),
                 book.getDnfReason(),
-                book.getDnfNotes()
+                book.getDnfNotes(),
+                rereadStarts,
+                timeline.stream()
+                        .filter(entry -> "COMPLETED".equals(entry.getNewStatus()))
+                        .map(BookReadingHistory::getChangedAt)
+                        .filter(time -> !rereadStarts.isEmpty()
+                                && !time.isBefore(rereadStarts.get(0)))
+                        .sorted()
+                        .toList()
         );
     }
 }

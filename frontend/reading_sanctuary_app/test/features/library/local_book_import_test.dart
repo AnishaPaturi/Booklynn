@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'package:reading_sanctuary_app/core/network/api_client.dart';
+import 'package:reading_sanctuary_app/shared/services/http_book_repository.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -93,12 +96,19 @@ void main() {
       readingStatus: 'wantToRead',
     );
     expect(attached.id, 'local_log');
+    expect(attached.status, ReadingStatus.currentlyReading);
     await books.recordReadingSession(attached.id);
     await books.recordReadingSession(attached.id);
-    await books.removeManagedFiles(attached.id);
+    final repo = HttpBookRepository(
+      apiClient: ApiClient(tokenProvider: () => null),
+      localOnly: true,
+      localDeviceBooksService: books,
+    );
+    await repo.updateStatus(attached.id, ReadingStatus.completed);
     final stored = (await books.getLocalBooks()).single;
     expect(stored.files, isEmpty);
     expect(stored.status, ReadingStatus.completed);
+    expect(stored.rereadCompletions, hasLength(1));
     expect(stored.startDate, started);
     expect(stored.completionDate, finished);
     expect(stored.rereadSessions, hasLength(1));

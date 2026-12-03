@@ -37,6 +37,10 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
         Pageable pageable
     );
 
+    List<Book> findTop50ByReadingStatusAndDeletedAtBeforeOrderByDeletedAt(
+        ReadingStatus status, java.time.OffsetDateTime cutoff
+    );
+
     List<Book> findAllByCoverStorageKeyIsNull();
 
     long countByCreatedBy_Id(UUID userId);

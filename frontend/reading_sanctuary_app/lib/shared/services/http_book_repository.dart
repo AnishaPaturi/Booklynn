@@ -1,8 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:http/http.dart' as http;
+import '../../features/library/data/models/book_metadata.dart';
+import '../../features/library/data/models/reconcile_response.dart';
+import '../../features/library/data/models/selected_book_file.dart';
+import '../../features/library/data/services/book_upload_service.dart';
 import '../models/metadata_text.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/api_exception.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
 import '../models/book.dart';
 import 'book_repository.dart';
@@ -11,12 +19,20 @@ class HttpBookRepository implements BookRepository {
   late final _accountStore = AccountPreferences.getInstance();
   final ApiClient _apiClient;
   final bool localOnly;
+  final bool syncLocalImports;
   final LocalDeviceBooksService _localDeviceBooksService;
   static const String _storageKey = 'sanctuary_dynamic_books';
+  static const _cloudAttachmentKey = 'booklynn_cloud_attachments_v1';
+  static const _trashActionsKey = 'booklynn_cloud_trash_actions_v1';
+  static const _retirementsKey = 'booklynn_pending_file_retirements_v1';
+  static bool _retired(ReadingStatus status) =>
+      status == ReadingStatus.completed || status == ReadingStatus.dnf;
+  static final _activeUploads = <String>{};
 
   HttpBookRepository({
     required ApiClient apiClient,
     this.localOnly = false,
+    this.syncLocalImports = false,
     LocalDeviceBooksService? localDeviceBooksService,
   })  : _apiClient = apiClient,
         _localDeviceBooksService =
@@ -28,7 +44,11 @@ class HttpBookRepository implements BookRepository {
     final cachedBooks = await _loadFromCache();
     final localBooks = await _localDeviceBooksService.getLocalBooks();
 
-    if (localOnly) {
+    final token = syncLocalImports ? _apiClient.tokenProvider() : null;
+    if (syncLocalImports && token != null && token.isNotEmpty) {
+      unawaited(_uploadLocalAttachments(localBooks, token));
+    }
+    if (localOnly && (token == null || token.isEmpty)) {
       return _mergeWithLocalBooks(
         cachedBooks
             .where((book) => book.status != ReadingStatus.deleted)
@@ -61,7 +81,95 @@ class HttpBookRepository implements BookRepository {
             .where((b) => b.status == ReadingStatus.deleted)
             .toList();
         await _saveToCache([...serverBooks, ...cachedDeleted]);
-        return _mergeWithLocalBooks(serverBooks, localBooks);
+        var refreshedLocals = localBooks;
+        if (syncLocalImports &&
+            token != null &&
+            _apiClient.tokenProvider() == token) {
+          final prefs = await _accountStore;
+          final links = _cloudLinks(prefs);
+          final remoteById = {for (final book in serverBooks) book.id: book};
+          final storedLocals =
+              await _localDeviceBooksService.getAllStoredLocalBooks();
+          for (final local in storedLocals) {
+            final remoteId = links[local.id] ??
+                local.files
+                    .map((file) => links[file.id])
+                    .whereType<String>()
+                    .firstOrNull;
+            final remote = remoteById[remoteId];
+            if (remoteId == null) continue;
+            if ((prefs.getStringList(_trashActionsKey) ?? <String>[])
+                .any((entry) => entry.endsWith(':$remoteId'))) continue;
+            if (remote == null || local.status == ReadingStatus.deleted) {
+              try {
+                final state = await _apiClient.get(
+                    '/books/$remoteId/deletion-state',
+                    timeout: const Duration(seconds: 3));
+                if (_apiClient.tokenProvider() != token) break;
+                final fresh =
+                    (await _localDeviceBooksService.getAllStoredLocalBooks())
+                        .where((book) => book.id == local.id)
+                        .firstOrNull;
+                if (fresh == null ||
+                    fresh.status != local.status ||
+                    fresh.deletedAt != local.deletedAt ||
+                    (prefs.getStringList(_trashActionsKey) ?? <String>[])
+                        .any((entry) => entry.endsWith(':$remoteId'))) continue;
+                if (state is Map && state['state'] == 'purged') {
+                  // Only an explicit account-scoped permanent deletion confirms removal.
+                  // Missing or inaccessible remote records never trigger local deletion.
+                  await _localDeviceBooksService.deleteLocalBook(local.id);
+                } else if (state is Map &&
+                    state['state'] == 'trash' &&
+                    local.status != ReadingStatus.deleted) {
+                  final date = DateTime.tryParse(state['deletedAt'].toString());
+                  if (date != null) {
+                    await _localDeviceBooksService.saveLocalBook(fresh.copyWith(
+                      status: ReadingStatus.deleted,
+                      previousStatus: fresh.status,
+                      deletedAt: date,
+                    ));
+                  }
+                } else if (state is Map &&
+                    state['state'] == 'active' &&
+                    remote != null) {
+                  await _localDeviceBooksService.saveLocalBook(fresh.copyWith(
+                    status: remote.status,
+                    clearDeletedMetadata: true,
+                  ));
+                }
+              } catch (_) {
+                // Keep the local copy when deletion cannot be confirmed.
+              }
+              continue;
+            }
+            if (!_retired(remote.status) ||
+                remote.files.isNotEmpty ||
+                local.files.any((file) => !links.containsKey(file.id))) {
+              continue;
+            }
+            if (local.files.isEmpty && local.status == remote.status) continue;
+            await _localDeviceBooksService.saveLocalBook(local.copyWith(
+              status: remote.status,
+              progress: remote.progress,
+              startDate: remote.startDate ?? local.startDate,
+              completionDate: remote.completionDate ?? local.completionDate,
+              dnfDate: remote.dnfDate,
+              dnfReason: remote.dnfReason,
+              dnfNotes: remote.dnfNotes,
+              clearDnf: remote.status != ReadingStatus.dnf,
+            ));
+            await _localDeviceBooksService.removeManagedFiles(local.id,
+                detachReferences: true);
+            for (final file in local.files) {
+              links.remove(file.id);
+            }
+            links[local.id] = remoteId;
+            await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+          }
+          refreshedLocals = await _localDeviceBooksService.getLocalBooks();
+        }
+        return await _mergeWithLocalBooks(serverBooks, refreshedLocals);
       }
     } catch (_) {
       // Offline / guest fallback: continue to return cached + local books
@@ -72,14 +180,241 @@ class HttpBookRepository implements BookRepository {
     return _mergeWithLocalBooks(cachedActive, localBooks);
   }
 
-  List<Book> _mergeWithLocalBooks(List<Book> primary, List<Book> localBooks) {
-    if (localBooks.isEmpty) return primary;
-    final seenIds = primary.map((b) => b.id).toSet();
+  Future<List<Book>> _mergeWithLocalBooks(
+      List<Book> primary, List<Book> localBooks) async {
+    if (!syncLocalImports && localBooks.isEmpty) return primary;
+    final prefs = await _accountStore;
+    final links =
+        syncLocalImports ? _cloudLinks(prefs) : const <String, String>{};
+    final pending = prefs.getStringList(_retirementsKey) ?? [];
+    final remoteWithFiles = {
+      for (final book in primary)
+        if (book.files.isNotEmpty) book.id,
+    };
+    final visibleLocal = localBooks
+        .where((book) =>
+            pending.contains(book.id) ||
+            book.files.isNotEmpty ||
+            !remoteWithFiles.contains(links[book.id]))
+        .toList();
+    final localRemoteIds = {
+      for (final book in visibleLocal) ...[
+        links[book.id],
+        ...book.files.map((file) => links[file.id]),
+      ],
+    };
+    final hiddenRemoteIds = {
+      for (final entry in prefs.getStringList(_trashActionsKey) ?? <String>[])
+        if (!entry.startsWith('restore:')) entry.split(':').last,
+    };
+    final seenIds = primary.map((book) => book.id).toSet();
     return [
-      ...primary,
-      for (final lb in localBooks)
-        if (!seenIds.contains(lb.id)) lb,
+      for (final book in primary)
+        if (!localRemoteIds.contains(book.id) &&
+            !hiddenRemoteIds.contains(book.id))
+          book,
+      for (final local in visibleLocal)
+        if (!seenIds.contains(local.id)) local,
     ];
+  }
+
+  Map<String, String> _cloudLinks(AccountPreferences prefs) {
+    try {
+      return Map<String, String>.from(
+          jsonDecode(prefs.getString(_cloudAttachmentKey) ?? '{}') as Map);
+    } on Exception {
+      return {};
+    }
+  }
+
+  Future<void> _queueTrashAction(String id, String action,
+      [Book? local]) async {
+    if (!syncLocalImports) return;
+    final prefs = await _accountStore;
+    final links = _cloudLinks(prefs);
+    final remoteId = id.startsWith('local_')
+        ? links[id] ??
+            local?.files
+                .map((file) => links[file.id])
+                .whereType<String>()
+                .firstOrNull
+        : id;
+    if (remoteId == null) return;
+    final actions = prefs.getStringList(_trashActionsKey) ?? [];
+    await prefs.setStringList(_trashActionsKey, [
+      for (final entry in actions)
+        if (!entry.endsWith(':$remoteId')) entry,
+      '$action:$remoteId',
+    ]);
+  }
+
+  Future<void> _syncTrash(
+      ApiClient client, AccountPreferences prefs, String token) async {
+    for (final entry in prefs.getStringList(_trashActionsKey) ?? <String>[]) {
+      if (_apiClient.tokenProvider() != token) return;
+      final pieces = entry.split(':');
+      if (pieces.length != 2) continue;
+      final path = '/books/${pieces.last}';
+      try {
+        switch (pieces.first) {
+          case 'trash':
+            await client.delete(path);
+          case 'restore':
+            await client.post('$path/restore');
+          case 'purge':
+            await client.delete(path);
+            await client.delete('$path/permanent');
+        }
+      } on NotFoundException {
+        // The server already removed the record.
+      } on ConflictException {
+        if (pieces.first != 'restore') continue;
+      } catch (_) {
+        continue;
+      }
+      if (_apiClient.tokenProvider() != token) return;
+      await prefs.setStringList(_trashActionsKey, [
+        for (final current
+            in prefs.getStringList(_trashActionsKey) ?? <String>[])
+          if (current != entry) current,
+      ]);
+    }
+  }
+
+  Future<void> _uploadLocalAttachments(
+      List<Book> localBooks, String token) async {
+    if (!_activeUploads.add(token)) return;
+    final transport = http.Client();
+    try {
+      final prefs = await _accountStore;
+      final links = _cloudLinks(prefs);
+      final client = ApiClient(
+          client: transport,
+          baseUrl: _apiClient.baseUrl,
+          tokenProvider: () => token);
+      await _syncTrash(client, prefs, token);
+      final uploads =
+          BookUploadService(apiClient: client, httpClient: transport);
+      for (final book in localBooks) {
+        if (_apiClient.tokenProvider() != token) return;
+        String? remoteBookId = links[book.id] ??
+            book.files
+                .map((file) => links[file.id])
+                .whereType<String>()
+                .firstOrNull;
+        final pending = prefs.getStringList(_retirementsKey) ?? [];
+        if (pending.contains(book.id)) {
+          try {
+            if (remoteBookId == null) {
+              final response = await client.post('/books', body: {
+                'title': book.title,
+                'publisher': book.author,
+                'description': book.description,
+              });
+              if (response is! Map || response['id'] == null) continue;
+              remoteBookId = response['id'].toString();
+            }
+            if (_apiClient.tokenProvider() != token) return;
+            links[book.id] = remoteBookId;
+            await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+            if (_retired(book.status)) {
+              await client.patch('/books/$remoteBookId/reading', body: {
+                'status': _statusToBackend(book.status),
+                if (book.startDate != null)
+                  'startedAt':
+                      book.startDate!.toIso8601String().split('T').first,
+                if (book.status == ReadingStatus.completed &&
+                    book.completionDate != null)
+                  'completedAt':
+                      book.completionDate!.toIso8601String().split('T').first,
+                if (book.dnfDate != null)
+                  'dnfAt': book.dnfDate!.toUtc().toIso8601String(),
+                if (book.dnfReason != null) 'dnfReason': book.dnfReason,
+                if (book.dnfNotes != null) 'dnfNotes': book.dnfNotes,
+              });
+            }
+            if (_apiClient.tokenProvider() != token) return;
+            await prefs.setStringList(_retirementsKey, [
+              for (final id
+                  in prefs.getStringList(_retirementsKey) ?? <String>[])
+                if (id != book.id) id,
+            ]);
+          } catch (_) {
+            continue;
+          }
+        }
+        if (_retired(book.status) || book.status == ReadingStatus.deleted)
+          continue;
+        for (final attachment in book.files) {
+          if (_apiClient.tokenProvider() != token) return;
+          final key = attachment.storageKey;
+          if (links.containsKey(attachment.id) ||
+              key == null ||
+              !key.startsWith('sha256:')) {
+            continue;
+          }
+          final file = File(attachment.id);
+          if (!await file.exists()) continue;
+          final checksum = key.substring('sha256:'.length);
+          try {
+            final existing = await uploads.reconcileUpload(checksum: checksum);
+            if (_apiClient.tokenProvider() != token) return;
+            if (existing.status == ReconcileStatus.alreadyConfirmed &&
+                (existing.book?.id.isNotEmpty ?? false)) {
+              remoteBookId = existing.book!.id;
+            } else {
+              final uploadId = existing.uploadId ??
+                  (await uploads.uploadBook(SelectedBookFile(
+                    name: attachment.fileName,
+                    extension: attachment.format.extensionName,
+                    size: await file.length(),
+                    path: file.path,
+                  )))
+                      .uploadId;
+              if (_apiClient.tokenProvider() != token) return;
+              if (uploadId == null) continue;
+              final remote = await uploads.confirmBook(
+                uploadId: uploadId,
+                metadata: BookMetadata(
+                    title: book.title,
+                    author: book.author,
+                    genre: book.genre,
+                    description: book.description,
+                    pages: book.pages > 0 ? book.pages : null),
+                readingStatus: _statusToBackend(book.status),
+                existingBookId: remoteBookId,
+              );
+              if (remote.id.isEmpty) continue;
+              remoteBookId = remote.id;
+            }
+            final latest =
+                (await _localDeviceBooksService.getAllStoredLocalBooks())
+                    .where((candidate) => candidate.id == book.id)
+                    .firstOrNull;
+            if (_apiClient.tokenProvider() != token) return;
+            if (latest == null || _retired(latest.status)) {
+              links[book.id] = remoteBookId;
+              await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+              if (latest != null) {
+                await client.patch('/books/$remoteBookId/reading',
+                    body: {'status': _statusToBackend(latest.status)});
+              }
+              break;
+            }
+            links[attachment.id] = remoteBookId;
+            links[book.id] = remoteBookId;
+            await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+          } catch (_) {
+            // A subsequent library refresh retries without losing the local copy.
+          }
+        }
+      }
+    } catch (_) {
+      // Cloud errors must not prevent access to the device library.
+    } finally {
+      transport.close();
+      _activeUploads.remove(token);
+    }
   }
 
   Future<Book> _hydrateServerBook(Map<String, dynamic> item) async {
@@ -215,6 +550,19 @@ class HttpBookRepository implements BookRepository {
       purchaseDate: item['purchaseDate'] != null
           ? DateTime.tryParse(item['purchaseDate'].toString())
           : null,
+      rereadCompletions:
+          readingRes is Map && readingRes['rereadCompletions'] is List
+              ? (readingRes['rereadCompletions'] as List)
+                  .map((value) => DateTime.tryParse(value.toString()))
+                  .whereType<DateTime>()
+                  .toList()
+              : const [],
+      rereadSessions: readingRes is Map && readingRes['rereadSessions'] is List
+          ? (readingRes['rereadSessions'] as List)
+              .map((value) => DateTime.tryParse(value.toString()))
+              .whereType<DateTime>()
+              .toList()
+          : const [],
       startDate: item['startedAt'] != null
           ? DateTime.tryParse(item['startedAt'].toString())
           : null,
@@ -275,6 +623,11 @@ class HttpBookRepository implements BookRepository {
                           status == ReadingStatus.completed
                       ? DateTime.now()
                       : null),
+              rereadCompletions: status == ReadingStatus.completed &&
+                      lb.status != ReadingStatus.completed &&
+                      lb.rereadSessions.isNotEmpty
+                  ? [...lb.rereadCompletions, DateTime.now()]
+                  : null,
               completionDate: lb.completionDate ??
                   (status == ReadingStatus.completed ? DateTime.now() : null),
               lastOpenedAt: DateTime.now(),
@@ -284,6 +637,30 @@ class HttpBookRepository implements BookRepository {
               clearDnf: status != ReadingStatus.dnf,
             ),
           );
+          if (_retired(status)) {
+            if (syncLocalImports) {
+              final prefs = await _accountStore;
+              final links = _cloudLinks(prefs);
+              final remoteId = links[id] ??
+                  lb.files
+                      .map((file) => links[file.id])
+                      .whereType<String>()
+                      .firstOrNull;
+              for (final file in lb.files) {
+                links.remove(file.id);
+              }
+              if (remoteId != null) links[id] = remoteId;
+              await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+              await prefs.setStringList(
+                  _retirementsKey,
+                  {
+                    ...?prefs.getStringList(_retirementsKey),
+                    id,
+                  }.toList());
+            }
+            await _localDeviceBooksService.removeManagedFiles(id,
+                detachReferences: true);
+          }
           return;
         }
       }
@@ -312,14 +689,12 @@ class HttpBookRepository implements BookRepository {
     final clamped = progress.clamp(0.0, 1.0).toDouble();
     final nextStatus = book.status == ReadingStatus.wantToRead && clamped > 0
         ? ReadingStatus.currentlyReading
-        : (clamped >= 1.0 ? ReadingStatus.completed : book.status);
+        : book.status;
     return book.copyWith(
       progress: clamped,
       lastOpenedAt: DateTime.now(),
       status: nextStatus,
       startDate: book.startDate ?? (clamped > 0 ? DateTime.now() : null),
-      completionDate:
-          book.completionDate ?? (clamped >= 1.0 ? DateTime.now() : null),
     );
   }
 
@@ -479,7 +854,7 @@ class HttpBookRepository implements BookRepository {
       final retained =
           cached.where((book) => !book.isTrashExpired(now)).toList();
       if (retained.length != cached.length) await _saveToCache(retained);
-      return _mergeWithLocalBooks(retained, locals)
+      return (await _mergeWithLocalBooks(retained, locals))
           .where((book) => book.status == ReadingStatus.deleted)
           .toList();
     }
@@ -627,10 +1002,12 @@ class HttpBookRepository implements BookRepository {
               deletedAt: DateTime.now(),
             ),
           );
+          await _queueTrashAction(id, 'trash', lb);
           return;
         }
       }
     }
+    await _queueTrashAction(id, 'trash');
     if (!localOnly) {
       try {
         await _apiClient.delete('/books/$id');
@@ -671,10 +1048,12 @@ class HttpBookRepository implements BookRepository {
               clearDeletedMetadata: true,
             ),
           );
+          await _queueTrashAction(id, 'restore', lb);
           return;
         }
       }
     }
+    await _queueTrashAction(id, 'restore');
     if (!localOnly) {
       try {
         await _apiClient.post('/books/$id/restore');
@@ -706,9 +1085,13 @@ class HttpBookRepository implements BookRepository {
   @override
   Future<void> permanentlyDeleteBook(String id) async {
     if (id.startsWith('local_')) {
+      final books = await _localDeviceBooksService.getAllStoredLocalBooks();
+      await _queueTrashAction(
+          id, 'purge', books.where((book) => book.id == id).firstOrNull);
       await _localDeviceBooksService.deleteLocalBook(id);
       return;
     }
+    await _queueTrashAction(id, 'purge');
     if (!localOnly) {
       try {
         await _apiClient.delete('/books/$id/permanent');

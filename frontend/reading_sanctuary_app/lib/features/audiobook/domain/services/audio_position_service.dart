@@ -5,10 +5,11 @@ import '../../data/repositories/audiobook_repository.dart';
 
 class AudioPositionService {
   final AudiobookRepository repository;
+  final VoidCallback? onSaved;
   Timer? _debounceTimer;
   AudioPosition? _lastSavedPosition;
 
-  AudioPositionService({required this.repository});
+  AudioPositionService({required this.repository, this.onSaved});
 
   Future<AudioPosition?> getPosition({
     required String bookId,
@@ -49,6 +50,7 @@ class AudioPositionService {
         position: position,
         isCompleted: isCompleted,
       );
+      onSaved?.call();
       return _lastSavedPosition;
     } catch (e) {
       debugPrint('Error saving audio position: $e');

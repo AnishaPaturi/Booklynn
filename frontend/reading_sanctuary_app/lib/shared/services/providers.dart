@@ -1,3 +1,4 @@
+import '../../core/sync/providers/sync_providers.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/library/data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,7 +9,10 @@ import 'http_book_repository.dart';
 
 final bookRepositoryProvider = Provider<BookRepository>((ref) {
   ref.watch(authNotifierProvider.select((state) => state.user?.id));
-  return HttpBookRepository(apiClient: ref.watch(apiClientProvider), localOnly: usesAndroidLocalLibrary);
+  return HttpBookRepository(
+      apiClient: ref.watch(apiClientProvider),
+      localOnly: usesAndroidLocalLibrary,
+      syncLocalImports: usesAndroidLocalLibrary);
 });
 
 class BooksNotifier extends AsyncNotifier<List<Book>> {
@@ -22,6 +26,8 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
     String? dnfReason,
     String? dnfNotes,
   }) async {
+    final previous =
+        state.valueOrNull?.where((book) => book.id == id).firstOrNull;
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateStatus(
       id,
@@ -30,6 +36,13 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       dnfReason: dnfReason,
       dnfNotes: dnfNotes,
     );
+    if (previous != null &&
+        (status == ReadingStatus.completed || status == ReadingStatus.dnf)) {
+      final downloads = ref.read(downloadManagerProvider);
+      for (final file in previous.files) {
+        await downloads.deleteDownload(file.id);
+      }
+    }
     state = AsyncData(await repo.getBooks());
   }
 
@@ -79,7 +92,8 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
   }
 }
 
-final booksProvider = AsyncNotifierProvider<BooksNotifier, List<Book>>(BooksNotifier.new);
+final booksProvider =
+    AsyncNotifierProvider<BooksNotifier, List<Book>>(BooksNotifier.new);
 
 final deletedBooksProvider = FutureProvider<List<Book>>((ref) async {
   final repo = ref.watch(bookRepositoryProvider);
@@ -92,4 +106,5 @@ class SidebarCollapsed extends Notifier<bool> {
   void toggle() => state = !state;
 }
 
-final sidebarCollapsedProvider = NotifierProvider<SidebarCollapsed, bool>(SidebarCollapsed.new);
+final sidebarCollapsedProvider =
+    NotifierProvider<SidebarCollapsed, bool>(SidebarCollapsed.new);

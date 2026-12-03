@@ -231,6 +231,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final listeningBooks = books
         .where((b) =>
             b.formats.contains(BookFormat.audiobook) &&
+            b.status != ReadingStatus.completed &&
+            b.status != ReadingStatus.dnf &&
+            b.status != ReadingStatus.deleted &&
+            b.status != ReadingStatus.onHold &&
             (b.id == activeAudioBook ||
                 b.status == ReadingStatus.currentlyReading ||
                 (b.progress > 0 && b.progress < 1.0) ||
@@ -935,10 +939,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     Map<String, ReadingProgress> progressMap,
   ) {
     final progress = _findListeningProgressForBook(book, progressMap);
-    if (progress == null) return false;
-    return (progress.progressPercentage > 0 &&
-            progress.progressPercentage < 100) ||
-        (progress.audioPositionMs != null && progress.audioPositionMs! > 0);
+    return progress?.isListeningInProgress ?? false;
   }
 }
 

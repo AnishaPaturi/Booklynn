@@ -18,5 +18,7 @@ public record ReadingResponse(
     OffsetDateTime lastReadAt,
     OffsetDateTime dnfAt,
     String dnfReason,
-    String dnfNotes
+    String dnfNotes,
+    java.util.List<OffsetDateTime> rereadSessions,
+    java.util.List<OffsetDateTime> rereadCompletions
 ) {}

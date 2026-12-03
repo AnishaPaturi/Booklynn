@@ -170,7 +170,15 @@ class LocalBookImportService implements BookUploadService {
     );
     final bookFormat = format.isAudio ? BookFormat.audiobook : BookFormat.ebook;
     final cover = metadata.coverBase64;
+    final reread = existing?.status == ReadingStatus.completed ||
+        existing?.status == ReadingStatus.dnf;
+    final now = DateTime.now();
     final book = existing?.copyWith(
+          status: reread ? ReadingStatus.currentlyReading : null,
+          progress: reread ? 0 : null,
+          lastOpenedAt: reread ? now : null,
+          rereadSessions: reread ? [...existing.rereadSessions, now] : null,
+          clearDnf: reread,
           files: [...existing.files, attachment],
           pages: format == BookFileFormat.pdf || existing.pages <= 0
               ? metadata.pages

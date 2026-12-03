@@ -79,6 +79,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   LibrarySortOption _sortOption = LibrarySortOption.recentlyAdded;
   (bool, String)? _browseGroup;
   _LibraryLayout _layout = _LibraryLayout.grid;
+  bool _rereadingOnly = false;
   LibraryFilterState _filters = const LibraryFilterState();
 
   @override
@@ -176,6 +177,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             b.formats.any((format) =>
                 format.name.toLowerCase().contains(_debouncedSearch));
       }).toList();
+    }
+
+    if (_rereadingOnly) {
+      result = result
+          .where((book) =>
+              book.status == ReadingStatus.currentlyReading &&
+              book.rereadSessions.isNotEmpty)
+          .toList();
     }
 
     // 2. Reading Status Filter
@@ -305,7 +314,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     });
     final booksAsync = ref.watch(booksProvider);
     final localAudio = ref.watch(standaloneLibraryAudiobooksProvider);
-    final allBooks = ref.watch(catalogBooksProvider).valueOrNull ?? const <Book>[];
+    final allBooks =
+        ref.watch(catalogBooksProvider).valueOrNull ?? const <Book>[];
 
     final availableAuthors = allBooks.map((b) => b.author).toSet().toList()
       ..sort();
@@ -1068,6 +1078,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       physics: const BouncingScrollPhysics(),
       child: Row(
         children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8, bottom: 4),
+            child: FilterChip(
+              label: const Text('Rereading'),
+              selected: _rereadingOnly,
+              onSelected: (selected) => setState(() {
+                _rereadingOnly = selected;
+                _filters = _filters.copyWith(clearReadingStatus: true);
+              }),
+            ),
+          ),
           for (final chip in chips)
             Padding(
               padding: const EdgeInsets.only(right: 8, bottom: 4),
@@ -1076,6 +1097,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   final alreadySelected = _filters.readingStatus == chip.$1;
                   final select = !alreadySelected;
                   setState(() {
+                    _rereadingOnly = false;
                     _filters = _filters.copyWith(
                       readingStatus: select ? chip.$1 : null,
                       clearReadingStatus: !select || chip.$1 == null,
