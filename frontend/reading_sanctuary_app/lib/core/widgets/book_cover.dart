@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show compute;
 import '../../features/library/data/services/local_book_import_service.dart';
 import '../../features/audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../../features/audiobook/presentation/widgets/audiobook_cover.dart';
+import '../../features/audiobook/services/audiobook_metadata_service.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -52,6 +53,10 @@ class CoverImageCache {
 /// base64 data, and graceful fallbacks to procedural pastel clay artwork.
 final _deviceCoverProvider =
     FutureProvider.family<Uint8List?, BookFile>((ref, file) async {
+  if (file.format.isAudio) {
+    return (await AudiobookMetadataService().readMetadata(file.id))
+        .pictureBytes;
+  }
   if (file.format == BookFileFormat.pdf) return renderLocalPdfCover(file.id);
   final cover = (await compute(readLocalEpubMetadata, file.id))?.coverBase64;
   return cover == null ? null : base64Decode(cover);
@@ -175,13 +180,14 @@ class BookCover extends StatelessWidget {
             .where((file) =>
                 file.id.startsWith('/') &&
                 (file.format == BookFileFormat.pdf ||
-                    file.format == BookFileFormat.epub))
+                    file.format == BookFileFormat.epub ||
+                    file.format.isAudio))
             .firstOrNull;
         if (file != null) {
           return Consumer(builder: (context, ref, _) {
             final art = ref.watch(_deviceCoverProvider(file)).valueOrNull;
             return art == null
-                ? _buildStyledFallback()
+                ? _buildAudiobookFallback()
                 : Image.memory(
                     art,
                     fit: fit,
@@ -190,7 +196,7 @@ class BookCover extends StatelessWidget {
           });
         }
       }
-      return _buildStyledFallback();
+      return _buildAudiobookFallback();
     }
 
     // 1. Base64 / Data URI cover
@@ -230,9 +236,36 @@ class BookCover extends StatelessWidget {
     return _AuthenticatedCoverImage(
       url: fullUrl,
       fit: fit,
-      fallbackBuilder: (_) => _buildStyledFallback(),
+      fallbackBuilder: (_) => _buildAudiobookFallback(),
       loadingBuilder: (_) => _buildThemedLoadingPlaceholder(),
     );
+  }
+
+  Widget _buildAudiobookFallback() {
+    if (!book.formats.contains(BookFormat.audiobook) &&
+        !book.files.any((file) => file.format.isAudio)) {
+      return _buildStyledFallback();
+    }
+    return Consumer(builder: (context, ref, _) {
+      final matches = ref
+          .watch(visibleLocalAudiobooksProvider)
+          .where((audio) => matchesAudiobookEdition(book, audio))
+          .take(2)
+          .toList();
+      final art = matches.length == 1 ? matches.single.coverPath : null;
+      if (art == null || art.isEmpty || art == book.effectiveCoverUrl) {
+        return _buildStyledFallback();
+      }
+      return AudiobookCover(
+        coverPath: art,
+        title: book.title,
+        author: book.author,
+        fit: fit,
+        width: double.infinity,
+        height: double.infinity,
+        borderRadius: borderRadius,
+      );
+    });
   }
 
   Widget _buildThemedLoadingPlaceholder() {

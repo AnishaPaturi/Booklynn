@@ -18,6 +18,9 @@ class BookPreviewSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final book = ref.watch(booksProvider).valueOrNull
+            ?.where((entry) => entry.id == this.book.id).firstOrNull ??
+        this.book;
     final palette = BookshelfTheme.paletteForId(book.id);
 
     return SingleChildScrollView(

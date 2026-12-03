@@ -228,7 +228,8 @@ public class BookCoverService {
         }
 
         BookFile targetFile = files.stream()
-                .filter(f -> "EPUB".equalsIgnoreCase(f.getFileFormat()) || "PDF".equalsIgnoreCase(f.getFileFormat()))
+                .filter(f -> f.getFileFormat() != null && java.util.Set.of("epub", "pdf", "m4b", "m4a", "mp3")
+                        .contains(f.getFileFormat().toLowerCase(java.util.Locale.ROOT)))
                 .findFirst()
                 .orElse(null);
 
@@ -246,30 +247,37 @@ public class BookCoverService {
             } catch (Exception ignored) {}
         }
 
-        if (filePath == null) {
-            try {
-                Resource resource = storageService.load(targetFile.getStorageKey());
-                if (resource.exists()) {
-                    filePath = resource.getFile().toPath();
-                }
-            } catch (Exception ignored) {}
-        }
-
-        if (filePath == null || !java.nio.file.Files.exists(filePath)) {
-            log.warn("Cover recovery: Book file not found on disk for book {}", book.getId());
-            return false;
-        }
-
+        Path temporaryFile = null;
         ExtractedBookMetadata metadata;
         try {
+            var format = targetFile.getFileFormat().toLowerCase(java.util.Locale.ROOT);
+            if (filePath == null) {
+                Resource resource = bookStorageService != null
+                        ? bookStorageService.load(targetFile.getStorageKey())
+                        : storageService.load(targetFile.getStorageKey());
+                if (resource.isFile()) {
+                    filePath = resource.getFile().toPath();
+                } else {
+                    temporaryFile = java.nio.file.Files.createTempFile("booklynn-cover-", "." + format);
+                    try (var input = resource.getInputStream()) {
+                        java.nio.file.Files.copy(input, temporaryFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    filePath = temporaryFile;
+                }
+            }
             metadata = extractionService.extractMetadata(
-                    filePath.toFile(),
-                    targetFile.getFileName(),
-                    targetFile.getFileFormat().toLowerCase(Locale.ROOT)
-            );
+                    filePath.toFile(), targetFile.getFileName(), format);
         } catch (Exception e) {
-            log.warn("Failed to extract metadata during cover recovery for book {}: {}", book.getId(), e.getMessage());
+            log.warn("Failed to recover cover for book {}: {}", book.getId(), e.getMessage());
             return false;
+        } finally {
+            if (temporaryFile != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(temporaryFile);
+                } catch (IOException e) {
+                    log.warn("Could not remove temporary cover source for book {}", book.getId(), e);
+                }
+            }
         }
 
         if (metadata == null || metadata.coverBase64() == null || metadata.coverBase64().isBlank()) {

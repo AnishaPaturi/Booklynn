@@ -94,18 +94,16 @@ class BookCoverServiceTest {
     }
 
     @Test
-    void recoverCover_extractsFromEpubAndSavesCover() throws IOException {
-        Path dummyEpub = tempDir.resolve("book.epub");
-        Files.write(dummyEpub, new byte[]{0x50, 0x4B, 0x03, 0x04});
+    void recoverCover_extractsFromCloudAudiobookAndSavesCover() throws IOException {
+        BookFile audioFile = new BookFile();
+        audioFile.setBook(testBook);
+        audioFile.setFileName("book.m4b");
+        audioFile.setFileFormat("M4B");
+        audioFile.setStorageKey("books/book.m4b");
 
-        BookFile epubFile = new BookFile();
-        epubFile.setBook(testBook);
-        epubFile.setFileName("book.epub");
-        epubFile.setFileFormat("EPUB");
-        epubFile.setStorageKey("books/book.epub");
-
-        when(fileRepository.findAllByBook_Id(bookId)).thenReturn(List.of(epubFile));
-        when(bookStorageService.getPath("books/book.epub")).thenReturn(dummyEpub);
+        when(fileRepository.findAllByBook_Id(bookId)).thenReturn(List.of(audioFile));
+        when(bookStorageService.load("books/book.m4b")).thenReturn(
+                new org.springframework.core.io.ByteArrayResource(new byte[]{1, 2, 3}));
 
         // Dummy JPEG: FF D8 FF
         byte[] fakeJpeg = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0, 0, 0};
@@ -123,9 +121,9 @@ class BookCoverServiceTest {
                 base64Cover
         );
 
-        when(extractionService.extractMetadata(any(File.class), eq("book.epub"), eq("epub")))
+        when(extractionService.extractMetadata(any(File.class), eq("book.m4b"), eq("m4b")))
                 .thenReturn(metadata);
-        when(storageService.storeBytes(any(byte[].class), eq("jpg")))
+        when(storageService.storeCoverBytes(any(byte[].class), eq("jpg")))
                 .thenReturn("covers/new-cover.jpg");
 
         coverService.recoverCover(userId, bookId);
@@ -169,7 +167,7 @@ class BookCoverServiceTest {
 
         when(extractionService.extractMetadata(any(File.class), eq("book.pdf"), eq("pdf")))
                 .thenReturn(metadata);
-        when(storageService.storeBytes(any(byte[].class), eq("jpg")))
+        when(storageService.storeCoverBytes(any(byte[].class), eq("jpg")))
                 .thenReturn("covers/recovered.jpg");
 
         Resource mockResource = new ByteArrayResource(fakeJpeg);
@@ -236,7 +234,7 @@ class BookCoverServiceTest {
 
         when(extractionService.extractMetadata(any(File.class), eq("backfill.pdf"), eq("pdf")))
                 .thenReturn(metadata);
-        when(storageService.storeBytes(any(byte[].class), eq("jpg")))
+        when(storageService.storeCoverBytes(any(byte[].class), eq("jpg")))
                 .thenReturn("covers/backfilled.jpg");
 
         coverService.backfillMissingCoversOnStartup();
