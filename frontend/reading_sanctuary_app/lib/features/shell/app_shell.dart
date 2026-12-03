@@ -20,7 +20,7 @@ import '../home/presentation/widgets/reader_sidebar.dart';
 import '../reader/presentation/providers/reader_settings_provider.dart';
 import '../../shared/services/providers.dart';
 import '../audiobook/presentation/widgets/mini_audio_player.dart';
-import '../book_discovery/services/folder_import_review.dart';
+import '../book_discovery/providers/book_discovery_providers.dart';
 import '../book_discovery/services/platform_file_stream_service.dart';
 import '../library/data/models/selected_book_file.dart';
 import '../library/presentation/providers/book_upload_provider.dart';
@@ -297,13 +297,11 @@ class _AppShellState extends ConsumerState<AppShell>
 
   Future<void> _reviewFolders({bool useBackgroundSnapshot = false}) async {
     if (_reviewingFolders || !_canImportFolderBooks) return;
-    final owner = ref.read(authNotifierProvider).user?.id;
     _reviewingFolders = true;
     try {
-      await importFolderBooks(context, ref,
-          canImport: () => _canImportFolderBooks &&
-              ref.read(authNotifierProvider).user?.id == owner,
-          useBackgroundSnapshot: useBackgroundSnapshot);
+      await ref.read(folderImportJobProvider)(
+        useBackgroundSnapshot: useBackgroundSnapshot,
+      );
     } finally {
       _reviewingFolders = false;
     }

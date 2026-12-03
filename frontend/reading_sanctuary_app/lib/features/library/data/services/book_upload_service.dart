@@ -129,6 +129,7 @@ class BookUploadService {
     final response = await _apiClient.post(
       '/books/confirm',
       body: payload,
+      timeout: ApiConfig.uploadTimeout,
     );
 
     if (response is Map<String, dynamic>) {

@@ -1,14 +1,18 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 import '../../../shared/services/providers.dart';
+import '../../../shared/services/http_book_repository.dart';
 import '../../../shared/models/book.dart';
 import '../../library/data/services/local_book_import_service.dart';
 import '../../library/presentation/providers/book_upload_provider.dart';
 import '../models/discovered_file.dart';
 import '../providers/book_discovery_providers.dart';
 import 'local_device_books_service.dart';
+import 'file_signature_validator.dart';
 
 const _reviewKey = 'booklynn_auto_imported_folder_revisions_v1';
 
@@ -20,14 +24,15 @@ String _revision(DiscoveredFile file) {
 
 /// Imports new documents from folders the user registered for scanning.
 Future<void> importFolderBooks(
-  BuildContext context,
-  WidgetRef ref, {
+  Ref ref, {
   required bool Function() canImport,
   bool useBackgroundSnapshot = false,
+  required void Function(String? message) onProgress,
 }) async {
   if (!usesAndroidLocalLibrary || !canImport()) return;
   final scanner = ref.read(bookScannerServiceProvider);
   if (scanner.isScanning) return;
+  final platformScanner = ref.read(folderManagerServiceProvider).scanner;
   final importer = ref.read(bookUploadServiceProvider);
   if (importer is! LocalBookImportService) return;
   final streamService = ref.read(platformFileStreamServiceProvider);
@@ -39,19 +44,23 @@ Future<void> importFolderBooks(
   final keys = existing.map((file) => file.storageKey).toSet();
   final prefs = await AccountPreferences.getInstance();
   final reviewed = (prefs.getStringList(_reviewKey) ?? []).toSet();
-  final files = await scanner.scanAllFolders(
+  onProgress('Scanning folders…');
+  final files = List.of(await scanner.scanAllFolders(
     useBackgroundSnapshot: useBackgroundSnapshot,
-  );
+  ))
+    ..sort((a, b) => a.sizeBytes.compareTo(b.sizeBytes));
 
+  var imported = 0;
+  var failed = 0;
   for (final file in files) {
-    if (!canImport() || !context.mounted) return;
+    if (!canImport()) return;
     if (file.sizeBytes <= 0 ||
         !BookFileFormat.values.any(
             (format) => format.extensionName == file.extension.toLowerCase())) {
       continue;
     }
     final revision = _revision(file);
-    if (reviewed.contains(revision)) continue;
+    if (file.hasReliableMetadata && reviewed.contains(revision)) continue;
 
     if (keys.contains(file.pathOrUri) ||
         (sizes.contains(file.sizeBytes) &&
@@ -60,14 +69,21 @@ Future<void> importFolderBooks(
       await prefs.setStringList(_reviewKey, reviewed.toList());
       continue;
     }
-    if (!context.mounted || !canImport()) return;
+    if (!canImport()) return;
 
     String? importId;
     try {
+      onProgress('Importing ${file.name}… You can leave this page.');
+      final header = file.headerBytes ??
+          await platformScanner.readFileHeader(file.pathOrUri, maxBytes: 12);
+      final invalid = FileSignatureValidator.validateSignature(
+          file.extension, header, file.sizeBytes);
+      if (invalid != null) throw FormatException(invalid);
+      if (!canImport()) return;
       final selected = await streamService.createSelectedBookFile(file);
       final metadata = await importer.uploadBook(selected);
       importId = metadata.uploadId!;
-      if (!context.mounted || !canImport()) return;
+      if (!canImport()) return;
       final book = await importer.confirmBook(
         uploadId: importId,
         metadata: metadata,
@@ -79,17 +95,24 @@ Future<void> importFolderBooks(
       }
       reviewed.add(revision);
       await prefs.setStringList(_reviewKey, reviewed.toList());
-      if (context.mounted) ref.invalidate(booksProvider);
+      imported++;
+      if (canImport()) ref.invalidate(booksProvider);
     } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text(
-                  'Could not import ${file.name}. The next scan will retry.')),
-        );
-      }
+      failed++;
+      debugPrint('Folder import failed for ${file.name}: $error');
     } finally {
       if (importId != null) await importer.discard(importId);
     }
   }
+  if (!canImport()) return;
+  if (ref.read(bookRepositoryProvider) case HttpBookRepository repository
+      when imported > 0) {
+    unawaited(repository.syncLocalLibrary().then<void>((_) {},
+        onError: (Object error, StackTrace stack) {
+      debugPrint('Folder import sync failed: $error');
+    }));
+  }
+  onProgress(failed == 0
+      ? '$imported new files imported.'
+      : '$imported new files imported. $failed failed. Scan again to retry.');
 }

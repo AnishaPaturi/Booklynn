@@ -3,6 +3,13 @@ import 'package:http/http.dart' as http;
 import '../../network/api_config.dart';
 import '../models/sync_models.dart';
 
+class SyncDeviceNotFound implements Exception {
+  const SyncDeviceNotFound();
+
+  @override
+  String toString() => 'The server no longer recognizes this sync device.';
+}
+
 class PullResult {
   final int nextCursor;
   final bool hasMore;
@@ -19,7 +26,9 @@ class PullResult {
     return PullResult(
       nextCursor: (json['nextCursor'] as num?)?.toInt() ?? 0,
       hasMore: json['hasMore'] as bool? ?? false,
-      changes: list.map((e) => SyncChangeItem.fromJson(e as Map<String, dynamic>)).toList(),
+      changes: list
+          .map((e) => SyncChangeItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
 }
@@ -38,8 +47,14 @@ class PushResult {
   });
 
   factory PushResult.fromJson(Map<String, dynamic> json) {
-    final acceptedList = (json['accepted'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
-    final rejectedList = (json['rejected'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [];
+    final acceptedList = (json['accepted'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        [];
+    final rejectedList = (json['rejected'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        [];
     final conflictList = (json['conflicts'] as List<dynamic>?)
             ?.map((e) => SyncConflictItem.fromJson(e as Map<String, dynamic>))
             .toList() ??
@@ -92,9 +107,11 @@ class SyncApiService {
     );
 
     if (response.statusCode == 201 || response.statusCode == 200) {
-      return SyncDeviceModel.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+      return SyncDeviceModel.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
     }
-    throw Exception('Failed to register device: HTTP ${response.statusCode} - ${response.body}');
+    throw Exception(
+        'Failed to register device: HTTP ${response.statusCode} - ${response.body}');
   }
 
   Future<List<SyncDeviceModel>> listDevices() async {
@@ -103,7 +120,9 @@ class SyncApiService {
 
     if (response.statusCode == 200) {
       final list = jsonDecode(response.body) as List<dynamic>;
-      return list.map((e) => SyncDeviceModel.fromJson(e as Map<String, dynamic>)).toList();
+      return list
+          .map((e) => SyncDeviceModel.fromJson(e as Map<String, dynamic>))
+          .toList();
     }
     throw Exception('Failed to list devices: HTTP ${response.statusCode}');
   }
@@ -113,7 +132,8 @@ class SyncApiService {
     final response = await _client.delete(url, headers: _headers());
 
     if (response.statusCode != 204 && response.statusCode != 200) {
-      throw Exception('Failed to deactivate device: HTTP ${response.statusCode}');
+      throw Exception(
+          'Failed to deactivate device: HTTP ${response.statusCode}');
     }
   }
 
@@ -127,13 +147,17 @@ class SyncApiService {
       'cursor': cursor.toString(),
       if (limit != null) 'limit': limit.toString(),
     };
-    final url = Uri.parse('$baseUrl/sync/pull').replace(queryParameters: params);
+    final url =
+        Uri.parse('$baseUrl/sync/pull').replace(queryParameters: params);
     final response = await _client.get(url, headers: _headers());
 
     if (response.statusCode == 200) {
-      return PullResult.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+      return PullResult.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
     }
-    throw Exception('Failed to pull sync changes: HTTP ${response.statusCode} - ${response.body}');
+    if (response.statusCode == 404) throw const SyncDeviceNotFound();
+    throw Exception(
+        'Failed to pull sync changes: HTTP ${response.statusCode} - ${response.body}');
   }
 
   Future<PushResult> push({
@@ -151,9 +175,12 @@ class SyncApiService {
     );
 
     if (response.statusCode == 200) {
-      return PushResult.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+      return PushResult.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
     }
-    throw Exception('Failed to push sync changes: HTTP ${response.statusCode} - ${response.body}');
+    if (response.statusCode == 404) throw const SyncDeviceNotFound();
+    throw Exception(
+        'Failed to push sync changes: HTTP ${response.statusCode} - ${response.body}');
   }
 
   Future<void> acknowledge({
@@ -171,7 +198,8 @@ class SyncApiService {
     );
 
     if (response.statusCode != 200) {
-      throw Exception('Failed to acknowledge sync cursor: HTTP ${response.statusCode}');
+      throw Exception(
+          'Failed to acknowledge sync cursor: HTTP ${response.statusCode}');
     }
   }
 }

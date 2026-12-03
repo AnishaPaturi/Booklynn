@@ -58,8 +58,8 @@ class ActivityTrackingService {
       final session = await _repository.startSession(
         ActivitySessionRequest(
           activityType: activityType,
-          bookId: bookId,
-          bookFileId: bookFileId,
+          bookId: _cloudId(bookId),
+          bookFileId: _cloudId(bookFileId),
           startingLocation: startingLocation,
           startingPage: startingPage,
           playbackSpeed: playbackSpeed,
@@ -71,6 +71,13 @@ class ActivityTrackingService {
       debugPrint('ActivityTrackingService: Failed to start session: $e');
     }
   }
+
+  static String? _cloudId(String? value) => value != null &&
+          RegExp(r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
+                  caseSensitive: false)
+              .hasMatch(value)
+      ? value
+      : null;
 
   /// Updates current reading location, page, and progress.
   void updateProgress({

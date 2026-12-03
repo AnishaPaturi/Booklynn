@@ -54,9 +54,12 @@ class LocalBookImportService implements BookUploadService {
       if (source == null)
         throw const FileSystemException('Cannot read the selected file.');
       var written = 0;
+      final digest = _ImportDigest();
+      final hasher = sha256.startChunkedConversion(digest);
       final sink = staged.openWrite();
       try {
         await sink.addStream(source.map((chunk) {
+          hasher.add(chunk);
           written += chunk.length;
           onProgress?.call(written, file.size);
           return chunk;
@@ -68,7 +71,8 @@ class LocalBookImportService implements BookUploadService {
         throw const FileSystemException(
             'The selected file could not be copied completely.');
       }
-      final hash = (await sha256.bind(staged.openRead()).first).toString();
+      hasher.close();
+      final hash = digest.value.toString();
       final audio = format.isAudio
           ? await AudiobookMetadataService().readMetadata(staged.path)
           : null;
@@ -379,4 +383,14 @@ Future<(int, Uint8List?)?> _readLocalPdf(String path) async {
   } catch (_) {
     return null;
   }
+}
+
+class _ImportDigest implements Sink<Digest> {
+  late Digest value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
 }

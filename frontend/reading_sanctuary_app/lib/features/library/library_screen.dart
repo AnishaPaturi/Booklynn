@@ -1,3 +1,4 @@
+import '../../shared/services/http_book_repository.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../audiobook/presentation/widgets/audiobook_cover.dart';
 import 'dart:async';
@@ -393,6 +394,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                 availableGenres,
                               ),
                             ),
+
+                            if (ref.watch(bookRepositoryProvider) case HttpBookRepository repo when repo.syncLocalImports)
+                              TextButton.icon(
+                                icon: const Icon(Icons.cloud_sync_outlined),
+                                label: const Text('Sync library'),
+                                onPressed: () async {
+                                  final messages = ScaffoldMessenger.of(context);
+                                  messages.showSnackBar(const SnackBar(
+                                      content: Text('Checking library sync…')));
+                                  final result = await repo.syncLocalLibrary();
+                                  if (!context.mounted) return;
+                                  messages.hideCurrentSnackBar();
+                                  messages.showSnackBar(SnackBar(content: Text(result)));
+                                  ref.invalidate(booksProvider);
+                                },
+                              ),
 
                             // Search and Filter/Sort Bar
                             Padding(

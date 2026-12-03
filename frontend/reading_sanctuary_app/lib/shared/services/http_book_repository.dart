@@ -1,3 +1,5 @@
+import '../../features/audiobook/data/models/audio_position.dart';
+import '../../features/audiobook/data/repositories/audiobook_repository.dart';
 import '../../features/book_discovery/models/discovered_file.dart';
 import '../../features/book_discovery/services/file_checksum_service.dart';
 import '../../features/book_discovery/services/platform_file_stream_service.dart';
@@ -29,7 +31,24 @@ class HttpBookRepository implements BookRepository {
   static const _retirementsKey = 'booklynn_pending_file_retirements_v1';
   static bool _retired(ReadingStatus status) =>
       status == ReadingStatus.completed || status == ReadingStatus.dnf;
-  static final _activeUploads = <String>{};
+  static final _activeUploads = <String, Future<String>>{};
+
+  Future<String> syncLocalLibrary() async {
+    final token = _apiClient.tokenProvider();
+    if (!syncLocalImports || token == null || token.isEmpty) {
+      return 'Sign in to sync your device library.';
+    }
+    // An older upload pass may have captured the library before new files were saved.
+    await _activeUploads[token];
+    if (_apiClient.tokenProvider() != token) {
+      return 'Sync stopped because the account changed.';
+    }
+    final books = await _localDeviceBooksService.getLocalBooks();
+    if (_apiClient.tokenProvider() != token) {
+      return 'Sync stopped because the account changed.';
+    }
+    return _uploadLocalAttachments(books, token);
+  }
 
   HttpBookRepository({
     required ApiClient apiClient,
@@ -283,9 +302,12 @@ class HttpBookRepository implements BookRepository {
     }
   }
 
-  Future<void> _uploadLocalAttachments(
-      List<Book> localBooks, String token) async {
-    if (!_activeUploads.add(token)) return;
+  Future<String> _uploadLocalAttachments(List<Book> localBooks, String token) =>
+      _activeUploads.putIfAbsent(token, () => _runUpload(localBooks, token));
+
+  Future<String> _runUpload(List<Book> localBooks, String token) async {
+    var uploaded = 0;
+    String? failure;
     final transport = http.Client();
     try {
       final prefs = await _accountStore;
@@ -298,7 +320,8 @@ class HttpBookRepository implements BookRepository {
       final uploads =
           BookUploadService(apiClient: client, httpClient: transport);
       for (final book in localBooks) {
-        if (_apiClient.tokenProvider() != token) return;
+        if (_apiClient.tokenProvider() != token)
+          return 'Sync stopped because the account changed.';
         String? remoteBookId = links[book.id] ??
             book.files
                 .map((file) => links[file.id])
@@ -316,7 +339,8 @@ class HttpBookRepository implements BookRepository {
               if (response is! Map || response['id'] == null) continue;
               remoteBookId = response['id'].toString();
             }
-            if (_apiClient.tokenProvider() != token) return;
+            if (_apiClient.tokenProvider() != token)
+              return 'Sync stopped because the account changed.';
             links[book.id] = remoteBookId;
             await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
             if (_retired(book.status)) {
@@ -335,7 +359,8 @@ class HttpBookRepository implements BookRepository {
                 if (book.dnfNotes != null) 'dnfNotes': book.dnfNotes,
               });
             }
-            if (_apiClient.tokenProvider() != token) return;
+            if (_apiClient.tokenProvider() != token)
+              return 'Sync stopped because the account changed.';
             await prefs.setStringList(_retirementsKey, [
               for (final id
                   in prefs.getStringList(_retirementsKey) ?? <String>[])
@@ -348,16 +373,32 @@ class HttpBookRepository implements BookRepository {
         if (_retired(book.status) || book.status == ReadingStatus.deleted)
           continue;
         for (final attachment in book.files) {
-          if (_apiClient.tokenProvider() != token) return;
-          if (links.containsKey(attachment.id)) continue;
-          if (!attachment.id.startsWith('content://') &&
-              !await File(attachment.id).exists()) continue;
+          if (_apiClient.tokenProvider() != token)
+            return 'Sync stopped because the account changed.';
+          if (links.containsKey(attachment.id)) {
+            if (attachment.format.isAudio) {
+              try {
+                await _syncAudioPosition(
+                    client, prefs, links[attachment.id]!, attachment);
+              } catch (_) {
+                failure ??= '${book.title}: Could not sync listening position.';
+              }
+            }
+            continue;
+          }
+          final isDocumentUri = attachment.id.startsWith('content://');
+          final localFile = File(attachment.id);
+          if (!isDocumentUri && !await localFile.exists()) {
+            failure ??= '${book.title}: Android can no longer read the file.';
+            continue;
+          }
           final source = DiscoveredFile(
             id: attachment.id,
             name: attachment.fileName,
             pathOrUri: attachment.id,
             extension: attachment.format.extensionName,
-            sizeBytes: attachment.fileSize,
+            sizeBytes:
+                isDocumentUri ? attachment.fileSize : await localFile.length(),
             lastModified: book.addedAt,
             parentFolderIdentifier: '',
           );
@@ -366,9 +407,13 @@ class HttpBookRepository implements BookRepository {
             final checksum = key != null && key.startsWith('sha256:')
                 ? key.substring('sha256:'.length)
                 : await FileChecksumService().computeChecksum(source);
-            if (checksum == null || checksum.isEmpty) continue;
+            if (checksum == null || checksum.isEmpty) {
+              failure ??= '${book.title}: Android could not read the file.';
+              continue;
+            }
             final existing = await uploads.reconcileUpload(checksum: checksum);
-            if (_apiClient.tokenProvider() != token) return;
+            if (_apiClient.tokenProvider() != token)
+              return 'Sync stopped because the account changed.';
             if (existing.status == ReconcileStatus.alreadyConfirmed &&
                 (existing.book?.id.isNotEmpty ?? false)) {
               remoteBookId = existing.book!.id;
@@ -379,8 +424,13 @@ class HttpBookRepository implements BookRepository {
                     .createSelectedBookFile(source);
                 uploadId = (await uploads.uploadBook(selected)).uploadId;
               }
-              if (_apiClient.tokenProvider() != token) return;
-              if (uploadId == null) continue;
+              if (_apiClient.tokenProvider() != token)
+                return 'Sync stopped because the account changed.';
+              if (uploadId == null) {
+                failure ??=
+                    '${book.title}: The server did not issue an upload ID.';
+                continue;
+              }
               final remote = await uploads.confirmBook(
                 uploadId: uploadId,
                 metadata: BookMetadata(
@@ -392,14 +442,19 @@ class HttpBookRepository implements BookRepository {
                 readingStatus: _statusToBackend(book.status),
                 existingBookId: remoteBookId,
               );
-              if (remote.id.isEmpty) continue;
+              if (remote.id.isEmpty) {
+                failure ??=
+                    '${book.title}: The server did not confirm the book.';
+                continue;
+              }
               remoteBookId = remote.id;
             }
             final latest =
                 (await _localDeviceBooksService.getAllStoredLocalBooks())
                     .where((candidate) => candidate.id == book.id)
                     .firstOrNull;
-            if (_apiClient.tokenProvider() != token) return;
+            if (_apiClient.tokenProvider() != token)
+              return 'Sync stopped because the account changed.';
             if (latest == null || _retired(latest.status)) {
               links[book.id] = remoteBookId;
               await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
@@ -412,17 +467,60 @@ class HttpBookRepository implements BookRepository {
             links[attachment.id] = remoteBookId;
             links[book.id] = remoteBookId;
             await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
-          } catch (_) {
-            // A subsequent library refresh retries without losing the local copy.
+            uploaded++;
+            if (attachment.format.isAudio) {
+              await _syncAudioPosition(client, prefs, remoteBookId, attachment);
+            }
+          } on ApiException catch (error) {
+            failure ??= '${book.title}: ${error.message}';
+          } catch (error) {
+            debugPrint('Booklynn upload failed: ${error.runtimeType}');
+            failure ??= '${book.title}: Could not finish syncing this file.';
           }
         }
       }
-    } catch (_) {
-      // Cloud errors must not prevent access to the device library.
+    } catch (error) {
+      debugPrint('Booklynn library sync failed: ${error.runtimeType}');
+      failure ??= 'Could not finish library sync. Your local books are safe.';
     } finally {
       transport.close();
       _activeUploads.remove(token);
     }
+    if (failure != null) return failure;
+    return uploaded == 0
+        ? 'No new library files to sync.'
+        : 'Synced $uploaded file(s).';
+  }
+
+  Future<void> _syncAudioPosition(ApiClient client, AccountPreferences prefs,
+      String remoteId, BookFile attachment) async {
+    final raw = prefs.getString(localAudioPositionKey(attachment.id));
+    if (raw == null) return;
+    final local =
+        AudioPosition.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    final marker = 'booklynn_synced_audio_position:${attachment.id}';
+    if (prefs.getString(marker) == raw) return;
+    final files = await client.get('/books/$remoteId/files');
+    if (files is! List) return;
+    final remote = files
+        .whereType<Map<String, dynamic>>()
+        .map(BookFile.fromJson)
+        .where((file) => file.format == attachment.format)
+        .firstOrNull;
+    if (remote == null || remote.id.isEmpty) return;
+    final endpoint = '/books/$remoteId/files/${remote.id}/audio-position';
+    try {
+      final cached = await client.get(endpoint);
+      if (cached is Map<String, dynamic> &&
+          !local.updatedAt.isAfter(AudioPosition.fromJson(cached).updatedAt)) {
+        await prefs.setString(marker, raw);
+        return;
+      }
+    } on NotFoundException {
+      // The title has no cloud listening position yet.
+    }
+    await client.put(endpoint, body: local.toJson()..remove('updatedAt'));
+    await prefs.setString(marker, raw);
   }
 
   Future<Book> _hydrateServerBook(Map<String, dynamic> item) async {

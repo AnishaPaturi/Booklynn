@@ -71,31 +71,19 @@ class SyncEngine extends ChangeNotifier {
   }
 
   Future<String> ensureDeviceId() async {
-    String? deviceId = localDb.getDeviceId();
-    if (deviceId != null && deviceId.isNotEmpty) {
-      return deviceId;
+    final cached = localDb.getDeviceId();
+    if (cached != null && cached.isNotEmpty && !cached.startsWith('dev_')) {
+      return cached;
     }
-
-    String deviceName = localDb.getDeviceName() ??
+    final deviceName = localDb.getDeviceName() ??
         '$devicePlatform Device ${Random().nextInt(9000) + 1000}';
-    try {
-      final registered = await syncApi.registerDevice(
-        deviceName: deviceName,
-        platform: devicePlatform,
-      );
-      deviceId = registered.id;
-      await localDb.setDeviceId(deviceId);
-      await localDb.setDeviceName(registered.deviceName);
-      return deviceId;
-    } catch (e) {
-      debugPrint(
-          'SyncEngine device registration failed, generating fallback local ID: $e');
-      final fallbackId =
-          'dev_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(9999)}';
-      await localDb.setDeviceId(fallbackId);
-      await localDb.setDeviceName(deviceName);
-      return fallbackId;
-    }
+    final registered = await syncApi.registerDevice(
+      deviceName: deviceName,
+      platform: devicePlatform,
+    );
+    await localDb.setDeviceId(registered.id);
+    await localDb.setDeviceName(registered.deviceName);
+    return registered.id;
   }
 
   Future<void> enqueueChange({
@@ -141,7 +129,7 @@ class SyncEngine extends ChangeNotifier {
     return future;
   }
 
-  Future<bool> _runSyncNow() async {
+  Future<bool> _runSyncNow({bool repairDevice = true}) async {
     if (_isSyncing || _isDisposed) return false;
     _isSyncing = true;
     _status = SyncStatus.syncing;
@@ -266,8 +254,19 @@ class SyncEngine extends ChangeNotifier {
       _safeNotifyListeners();
       return true;
     } catch (e) {
-      debugPrint('SyncEngine syncNow error: $e');
-      _lastErrorMessage = e.toString();
+      var failure = e;
+      if (e is SyncDeviceNotFound && repairDevice && !_isDisposed) {
+        try {
+          await localDb.setDeviceId('');
+          await localDb.setLastSyncCursor(0);
+          _isSyncing = false;
+          return await _runSyncNow(repairDevice: false);
+        } catch (repairError) {
+          failure = repairError;
+        }
+      }
+      debugPrint('SyncEngine syncNow error: $failure');
+      _lastErrorMessage = failure.toString();
       if (!_isDisposed) {
         _status = localDb.outboxCount > 0
             ? SyncStatus.pendingChanges

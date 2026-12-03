@@ -57,12 +57,12 @@ class PlatformFileStreamService {
     );
   }
 
-  /// Streams chunks from Android ContentResolver sequentially in 64 KB blocks without buffering in RAM.
+  /// Streams chunks from Android ContentResolver sequentially in bounded blocks without buffering in RAM.
   /// Uses a persistent native stream session (openDocumentStream -> readDocumentStreamChunk -> closeDocumentStream).
   Stream<List<int>> streamAndroidContentUri(
     String uri,
     int totalSizeBytes, {
-    int chunkSize = 65536,
+    int chunkSize = 512 * 1024,
   }) async* {
     String? sessionId;
     try {

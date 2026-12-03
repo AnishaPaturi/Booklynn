@@ -7,6 +7,8 @@ import 'package:reading_sanctuary_app/core/sync/services/sync_engine.dart';
 
 class FakeSyncApiService extends SyncApiService {
   int pushCalls = 0;
+  String? missingDevice;
+  final pullCursors = <int>[];
   int pullCalls = 0;
   int ackCalls = 0;
   List<SyncChangeItem> lastPushedChanges = [];
@@ -35,7 +37,8 @@ class FakeSyncApiService extends SyncApiService {
     pushCalls++;
     lastPushedChanges = List.from(changes);
     final accepted = changes
-        .where((c) => !conflictsToReturn.any((cf) => cf.clientChangeId == c.clientChangeId))
+        .where((c) => !conflictsToReturn
+            .any((cf) => cf.clientChangeId == c.clientChangeId))
         .map((c) => c.clientChangeId)
         .toList();
 
@@ -54,6 +57,8 @@ class FakeSyncApiService extends SyncApiService {
     int? limit,
   }) async {
     pullCalls++;
+    pullCursors.add(cursor);
+    if (deviceId == missingDevice) throw const SyncDeviceNotFound();
     return PullResult(
       nextCursor: cursor + pullChangesToReturn.length,
       hasMore: false,
@@ -101,6 +106,17 @@ void main() {
     final deviceId = await engine.ensureDeviceId();
     expect(deviceId, 'mock-registered-device-id');
     expect(db.getDeviceId(), 'mock-registered-device-id');
+  });
+
+  test('Re-registers a missing device and replays from cursor zero', () async {
+    await db.setDeviceId('stale-device');
+    await db.setLastSyncCursor(42);
+    fakeApi.missingDevice = 'stale-device';
+
+    expect(await engine.syncNow(), isTrue);
+    expect(fakeApi.pullCursors, [42, 0]);
+    expect(db.getDeviceId(), 'mock-registered-device-id');
+    expect(db.getLastSyncCursor(), 0);
   });
 
   test('Enqueueing changes transitions status to pendingChanges', () async {
@@ -164,7 +180,8 @@ void main() {
     expect(engine.activeConflicts.isEmpty, isTrue);
   });
 
-  test('syncNow flushes pending reading progress and bumps progressRevision on remote progress pull',
+  test(
+      'syncNow flushes pending reading progress and bumps progressRevision on remote progress pull',
       () async {
     var progressFlushCalls = 0;
     final syncWithProgress = SyncEngine(

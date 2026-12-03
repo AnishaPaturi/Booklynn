@@ -1,6 +1,7 @@
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../library/data/services/local_book_import_service.dart';
 import '../services/local_device_books_service.dart';
+import '../services/folder_import_review.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/services/providers.dart';
@@ -100,4 +101,66 @@ final batchImportProvider =
     StateNotifierProvider<BatchImportNotifier, BatchImportState>((ref) {
   final service = ref.watch(batchImportServiceProvider);
   return BatchImportNotifier(service: service);
+});
+
+final folderImportMessageProvider = StateProvider<String?>((ref) {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  return null;
+});
+
+/// A single folder job per signed-in account, independent of its caller's page.
+final folderImportJobProvider = Provider<
+    Future<void> Function({
+      bool useBackgroundSnapshot,
+    })>((ref) {
+  final owner =
+      ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  var active = true;
+  Future<void>? running;
+  var rescanRequested = false;
+  ref.onDispose(() => active = false);
+
+  Future<void> run(bool useBackgroundSnapshot) async {
+    final folders = ref.read(folderManagerServiceProvider);
+    final batch = ref.read(batchImportProvider.notifier);
+    final engine = ref.read(discoveryEngineProvider);
+    if (!folders.isInitialized) await folders.initialize();
+    if (!active || ref.read(batchImportProvider).isImporting) return;
+    if (!folders.folders.any((folder) => folder.isAccessible)) return;
+    if (usesAndroidLocalLibrary) {
+      await importFolderBooks(ref,
+          canImport: () => active,
+          onProgress: (message) {
+            if (active) {
+              ref.read(folderImportMessageProvider.notifier).state = message;
+            }
+          },
+          useBackgroundSnapshot: useBackgroundSnapshot);
+      return;
+    }
+    ref.read(bookSelectionProvider.notifier).deselectAll();
+    final found =
+        await engine.runDiscovery(useBackgroundSnapshot: useBackgroundSnapshot);
+    if (active && found.any((item) => item.isImportable)) {
+      await batch.startImport(found);
+    }
+  }
+
+  Future<void> drain(bool useBackgroundSnapshot) async {
+    await run(useBackgroundSnapshot);
+    while (active && rescanRequested) {
+      rescanRequested = false;
+      await run(false);
+    }
+  }
+
+  return ({bool useBackgroundSnapshot = false}) {
+    if (!active || (usesAndroidLocalLibrary && owner == null)) {
+      return Future.value();
+    }
+    if (running != null && !useBackgroundSnapshot) rescanRequested = true;
+    return running ??= drain(useBackgroundSnapshot).whenComplete(() {
+      running = null;
+    });
+  };
 });

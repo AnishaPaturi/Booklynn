@@ -36,7 +36,6 @@ class DiscoverBooksScreen extends ConsumerStatefulWidget {
 class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
     with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  bool _scanInProgress = false;
   DiscoveryFilterTab _activeTab = DiscoveryFilterTab.all;
   bool _sortByFileModification = false;
 
@@ -74,26 +73,14 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
     }
   }
 
-  Future<void> _runScan({bool useBackgroundSnapshot = false}) async {
-    if (_scanInProgress || ref.read(batchImportProvider).isImporting) return;
-    _scanInProgress = true;
-    try {
-      ref.read(bookSelectionProvider.notifier).deselectAll();
-      final engine = ref.read(discoveryEngineProvider);
-      final batch = ref.read(batchImportProvider.notifier);
-      final found = await engine.runDiscovery(
-          useBackgroundSnapshot: useBackgroundSnapshot);
-      if (mounted &&
-          found.any((item) => item.isImportable)) {
-        await batch.startImport(found);
-      }
-    } finally {
-      _scanInProgress = false;
-    }
-  }
+  Future<void> _runScan({bool useBackgroundSnapshot = false}) =>
+      ref.read(folderImportJobProvider)(
+        useBackgroundSnapshot: useBackgroundSnapshot,
+      );
 
   Future<void> _addFolder({bool preferRemovable = false}) async {
     final folderManager = ref.read(folderManagerServiceProvider);
+    final runImport = ref.read(folderImportJobProvider);
     final added = await folderManager.pickAndRegisterFolder(
       preferRemovable: preferRemovable,
     );
@@ -104,9 +91,8 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
           backgroundColor: ClayColors.deepPurple,
         ),
       );
-      // Automatically scan after adding a new folder
-      await _runScan();
     }
+    if (added != null) await runImport();
   }
 
   Future<void> _removeFolder(String folderId) async {
@@ -142,6 +128,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
     final selectedKeys = ref.watch(bookSelectionProvider);
     final selectionNotifier = ref.read(bookSelectionProvider.notifier);
     final batchImportState = ref.watch(batchImportProvider);
+    final folderImportMessage = ref.watch(folderImportMessageProvider);
     ref.listen(batchImportProvider, (previous, next) {
       if (previous?.isImporting == true && !next.isImporting) {
         engine.recordImported(next);
@@ -219,6 +206,12 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 // Batch Import Progress Panel (if active or has results)
+                                if (folderImportMessage != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Text(folderImportMessage,
+                                        semanticsLabel: folderImportMessage),
+                                  ),
                                 if (batchImportState.status !=
                                     BatchImportStatus.idle) ...[
                                   BatchImportProgressPanel(
@@ -288,7 +281,8 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
                                       if (selectedBooks.isEmpty) return;
                                       final count =
                                           await LocalDeviceBooksService()
-                                              .linkDiscoveredBooks(selectedBooks);
+                                              .linkDiscoveredBooks(
+                                                  selectedBooks);
                                       ref.invalidate(booksProvider);
                                       if (mounted) {
                                         ScaffoldMessenger.of(context)
