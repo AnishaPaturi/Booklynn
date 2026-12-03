@@ -44,6 +44,11 @@ public class BookReviewService {
 
         review.setRating(request.rating());
         review.setReview(request.review());
+        review.setSpice(request.spice());
+        review.setFluff(request.fluff());
+        review.setTear(request.tear());
+        review.setHumor(request.humor());
+        review.setReadAgain(request.readAgain());
 
         return toResponse(reviewRepository.save(review));
     }
@@ -86,6 +91,11 @@ public class BookReviewService {
                 review.getBook().getId(),
                 review.getRating(),
                 review.getReview(),
+                review.getSpice(),
+                review.getFluff(),
+                review.getTear(),
+                review.getHumor(),
+                review.getReadAgain(),
                 review.getCreatedAt(),
                 review.getUpdatedAt()
         );

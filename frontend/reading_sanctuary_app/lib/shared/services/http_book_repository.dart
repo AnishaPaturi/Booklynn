@@ -870,6 +870,35 @@ class HttpBookRepository implements BookRepository {
     } catch (_) {}
   }
 
+  Future<String?> _reviewBookId(String id) async {
+    if (!id.startsWith('local_')) return id;
+    return _cloudLinks(await _accountStore)[id];
+  }
+
+  Future<Map<String, dynamic>?> getBookReview(String id) async {
+    final remoteId = await _reviewBookId(id);
+    if (remoteId == null) return null;
+    try {
+      final response = await _apiClient.get('/books/$remoteId/review');
+      return Map<String, dynamic>.from(response as Map);
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> saveBookReview(String id, Map<String, dynamic> review) async {
+    var remoteId = await _reviewBookId(id);
+    if (remoteId == null) {
+      await syncLocalLibrary();
+      remoteId = await _reviewBookId(id);
+    }
+    if (remoteId == null) {
+      throw StateError('Sync this book before saving its review.');
+    }
+    await _apiClient.put('/books/$remoteId/review', body: review);
+  }
+
   @override
   Future<void> updateBookDetails(Book book) async {
     final books = await _loadFromCache();
@@ -879,13 +908,13 @@ class HttpBookRepository implements BookRepository {
     ];
     await _saveToCache(updated);
 
+    final remoteId = await _reviewBookId(book.id);
     if (book.id.startsWith('local_')) {
       await _localDeviceBooksService.saveLocalBook(book);
-      return;
+      if (remoteId == null) return;
     }
 
-    try {
-      await _apiClient.put('/books/${book.id}', body: {
+    await _apiClient.put('/books/$remoteId', body: {
         'title': book.title,
         'series': book.series,
         'description': book.description,
@@ -912,7 +941,6 @@ class HttpBookRepository implements BookRepository {
         'currentPage': book.currentPage,
         'totalPages': book.pages,
       });
-    } catch (_) {}
   }
 
   @override

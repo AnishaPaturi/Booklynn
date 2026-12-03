@@ -13,7 +13,8 @@ class EditBookMetadataSheet extends ConsumerStatefulWidget {
   const EditBookMetadataSheet({super.key, required this.book});
 
   @override
-  ConsumerState<EditBookMetadataSheet> createState() => _EditBookMetadataSheetState();
+  ConsumerState<EditBookMetadataSheet> createState() =>
+      _EditBookMetadataSheetState();
 }
 
 class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
@@ -24,10 +25,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
   late TextEditingController _seriesController;
   late TextEditingController _genreController;
   late TextEditingController _descriptionController;
-  late TextEditingController _publisherController;
-  late TextEditingController _isbnController;
   late TextEditingController _totalPagesController;
-  late TextEditingController _purchasePriceController;
   late TextEditingController _customTropeController;
 
   late double _rating;
@@ -35,9 +33,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
   late int _spiceRating;
   String? _recommendation;
   String? _mood;
-  String? _acquisitionMethod;
-  String _currency = 'INR';
-  DateTime? _purchaseDate;
   DateTime? _startDate;
   DateTime? _completionDate;
   late List<String> _tropes;
@@ -49,24 +44,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     'Maybe',
     'Not Recommended',
   ];
-
-  static const List<String> _acquisitionOptions = [
-    'Purchased',
-    'Gifted',
-    'Borrowed',
-    'Library',
-    'Free download',
-    'Subscription',
-    'Other',
-  ];
-
-  static const _currencySymbols = {
-    'INR': '₹',
-    'USD': '\$',
-    'EUR': '€',
-    'GBP': '£',
-    'JPY': '¥',
-  };
 
   static const List<String> _moodOptions = [
     'Dark',
@@ -103,29 +80,15 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     _seriesController = TextEditingController(text: b.series ?? '');
     _genreController = TextEditingController(text: b.genre);
     _descriptionController = TextEditingController(text: b.description);
-    _publisherController = TextEditingController(text: b.publisher ?? '');
-    _isbnController = TextEditingController(text: b.isbn ?? '');
     _totalPagesController = TextEditingController(text: b.pages.toString());
-    _purchasePriceController = TextEditingController(
-      text: b.purchasePrice != null ? b.purchasePrice!.toStringAsFixed(2) : '',
-    );
     _customTropeController = TextEditingController();
 
     _rating = b.rating ?? 0.0;
-    _ratingOutOf100 = b.ratingOutOf100 ?? (_rating > 0 ? (_rating * 20).round() : 0);
+    _ratingOutOf100 =
+        b.ratingOutOf100 ?? (_rating > 0 ? (_rating * 20).round() : 0);
     _spiceRating = b.spiceRating ?? 0;
     _recommendation = b.recommendation;
     _mood = b.mood;
-    _acquisitionMethod = b.acquisitionMethod ?? 'Purchased';
-    final savedCurrency = b.currency?.trim();
-    _currency = savedCurrency == null || savedCurrency.isEmpty
-        ? 'INR'
-        : _currencySymbols.entries
-                .where((entry) => entry.value == savedCurrency)
-                .firstOrNull
-                ?.key ??
-            savedCurrency.toUpperCase();
-    _purchaseDate = b.purchaseDate;
     _startDate = b.startDate;
     _completionDate = b.completionDate;
     _tropes = List.from(b.tropes);
@@ -138,10 +101,7 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     _seriesController.dispose();
     _genreController.dispose();
     _descriptionController.dispose();
-    _publisherController.dispose();
-    _isbnController.dispose();
     _totalPagesController.dispose();
-    _purchasePriceController.dispose();
     _customTropeController.dispose();
     super.dispose();
   }
@@ -149,9 +109,9 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
   Future<void> _pickDate(String field) async {
     final now = DateTime.now();
     DateTime initial = now;
-    if (field == 'purchase' && _purchaseDate != null) initial = _purchaseDate!;
     if (field == 'start' && _startDate != null) initial = _startDate!;
-    if (field == 'completion' && _completionDate != null) initial = _completionDate!;
+    if (field == 'completion' && _completionDate != null)
+      initial = _completionDate!;
 
     final picked = await showDatePicker(
       context: context,
@@ -174,7 +134,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
 
     if (picked != null) {
       setState(() {
-        if (field == 'purchase') _purchaseDate = picked;
         if (field == 'start') _startDate = picked;
         if (field == 'completion') _completionDate = picked;
       });
@@ -194,7 +153,9 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
   Future<void> _saveChanges() async {
     if (!_formKey.currentState!.validate()) return;
 
-    if (_startDate != null && _completionDate != null && _completionDate!.isBefore(_startDate!)) {
+    if (_startDate != null &&
+        _completionDate != null &&
+        _completionDate!.isBefore(_startDate!)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Completion date cannot be before start date'),
@@ -207,8 +168,8 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     setState(() => _isSaving = true);
 
     try {
-      final pages = int.tryParse(_totalPagesController.text.trim()) ?? widget.book.pages;
-      final price = double.tryParse(_purchasePriceController.text.trim());
+      final pages =
+          int.tryParse(_totalPagesController.text.trim()) ?? widget.book.pages;
 
       final updated = widget.book.copyWith(
         title: _titleController.text.trim(),
@@ -216,18 +177,12 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
         series: _seriesController.text.trim(),
         genre: _genreController.text.trim(),
         description: _descriptionController.text.trim(),
-        publisher: _publisherController.text.trim().isNotEmpty ? _publisherController.text.trim() : null,
-        isbn: _isbnController.text.trim().isNotEmpty ? _isbnController.text.trim() : null,
         pages: pages,
         rating: _rating,
         ratingOutOf100: _ratingOutOf100,
         spiceRating: _spiceRating,
         recommendation: _recommendation,
         mood: _mood,
-        acquisitionMethod: _acquisitionMethod,
-        purchasePrice: price,
-        currency: _currency,
-        purchaseDate: _purchaseDate,
         startDate: _startDate,
         completionDate: _completionDate,
         tropes: _tropes,
@@ -300,19 +255,24 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: ClayColors.deepPurple,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 10),
                       ),
                       onPressed: _isSaving ? null : _saveChanges,
                       child: _isSaving
                           ? const SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2, color: Colors.white),
                             )
                           : Text(
                               'Save',
-                              style: GoogleFonts.inter(fontWeight: FontWeight.w700, color: Colors.white),
+                              style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white),
                             ),
                     ),
                   ],
@@ -331,16 +291,27 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
                 children: [
                   // --- Basic Info Section ---
-                  _buildSectionHeader('Basic Information', Icons.info_outline_rounded),
+                  _buildSectionHeader(
+                      'Basic Information', Icons.info_outline_rounded),
                   const SizedBox(height: 10),
-                  _buildTextField(_titleController, 'Title', 'Book title', validator: (v) => v?.trim().isEmpty == true ? 'Title is required' : null),
+                  _buildTextField(_titleController, 'Title', 'Book title',
+                      validator: (v) => v?.trim().isEmpty == true
+                          ? 'Title is required'
+                          : null),
                   const SizedBox(height: 10),
-                  _buildTextField(_authorController, 'Author', 'Author name', validator: (v) => v?.trim().isEmpty == true ? 'Author is required' : null),
+                  _buildTextField(_authorController, 'Author', 'Author name',
+                      validator: (v) => v?.trim().isEmpty == true
+                          ? 'Author is required'
+                          : null),
                   const SizedBox(height: 12),
-                  _buildTextField(_seriesController, 'Series', 'Optional series name'),                  const SizedBox(height: 10),
+                  _buildTextField(
+                      _seriesController, 'Series', 'Optional series name'),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(child: _buildTextField(_genreController, 'Genre', 'Main genre')),
+                      Expanded(
+                          child: _buildTextField(
+                              _genreController, 'Genre', 'Main genre')),
                       const SizedBox(width: 12),
                       Expanded(
                         child: _buildTextField(
@@ -367,7 +338,8 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                   const SizedBox(height: 20),
 
                   // --- Ratings & Recommendations ---
-                  _buildSectionHeader('Ratings & Recommendation', Icons.star_rounded),
+                  _buildSectionHeader(
+                      'Ratings & Recommendation', Icons.star_rounded),
                   const SizedBox(height: 12),
 
                   // Star Rating
@@ -375,7 +347,10 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                     children: [
                       Text(
                         'Star Rating (${_rating.toStringAsFixed(1)})',
-                        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+                        style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: ClayColors.textDark),
                       ),
                       const Spacer(),
                       for (var i = 1; i <= 5; i++)
@@ -385,13 +360,18 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                           icon: Icon(
                             i <= _rating
                                 ? Icons.star_rounded
-                                : (i - 0.5 <= _rating ? Icons.star_half_rounded : Icons.star_border_rounded),
+                                : (i - 0.5 <= _rating
+                                    ? Icons.star_half_rounded
+                                    : Icons.star_border_rounded),
                             color: ClayColors.amber,
                             size: 26,
                           ),
                           onPressed: () {
                             setState(() {
-                              _rating = (i == _rating.toInt() && _rating % 1 == 0) ? (i - 0.5) : i.toDouble();
+                              _rating =
+                                  (i == _rating.toInt() && _rating % 1 == 0)
+                                      ? (i - 0.5)
+                                      : i.toDouble();
                               _ratingOutOf100 = (_rating * 20).round();
                             });
                           },
@@ -406,17 +386,24 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                     children: [
                       Text(
                         'Numerical Rating',
-                        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+                        style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: ClayColors.textDark),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
                           color: ClayColors.lightLilac,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
                           '$_ratingOutOf100 / 100',
-                          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700, color: ClayColors.deepPurple),
+                          style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: ClayColors.deepPurple),
                         ),
                       ),
                     ],
@@ -441,7 +428,10 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                     children: [
                       Text(
                         'Spice Rating ($_spiceRating / 5)',
-                        style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+                        style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: ClayColors.textDark),
                       ),
                       const Spacer(),
                       for (var i = 1; i <= 5; i++)
@@ -449,8 +439,12 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                           padding: const EdgeInsets.symmetric(horizontal: 2),
                           constraints: const BoxConstraints(),
                           icon: Icon(
-                            i <= _spiceRating ? Icons.local_fire_department_rounded : Icons.local_fire_department_outlined,
-                            color: i <= _spiceRating ? ClayColors.coral : ClayColors.softLilac,
+                            i <= _spiceRating
+                                ? Icons.local_fire_department_rounded
+                                : Icons.local_fire_department_outlined,
+                            color: i <= _spiceRating
+                                ? ClayColors.coral
+                                : ClayColors.softLilac,
                             size: 24,
                           ),
                           onPressed: () {
@@ -466,7 +460,10 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                   // Recommendation
                   Text(
                     'Recommendation',
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+                    style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: ClayColors.textDark),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -481,12 +478,16 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                         labelStyle: GoogleFonts.inter(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: isSelected ? Colors.white : ClayColors.textDark,
+                          color:
+                              isSelected ? Colors.white : ClayColors.textDark,
                         ),
                         backgroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: isSelected ? ClayColors.deepPurple : ClayColors.softLilac),
+                          side: BorderSide(
+                              color: isSelected
+                                  ? ClayColors.deepPurple
+                                  : ClayColors.softLilac),
                         ),
                         onSelected: (_) {
                           setState(() {
@@ -499,13 +500,17 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                   const SizedBox(height: 20),
 
                   // --- Tropes & Mood ---
-                  _buildSectionHeader('Tropes & Mood', Icons.auto_awesome_rounded),
+                  _buildSectionHeader(
+                      'Tropes & Mood', Icons.auto_awesome_rounded),
                   const SizedBox(height: 10),
 
                   // Mood Selection
                   Text(
                     'Mood',
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+                    style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: ClayColors.textDark),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -520,12 +525,16 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                         labelStyle: GoogleFonts.inter(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: isSelected ? Colors.white : ClayColors.textDark,
+                          color:
+                              isSelected ? Colors.white : ClayColors.textDark,
                         ),
                         backgroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: isSelected ? const Color(0xFFC5A059) : ClayColors.softLilac),
+                          side: BorderSide(
+                              color: isSelected
+                                  ? const Color(0xFFC5A059)
+                                  : ClayColors.softLilac),
                         ),
                         onSelected: (_) {
                           setState(() {
@@ -540,7 +549,10 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                   // Tropes Selection & Custom Addition
                   Text(
                     'Tropes',
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: ClayColors.textDark),
+                    style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: ClayColors.textDark),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -556,12 +568,17 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                           labelStyle: GoogleFonts.inter(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: isSelected ? ClayColors.deepPurple : ClayColors.textDark,
+                            color: isSelected
+                                ? ClayColors.deepPurple
+                                : ClayColors.textDark,
                           ),
                           backgroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
-                            side: BorderSide(color: isSelected ? ClayColors.primaryPurple : ClayColors.softLilac),
+                            side: BorderSide(
+                                color: isSelected
+                                    ? ClayColors.primaryPurple
+                                    : ClayColors.softLilac),
                           ),
                           onSelected: (val) {
                             setState(() {
@@ -575,7 +592,9 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                         );
                       }),
                       // Selected custom tropes
-                      ..._tropes.where((t) => !_presetTropes.contains(t)).map((t) {
+                      ..._tropes
+                          .where((t) => !_presetTropes.contains(t))
+                          .map((t) {
                         return Chip(
                           label: Text(t),
                           backgroundColor: ClayColors.lavender,
@@ -585,7 +604,8 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                           },
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
-                            side: const BorderSide(color: ClayColors.primaryPurple),
+                            side: const BorderSide(
+                                color: ClayColors.primaryPurple),
                           ),
                         );
                       }),
@@ -604,75 +624,16 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                       const SizedBox(width: 8),
                       IconButton(
                         onPressed: _addCustomTrope,
-                        icon: const Icon(Icons.add_circle, color: ClayColors.deepPurple, size: 28),
+                        icon: const Icon(Icons.add_circle,
+                            color: ClayColors.deepPurple, size: 28),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // --- Acquisition & Purchase Details ---
-                  _buildSectionHeader('Acquisition & Pricing', Icons.shopping_bag_outlined),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: _acquisitionMethod,
-                    decoration: _inputDecoration('Acquisition Method'),
-                    dropdownColor: Colors.white,
-                    items: {..._acquisitionOptions, if (_acquisitionMethod case final method?) method}.map((opt) {
-                      return DropdownMenuItem(value: opt, child: Text(opt, style: GoogleFonts.inter(fontSize: 13)));
-                    }).toList(),
-                    onChanged: (v) => setState(() => _acquisitionMethod = v),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 105,
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: _currency,
-                          decoration: _inputDecoration('Currency'),
-                          dropdownColor: Colors.white,
-                          items: {..._currencySymbols.keys, _currency}.map((c) {
-                            return DropdownMenuItem(value: c, child: Text(_currencySymbols[c] ?? c, overflow: TextOverflow.ellipsis, style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.bold)));
-                          }).toList(),
-                          onChanged: (v) => setState(() => _currency = v ?? 'INR'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildTextField(
-                          _purchasePriceController,
-                          'Purchase Price',
-                          '499.00',
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _buildDatePickerTile(
-                    label: 'Purchase Date',
-                    date: _purchaseDate,
-                    dateFormat: dateFormat,
-                    onTap: () => _pickDate('purchase'),
-                    onClear: () => setState(() => _purchaseDate = null),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // --- Publication & Identifiers ---
-                  _buildSectionHeader('Edition & Identifiers', Icons.menu_book_rounded),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(child: _buildTextField(_publisherController, 'Publisher', 'Penguin, Tor, etc.')),
-                      const SizedBox(width: 12),
-                      Expanded(child: _buildTextField(_isbnController, 'ISBN', '978-0...')),
                     ],
                   ),
                   const SizedBox(height: 20),
 
                   // --- Reading Dates ---
-                  _buildSectionHeader('Reading Timeline', Icons.calendar_month_rounded),
+                  _buildSectionHeader(
+                      'Reading Timeline', Icons.calendar_month_rounded),
                   const SizedBox(height: 10),
                   _buildDatePickerTile(
                     label: 'Reading Start Date',
@@ -739,7 +700,8 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
       labelText: label,
       hintText: hint,
       labelStyle: GoogleFonts.inter(fontSize: 12, color: ClayColors.textMuted),
-      hintStyle: GoogleFonts.inter(fontSize: 12, color: ClayColors.textMuted.withValues(alpha: 0.6)),
+      hintStyle: GoogleFonts.inter(
+          fontSize: 12, color: ClayColors.textMuted.withValues(alpha: 0.6)),
       filled: true,
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -780,7 +742,8 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
             children: [
               Text(
                 label,
-                style: GoogleFonts.inter(fontSize: 11, color: ClayColors.textMuted),
+                style: GoogleFonts.inter(
+                    fontSize: 11, color: ClayColors.textMuted),
               ),
               const SizedBox(height: 2),
               Text(
@@ -788,7 +751,8 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: date != null ? ClayColors.textDark : ClayColors.textMuted,
+                  color:
+                      date != null ? ClayColors.textDark : ClayColors.textMuted,
                 ),
               ),
             ],
@@ -797,11 +761,13 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
             children: [
               if (date != null)
                 IconButton(
-                  icon: const Icon(Icons.clear_rounded, size: 18, color: ClayColors.textMuted),
+                  icon: const Icon(Icons.clear_rounded,
+                      size: 18, color: ClayColors.textMuted),
                   onPressed: onClear,
                 ),
               IconButton(
-                icon: const Icon(Icons.calendar_today_rounded, size: 18, color: ClayColors.deepPurple),
+                icon: const Icon(Icons.calendar_today_rounded,
+                    size: 18, color: ClayColors.deepPurple),
                 onPressed: onTap,
               ),
             ],

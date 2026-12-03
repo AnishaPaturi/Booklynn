@@ -8,12 +8,24 @@ import 'package:reading_sanctuary_app/core/sync/services/local_storage_db.dart';
 import 'package:reading_sanctuary_app/features/book_details/book_details_screen.dart';
 import 'package:reading_sanctuary_app/features/offline/services/download_manager.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
-import 'package:reading_sanctuary_app/shared/services/book_repository.dart';
+import 'package:reading_sanctuary_app/shared/services/http_book_repository.dart';
+import 'package:reading_sanctuary_app/core/network/api_client.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
 
-class _TestBookRepository implements BookRepository {
+class _TestBookRepository extends HttpBookRepository {
   final List<Book> _books;
-  _TestBookRepository(this._books);
+  _TestBookRepository(this._books)
+      : super(apiClient: ApiClient(tokenProvider: () => null));
+
+  Map<String, dynamic>? review;
+
+  @override
+  Future<Map<String, dynamic>?> getBookReview(String id) async => review;
+
+  @override
+  Future<void> saveBookReview(String id, Map<String, dynamic> value) async {
+    review = value;
+  }
 
   @override
   Future<List<Book>> getBooks() async => List.unmodifiable(_books);
@@ -103,10 +115,11 @@ void main() {
     ]);
     addTearDown(router.dispose);
 
+    final repository = _TestBookRepository([book]);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          bookRepositoryProvider.overrideWithValue(_TestBookRepository([book])),
+          bookRepositoryProvider.overrideWithValue(repository),
           localStorageDbProvider.overrideWithValue(localDb),
           downloadManagerProvider.overrideWith((ref) => downloadManager),
         ],
@@ -126,14 +139,13 @@ void main() {
     expect(find.text('250 pages'), findsOneWidget);
 
     expect(find.text('Available Formats'), findsOneWidget);
-    expect(find.text('Book'), findsOneWidget);
-    expect(find.text('eBook'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
+    expect(find.text('EPUB'), findsOneWidget);
     expect(find.text('Audiobook'), findsOneWidget);
 
     expect(find.text('Read Now'), findsOneWidget);
     expect(find.text('Text-to-Speech'), findsOneWidget);
     expect(find.text('Update page'), findsOneWidget);
-    expect(find.text('Download for Offline'), findsOneWidget);
 
     expect(find.text('Overall Rating'), findsOneWidget);
     expect(find.text('Spice Rating'), findsOneWidget);
@@ -141,8 +153,8 @@ void main() {
     expect(find.text('Tear Rating'), findsOneWidget);
     expect(find.text('Humor Rating'), findsOneWidget);
     expect(find.text('Would you read this book again?'), findsOneWidget);
-    expect(find.text('👍 Yes'), findsOneWidget);
-    expect(find.text('👎 No'), findsOneWidget);
+    expect(find.text('Yes'), findsOneWidget);
+    expect(find.text('No'), findsOneWidget);
 
     await tester.drag(
       find.byType(SingleChildScrollView),
@@ -151,10 +163,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('About the Book'), findsOneWidget);
-    expect(find.text('Acquisition & Edition'), findsOneWidget);
+    expect(find.text('Acquisition & Edition'), findsNothing);
+    expect(find.text('Reading Timeline'), findsOneWidget);
     expect(find.text('Reading Status'), findsOneWidget);
     expect(find.text('Currently Reading'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Spice 3 of 5'));
+    await tester.tap(find.byTooltip('Spice 3 of 5'));
+    final reviewField = find.widgetWithText(TextField, 'Your review');
+    await tester.ensureVisible(reviewField);
+    await tester.enterText(reviewField, 'A memorable story');
+    await tester.ensureVisible(find.text('Save review'));
+    await tester.tap(find.text('Save review'));
+    await tester.pumpAndSettle();
+    expect(repository.review?['spice'], 3);
+    expect(repository.review?['review'], 'A memorable story');
 
     await tester.ensureVisible(find.text('Read Now'));
     await tester.tap(find.text('Read Now'));

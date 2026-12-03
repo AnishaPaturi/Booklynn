@@ -8,6 +8,11 @@ public record BookReviewResponse(
     UUID bookId,
     Integer rating,
     String review,
+    Integer spice,
+    Integer fluff,
+    Integer tear,
+    Integer humor,
+    Boolean readAgain,
     OffsetDateTime createdAt,
     OffsetDateTime updatedAt
 ) {}

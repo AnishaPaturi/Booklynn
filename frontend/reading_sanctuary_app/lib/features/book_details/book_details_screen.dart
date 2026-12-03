@@ -10,6 +10,7 @@ import '../../core/widgets/clay_components.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../shared/models/book.dart';
 import '../../shared/services/providers.dart';
+import '../../shared/services/http_book_repository.dart';
 import '../../shared/utils/book_file_navigation.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../audiobook/presentation/providers/audiobook_providers.dart';
@@ -27,15 +28,7 @@ class BookDetailsScreen extends ConsumerStatefulWidget {
 }
 
 class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
-  // Session-only until the review/ratings model exists in a later milestone.
-  final Map<String, int> _ratings = {
-    'Spice': 0,
-    'Fluff': 0,
-    'Tear': 0,
-    'Humor': 0
-  };
   int? _selectedFormat;
-  bool? _readAgain;
   bool? _isFavoriteOverride;
 
   void _showEnlargedCover(BuildContext context, Book book) {
@@ -1238,96 +1231,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                 }),
                                               ],
                                               const SizedBox(height: 18),
-                                              Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  _IconRating(
-                                                    'Spice',
-                                                    Icons
-                                                        .local_fire_department_outlined,
-                                                    Icons
-                                                        .local_fire_department_rounded,
-                                                    ClayColors.coral,
-                                                    _ratings['Spice']!,
-                                                    (v) => setState(() =>
-                                                        _ratings['Spice'] = v),
-                                                    emptyColor:
-                                                        const Color(0xFF3E294D),
-                                                  ),
-                                                  const SizedBox(height: 12),
-                                                  _IconRating(
-                                                    'Fluff',
-                                                    Icons
-                                                        .favorite_border_rounded,
-                                                    Icons.favorite_rounded,
-                                                    const Color(0xFFF37C76),
-                                                    _ratings['Fluff']!,
-                                                    (v) => setState(() =>
-                                                        _ratings['Fluff'] = v),
-                                                  ),
-                                                  const SizedBox(height: 12),
-                                                  _IconRating(
-                                                    'Tear',
-                                                    Icons.water_drop_outlined,
-                                                    Icons.water_drop_rounded,
-                                                    const Color(0xFF67B5EC),
-                                                    _ratings['Tear']!,
-                                                    (v) => setState(() =>
-                                                        _ratings['Tear'] = v),
-                                                  ),
-                                                  const SizedBox(height: 12),
-                                                  _IconRating(
-                                                    'Humor',
-                                                    Icons
-                                                        .sentiment_very_satisfied_outlined,
-                                                    Icons
-                                                        .sentiment_very_satisfied_rounded,
-                                                    ClayColors.amber,
-                                                    _ratings['Humor']!,
-                                                    (v) => setState(() =>
-                                                        _ratings['Humor'] = v),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 18),
-                                              Text(
-                                                'Would you read this book again?',
-                                                style: GoogleFonts.inter(
-                                                  fontSize: 13.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color:
-                                                      const Color(0xFF281B45),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 10),
-                                              Row(
-                                                children: [
-                                                  _ClayReadAgainPill(
-                                                    label: '👍 Yes',
-                                                    selected:
-                                                        _readAgain == true,
-                                                    colors: const [
-                                                      Color(0xFFF9DEC1),
-                                                      Color(0xFFF0C69A),
-                                                    ],
-                                                    onTap: () => setState(() =>
-                                                        _readAgain = true),
-                                                  ),
-                                                  const SizedBox(width: 12),
-                                                  _ClayReadAgainPill(
-                                                    label: '👎 No',
-                                                    selected:
-                                                        _readAgain == false,
-                                                    colors: const [
-                                                      Color(0xFFFFFFFF),
-                                                      Color(0xFFE7E0F8),
-                                                    ],
-                                                    onTap: () => setState(() =>
-                                                        _readAgain = false),
-                                                  ),
-                                                ],
-                                              ),
+                                              _BookReviewEditor(
+                                                  key: ValueKey(b.id), book: b),
                                             ],
                                           ),
                                         ),
@@ -1386,78 +1291,13 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           const SizedBox(height: 20),
                                         ],
 
-                                        // Acquisition & Edition Details
                                         _ClayDetailsCreamCard(
                                           padding: const EdgeInsets.all(20),
                                           child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      'Acquisition & Edition',
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: GoogleFonts.nunito(
-                                                        fontSize: 16,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color: const Color(
-                                                            0xFF281B45),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  _ClaySmallEditPill(
-                                                    onTap: () =>
-                                                        _openEditMetadata(
-                                                            context, b),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 12),
-                                              _buildDetailRow(
-                                                icon:
-                                                    Icons.shopping_bag_outlined,
-                                                label: 'Acquisition',
-                                                value: b.acquisitionMethod ??
-                                                    'Purchased',
-                                              ),
-                                              const SizedBox(height: 10),
-                                              _buildDetailRow(
-                                                icon: Icons.payments_outlined,
-                                                label: 'Purchase Price',
-                                                value: b.purchasePrice != null
-                                                    ? '${b.currency ?? '₹'} ${b.purchasePrice!.toStringAsFixed(2)}'
-                                                    : 'Not recorded',
-                                              ),
-                                              if (b.purchaseDate != null) ...[
-                                                const SizedBox(height: 10),
-                                                _buildDetailRow(
-                                                  icon: Icons
-                                                      .calendar_today_outlined,
-                                                  label: 'Purchase Date',
-                                                  value: DateFormat.yMMMd()
-                                                      .format(b.purchaseDate!),
-                                                ),
-                                              ],
-                                              const SizedBox(height: 10),
-                                              _buildDetailRow(
-                                                icon: Icons.business_outlined,
-                                                label: 'Publisher',
-                                                value: b.publisher ??
-                                                    'Not specified',
-                                              ),
-                                              const SizedBox(height: 10),
-                                              _buildDetailRow(
-                                                icon: Icons.tag_rounded,
-                                                label: 'ISBN',
-                                                value:
-                                                    b.isbn ?? 'Not specified',
-                                              ),
+                                              const Text('Reading Timeline'),
                                               if (b.id.startsWith('local_') &&
                                                   b.files.any((file) =>
                                                       file.storageKey
@@ -1637,11 +1477,13 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                 spacing: 10,
                                                 runSpacing: 10,
                                                 children: [
-                                                  for (final s
-                                                      in ReadingStatus.selectable)
+                                                  for (final s in ReadingStatus
+                                                      .selectable)
                                                     _ClayReadingStatusPill(
                                                       label: s.label,
-                                                      selected: b.status.canonical == s,
+                                                      selected:
+                                                          b.status.canonical ==
+                                                              s,
                                                       onTap: () => setStatus(s),
                                                     ),
                                                 ],
@@ -1718,16 +1560,15 @@ class _IconRating extends StatelessWidget {
     this.filled,
     this.color,
     this.value,
-    this.onChanged, {
-    this.emptyColor = const Color(0xFF9E8EC4),
-  });
+    this.onChanged,
+  );
   final String label;
   final IconData empty;
   final IconData filled;
   final Color color;
   final int value;
   final ValueChanged<int> onChanged;
-  final Color emptyColor;
+  static const emptyColor = Color(0xFF9E8EC4);
 
   @override
   Widget build(BuildContext context) => Column(
@@ -1766,121 +1607,6 @@ class _IconRating extends StatelessWidget {
           ),
         ],
       );
-}
-
-class _ClayReadAgainPill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final List<Color> colors;
-  final VoidCallback onTap;
-
-  const _ClayReadAgainPill({
-    required this.label,
-    required this.selected,
-    required this.colors,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: colors,
-          ),
-          border: Border.all(
-            color: selected
-                ? const Color(0xFF5335B2)
-                : Colors.white.withValues(alpha: 0.85),
-            width: selected ? 1.8 : 1.1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color:
-                  selected ? const Color(0x365335B2) : const Color(0x205B459E),
-              blurRadius: selected ? 12 : 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF281B45),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ClaySmallEditPill extends StatelessWidget {
-  final VoidCallback onTap;
-
-  const _ClaySmallEditPill({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFFFFF), Color(0xFFE6DFF8)],
-        ),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.9),
-          width: 1,
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1E5B459E),
-            blurRadius: 8,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.edit_outlined,
-                  size: 15,
-                  color: Color(0xFF755FC2),
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  'Edit',
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF281B45),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _ClayReadingStatusPill extends StatelessWidget {
@@ -2495,6 +2221,147 @@ class _DetailsConfettiDash extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
         ),
       ),
+    );
+  }
+}
+
+class _BookReviewEditor extends ConsumerStatefulWidget {
+  const _BookReviewEditor({super.key, required this.book});
+  final Book book;
+
+  @override
+  ConsumerState<_BookReviewEditor> createState() => _BookReviewEditorState();
+}
+
+class _BookReviewEditorState extends ConsumerState<_BookReviewEditor> {
+  final _review = TextEditingController();
+  final _ratings = {'spice': 0, 'fluff': 0, 'tear': 0, 'humor': 0};
+  int? _overall;
+  bool? _readAgain;
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  HttpBookRepository get _repository =>
+      ref.read(bookRepositoryProvider) as HttpBookRepository;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await _repository.getBookReview(widget.book.id);
+      if (!mounted) return;
+      _overall = data?['rating'] as int? ??
+          (widget.book.rating == null || widget.book.rating! < 1
+              ? null
+              : widget.book.rating!.round());
+      _review.text = data?['review'] as String? ?? '';
+      _readAgain = data?['readAgain'] as bool?;
+      for (final key in _ratings.keys.toList()) {
+        _ratings[key] = data?[key] as int? ?? 0;
+      }
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not load the review.');
+    }
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await _repository.saveBookReview(widget.book.id, {
+        ..._ratings,
+        'rating': _overall,
+        'review': _review.text.trim(),
+        'readAgain': _readAgain,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Review saved')),
+        );
+      }
+    } catch (_) {
+      if (mounted)
+        setState(() => _error =
+            'Could not save the review. Check your connection and retry.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _review.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return _error == null
+          ? const LinearProgressIndicator()
+          : TextButton(onPressed: _load, child: Text('${_error!} Retry'));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _IconRating('Overall review', Icons.star_border, Icons.star,
+            ClayColors.amber, _overall ?? 0, (value) {
+          if (!_saving) setState(() => _overall = value == 0 ? null : value);
+        }),
+        for (final key in _ratings.keys)
+          _IconRating(
+            {
+              'spice': 'Spice',
+              'fluff': 'Fluff',
+              'tear': 'Tear',
+              'humor': 'Humor'
+            }[key]!,
+            Icons.star_border,
+            Icons.star,
+            ClayColors.deepPurple,
+            _ratings[key]!,
+            (value) {
+              if (!_saving) setState(() => _ratings[key] = value);
+            },
+          ),
+        const SizedBox(height: 12),
+        const Text('Would you read this book again?'),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final answer in [true, false])
+              ChoiceChip(
+                  label: Text(answer ? 'Yes' : 'No'),
+                  selected: _readAgain == answer,
+                  onSelected: _saving
+                      ? null
+                      : (selected) => setState(
+                          () => _readAgain = selected ? answer : null)),
+          ],
+        ),
+        TextField(
+            controller: _review,
+            enabled: !_saving,
+            minLines: 2,
+            maxLines: 6,
+            decoration: const InputDecoration(labelText: 'Your review')),
+        if (_error != null) Text(_error!),
+        const SizedBox(height: 12),
+        FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Saving…' : 'Save review')),
+      ],
     );
   }
 }

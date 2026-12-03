@@ -8,5 +8,10 @@ public record BookReviewRequest(
     @Max(5)
     Integer rating,
 
-    String review
+    String review,
+    @Min(0) @Max(5) Integer spice,
+    @Min(0) @Max(5) Integer fluff,
+    @Min(0) @Max(5) Integer tear,
+    @Min(0) @Max(5) Integer humor,
+    Boolean readAgain
 ) {}

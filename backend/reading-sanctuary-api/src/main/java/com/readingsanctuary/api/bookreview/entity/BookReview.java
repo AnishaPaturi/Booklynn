@@ -19,6 +19,11 @@ public class BookReview {
     private Book book;
 
     private Integer rating;
+    private Integer spice;
+    private Integer fluff;
+    private Integer tear;
+    private Integer humor;
+    private Boolean readAgain;
 
     @Column(columnDefinition = "TEXT")
     private String review;
@@ -50,4 +55,14 @@ public class BookReview {
     public void setBook(Book book) { this.book = book; }
     public void setRating(Integer rating) { this.rating = rating; }
     public void setReview(String review) { this.review = review; }
+    public Integer getSpice() { return spice; }
+    public void setSpice(Integer value) { this.spice = value; }
+    public Integer getFluff() { return fluff; }
+    public void setFluff(Integer value) { this.fluff = value; }
+    public Integer getTear() { return tear; }
+    public void setTear(Integer value) { this.tear = value; }
+    public Integer getHumor() { return humor; }
+    public void setHumor(Integer value) { this.humor = value; }
+    public Boolean getReadAgain() { return readAgain; }
+    public void setReadAgain(Boolean value) { this.readAgain = value; }
 }
