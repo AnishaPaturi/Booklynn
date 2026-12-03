@@ -1638,10 +1638,10 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                 runSpacing: 10,
                                                 children: [
                                                   for (final s
-                                                      in ReadingStatus.values)
+                                                      in ReadingStatus.selectable)
                                                     _ClayReadingStatusPill(
                                                       label: s.label,
-                                                      selected: b.status == s,
+                                                      selected: b.status.canonical == s,
                                                       onTap: () => setStatus(s),
                                                     ),
                                                 ],

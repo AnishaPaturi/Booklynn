@@ -26,6 +26,10 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
     String? dnfReason,
     String? dnfNotes,
   }) async {
+    if (status == ReadingStatus.deleted) {
+      await moveToDeleted(id);
+      return;
+    }
     final previous =
         state.valueOrNull?.where((book) => book.id == id).firstOrNull;
     final repo = ref.read(bookRepositoryProvider);

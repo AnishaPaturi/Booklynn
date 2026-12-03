@@ -9,10 +9,12 @@ List<Book> filterBooks(List<Book> books,
         b.title.toLowerCase().contains(q) ||
         b.author.toLowerCase().contains(q) ||
         b.genre.toLowerCase().contains(q);
-    final matchesStatus = statuses.isEmpty || statuses.contains(b.status);
+    final matchesStatus = statuses.isEmpty ||
+        statuses.any((status) => status.canonical == b.status.canonical);
     return matchesQuery && matchesStatus;
   }).toList();
 }
 
 final libraryQueryProvider = StateProvider<String>((ref) => '');
-final libraryStatusFilterProvider = StateProvider<Set<ReadingStatus>>((ref) => {});
+final libraryStatusFilterProvider =
+    StateProvider<Set<ReadingStatus>>((ref) => {});

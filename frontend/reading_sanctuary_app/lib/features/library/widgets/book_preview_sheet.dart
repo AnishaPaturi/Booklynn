@@ -249,7 +249,7 @@ class BookPreviewSheet extends ConsumerWidget {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (final status in ReadingStatus.values)
+                for (final status in ReadingStatus.selectable)
                   Padding(
                     padding: const EdgeInsets.only(right: 8.0),
                     child: ChoiceChip(
@@ -258,12 +258,12 @@ class BookPreviewSheet extends ConsumerWidget {
                         style: GoogleFonts.inter(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: book.status == status
+                          color: book.status.canonical == status
                               ? Colors.white
                               : const Color(0xFF4C366B),
                         ),
                       ),
-                      selected: book.status == status,
+                      selected: book.status.canonical == status,
                       selectedColor: BookshelfTheme.purpleAccent,
                       backgroundColor: BookshelfTheme.searchPill,
                       onSelected: (selected) {

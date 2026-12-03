@@ -8,17 +8,29 @@ enum ReadingStatus {
   completed,
   onHold,
   dnf,
-  deleted
+  deleted;
+
+  static const selectable = [
+    currentlyReading,
+    wantToRead,
+    completed,
+    onHold,
+    dnf,
+    deleted,
+  ];
 }
 
 extension ReadingStatusX on ReadingStatus {
+  ReadingStatus get canonical =>
+      this == ReadingStatus.toRead ? ReadingStatus.wantToRead : this;
+
   String get label => switch (this) {
         ReadingStatus.currentlyReading => 'Currently Reading',
-        ReadingStatus.wantToRead => 'Want to Read',
-        ReadingStatus.toRead => 'Want to Read',
+        ReadingStatus.wantToRead => 'TBR',
+        ReadingStatus.toRead => 'TBR',
         ReadingStatus.completed => 'Completed',
         ReadingStatus.onHold => 'On Hold',
-        ReadingStatus.dnf => 'Did Not Finish',
+        ReadingStatus.dnf => 'DNF',
         ReadingStatus.deleted => 'Deleted',
       };
 

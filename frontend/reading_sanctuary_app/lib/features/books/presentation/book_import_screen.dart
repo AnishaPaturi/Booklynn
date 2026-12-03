@@ -334,7 +334,7 @@ class _BookImportScreenState extends ConsumerState<BookImportScreen> {
               items: const [
                 DropdownMenuItem(
                   value: 'UNREAD',
-                  child: Text('Want to Read'),
+                  child: Text('TBR'),
                 ),
                 DropdownMenuItem(
                   value: 'READING',

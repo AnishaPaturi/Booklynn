@@ -849,7 +849,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                       items: const [
                         DropdownMenuItem(
                             value: ReadingStatus.wantToRead,
-                            child: Text('Want to Read')),
+                            child: Text('TBR')),
                         DropdownMenuItem(
                             value: ReadingStatus.currentlyReading,
                             child: Text('Currently Reading')),
@@ -1171,7 +1171,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                       items: const [
                         DropdownMenuItem(
                             value: ReadingStatus.wantToRead,
-                            child: Text('Want to Read')),
+                            child: Text('TBR')),
                         DropdownMenuItem(
                             value: ReadingStatus.currentlyReading,
                             child: Text('Currently Reading')),

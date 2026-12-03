@@ -34,152 +34,155 @@ class LibraryFilterSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          // Drag handle
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: BookshelfTheme.searchHint.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Filter Library',
-                style: GoogleFonts.inter(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF332050),
+            // Drag handle
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: BookshelfTheme.searchHint.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              if (selectedStatuses.isNotEmpty)
-                TextButton(
-                  onPressed: onClearAll,
-                  child: Text(
-                    'Clear filters',
-                    style: GoogleFonts.inter(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: BookshelfTheme.purpleAccent,
-                    ),
+            ),
+            const SizedBox(height: 18),
+
+            // Header
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Filter Library',
+                  style: GoogleFonts.inter(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF332050),
                   ),
                 ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          // View Mode Selector (Bookshelf 3D vs Cover Grid)
-          Text(
-            'View Mode',
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: BookshelfTheme.searchHint,
+                if (selectedStatuses.isNotEmpty)
+                  TextButton(
+                    onPressed: onClearAll,
+                    child: Text(
+                      'Clear filters',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: BookshelfTheme.purpleAccent,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: _ViewModeButton(
-                  icon: Icons.view_week_rounded,
-                  label: '3D Bookshelf',
-                  isSelected: isBookshelfView,
-                  onTap: () => onViewModeChanged(true),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _ViewModeButton(
-                  icon: Icons.grid_view_rounded,
-                  label: 'Cover Grid',
-                  isSelected: !isBookshelfView,
-                  onTap: () => onViewModeChanged(false),
-                ),
-              ),
-            ],
-          ),
 
-          const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
-          // Reading Status Filter
-          Text(
-            'Reading Status',
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: BookshelfTheme.searchHint,
+            // View Mode Selector (Bookshelf 3D vs Cover Grid)
+            Text(
+              'View Mode',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: BookshelfTheme.searchHint,
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              // All Chip
-              _FilterChip(
-                label: 'All Books',
-                isSelected: selectedStatuses.isEmpty,
-                onTap: () => onStatusChanged({}),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _ViewModeButton(
+                    icon: Icons.view_week_rounded,
+                    label: '3D Bookshelf',
+                    isSelected: isBookshelfView,
+                    onTap: () => onViewModeChanged(true),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ViewModeButton(
+                    icon: Icons.grid_view_rounded,
+                    label: 'Cover Grid',
+                    isSelected: !isBookshelfView,
+                    onTap: () => onViewModeChanged(false),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 20),
+
+            // Reading Status Filter
+            Text(
+              'Reading Status',
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: BookshelfTheme.searchHint,
               ),
-              for (final status in ReadingStatus.values)
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                // All Chip
                 _FilterChip(
-                  label: status.label,
-                  isSelected: selectedStatuses.contains(status),
-                  onTap: () {
-                    final next = Set<ReadingStatus>.from(selectedStatuses);
-                    if (next.contains(status)) {
-                      next.remove(status);
-                    } else {
-                      next.add(status);
-                    }
-                    onStatusChanged(next);
-                  },
+                  label: 'All Books',
+                  isSelected: selectedStatuses.isEmpty,
+                  onTap: () => onStatusChanged({}),
                 ),
-            ],
-          ),
+                for (final status in ReadingStatus.selectable)
+                  _FilterChip(
+                    label: status.label,
+                    isSelected: selectedStatuses
+                        .any((value) => value.canonical == status),
+                    onTap: () {
+                      final next = selectedStatuses
+                          .map((value) => value.canonical)
+                          .toSet();
+                      if (next.contains(status)) {
+                        next.remove(status);
+                      } else {
+                        next.add(status);
+                      }
+                      onStatusChanged(next);
+                    },
+                  ),
+              ],
+            ),
 
-          const SizedBox(height: 24),
+            const SizedBox(height: 24),
 
-          // Add New Book Action
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.of(context).pop();
-                onAddBook();
-              },
-              icon: const Icon(Icons.add_rounded, color: Colors.white),
-              label: Text(
-                'Add New Book',
-                style: GoogleFonts.inter(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
+            // Add New Book Action
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  onAddBook();
+                },
+                icon: const Icon(Icons.add_rounded, color: Colors.white),
+                label: Text(
+                  'Add New Book',
+                  style: GoogleFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: BookshelfTheme.purpleAccent,
-                elevation: 3,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: BookshelfTheme.purpleAccent,
+                  elevation: 3,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
   }
 }
 
@@ -204,7 +207,9 @@ class _ViewModeButton extends StatelessWidget {
         height: 44,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: isSelected ? BookshelfTheme.purpleAccent : BookshelfTheme.searchPill,
+          color: isSelected
+              ? BookshelfTheme.purpleAccent
+              : BookshelfTheme.searchPill,
           borderRadius: BorderRadius.circular(14),
           boxShadow: [
             if (isSelected)
@@ -261,7 +266,8 @@ class _FilterChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF6C5CE7) : BookshelfTheme.searchPill,
+          color:
+              isSelected ? const Color(0xFF6C5CE7) : BookshelfTheme.searchPill,
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             if (isSelected)
