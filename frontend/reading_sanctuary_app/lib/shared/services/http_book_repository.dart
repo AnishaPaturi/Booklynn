@@ -207,7 +207,8 @@ class HttpBookRepository implements BookRepository {
 
   Future<List<Book>> _mergeWithLocalBooks(
       List<Book> primary, List<Book> localBooks) async {
-    if (!syncLocalImports && localBooks.isEmpty) return primary;
+    if (!syncLocalImports && localBooks.isEmpty)
+      return groupBookEditions(primary);
     final prefs = await _accountStore;
     final links =
         syncLocalImports ? _cloudLinks(prefs) : const <String, String>{};
@@ -234,20 +235,31 @@ class HttpBookRepository implements BookRepository {
     };
     final remoteById = {for (final book in primary) book.id: book};
     final seenIds = remoteById.keys.toSet();
-    return [
+    return groupBookEditions([
       for (final book in primary)
         if (!localRemoteIds.contains(book.id) &&
             !hiddenRemoteIds.contains(book.id))
           book,
       for (final local in visibleLocal)
         if (!seenIds.contains(local.id))
-          local.copyWith(
-            coverImageUrl: local.effectiveCoverUrl ??
-                remoteById[links[local.id]]?.effectiveCoverUrl,
-            audioDurationSeconds: local.audioDurationSeconds ??
-                remoteById[links[local.id]]?.audioDurationSeconds,
-          ),
-    ];
+          _mergeLinkedEditions(local, remoteById[links[local.id]]),
+    ]);
+  }
+
+  Book _mergeLinkedEditions(Book local, Book? remote) {
+    if (remote == null) return local;
+    final files = <BookFileFormat, BookFile>{
+      for (final file in remote.files)
+        file.format: file.copyWith(ownerBookId: remote.id),
+      for (final file in local.files) file.format: file,
+    };
+    return local.copyWith(
+      files: files.values.toList(),
+      formats: {...local.formats, ...remote.formats}.toList(),
+      coverImageUrl: local.effectiveCoverUrl ?? remote.effectiveCoverUrl,
+      audioDurationSeconds:
+          local.audioDurationSeconds ?? remote.audioDurationSeconds,
+    );
   }
 
   Map<String, String> _cloudLinks(AccountPreferences prefs) {
@@ -992,7 +1004,12 @@ class HttpBookRepository implements BookRepository {
 
     final remoteId = await _reviewBookId(book.id);
     if (book.id.startsWith('local_')) {
-      await _localDeviceBooksService.saveLocalBook(book);
+      final stored = (await _localDeviceBooksService.getAllStoredLocalBooks())
+          .where((entry) => entry.id == book.id)
+          .firstOrNull;
+      await _localDeviceBooksService.saveLocalBook(
+        book.copyWith(files: stored?.files ?? const []),
+      );
       if (remoteId == null) return;
     }
 

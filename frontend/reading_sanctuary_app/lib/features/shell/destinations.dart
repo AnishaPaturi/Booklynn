@@ -20,7 +20,6 @@ const primaryDestinations = [
 const sidebarDestinations = [
   NavDest('Home', '/home', Icons.home_outlined),
   NavDest('Library', '/library', Icons.local_library_outlined),
-  NavDest('Downloads', '/downloads', Icons.download_outlined),
   NavDest('Favourites', '/favorites', Icons.favorite_outline),
   NavDest('Audiobooks', '/audiobooks', Icons.headphones_outlined),
   NavDest('DNF Shelf', '/tracker/dnf', Icons.local_fire_department_outlined),
@@ -32,14 +31,12 @@ final Map<String, String> _routeTitles = {
   '/dashboard': 'Home',
   '/home': 'Home',
   '/library': 'Library',
-  '/downloads': 'Downloads',
   '/favorites': 'Favorites',
   '/audiobooks': 'Audiobooks',
   '/reading': 'Reading',
   '/profile': 'Profile',
   '/settings': 'Settings',
   '/sync/settings': 'Sync & Devices',
-  '/storage/manage': 'Storage & Offline',
   '/journal': 'Reading Journal',
   '/journal/new': 'New Journal Entry',
   '/bookshelves': 'My Bookshelves',
@@ -74,7 +71,6 @@ const _detailPaths = {
   '/journal/new',
   '/search',
   '/sync/settings',
-  '/storage/manage',
 };
 
 bool isDetailRoute(String location) =>

@@ -84,6 +84,61 @@ extension BookFileFormatX on BookFileFormat {
       this == BookFileFormat.m4a;
 }
 
+String bookEditionTitleKey(String value) => bookEditionKey(value.split(':').first
+    .replaceFirst(
+        RegExp(r'\s*[\[(](?:unabridged|abridged|audiobook)[\])]\s*$',
+            caseSensitive: false),
+        '')
+    .trim()
+    .replaceFirst(RegExp(r'^the\s+', caseSensitive: false), ''));
+
+String bookEditionKey(String value) =>
+    value.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+String? bookEditionIdentity(String title, String author) {
+  final name = bookEditionTitleKey(title);
+  final writer = bookEditionKey(author);
+  if (name.isEmpty || {'', 'unknown', 'unknownauthor'}.contains(writer))
+    return null;
+  return '$name:$writer';
+}
+
+/// Presents matching records as one entry while keeping each file's original
+/// owner for authenticated reader, playback, and progress requests.
+List<Book> groupBookEditions(List<Book> books) {
+  final grouped = <String, Book>{};
+  for (final book in books) {
+    final identity = book.status == ReadingStatus.deleted
+        ? null
+        : bookEditionIdentity(book.title, book.author);
+    final key = identity ?? book.id;
+    final current = grouped[key];
+    if (current == null) {
+      grouped[key] = book;
+      continue;
+    }
+    final primary =
+        current.files.isEmpty && book.files.isNotEmpty ? book : current;
+    final secondary = identical(primary, current) ? book : current;
+    final files = <BookFileFormat, BookFile>{
+      for (final item in secondary.files)
+        item.format:
+            item.copyWith(ownerBookId: item.ownerBookId ?? secondary.id),
+      for (final item in primary.files)
+        item.format: item.copyWith(ownerBookId: item.ownerBookId ?? primary.id),
+    };
+    grouped[key] = primary.copyWith(
+      files: files.values.toList(),
+      formats: {...primary.formats, ...secondary.formats}.toList(),
+      coverImageUrl: primary.effectiveCoverUrl ?? secondary.effectiveCoverUrl,
+      pages: primary.pages > 0 ? primary.pages : secondary.pages,
+      audioDurationSeconds:
+          primary.audioDurationSeconds ?? secondary.audioDurationSeconds,
+    );
+  }
+  return grouped.values.toList();
+}
+
 class BookFile {
   final String id;
   final BookFileFormat format;
@@ -91,6 +146,7 @@ class BookFile {
   final int fileSize;
   final String? storageKey;
   final int? durationSeconds;
+  final String? ownerBookId;
 
   const BookFile({
     required this.id,
@@ -99,6 +155,7 @@ class BookFile {
     required this.fileSize,
     this.storageKey,
     this.durationSeconds,
+    this.ownerBookId,
   });
 
   Map<String, dynamic> toJson() => {
@@ -108,6 +165,7 @@ class BookFile {
         'fileSize': fileSize,
         'storageKey': storageKey,
         'durationSeconds': durationSeconds,
+        if (ownerBookId != null) 'ownerBookId': ownerBookId,
       };
 
   factory BookFile.fromJson(Map<String, dynamic> json) {
@@ -134,6 +192,7 @@ class BookFile {
           ? ((json['fileSize'] ?? json['fileSizeBytes'] ?? 0) as num).toInt()
           : 0,
       storageKey: json['storageKey']?.toString(),
+      ownerBookId: json['ownerBookId']?.toString(),
       durationSeconds: json['durationSeconds'] is num
           ? (json['durationSeconds'] as num).toInt()
           : null,
@@ -147,6 +206,7 @@ class BookFile {
     int? fileSize,
     String? storageKey,
     int? durationSeconds,
+    String? ownerBookId,
   }) {
     return BookFile(
       id: id ?? this.id,
@@ -155,6 +215,7 @@ class BookFile {
       fileSize: fileSize ?? this.fileSize,
       storageKey: storageKey ?? this.storageKey,
       durationSeconds: durationSeconds ?? this.durationSeconds,
+      ownerBookId: ownerBookId ?? this.ownerBookId,
     );
   }
 }

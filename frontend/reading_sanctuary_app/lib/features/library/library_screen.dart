@@ -395,18 +395,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                               ),
                             ),
 
-                            if (ref.watch(bookRepositoryProvider) case HttpBookRepository repo when repo.syncLocalImports)
+                            if (ref.watch(bookRepositoryProvider)
+                                case HttpBookRepository repo
+                                when repo.syncLocalImports)
                               TextButton.icon(
                                 icon: const Icon(Icons.cloud_sync_outlined),
                                 label: const Text('Sync library'),
                                 onPressed: () async {
-                                  final messages = ScaffoldMessenger.of(context);
+                                  final messages =
+                                      ScaffoldMessenger.of(context);
                                   messages.showSnackBar(const SnackBar(
                                       content: Text('Checking library sync…')));
                                   final result = await repo.syncLocalLibrary();
                                   if (!context.mounted) return;
                                   messages.hideCurrentSnackBar();
-                                  messages.showSnackBar(SnackBar(content: Text(result)));
+                                  messages.showSnackBar(
+                                      SnackBar(content: Text(result)));
                                   ref.invalidate(booksProvider);
                                 },
                               ),
@@ -806,16 +810,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       ),
     );
 
-    final downloadsBtn = IconButton(
-      icon: const Icon(Icons.download_rounded,
-          color: Color(0xFF5337B0), size: 23),
-      tooltip: 'Downloads',
-      onPressed: () => context.push('/downloads'),
-    );
-
     final manualBtn = _ClaySquareToolbarBtn(
       icon: Icons.edit_note_rounded,
-      tooltip: 'Log a finished book',
+      label: 'Add New Book Manually',
       colors: const [Color(0xFFEDE7FC), Color(0xFFD9CEF5)],
       iconColor: const Color(0xFF472C9E),
       shadowColor: const Color(0x28533B94),
@@ -824,7 +821,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     final trashBtn = _ClaySquareToolbarBtn(
       icon: Icons.delete_outline_rounded,
-      tooltip: 'Forgotten Shelf / Trash',
+      label: 'Deleted',
       colors: const [Color(0xFFF18B76), Color(0xFFDE624B)],
       iconColor: const Color(0xFF6B1D16),
       shadowColor: const Color(0x38A13222),
@@ -844,7 +841,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             children: [
               addBooksBtn,
               discoverBooksBtn,
-              downloadsBtn,
               manualBtn,
               trashBtn,
             ],
@@ -865,16 +861,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           children: [
             addBooksBtn,
             discoverBooksBtn,
-            downloadsBtn,
           ],
         ),
         const SizedBox(height: 10),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            manualBtn,
+            Flexible(child: manualBtn),
             const SizedBox(width: 10),
-            trashBtn,
+            Flexible(child: trashBtn),
           ],
         ),
       ],
@@ -1221,7 +1216,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
 class _ClaySquareToolbarBtn extends StatelessWidget {
   final IconData icon;
-  final String tooltip;
+  final String label;
   final List<Color> colors;
   final Color iconColor;
   final Color shadowColor;
@@ -1229,7 +1224,7 @@ class _ClaySquareToolbarBtn extends StatelessWidget {
 
   const _ClaySquareToolbarBtn({
     required this.icon,
-    required this.tooltip,
+    required this.label,
     required this.colors,
     required this.iconColor,
     required this.shadowColor,
@@ -1239,9 +1234,9 @@ class _ClaySquareToolbarBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: tooltip,
+      message: label,
       child: Container(
-        width: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         height: 40,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
@@ -1272,8 +1267,16 @@ class _ClaySquareToolbarBtn extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: onTap,
-            child: Center(
-              child: Icon(icon, size: 20, color: iconColor),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 20, color: iconColor),
+                const SizedBox(width: 5),
+                Flexible(
+                    child: Text(label,
+                        style: TextStyle(
+                            color: iconColor, fontWeight: FontWeight.w700))),
+              ],
             ),
           ),
         ),

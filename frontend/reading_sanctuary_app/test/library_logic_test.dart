@@ -7,6 +7,44 @@ import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/book_repository.dart';
 
 void main() {
+  test(
+      'matching text and audiobook editions share one entry and keep file ownership',
+      () {
+    Book edition(
+            String id, String title, String author, BookFileFormat format) =>
+        Book(
+          id: id,
+          title: title,
+          author: author,
+          genre: '',
+          description: '',
+          status: ReadingStatus.wantToRead,
+          progress: 0,
+          pages: 0,
+          formats: [format.isAudio ? BookFormat.audiobook : BookFormat.ebook],
+          addedAt: DateTime(2026),
+          coverColors: const [],
+          files: [
+            BookFile(
+                id: '$id-file',
+                format: format,
+                fileName: '$id.file',
+                fileSize: 1)
+          ],
+        );
+    final books = groupBookEditions([
+      edition('text', 'The Hunter', 'L. J. Shen', BookFileFormat.epub),
+      edition('audio', 'Hunter (Unabridged)', 'LJ Shen', BookFileFormat.m4b),
+      edition('different', 'Hunter', 'Another Author', BookFileFormat.pdf),
+    ]);
+    expect(books, hasLength(2));
+    expect(books.first.files.map((file) => file.format),
+        unorderedEquals([BookFileFormat.epub, BookFileFormat.m4b]));
+    expect(
+        books.first.files.firstWhere((file) => file.format.isAudio).ownerBookId,
+        'audio');
+  });
+
   progressTests();
   discoverTests();
   late List<Book> books;
@@ -17,7 +55,8 @@ void main() {
     books = await repo.getBooks();
   });
 
-  test('sample data has at least 12 books', () => expect(books.length >= 12, true));
+  test('sample data has at least 12 books',
+      () => expect(books.length >= 12, true));
 
   test('search matches title, author and genre', () {
     expect(filterBooks(books, query: 'gatsby').length, 1);
@@ -29,7 +68,10 @@ void main() {
   test('status filters combine with search', () {
     final done = filterBooks(books, statuses: {ReadingStatus.completed});
     expect(done.every((b) => b.status == ReadingStatus.completed), true);
-    expect(filterBooks(books, query: 'gatsby', statuses: {ReadingStatus.wantToRead}), isEmpty);
+    expect(
+        filterBooks(books,
+            query: 'gatsby', statuses: {ReadingStatus.wantToRead}),
+        isEmpty);
   });
 
   test('changing status to DNF keeps the book and its progress', () async {
@@ -47,7 +89,8 @@ void main() {
 }
 
 void progressTests() {
-  test('updating progress on a TBR book moves it to Currently Reading', () async {
+  test('updating progress on a TBR book moves it to Currently Reading',
+      () async {
     final repo = MockBookRepository();
     await repo.updateProgress('b4', .5);
     final b = (await repo.getBooks()).firstWhere((x) => x.id == 'b4');
@@ -61,10 +104,21 @@ void discoverTests() {
     final catalog = await MockDiscoverRepository().getCatalog();
     expect(filterCatalog(catalog, query: 'hooverr'), isEmpty);
     expect(filterCatalog(catalog, query: 'hoover').single.title, 'Verity');
-    final both = filterCatalog(catalog, tropes: {'Enemies to Lovers', 'Slow Burn'});
-    expect(both.every((b) => b.tropes.contains('Enemies to Lovers') && b.tropes.contains('Slow Burn')), true);
-    expect(filterCatalog(catalog, minRating: 4.2).every((b) => b.avgRating! >= 4.2), true);
-    expect(filterCatalog(catalog, genre: 'Fantasy').every((b) => b.genre == 'Fantasy'), true);
+    final both =
+        filterCatalog(catalog, tropes: {'Enemies to Lovers', 'Slow Burn'});
+    expect(
+        both.every((b) =>
+            b.tropes.contains('Enemies to Lovers') &&
+            b.tropes.contains('Slow Burn')),
+        true);
+    expect(
+        filterCatalog(catalog, minRating: 4.2)
+            .every((b) => b.avgRating! >= 4.2),
+        true);
+    expect(
+        filterCatalog(catalog, genre: 'Fantasy')
+            .every((b) => b.genre == 'Fantasy'),
+        true);
   });
 
   test('addBook adds once as Want to Read, never duplicates', () async {
@@ -74,6 +128,7 @@ void discoverTests() {
     await repo.addBook(book);
     final all = await repo.getBooks();
     expect(all.where((b) => b.id == book.id).length, 1);
-    expect(all.firstWhere((b) => b.id == book.id).status, ReadingStatus.wantToRead);
+    expect(all.firstWhere((b) => b.id == book.id).status,
+        ReadingStatus.wantToRead);
   });
 }

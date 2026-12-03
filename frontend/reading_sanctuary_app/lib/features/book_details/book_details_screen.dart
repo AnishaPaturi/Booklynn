@@ -1,5 +1,4 @@
 import '../book_discovery/services/local_device_books_service.dart';
-import '../library/data/services/local_book_import_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,7 +16,6 @@ import '../audiobook/presentation/providers/audiobook_providers.dart';
 import '../audiobook/presentation/widgets/clay_audio_player_view.dart';
 import '../bookshelf/presentation/widgets/book_delete_dialog.dart';
 import '../dnf/screens/dnf_cinematic_screen.dart';
-import '../offline/presentation/widgets/offline_download_button.dart';
 import 'widgets/edit_book_metadata_sheet.dart';
 
 class BookDetailsScreen extends ConsumerStatefulWidget {
@@ -432,7 +430,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                   final formatName = docFile.format.label;
                   context.pushNamed(
                     'readAloud',
-                    pathParameters: {'bookId': b.id},
+                    pathParameters: {'bookId': docFile.ownerBookId ?? b.id},
                     queryParameters: {
                       'file': docFile.id,
                       'title': b.title,
@@ -451,23 +449,6 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               onPressed: updatePage,
             );
 
-            final downloadable = attachments
-                .where((file) => format == 2
-                    ? file.format.isAudio
-                    : file.format == selectedDocument)
-                .firstOrNull;
-            final downloadBtn = usesAndroidLocalLibrary ||
-                    downloadable == null ||
-                    b.id.startsWith('local_')
-                ? const SizedBox.shrink()
-                : OfflineDownloadButton(
-                    bookId: b.id,
-                    fileId: downloadable.id,
-                    bookTitle: b.title,
-                    fileName: downloadable.fileName,
-                    format: downloadable.format.label,
-                    isClayPill: true,
-                  );
             final originalLocations = b.id.startsWith('local_')
                 ? attachments
                     .map((file) => file.id)
@@ -906,7 +887,6 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                   readActionBtn,
                                                   ttsActionBtn,
                                                   updatePageBtn,
-                                                  downloadBtn,
                                                 ],
                                               );
                                             }
@@ -926,9 +906,6 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                   children: [
                                                     Expanded(
                                                         child: updatePageBtn),
-                                                    const SizedBox(width: 10),
-                                                    Expanded(
-                                                        child: downloadBtn),
                                                   ],
                                                 ),
                                               ],

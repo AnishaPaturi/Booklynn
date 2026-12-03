@@ -26,9 +26,11 @@ class LocalBookImportService implements BookUploadService {
   LocalBookImportService({
     LocalDeviceBooksService? books,
     Future<Directory> Function()? directory,
+    this.onImported,
   })  : _books = books ?? LocalDeviceBooksService(),
         _directory = directory ?? getApplicationSupportDirectory;
 
+  final VoidCallback? onImported;
   final LocalDeviceBooksService _books;
   final Future<Directory> Function() _directory;
   final _pending = <String, (File, BookFileFormat, String)>{};
@@ -114,18 +116,12 @@ class LocalBookImportService implements BookUploadService {
     if (staged != null && await staged.exists()) await staged.delete();
   }
 
-  static String _metadataKey(String value) => value
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
-
   static bool matchesMetadata(Book book, BookMetadata metadata) {
-    final title = _metadataKey(metadata.title ?? '');
-    final author = _metadataKey(metadata.author ?? '');
-    return title.isNotEmpty &&
-        author.isNotEmpty &&
+    final identity =
+        bookEditionIdentity(metadata.title ?? '', metadata.author ?? '');
+    return identity != null &&
         book.status != ReadingStatus.deleted &&
-        _metadataKey(book.title) == title &&
-        _metadataKey(book.author) == author;
+        bookEditionIdentity(book.title, book.author) == identity;
   }
 
   @override
@@ -208,6 +204,7 @@ class LocalBookImportService implements BookUploadService {
         );
     await _books.saveLocalBook(book);
     _pending.remove(uploadId);
+    onImported?.call();
     return book;
   }
 

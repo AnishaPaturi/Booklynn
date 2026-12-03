@@ -150,23 +150,10 @@ final audiobookLibraryProvider =
   return AudiobookLibraryNotifier(ds);
 });
 
-String _metadataKey(String value) =>
-    value.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
-
-String _editionTitleKey(String value) => _metadataKey(
-      value.split(':').first.trim().replaceFirst(
-            RegExp(r'^the\s+', caseSensitive: false),
-            '',
-          ),
-    );
-
 bool matchesAudiobookEdition(Book book, Audiobook audio) {
-  final title = _editionTitleKey(book.title);
-  final author = _metadataKey(book.author);
-  return title.isNotEmpty &&
-      title == _editionTitleKey(audio.title) &&
-      !{'', 'unknown', 'unknownauthor'}.contains(author) &&
-      author == _metadataKey(audio.author);
+  final identity = bookEditionIdentity(book.title, book.author);
+  return identity != null &&
+      identity == bookEditionIdentity(audio.title, audio.author);
 }
 
 final visibleLocalAudiobooksProvider = Provider<List<Audiobook>>((ref) {
@@ -212,7 +199,9 @@ final catalogBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
         },
         progress: entry.value.totalDurationMs > 0
             ? ((database.getProgress(entry.value.id)?.positionMs ?? 0) /
-                entry.value.totalDurationMs).clamp(0.0, 1.0).toDouble()
+                    entry.value.totalDurationMs)
+                .clamp(0.0, 1.0)
+                .toDouble()
             : 0,
         pages: 0,
         formats: const [BookFormat.audiobook],

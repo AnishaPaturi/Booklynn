@@ -203,7 +203,7 @@ class BookUploadServiceTest {
 
         when(pendingRepository.findByIdAndUser_Id(uploadId, userId)).thenReturn(Optional.of(pending));
         when(storageService.promoteToPermanent("pending/key.pdf")).thenReturn("books/key.pdf");
-        when(localStorageService.storeBytes(any(), eq("jpg"))).thenReturn("covers/saved-cover.jpg");
+        when(localStorageService.storeCoverBytes(any(), eq("jpg"))).thenReturn("covers/saved-cover.jpg");
         when(bookRepository.save(any(Book.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ConfirmBookRequest request = new ConfirmBookRequest(
@@ -222,7 +222,7 @@ class BookUploadServiceTest {
         assertThat(response.title()).isEqualTo("PDF With Cover");
         assertThat(response.hasCover()).isTrue();
         assertThat(response.coverUrl()).contains("/cover");
-        verify(localStorageService).storeBytes(any(), eq("jpg"));
+        verify(localStorageService).storeCoverBytes(any(), eq("jpg"));
     }
 
     @Test
@@ -252,7 +252,7 @@ class BookUploadServiceTest {
         when(pendingRepository.findByIdAndUser_Id(uploadId, userId)).thenReturn(Optional.of(pending));
         when(bookRepository.findByIdAndCreatedBy_Id(existingBookId, userId)).thenReturn(Optional.of(existingBook));
         when(storageService.promoteToPermanent("pending/second.epub")).thenReturn("books/second.epub");
-        when(localStorageService.storeBytes(any(), eq("png"))).thenReturn("covers/new-cover.png");
+        when(localStorageService.storeCoverBytes(any(), eq("png"))).thenReturn("covers/new-cover.png");
 
         ConfirmBookRequest request = new ConfirmBookRequest(
                 uploadId.toString(),
@@ -269,7 +269,7 @@ class BookUploadServiceTest {
 
         assertThat(response.hasCover()).isTrue();
         assertThat(existingBook.getCoverStorageKey()).isEqualTo("covers/new-cover.png");
-        verify(localStorageService).storeBytes(any(), eq("png"));
+        verify(localStorageService).storeCoverBytes(any(), eq("png"));
     }
 
     @Test

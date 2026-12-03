@@ -22,8 +22,6 @@ import '../features/bookshelf/presentation/screens/bookshelf_detail_screen.dart'
 import '../features/bookshelf/presentation/screens/deleted_books_screen.dart';
 import '../features/book_details/book_details_screen.dart';
 import '../features/book_discovery/presentation/screens/discover_books_screen.dart';
-import '../features/cloud_storage/presentation/screens/storage_management_screen.dart';
-import '../features/offline/presentation/screens/downloads_screen.dart';
 import '../core/sync/presentation/screens/sync_settings_screen.dart';
 import '../features/discover/presentation/discover_screen.dart';
 import '../features/favorites/presentation/screens/favorites_screen.dart';
@@ -385,14 +383,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/sync/settings',
             pageBuilder: (c, s) => _page(s, const SyncSettingsScreen()),
-          ),
-          GoRoute(
-            path: '/downloads',
-            pageBuilder: (c, s) => _page(s, const DownloadsScreen()),
-          ),
-          GoRoute(
-            path: '/storage/manage',
-            pageBuilder: (c, s) => _page(s, const StorageManagementScreen()),
           ),
           GoRoute(
               path: '/help',

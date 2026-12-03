@@ -806,9 +806,9 @@ public class BookUploadService {
                 .filter(book -> !isDeleted(book) && editionTitleKey(book.getTitle()).equals(titleKey))
                 .filter(book -> book.getAuthors().stream().anyMatch(candidate -> editionKey(candidate.getName()).equals(authorKey))
                         || editionKey(book.getPublisher()).equals(authorKey))
-                .limit(2)
+                .sorted(java.util.Comparator.comparing(Book::getId))
                 .toList();
-        return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
+        return matches.stream().findFirst();
     }
 
     private ResponseStatusException activeFileConflict(BookFile file) {
@@ -822,7 +822,9 @@ public class BookUploadService {
     }
 
     private static String editionTitleKey(String title) {
-        return title == null ? "" : editionKey(title.split(":", 2)[0].strip().replaceFirst("(?i)^the\\s+", ""));
+        return title == null ? "" : editionKey(title.split(":", 2)[0]
+                .replaceFirst("(?i)\\s*[\\[(](unabridged|abridged|audiobook)[\\])]\\s*$", "")
+                .strip().replaceFirst("(?i)^the\\s+", ""));
     }
 
     private static String editionKey(String value) {

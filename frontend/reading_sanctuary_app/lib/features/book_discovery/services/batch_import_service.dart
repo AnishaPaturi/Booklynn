@@ -39,6 +39,9 @@ class BatchImportService {
       uniqueMap.putIfAbsent(book.file.pathOrUri, () => book);
     }
     final queue = uniqueMap.values.toList();
+    if (kIsWeb) {
+      queue.sort((a, b) => a.file.sizeBytes.compareTo(b.file.sizeBytes));
+    }
 
     if (queue.isEmpty) {
       onStateChange(

@@ -33,10 +33,11 @@ Future<T?> openBookInFormat<T>(
   }
 
   final isAudio = format.isAudio;
+  final bookId = targetFile.ownerBookId ?? book.id;
 
   final path = isAudio
-      ? '/listen/${Uri.encodeComponent(book.id)}/${Uri.encodeComponent(targetFile.id)}'
-      : '/reader/${Uri.encodeComponent(book.id)}/${Uri.encodeComponent(targetFile.id)}';
+      ? '/listen/${Uri.encodeComponent(bookId)}/${Uri.encodeComponent(targetFile.id)}'
+      : '/reader/${Uri.encodeComponent(bookId)}/${Uri.encodeComponent(targetFile.id)}';
 
   final queryParameters = <String, String>{
     'title': book.title,
