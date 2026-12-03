@@ -99,18 +99,18 @@ public class PdfMetadataExtractor implements BookMetadataExtractor {
     private String renderFirstPageAsCover(PDDocument document, String originalFileName) {
         try {
             PDFRenderer renderer = new PDFRenderer(document);
-            // Render first page at 120 DPI. Try RGB first; fall back to ARGB or default if color model issues occur.
-            BufferedImage rawImage = null;
-            try {
-                rawImage = renderer.renderImageWithDPI(0, RENDER_DPI, ImageType.RGB);
-            } catch (Exception e) {
-                log.warn("RGB render failed for {}, attempting ARGB fallback: {}", originalFileName, e.getMessage());
-                try {
-                    rawImage = renderer.renderImageWithDPI(0, RENDER_DPI, ImageType.ARGB);
-                } catch (Exception e2) {
-                    rawImage = renderer.renderImage(0, 1.0f);
-                }
+            renderer.setSubsamplingAllowed(true);
+            var pageBox = document.getPage(0).getCropBox();
+            boolean rotated = document.getPage(0).getRotation() % 180 != 0;
+            float widthPoints = rotated ? pageBox.getHeight() : pageBox.getWidth();
+            float heightPoints = rotated ? pageBox.getWidth() : pageBox.getHeight();
+            if (!Float.isFinite(widthPoints) || !Float.isFinite(heightPoints)
+                    || widthPoints <= 0 || heightPoints <= 0) {
+                return null;
             }
+            float scale = Math.min(RENDER_DPI / 72f,
+                    Math.min(MAX_COVER_WIDTH / widthPoints, MAX_COVER_HEIGHT / heightPoints));
+            BufferedImage rawImage = renderer.renderImage(0, scale, ImageType.RGB);
 
             if (rawImage == null) {
                 return null;

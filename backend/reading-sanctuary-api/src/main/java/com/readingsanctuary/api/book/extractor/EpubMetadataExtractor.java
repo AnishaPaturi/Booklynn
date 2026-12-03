@@ -158,7 +158,9 @@ public class EpubMetadataExtractor implements BookMetadataExtractor {
         if (containerEntry == null) return null;
 
         try (InputStream in = zip.getInputStream(containerEntry)) {
-            String xml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            byte[] packageBytes = in.readNBytes(5 * 1024 * 1024 + 1);
+            if (packageBytes.length > 5 * 1024 * 1024) return null;
+            String xml = new String(packageBytes, StandardCharsets.UTF_8);
             Matcher matcher = ROOTFILE_PATTERN.matcher(xml);
             if (matcher.find()) {
                 return matcher.group(1).trim();
@@ -278,7 +280,9 @@ public class EpubMetadataExtractor implements BookMetadataExtractor {
                         if (htmlEntry == null) htmlEntry = findZipEntryIgnoreCase(zip, htmlPath);
                         if (htmlEntry != null) {
                             try (InputStream in = zip.getInputStream(htmlEntry)) {
-                                String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                                byte[] htmlBytes = in.readNBytes(512 * 1024 + 1);
+                                if (htmlBytes.length > 512 * 1024) continue;
+                                String content = new String(htmlBytes, StandardCharsets.UTF_8);
                                 Pattern imgPattern = Pattern.compile("<(?:img|image)[^>]+(?:src|href|xlink:href)=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
                                 Matcher m = imgPattern.matcher(content);
                                 while (m.find()) {
@@ -327,7 +331,7 @@ public class EpubMetadataExtractor implements BookMetadataExtractor {
 
             if (coverEntry != null) {
                 try (InputStream in = zip.getInputStream(coverEntry)) {
-                    byte[] bytes = in.readAllBytes();
+                    byte[] bytes = in.readNBytes(5 * 1024 * 1024 + 1);
                     if (bytes.length > 0 && bytes.length <= 5 * 1024 * 1024) { // max 5MB
                         String mime = (coverMediaType != null && !coverMediaType.isBlank()) ? coverMediaType : guessMimeType(coverPath);
                         return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(bytes);
