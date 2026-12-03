@@ -1034,9 +1034,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         .identifySpeechLanguage(text, minimumLength: 1);
     if (language == 'en') return text;
 
-    final client = ReadingAssistantClient(
-      endpoint: kIsWeb ? Uri.parse('http://127.0.0.1:11434/api/chat') : null,
-    );
+    final client = ReadingAssistantClient();
     try {
       return await client.answer(
         title: 'Selected passage',

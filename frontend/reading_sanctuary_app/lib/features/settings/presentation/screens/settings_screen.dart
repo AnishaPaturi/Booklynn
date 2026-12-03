@@ -1,5 +1,7 @@
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -631,9 +633,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       activeColor: ClayColors.deepPurple,
                       title: Text(l10n?.systemDefault ?? 'System Default'),
                       onChanged: (_) async {
-                        await ref
-                            .read(localeProvider.notifier)
-                            .setLocale(null);
+                        await ref.read(localeProvider.notifier).setLocale(null);
                         if (ctx.mounted) Navigator.of(ctx).pop();
                       },
                     ),
@@ -818,6 +818,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
         const SizedBox(height: 16),
 
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          ListTile(
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Notifications'),
+            onTap: () async {
+              final status = await Permission.notification.status;
+              if (status.isGranted || status.isPermanentlyDenied) {
+                await openAppSettings();
+              } else {
+                await Permission.notification.request();
+              }
+            },
+          ),
         if (ref.watch(authNotifierProvider).isAuthenticated) ...[
           ListTile(
             leading: const Icon(Icons.key_outlined),

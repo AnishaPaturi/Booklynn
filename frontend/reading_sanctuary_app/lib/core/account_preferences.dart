@@ -9,7 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// redirected into a different account's keys.
 class AccountPreferences {
   AccountPreferences(this._prefs, String? accountId, {bool scoped = true})
-      : _prefix = scoped ? 'booklynn.account.${accountId ?? 'signed-out'}.' : '';
+      : _prefix =
+            scoped ? 'booklynn.account.${accountId ?? 'signed-out'}.' : '';
 
   final SharedPreferences _prefs;
   final String _prefix;
@@ -17,7 +18,9 @@ class AccountPreferences {
   static bool get isScoped => !kIsWeb && Platform.isAndroid;
 
   static String? _accountId(SharedPreferences prefs) {
-    if (prefs.getString('sanctuary_auth_token')?.isNotEmpty != true) return null;
+    if (prefs.getBool('booklynn_secure_session') != true &&
+        prefs.getString('sanctuary_auth_token')?.isNotEmpty != true)
+      return null;
     try {
       final user = jsonDecode(prefs.getString('sanctuary_auth_user') ?? '');
       final id = user['userId'] ?? user['id'];
@@ -44,15 +47,22 @@ class AccountPreferences {
   String? getString(String key) => _prefs.getString('$_prefix$key');
   bool? getBool(String key) => _prefs.getBool('$_prefix$key');
   double? getDouble(String key) => _prefs.getDouble('$_prefix$key');
-  List<String>? getStringList(String key) => _prefs.getStringList('$_prefix$key');
-  Set<String> getKeys() => _prefs.getKeys()
+  List<String>? getStringList(String key) =>
+      _prefs.getStringList('$_prefix$key');
+  Set<String> getKeys() => _prefs
+      .getKeys()
       .where((key) => key.startsWith(_prefix))
-      .map((key) => key.substring(_prefix.length)).toSet();
+      .map((key) => key.substring(_prefix.length))
+      .toSet();
 
-  Future<bool> setString(String key, String value) => _prefs.setString('$_prefix$key', value);
-  Future<bool> setBool(String key, bool value) => _prefs.setBool('$_prefix$key', value);
-  Future<bool> setDouble(String key, double value) => _prefs.setDouble('$_prefix$key', value);
-  Future<bool> setStringList(String key, List<String> value) => _prefs.setStringList('$_prefix$key', value);
+  Future<bool> setString(String key, String value) =>
+      _prefs.setString('$_prefix$key', value);
+  Future<bool> setBool(String key, bool value) =>
+      _prefs.setBool('$_prefix$key', value);
+  Future<bool> setDouble(String key, double value) =>
+      _prefs.setDouble('$_prefix$key', value);
+  Future<bool> setStringList(String key, List<String> value) =>
+      _prefs.setStringList('$_prefix$key', value);
   Future<bool> remove(String key) => _prefs.remove('$_prefix$key');
   Future<void> reload() => _prefs.reload();
 }

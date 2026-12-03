@@ -162,7 +162,7 @@ class _ReadingAssistantScreenState
           _input.text = question;
           _error = error is StateError
               ? error.message
-              : 'Could not connect to Ollama. Start the local model and try again.';
+              : 'Booklynn AI could not connect. Check the AI server configuration and try again.';
         });
       }
     } finally {
@@ -285,7 +285,7 @@ class _ReadingAssistantScreenState
       if (mounted)
         setState(() => _error = error is StateError
             ? error.message
-            : 'Could not generate a summary. Check the local model and try again.');
+            : 'Could not generate a summary. Check the AI server configuration and try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -308,7 +308,7 @@ class _ReadingAssistantScreenState
       if (mounted)
         setState(() => _error = error is StateError
             ? error.message
-            : 'Could not generate a quiz. Check the local model and try again.');
+            : 'Could not generate a quiz. Check the AI server configuration and try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -480,8 +480,7 @@ class _ReadingAssistantScreenState
               opacity: _answerChanging ? 0.5 : 1.0,
               child: InkWell(
                 borderRadius: BorderRadius.circular(20),
-                onTap:
-                    _answerChanging ? null : () => _readAnswer(index, text),
+                onTap: _answerChanging ? null : () => _readAnswer(index, text),
                 child: Padding(
                   padding: const EdgeInsets.all(6),
                   child: Icon(
@@ -1072,7 +1071,8 @@ class _ClayCircleButton extends StatelessWidget {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: _AssistantPalette.lavenderShadow.withValues(alpha: 0.36),
+                  color:
+                      _AssistantPalette.lavenderShadow.withValues(alpha: 0.36),
                   blurRadius: 10,
                   offset: const Offset(0, 5),
                 ),
@@ -1360,13 +1360,17 @@ class _ClayMessageCard extends StatelessWidget {
             MarkdownBody(
               data: text,
               selectable: true,
-              styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+              styleSheet:
+                  MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
                 p: bodyStyle,
                 strong: bodyStyle.copyWith(fontWeight: FontWeight.w700),
                 listBullet: bodyStyle,
-                h1: bodyStyle.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
-                h2: bodyStyle.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
-                h3: bodyStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+                h1: bodyStyle.copyWith(
+                    fontSize: 17, fontWeight: FontWeight.w800),
+                h2: bodyStyle.copyWith(
+                    fontSize: 16, fontWeight: FontWeight.w700),
+                h3: bodyStyle.copyWith(
+                    fontSize: 15, fontWeight: FontWeight.w700),
               ),
               imageBuilder: (_, __, alt) => Text(alt ?? ''),
             )

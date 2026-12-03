@@ -49,7 +49,11 @@ class _ReadAloudSpeech extends TtsService {
   Future<Map<String, String>?> getDefaultVoice() async => null;
 
   @override
-  Future<void> updateMedia(String? title, {required bool playing}) async {}
+  Future<void> updateMedia(String? title,
+      {required bool playing,
+      String? artwork,
+      int? position,
+      int? duration}) async {}
 
   @override
   Future<void> speak(String text) async => spoken.add(text);

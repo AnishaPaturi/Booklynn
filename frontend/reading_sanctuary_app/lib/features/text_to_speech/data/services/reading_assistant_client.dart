@@ -23,14 +23,16 @@ class ReadingAssistantClient {
   );
   static const _configuredUrl = String.fromEnvironment(
     'READING_AI_URL',
-    defaultValue: 'http://10.0.2.2:11434',
   );
 
-  final Uri endpoint;
+  final Uri? endpoint;
   final http.Client _client;
 
   ReadingAssistantClient({Uri? endpoint, http.Client? client})
-      : endpoint = endpoint ?? Uri.parse(_configuredUrl).resolve('/api/chat'),
+      : endpoint = endpoint ??
+            (_configuredUrl.trim().isEmpty
+                ? null
+                : Uri.parse(_configuredUrl).resolve('/api/chat')),
         _client = client ?? http.Client();
 
   static const _instructions =
@@ -49,6 +51,11 @@ class ReadingAssistantClient {
     String? systemInstructions,
     Uint8List? image,
   }) async {
+    final target = endpoint;
+    if (target == null) {
+      throw StateError(
+          'Booklynn AI is unavailable because no AI server is configured.');
+    }
     final activeModel = image == null ? model : visionModel;
     final recent =
         history.length > 8 ? history.sublist(history.length - 8) : history;
@@ -56,7 +63,7 @@ class ReadingAssistantClient {
         text.length <= limit ? text : text.substring(0, limit);
     final response = await _client
         .post(
-          endpoint,
+          target,
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
             'model': activeModel,

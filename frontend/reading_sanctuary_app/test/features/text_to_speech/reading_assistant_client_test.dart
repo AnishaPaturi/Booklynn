@@ -6,20 +6,37 @@ import 'package:http/testing.dart';
 import 'package:reading_sanctuary_app/features/text_to_speech/data/services/reading_assistant_client.dart';
 
 void main() {
+  test('unconfigured AI does not send the reader content to a default host',
+      () async {
+    final assistant = ReadingAssistantClient(client: MockClient((_) async {
+      fail('No network request should be made');
+    }));
+    addTearDown(assistant.close);
+    await expectLater(
+      assistant.answer(
+          title: 'Book',
+          excerpt: 'Private text',
+          history: const [],
+          question: 'Explain'),
+      throwsStateError,
+    );
+  });
+
   test('image description uses the vision model and sends image bytes',
       () async {
-    final assistant =
-        ReadingAssistantClient(client: MockClient((request) async {
-      final payload = jsonDecode(request.body) as Map;
-      final messages = payload['messages'] as List;
-      expect(payload['model'], ReadingAssistantClient.visionModel);
-      expect(messages.first['content'], contains('attached image'));
-      expect(messages.last['images'], [
-        base64Encode([1, 2, 3])
-      ]);
-      return http.Response(
-          '{"message":{"content":"Three books on a desk."}}', 200);
-    }));
+    final assistant = ReadingAssistantClient(
+        endpoint: Uri.parse('https://ai.example.test/api/chat'),
+        client: MockClient((request) async {
+          final payload = jsonDecode(request.body) as Map;
+          final messages = payload['messages'] as List;
+          expect(payload['model'], ReadingAssistantClient.visionModel);
+          expect(messages.first['content'], contains('attached image'));
+          expect(messages.last['images'], [
+            base64Encode([1, 2, 3])
+          ]);
+          return http.Response(
+              '{"message":{"content":"Three books on a desk."}}', 200);
+        }));
     addTearDown(assistant.close);
     expect(
         await assistant.answer(
@@ -63,32 +80,33 @@ void main() {
     );
   });
   test('quiz requests JSON and discards invalid choices', () async {
-    final assistant =
-        ReadingAssistantClient(client: MockClient((request) async {
-      expect((jsonDecode(request.body) as Map)['format'], 'json');
-      return http.Response(
-          jsonEncode({
-            'message': {
-              'content': jsonEncode({
-                'questions': [
-                  {
-                    'question': 'What causes moonlight?',
-                    'choices': ['Sun', 'Mars', 'Venus', 'Earth'],
-                    'correctIndex': 0,
-                    'explanation': 'The Moon reflects sunlight.'
-                  },
-                  {
-                    'question': 'Invalid',
-                    'choices': ['One', 'One', 'Two', 'Three'],
-                    'correctIndex': 9,
-                    'explanation': 'Invalid response'
-                  },
-                ],
-              })
-            },
-          }),
-          200);
-    }));
+    final assistant = ReadingAssistantClient(
+        endpoint: Uri.parse('https://ai.example.test/api/chat'),
+        client: MockClient((request) async {
+          expect((jsonDecode(request.body) as Map)['format'], 'json');
+          return http.Response(
+              jsonEncode({
+                'message': {
+                  'content': jsonEncode({
+                    'questions': [
+                      {
+                        'question': 'What causes moonlight?',
+                        'choices': ['Sun', 'Mars', 'Venus', 'Earth'],
+                        'correctIndex': 0,
+                        'explanation': 'The Moon reflects sunlight.'
+                      },
+                      {
+                        'question': 'Invalid',
+                        'choices': ['One', 'One', 'Two', 'Three'],
+                        'correctIndex': 9,
+                        'explanation': 'Invalid response'
+                      },
+                    ],
+                  })
+                },
+              }),
+              200);
+        }));
     addTearDown(assistant.close);
     final result = await assistant.quiz(
         title: 'Moon', excerpt: 'The Moon reflects sunlight.');
@@ -98,11 +116,13 @@ void main() {
 
   test('long summaries combine more than one passage', () async {
     final requests = <List>[];
-    final assistant =
-        ReadingAssistantClient(client: MockClient((request) async {
-      requests.add((jsonDecode(request.body) as Map)['messages'] as List);
-      return http.Response('{"message":{"content":"Important result."}}', 200);
-    }));
+    final assistant = ReadingAssistantClient(
+        endpoint: Uri.parse('https://ai.example.test/api/chat'),
+        client: MockClient((request) async {
+          requests.add((jsonDecode(request.body) as Map)['messages'] as List);
+          return http.Response(
+              '{"message":{"content":"Important result."}}', 200);
+        }));
     addTearDown(assistant.close);
     final result = await assistant.summarize(
       title: 'Paper',

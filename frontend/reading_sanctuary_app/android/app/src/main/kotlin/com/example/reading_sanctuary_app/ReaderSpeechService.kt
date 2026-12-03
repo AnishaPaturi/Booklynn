@@ -40,7 +40,7 @@ class ReaderSpeechService : Service() {
     override fun onCreate() {
         super.onCreate()
         wakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ReadingSanctuary:ReaderSpeech")
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Booklynn:ReaderSpeech")
         session = MediaSession(this, "ReaderSpeech").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = dispatch("play")
@@ -72,7 +72,7 @@ class ReaderSpeechService : Service() {
                 position = intent.getLongExtra("position", 0L)
                 duration = intent.getLongExtra("duration", 0L)
                 val playing = intent.getBooleanExtra("playing", false)
-                if (playing && !wakeLock.isHeld) wakeLock.acquire()
+                if (playing && !wakeLock.isHeld) wakeLock.acquire(20 * 60 * 1000L)
                 if (!playing && wakeLock.isHeld) wakeLock.release()
                 showControls(playing)
             }

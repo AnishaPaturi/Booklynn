@@ -1066,9 +1066,10 @@ class MainActivity : AudioServiceActivity() {
         }
         val suffix = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         val extension = when {
-            suffix in setOf("pdf", "mp3", "m4a", "m4b") -> suffix
+            suffix in setOf("pdf", "epub", "mp3", "m4a", "m4b") -> suffix
             else -> when (incoming.type?.lowercase(Locale.ROOT)) {
                 "application/pdf" -> "pdf"
+                "application/epub+zip" -> "epub"
                 "audio/mpeg", "audio/mp3", "audio/x-mp3" -> "mp3"
                 "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
                 "audio/m4b", "audio/x-m4b" -> "m4b"
@@ -1098,6 +1099,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        backgroundExecutor.shutdown()
         voiceRecorder?.close()
         voiceover.close()
         super.onDestroy()

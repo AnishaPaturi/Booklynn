@@ -32,7 +32,8 @@ import java.util.concurrent.Executors
 internal object BooklynnWidgetData {
     fun accountId(context: Context): String? {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        if (prefs.getString("flutter.sanctuary_auth_token", null).isNullOrBlank()) return null
+        if (!prefs.getBoolean("flutter.booklynn_secure_session", false) &&
+            prefs.getString("flutter.sanctuary_auth_token", null).isNullOrBlank()) return null
         return runCatching {
             JSONObject(prefs.getString("flutter.sanctuary_auth_user", "") ?: "")
                 .optString("id").takeIf { it.matches(Regex("[a-zA-Z0-9_-]+")) }
@@ -399,6 +400,13 @@ class WidgetDictationActivity : Activity() {
         if (!BooklynnWidgetData.signedIn(this)) {
             finish()
             return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+            ) {
+                if (active) finishRecording() else finish()
+            }
         }
         title = "Booklynn dictation"
         text = TextView(this).apply { setText("Listening…"); maxLines = 8 }

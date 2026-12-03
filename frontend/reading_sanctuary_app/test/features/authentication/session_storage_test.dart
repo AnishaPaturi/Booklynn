@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/models/auth_user.dart';
@@ -40,12 +43,16 @@ void main() {
     });
   });
 
-  group('IoAuthSessionStorage (Mobile/Native) Tests', () {
+  group('Android session storage', () {
     setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
       SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
     });
 
-    test('persists session in SharedPreferences and loads it back', () async {
+    test('stores the token securely without duplicating it in profile JSON',
+        () async {
       final storage = IoAuthSessionStorage();
 
       await storage.saveSession(token: testUser.token!, user: testUser);
@@ -60,8 +67,13 @@ void main() {
 
       // Verify underlying SharedPreferences values
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('sanctuary_auth_token'), 'jwt-mock-token-xyz');
-      expect(prefs.getString('sanctuary_auth_user'), isNotNull);
+      expect(prefs.getString('sanctuary_auth_token'), isNull);
+      expect(prefs.getString('sanctuary_auth_user'),
+          isNot(contains(testUser.token!)));
+      expect(prefs.getBool('booklynn_secure_session'), isTrue);
+      expect(
+          await const FlutterSecureStorage().read(key: 'sanctuary_auth_token'),
+          testUser.token);
     });
 
     test('clears session from SharedPreferences upon logout', () async {
@@ -76,6 +88,24 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('sanctuary_auth_token'), isNull);
       expect(prefs.getString('sanctuary_auth_user'), isNull);
+    });
+
+    test('migrates the old token and removes both plaintext copies', () async {
+      SharedPreferences.setMockInitialValues({
+        'sanctuary_auth_token': testUser.token!,
+        'sanctuary_auth_user': jsonEncode(testUser.toJson()),
+      });
+      final storage = IoAuthSessionStorage();
+      expect((await storage.loadSession())?.token, testUser.token);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('sanctuary_auth_token'), isNull);
+      expect(prefs.getString('sanctuary_auth_user'),
+          isNot(contains(testUser.token!)));
+      await storage.clearSession();
+      expect(
+          await const FlutterSecureStorage().read(key: 'sanctuary_auth_token'),
+          isNull);
+      expect(prefs.getBool('booklynn_secure_session'), isNull);
     });
 
     test('returns null if stored session data is corrupted', () async {
