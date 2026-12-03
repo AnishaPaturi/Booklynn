@@ -1298,6 +1298,16 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               const Text('Reading Timeline'),
+                                              if ((b.audioDurationSeconds ??
+                                                      0) >
+                                                  0)
+                                                _buildDetailRow(
+                                                  icon:
+                                                      Icons.headphones_rounded,
+                                                  label: 'Audiobook length',
+                                                  value:
+                                                      '${(b.audioDurationSeconds! / 3600).toStringAsFixed(1)} hours',
+                                                ),
                                               if (b.id.startsWith('local_') &&
                                                   b.files.any((file) =>
                                                       file.storageKey

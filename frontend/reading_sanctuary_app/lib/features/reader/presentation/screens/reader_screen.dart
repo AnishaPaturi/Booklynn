@@ -1,4 +1,3 @@
-import '../../../book_discovery/services/local_device_books_service.dart';
 import '../../../text_to_speech/data/services/reading_assistant_client.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -34,6 +33,7 @@ import '../../../home/presentation/providers/home_reading_progress_provider.dart
 import '../../../authentication/presentation/providers/auth_provider.dart';
 import '../../../tracker/application/quotes_highlights_provider.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
+import 'package:reading_sanctuary_app/shared/services/http_book_repository.dart';
 import '../../data/models/reader_annotations.dart';
 import '../../data/models/reader_chapter.dart';
 import '../../data/models/reader_document.dart';
@@ -289,10 +289,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         (forward) => _flipPage(forward: forward));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (widget.bookId.startsWith('local_')) {
-        unawaited(LocalDeviceBooksService()
-            .recordReadingSession(widget.bookId)
-            .then((_) {
+      if (ref.read(bookRepositoryProvider)
+          case final HttpBookRepository repository
+          when widget.bookId.startsWith('local_')) {
+        unawaited(repository.recordLocalReadingSession(widget.bookId).then((_) {
           if (mounted) ref.invalidate(booksProvider);
         }));
       }

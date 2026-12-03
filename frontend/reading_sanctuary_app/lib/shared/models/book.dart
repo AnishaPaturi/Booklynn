@@ -197,6 +197,7 @@ class Book {
     this.purchaseDate,
     this.startDate,
     this.completionDate,
+    this.audioDurationSeconds,
     this.rereadSessions = const [],
     this.rereadCompletions = const [],
     this.publisher,
@@ -241,6 +242,7 @@ class Book {
   final DateTime? purchaseDate;
   final DateTime? startDate;
   final DateTime? completionDate;
+  final int? audioDurationSeconds;
   final List<DateTime> rereadSessions;
   final List<DateTime> rereadCompletions;
   final String? publisher;
@@ -320,6 +322,8 @@ class Book {
         if (purchaseDate != null)
           'purchaseDate': purchaseDate!.toIso8601String(),
         if (startDate != null) 'startDate': startDate!.toIso8601String(),
+        if (audioDurationSeconds != null)
+          'audioDurationSeconds': audioDurationSeconds,
         if (rereadSessions.isNotEmpty)
           'rereadSessions':
               rereadSessions.map((d) => d.toUtc().toIso8601String()).toList(),
@@ -490,6 +494,7 @@ class Book {
           .map(parseDate)
           .whereType<DateTime>()
           .toList(),
+      audioDurationSeconds: (json['audioDurationSeconds'] as num?)?.toInt(),
       rereadSessions: (json['rereadSessions'] as List? ?? const [])
           .map(parseDate)
           .whereType<DateTime>()
@@ -538,6 +543,7 @@ class Book {
     DateTime? purchaseDate,
     DateTime? startDate,
     DateTime? completionDate,
+    int? audioDurationSeconds,
     List<DateTime>? rereadSessions,
     List<DateTime>? rereadCompletions,
     String? publisher,
@@ -582,6 +588,7 @@ class Book {
         purchaseDate: purchaseDate ?? this.purchaseDate,
         startDate: startDate ?? this.startDate,
         completionDate: completionDate ?? this.completionDate,
+        audioDurationSeconds: audioDurationSeconds ?? this.audioDurationSeconds,
         rereadSessions: rereadSessions ?? this.rereadSessions,
         rereadCompletions: rereadCompletions ?? this.rereadCompletions,
         publisher: publisher ?? this.publisher,

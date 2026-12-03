@@ -31,18 +31,6 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(
-      find.text('Reading Timeline'),
-      250,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.pumpAndSettle();
-
     for (final field in [
       'Currency',
       'Acquisition Method',

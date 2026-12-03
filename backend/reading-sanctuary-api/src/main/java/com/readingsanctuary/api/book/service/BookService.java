@@ -157,6 +157,7 @@ public class BookService {
         if (request.totalPages() != null) {
             book.setTotalPages(request.totalPages());
         }
+        book.setAudioDurationSeconds(request.audioDurationSeconds());
         if (request.startedAt() != null) {
             book.setStartedAt(request.startedAt());
         }
@@ -452,7 +453,8 @@ public class BookService {
                 hasCover,
                 coverUrl,
                 coverUpdatedAt,
-                book.getSeries()
+                book.getSeries(),
+                book.getAudioDurationSeconds()
         );
     }
 }

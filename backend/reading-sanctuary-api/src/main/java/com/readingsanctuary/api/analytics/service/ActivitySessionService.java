@@ -38,6 +38,9 @@ public class ActivitySessionService {
     private final ReadingActivitySessionRepository sessionRepository;
     private final UserRepository userRepository;
     private final BookRepository bookRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.readingsanctuary.api.bookhistory.repository.BookReadingHistoryRepository history;
+
     private final BookFileRepository bookFileRepository;
 
     public ActivitySessionService(
@@ -79,6 +82,24 @@ public class ActivitySessionService {
         closeActiveSessionsForUser(userId);
 
         OffsetDateTime now = OffsetDateTime.now();
+        if (book != null && book.getStartedAt() == null && book.getCompletedAt() == null) {
+            book.setStartedAt(now.toLocalDate());
+            bookRepository.save(book);
+        }
+        if (book != null && file != null && history != null) {
+            var status = book.getReadingStatus();
+            if (status != null && ("COMPLETED".equals(status.name()) || "DNF".equals(status.name()))) {
+                var entry = new com.readingsanctuary.api.bookhistory.entity.BookReadingHistory();
+                entry.setBook(book);
+                entry.setPreviousStatus(status.name());
+                entry.setNewStatus("CURRENTLY_READING");
+                entry.setCurrentPage(0);
+                history.save(entry);
+                book.setReadingStatus(com.readingsanctuary.api.book.enums.ReadingStatus.CURRENTLY_READING);
+                book.setCurrentPage(0);
+                bookRepository.save(book);
+            }
+        }
         ReadingActivitySession session = new ReadingActivitySession();
         session.setUser(user);
         session.setBook(book);

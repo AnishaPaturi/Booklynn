@@ -65,7 +65,9 @@ public record BookResponse(
 
     OffsetDateTime coverUpdatedAt,
 
-    String series
+    String series,
+
+    Long audioDurationSeconds
 
 ) {
     public BookResponse(
@@ -124,6 +126,7 @@ public record BookResponse(
                 startedAt,
                 completedAt,
                 false,
+                null,
                 null,
                 null,
                 null

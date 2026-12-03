@@ -174,7 +174,12 @@ class LocalDeviceBooksService {
         await file.delete();
       }
     }
-    all[index] = book.copyWith(files: remaining);
+    all[index] = book.copyWith(
+      files: remaining,
+      audioDurationSeconds: book.audioDurationSeconds ??
+          book.files.map((file) => file.durationSeconds ?? 0).fold<int>(
+              0, (longest, value) => value > longest ? value : longest),
+    );
     await _persistAll(all);
   }
 
@@ -183,7 +188,7 @@ class LocalDeviceBooksService {
         (await getLocalBooks()).where((item) => item.id == bookId).firstOrNull;
     if (book == null) return;
     final now = DateTime.now();
-    if (book.status != ReadingStatus.completed) {
+    if (book.completionDate == null && book.status != ReadingStatus.completed) {
       if (book.startDate == null || book.lastOpenedAt == null) {
         await saveLocalBook(
             book.copyWith(startDate: book.startDate ?? now, lastOpenedAt: now));
@@ -191,9 +196,10 @@ class LocalDeviceBooksService {
       return;
     }
     final last = book.rereadSessions.lastOrNull;
-    if (last != null && now.difference(last) < const Duration(minutes: 30))
-      return;
+    if (last != null &&
+        (book.rereadCompletions.lastOrNull?.isBefore(last) ?? true)) return;
     await saveLocalBook(book.copyWith(
+      status: ReadingStatus.currentlyReading,
       rereadSessions: [...book.rereadSessions, now],
       lastOpenedAt: now,
     ));

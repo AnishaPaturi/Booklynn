@@ -54,8 +54,6 @@ import com.readingsanctuary.api.user.repository.UserRepository;
 
 @Service
 public class BookUploadService {
-    @Autowired
-    private com.readingsanctuary.api.bookhistory.repository.BookReadingHistoryRepository readingHistory;
 
 
     private static final Logger log = LoggerFactory.getLogger(BookUploadService.class);
@@ -332,7 +330,6 @@ public class BookUploadService {
                 requireMissingFormat(book, format);
                 storageService.delete(pendingKey);
                 pendingKey = null;
-                startReread(book);
                 fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
                 duplicate.setBook(book);
                 fileRepository.save(duplicate);
@@ -349,7 +346,6 @@ public class BookUploadService {
             permanentKey = storageService.promoteToPermanent(pendingKey);
             pendingKey = null;
             if (attaching) {
-                startReread(book);
                 fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
             } else {
                 book = new Book();
@@ -407,6 +403,7 @@ public class BookUploadService {
             bookFile.setFileSizeBytes(file.getSize());
             bookFile.setChecksum(checksum);
             bookFile.setDurationSeconds(metadata.durationSeconds() != null ? Long.valueOf(metadata.durationSeconds()) : null);
+        retainDuration(book, metadata.durationSeconds());
             bookFile.setStorageProvider("LOCAL");
             bookFile.setStorageStatus("LOCAL");
 
@@ -508,7 +505,6 @@ public class BookUploadService {
         boolean attaching = book != null;
         if (attaching) {
             requireMissingFormat(book, pending.getFileFormat());
-            startReread(book);
             if (request.existingBookId() != null && pending.getCoverBase64() != null
                     && !pending.getCoverBase64().isBlank()) {
                 saveExtractedCover(book, pending.getCoverBase64());
@@ -604,6 +600,7 @@ public class BookUploadService {
         bookFile.setFileSizeBytes(pending.getFileSizeBytes());
         bookFile.setChecksum(pending.getChecksum());
         bookFile.setDurationSeconds(pending.getDurationSeconds() != null ? Long.valueOf(pending.getDurationSeconds()) : null);
+        retainDuration(book, pending.getDurationSeconds());
         bookFile.setStorageProvider("LOCAL");
         bookFile.setStorageStatus("LOCAL");
 
@@ -683,7 +680,7 @@ public class BookUploadService {
             }
 
             String oldStorageKey = book.getCoverStorageKey();
-            String coverStorageKey = localStorageService.storeBytes(bytes, extension);
+            String coverStorageKey = localStorageService.storeCoverBytes(bytes, extension);
             book.setCoverStorageKey(coverStorageKey);
             book.setCoverFileName("cover." + extension);
             book.setCoverContentType(contentType);
@@ -840,20 +837,11 @@ public class BookUploadService {
         }
     }
 
-    private void startReread(Book book) {
-        var previous = book.getReadingStatus();
-        if (previous != ReadingStatus.COMPLETED && previous != ReadingStatus.DNF) {
-            return;
+    private void retainDuration(Book book, Integer duration) {
+        if (duration != null && duration > 0) {
+            long previous = book.getAudioDurationSeconds() == null ? 0 : book.getAudioDurationSeconds();
+            book.setAudioDurationSeconds(Math.max(previous, duration));
         }
-        var history = new com.readingsanctuary.api.bookhistory.entity.BookReadingHistory();
-        history.setBook(book);
-        history.setPreviousStatus(previous.name());
-        history.setNewStatus(ReadingStatus.CURRENTLY_READING.name());
-        history.setCurrentPage(0);
-        book.setReadingStatus(ReadingStatus.CURRENTLY_READING);
-        book.setCurrentPage(0);
-        book.setLastReadAt(OffsetDateTime.now());
-        if (readingHistory != null) readingHistory.save(history);
     }
 
     private void fillMissingEditionMetadata(Book book, String cover, Integer pages) {
@@ -921,7 +909,8 @@ public class BookUploadService {
                 hasCover,
                 coverUrl,
                 coverUpdatedAt,
-                book.getSeries()
+                book.getSeries(),
+                book.getAudioDurationSeconds()
         );
     }
 

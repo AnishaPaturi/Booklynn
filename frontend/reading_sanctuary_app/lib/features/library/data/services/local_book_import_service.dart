@@ -176,12 +176,10 @@ class LocalBookImportService implements BookUploadService {
     final cover = metadata.coverBase64;
     final reread = existing?.status == ReadingStatus.completed ||
         existing?.status == ReadingStatus.dnf;
-    final now = DateTime.now();
     final book = existing?.copyWith(
           status: reread ? ReadingStatus.currentlyReading : null,
           progress: reread ? 0 : null,
-          lastOpenedAt: reread ? now : null,
-          rereadSessions: reread ? [...existing.rereadSessions, now] : null,
+          audioDurationSeconds: metadata.durationSeconds,
           clearDnf: reread,
           files: [...existing.files, attachment],
           pages: format == BookFileFormat.pdf || existing.pages <= 0
@@ -206,6 +204,7 @@ class LocalBookImportService implements BookUploadService {
           coverColors: const [Color(0xFF6C5CE7), Color(0xFF472B7A)],
           coverImageUrl: cover == null ? null : 'data:image/*;base64,$cover',
           files: [attachment],
+          audioDurationSeconds: metadata.durationSeconds,
         );
     await _books.saveLocalBook(book);
     _pending.remove(uploadId);

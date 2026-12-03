@@ -119,7 +119,7 @@ public class BookCoverService {
         String newStorageKey = null;
 
         try {
-            newStorageKey = storageService.store(file, extension);
+            newStorageKey = storageService.storeCoverBytes(file.getBytes(), extension);
 
             book.setCoverStorageKey(newStorageKey);
             book.setCoverFileName("cover." + extension);
@@ -320,7 +320,7 @@ public class BookCoverService {
         String newStorageKey = null;
 
         try {
-            newStorageKey = storageService.storeBytes(coverBytes, extension);
+            newStorageKey = storageService.storeCoverBytes(coverBytes, extension);
 
             book.setCoverStorageKey(newStorageKey);
             book.setCoverFileName("cover." + extension);

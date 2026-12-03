@@ -23,6 +23,16 @@ public class LocalFileStorageService {
     @Autowired(required = false)
     private BookObjectStorage objects;
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate database;
+
+    public String storeCoverBytes(byte[] bytes, String extension) throws IOException {
+        if (database == null) return storeBytes(bytes, extension);
+        String key = "db-cover-" + UUID.randomUUID() + "." + extension;
+        database.update("INSERT INTO book_cover_assets (storage_key, content) VALUES (?, ?)", key, bytes);
+        return key;
+    }
+
     public LocalFileStorageService(
             @Value("${app.storage.local-root}") String storageRoot) throws IOException {
 
@@ -73,6 +83,12 @@ public class LocalFileStorageService {
 
     public Resource load(String storageKey) throws IOException {
 
+        if (storageKey.startsWith("db-cover-") && database != null) {
+            var covers = database.query("SELECT content FROM book_cover_assets WHERE storage_key = ?",
+                    (row, index) -> row.getBytes(1), storageKey);
+            if (covers.isEmpty()) throw new IOException("Cover image not found");
+            return new org.springframework.core.io.ByteArrayResource(covers.getFirst());
+        }
         Path filePath = storageRoot.resolve(storageKey).normalize();
 
         if (filePath.startsWith(storageRoot) && Files.exists(filePath) && Files.isReadable(filePath)) {
@@ -112,6 +128,10 @@ public class LocalFileStorageService {
     }
 
     public void delete(String storageKey) throws IOException {
+        if (storageKey.startsWith("db-cover-") && database != null) {
+            database.update("DELETE FROM book_cover_assets WHERE storage_key = ?", storageKey);
+            return;
+        }
 
         Path filePath = storageRoot.resolve(storageKey).normalize();
 

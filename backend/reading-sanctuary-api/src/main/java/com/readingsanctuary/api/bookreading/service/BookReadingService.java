@@ -116,9 +116,6 @@ public class BookReadingService {
 
         if (request.startedAt() != null) {
             book.setStartedAt(request.startedAt());
-        } else if (newStatus == ReadingStatus.CURRENTLY_READING
-                && book.getStartedAt() == null) {
-            book.setStartedAt(today);
         }
 
         if (newStatus == ReadingStatus.COMPLETED) {

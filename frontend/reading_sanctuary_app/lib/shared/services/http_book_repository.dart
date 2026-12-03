@@ -6,6 +6,7 @@ import '../../features/book_discovery/services/platform_file_stream_service.dart
 import 'dart:async';
 import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import '../../features/library/data/models/book_metadata.dart';
 import '../../features/library/data/models/reconcile_response.dart';
 import '../../features/library/data/services/book_upload_service.dart';
@@ -173,6 +174,9 @@ class HttpBookRepository implements BookRepository {
             await _localDeviceBooksService.saveLocalBook(local.copyWith(
               status: remote.status,
               progress: remote.progress,
+              coverImageUrl:
+                  local.effectiveCoverUrl ?? remote.effectiveCoverUrl,
+              audioDurationSeconds: remote.audioDurationSeconds,
               startDate: remote.startDate ?? local.startDate,
               completionDate: remote.completionDate ?? local.completionDate,
               dnfDate: remote.dnfDate,
@@ -228,14 +232,21 @@ class HttpBookRepository implements BookRepository {
       for (final entry in prefs.getStringList(_trashActionsKey) ?? <String>[])
         if (!entry.startsWith('restore:')) entry.split(':').last,
     };
-    final seenIds = primary.map((book) => book.id).toSet();
+    final remoteById = {for (final book in primary) book.id: book};
+    final seenIds = remoteById.keys.toSet();
     return [
       for (final book in primary)
         if (!localRemoteIds.contains(book.id) &&
             !hiddenRemoteIds.contains(book.id))
           book,
       for (final local in visibleLocal)
-        if (!seenIds.contains(local.id)) local,
+        if (!seenIds.contains(local.id))
+          local.copyWith(
+            coverImageUrl: local.effectiveCoverUrl ??
+                remoteById[links[local.id]]?.effectiveCoverUrl,
+            audioDurationSeconds: local.audioDurationSeconds ??
+                remoteById[links[local.id]]?.audioDurationSeconds,
+          ),
     ];
   }
 
@@ -328,13 +339,34 @@ class HttpBookRepository implements BookRepository {
                 .whereType<String>()
                 .firstOrNull;
         final pending = prefs.getStringList(_retirementsKey) ?? [];
-        if (pending.contains(book.id)) {
+        final needsMetadataRecord = remoteBookId == null &&
+            book.files.isEmpty &&
+            book.status != ReadingStatus.deleted;
+        if (pending.contains(book.id) || needsMetadataRecord) {
           try {
+            if (needsMetadataRecord && !pending.contains(book.id)) {
+              await prefs.setStringList(_retirementsKey, [...pending, book.id]);
+            }
             if (remoteBookId == null) {
               final response = await client.post('/books', body: {
                 'title': book.title,
                 'publisher': book.author,
                 'description': book.description,
+                'rating': book.rating,
+                'ratingOutOf100': book.ratingOutOf100,
+                'spiceRating': book.spiceRating,
+                'recommendation': book.recommendation,
+                'mood': book.mood,
+                'tropes': book.tropes.join(','),
+                if ((book.audioDurationSeconds ?? 0) > 0)
+                  'audioDurationSeconds': book.audioDurationSeconds,
+                if (book.pages > 0) 'totalPages': book.pages,
+                if (book.startDate != null)
+                  'startedAt':
+                      book.startDate!.toIso8601String().split('T').first,
+                if (book.completionDate != null)
+                  'completedAt':
+                      book.completionDate!.toIso8601String().split('T').first,
               });
               if (response is! Map || response['id'] == null) continue;
               remoteBookId = response['id'].toString();
@@ -343,6 +375,7 @@ class HttpBookRepository implements BookRepository {
               return 'Sync stopped because the account changed.';
             links[book.id] = remoteBookId;
             await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+            await _uploadEmbeddedCover(transport, remoteBookId, book, token);
             if (_retired(book.status)) {
               await client.patch('/books/$remoteBookId/reading', body: {
                 'status': _statusToBackend(book.status),
@@ -467,6 +500,12 @@ class HttpBookRepository implements BookRepository {
             links[attachment.id] = remoteBookId;
             links[book.id] = remoteBookId;
             await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+            if (latest.startDate != null) {
+              await client.patch('/books/$remoteBookId/reading', body: {
+                'startedAt':
+                    latest.startDate!.toIso8601String().split('T').first,
+              });
+            }
             uploaded++;
             if (attachment.format.isAudio) {
               await _syncAudioPosition(client, prefs, remoteBookId, attachment);
@@ -634,6 +673,7 @@ class HttpBookRepository implements BookRepository {
       hasCover: hasCover,
       coverUpdatedAt: coverUpdatedAt,
       coverImageUrl: coverUrl,
+      audioDurationSeconds: (item['audioDurationSeconds'] as num?)?.toInt(),
       dnfDate: dnfDate,
       dnfReason: dnfReason,
       dnfNotes: dnfNotes,
@@ -724,11 +764,6 @@ class HttpBookRepository implements BookRepository {
             lb.copyWith(
               status: status,
               progress: status == ReadingStatus.completed ? 1.0 : lb.progress,
-              startDate: lb.startDate ??
-                  (status == ReadingStatus.currentlyReading ||
-                          status == ReadingStatus.completed
-                      ? DateTime.now()
-                      : null),
               rereadCompletions: status == ReadingStatus.completed &&
                       lb.status != ReadingStatus.completed &&
                       lb.rereadSessions.isNotEmpty
@@ -870,6 +905,53 @@ class HttpBookRepository implements BookRepository {
     } catch (_) {}
   }
 
+  Future<void> _uploadEmbeddedCover(
+      http.Client transport, String id, Book book, String token) async {
+    final uri = Uri.tryParse(book.coverImageUrl ?? '');
+    final data = uri?.data;
+    if (data == null || !data.isBase64) return;
+    final bytes = data.contentAsBytes();
+    if (bytes.length < 12 || bytes.length > 5 * 1024 * 1024) return;
+    final mime = switch (bytes) {
+      [0xff, 0xd8, 0xff, ...] => 'jpeg',
+      [0x89, 0x50, 0x4e, 0x47, ...] => 'png',
+      [0x52, 0x49, 0x46, 0x46, ...] => 'webp',
+      _ => null,
+    };
+    if (mime == null || _apiClient.tokenProvider() != token) return;
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('${_apiClient.baseUrl}/books/$id/cover'),
+    )..headers['Authorization'] = 'Bearer $token';
+    request.files.add(http.MultipartFile.fromBytes('file', bytes,
+        filename: 'cover.$mime', contentType: MediaType('image', mime)));
+    final response =
+        await transport.send(request).timeout(const Duration(seconds: 30));
+    await response.stream.drain<void>();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError('Cover upload failed with HTTP ${response.statusCode}.');
+    }
+  }
+
+  Future<void> recordLocalReadingSession(String id) async {
+    await _localDeviceBooksService.recordReadingSession(id);
+    final book = (await _localDeviceBooksService.getLocalBooks())
+        .where((item) => item.id == id)
+        .firstOrNull;
+    final remoteId = await _reviewBookId(id);
+    if (book == null || remoteId == null || book.startDate == null) return;
+    try {
+      await _apiClient.patch('/books/$remoteId/reading', body: {
+        'startedAt': book.startDate!.toIso8601String().split('T').first,
+        if (book.status == ReadingStatus.currentlyReading &&
+            book.rereadSessions.isNotEmpty)
+          'status': 'CURRENTLY_READING',
+      });
+    } catch (_) {
+      // The local record remains available offline.
+    }
+  }
+
   Future<String?> _reviewBookId(String id) async {
     if (!id.startsWith('local_')) return id;
     return _cloudLinks(await _accountStore)[id];
@@ -915,32 +997,31 @@ class HttpBookRepository implements BookRepository {
     }
 
     await _apiClient.put('/books/$remoteId', body: {
-        'title': book.title,
-        'series': book.series,
-        'description': book.description,
-        'language': book.genre,
-        'publisher': book.publisher ?? book.author,
-        'isbn': book.isbn,
-        'rating': book.rating,
-        'ratingOutOf100': book.ratingOutOf100,
-        'spiceRating': book.spiceRating,
-        'mood': book.mood,
-        'recommendation': book.recommendation,
-        'purchasePrice': book.purchasePrice,
-        'currency': book.currency,
-        'acquisitionMethod': book.acquisitionMethod,
-        if (book.purchaseDate != null)
-          'purchaseDate': book.purchaseDate!.toIso8601String().split('T').first,
-        if (book.startDate != null)
-          'startedAt': book.startDate!.toIso8601String().split('T').first,
-        if (book.completionDate != null)
-          'completedAt':
-              book.completionDate!.toIso8601String().split('T').first,
-        'tropes': book.tropes.join(','),
-        'readingStatus': _statusToBackend(book.status),
-        'currentPage': book.currentPage,
-        'totalPages': book.pages,
-      });
+      'title': book.title,
+      'series': book.series,
+      'description': book.description,
+      'language': book.genre,
+      'publisher': book.publisher ?? book.author,
+      'isbn': book.isbn,
+      'rating': book.rating,
+      'ratingOutOf100': book.ratingOutOf100,
+      'spiceRating': book.spiceRating,
+      'mood': book.mood,
+      'recommendation': book.recommendation,
+      'purchasePrice': book.purchasePrice,
+      'currency': book.currency,
+      'acquisitionMethod': book.acquisitionMethod,
+      if (book.purchaseDate != null)
+        'purchaseDate': book.purchaseDate!.toIso8601String().split('T').first,
+      if (book.startDate != null)
+        'startedAt': book.startDate!.toIso8601String().split('T').first,
+      if (book.completionDate != null)
+        'completedAt': book.completionDate!.toIso8601String().split('T').first,
+      'tropes': book.tropes.join(','),
+      'readingStatus': _statusToBackend(book.status),
+      'currentPage': book.currentPage,
+      'totalPages': book.pages,
+    });
   }
 
   @override
@@ -972,7 +1053,12 @@ class HttpBookRepository implements BookRepository {
         await _apiClient.patch('/books/$serverId/reading', body: {
           'status': _statusToBackend(book.status),
           'currentPage': book.currentPage,
-          'totalPages': book.pages,
+          if (book.pages > 0) 'totalPages': book.pages,
+          if (book.startDate != null)
+            'startedAt': book.startDate!.toIso8601String().split('T').first,
+          if (book.completionDate != null)
+            'completedAt':
+                book.completionDate!.toIso8601String().split('T').first,
         });
       }
     } catch (_) {}

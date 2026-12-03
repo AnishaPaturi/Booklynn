@@ -53,7 +53,9 @@ public record CreateBookRequest(
 
     LocalDate startedAt,
 
-    LocalDate completedAt
+    LocalDate completedAt,
+
+    @jakarta.validation.constraints.Positive Long audioDurationSeconds
 
 ) {
     public CreateBookRequest(
@@ -65,6 +67,6 @@ public record CreateBookRequest(
         String isbn
     ) {
         this(title, description, language, publisher, publicationDate, isbn,
-             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

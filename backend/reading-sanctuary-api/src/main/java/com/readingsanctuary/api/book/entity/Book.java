@@ -92,6 +92,12 @@ public class Book {
     @Column(name = "total_pages")
     private Integer totalPages;
 
+    @Column(name = "audio_duration_seconds")
+    private Long audioDurationSeconds;
+
+    public Long getAudioDurationSeconds() { return audioDurationSeconds; }
+    public void setAudioDurationSeconds(Long value) { audioDurationSeconds = value; }
+
     @Column(name = "started_at")
     private LocalDate startedAt;
 

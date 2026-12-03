@@ -1,10 +1,11 @@
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:io';
-import '../../../book_discovery/services/local_device_books_service.dart';
 import 'dart:convert';
 import '../../../home/presentation/providers/home_reading_progress_provider.dart';
 import '../../services/audiobook_metadata_service.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../shared/services/providers.dart';
+import '../../../../shared/services/http_book_repository.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -186,6 +187,12 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       );
 
       if (isPlaying && !wasPlaying) {
+        final bookId = state.currentTrack?.bookId;
+        if (_ref.read(bookRepositoryProvider)
+            case final HttpBookRepository repository
+            when bookId != null && bookId.startsWith('local_')) {
+          unawaited(repository.recordLocalReadingSession(bookId));
+        }
         _ref.read(activityTrackingServiceProvider).startSession(
               activityType: ActivityType.AUDIOBOOK,
               bookId: state.currentTrack?.bookId,
@@ -315,10 +322,6 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   Future<void> play() async {
     if (state.isLoading || state.errorMessage != null) return;
     try {
-      final bookId = state.currentTrack?.bookId;
-      if (bookId != null && bookId.startsWith('local_')) {
-        unawaited(LocalDeviceBooksService().recordReadingSession(bookId));
-      }
       await _playerService.play();
     } catch (error) {
       if (mounted) {

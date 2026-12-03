@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
@@ -33,8 +32,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
   late int _spiceRating;
   String? _recommendation;
   String? _mood;
-  DateTime? _startDate;
-  DateTime? _completionDate;
   late List<String> _tropes;
   bool _isSaving = false;
 
@@ -89,8 +86,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     _spiceRating = b.spiceRating ?? 0;
     _recommendation = b.recommendation;
     _mood = b.mood;
-    _startDate = b.startDate;
-    _completionDate = b.completionDate;
     _tropes = List.from(b.tropes);
   }
 
@@ -106,40 +101,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
     super.dispose();
   }
 
-  Future<void> _pickDate(String field) async {
-    final now = DateTime.now();
-    DateTime initial = now;
-    if (field == 'start' && _startDate != null) initial = _startDate!;
-    if (field == 'completion' && _completionDate != null)
-      initial = _completionDate!;
-
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(1970),
-      lastDate: DateTime(now.year + 5),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: ClayColors.deepPurple,
-              onPrimary: Colors.white,
-              onSurface: ClayColors.textDark,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-
-    if (picked != null) {
-      setState(() {
-        if (field == 'start') _startDate = picked;
-        if (field == 'completion') _completionDate = picked;
-      });
-    }
-  }
-
   void _addCustomTrope() {
     final text = _customTropeController.text.trim();
     if (text.isNotEmpty && !_tropes.contains(text)) {
@@ -152,18 +113,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
 
   Future<void> _saveChanges() async {
     if (!_formKey.currentState!.validate()) return;
-
-    if (_startDate != null &&
-        _completionDate != null &&
-        _completionDate!.isBefore(_startDate!)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Completion date cannot be before start date'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-      return;
-    }
 
     setState(() => _isSaving = true);
 
@@ -183,8 +132,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
         spiceRating: _spiceRating,
         recommendation: _recommendation,
         mood: _mood,
-        startDate: _startDate,
-        completionDate: _completionDate,
         tropes: _tropes,
       );
 
@@ -215,8 +162,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final dateFormat = DateFormat('dd MMM yyyy');
-
     return Container(
       height: MediaQuery.of(context).size.height * 0.9,
       decoration: const BoxDecoration(
@@ -630,26 +575,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
                     ],
                   ),
                   const SizedBox(height: 20),
-
-                  // --- Reading Dates ---
-                  _buildSectionHeader(
-                      'Reading Timeline', Icons.calendar_month_rounded),
-                  const SizedBox(height: 10),
-                  _buildDatePickerTile(
-                    label: 'Reading Start Date',
-                    date: _startDate,
-                    dateFormat: dateFormat,
-                    onTap: () => _pickDate('start'),
-                    onClear: () => setState(() => _startDate = null),
-                  ),
-                  const SizedBox(height: 10),
-                  _buildDatePickerTile(
-                    label: 'Reading Completion Date',
-                    date: _completionDate,
-                    dateFormat: dateFormat,
-                    onTap: () => _pickDate('completion'),
-                    onClear: () => setState(() => _completionDate = null),
-                  ),
                 ],
               ),
             ),
@@ -716,63 +641,6 @@ class _EditBookMetadataSheetState extends ConsumerState<EditBookMetadataSheet> {
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: const BorderSide(color: ClayColors.deepPurple, width: 1.5),
-      ),
-    );
-  }
-
-  Widget _buildDatePickerTile({
-    required String label,
-    required DateTime? date,
-    required DateFormat dateFormat,
-    required VoidCallback onTap,
-    required VoidCallback onClear,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ClayColors.softLilac),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.inter(
-                    fontSize: 11, color: ClayColors.textMuted),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                date != null ? dateFormat.format(date) : 'Not set',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color:
-                      date != null ? ClayColors.textDark : ClayColors.textMuted,
-                ),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              if (date != null)
-                IconButton(
-                  icon: const Icon(Icons.clear_rounded,
-                      size: 18, color: ClayColors.textMuted),
-                  onPressed: onClear,
-                ),
-              IconButton(
-                icon: const Icon(Icons.calendar_today_rounded,
-                    size: 18, color: ClayColors.deepPurple),
-                onPressed: onTap,
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
