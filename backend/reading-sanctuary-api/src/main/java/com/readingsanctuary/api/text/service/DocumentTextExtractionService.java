@@ -2,6 +2,9 @@ package com.readingsanctuary.api.text.service;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -148,8 +151,20 @@ public class DocumentTextExtractionService {
         String rawText;
         try {
             if ("pdf".equals(format)) {
-                try (PDDocument document = Loader.loadPDF(resource.getFile())) {
-                    rawText = new PDFTextStripper().getText(document);
+                Path temporary = null;
+                try {
+                    if (!resource.isFile()) {
+                        temporary = Files.createTempFile("booklynn-text-", ".pdf");
+                        try (InputStream stream = resource.getInputStream()) {
+                            Files.copy(stream, temporary, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    }
+                    try (PDDocument document = Loader.loadPDF(
+                            temporary == null ? resource.getFile() : temporary.toFile())) {
+                        rawText = new PDFTextStripper().getText(document);
+                    }
+                } finally {
+                    if (temporary != null) Files.deleteIfExists(temporary);
                 }
             } else {
                 try (InputStream stream = resource.getInputStream()) {

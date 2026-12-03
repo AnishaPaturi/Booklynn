@@ -173,7 +173,7 @@ void main() {
   }
 
   testWidgets(
-      'explicit folder scan imports newly discovered books automatically',
+      'opening registered folders imports newly discovered books automatically',
       (tester) async {
     final scanner = FakePlatformBookScanner();
     final manager = FolderManagerService(scanner: scanner);
@@ -212,9 +212,6 @@ void main() {
         return const MaterialApp(home: DiscoverBooksScreen());
       }),
     ));
-    await tester.pumpAndSettle();
-    expect(container.read(batchImportProvider).status, BatchImportStatus.idle);
-    await tester.tap(find.text('Scan Folders').first);
     await tester.pumpAndSettle();
     final imported = container.read(batchImportProvider);
     expect(imported.status, BatchImportStatus.completed);

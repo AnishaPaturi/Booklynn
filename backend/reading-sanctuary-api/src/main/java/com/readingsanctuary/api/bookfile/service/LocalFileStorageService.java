@@ -8,6 +8,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.readingsanctuary.api.storage.service.BookObjectStorage;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Service;
@@ -17,6 +19,9 @@ import org.springframework.web.multipart.MultipartFile;
 public class LocalFileStorageService {
 
     private final Path storageRoot;
+
+    @Autowired(required = false)
+    private BookObjectStorage objects;
 
     public LocalFileStorageService(
             @Value("${app.storage.local-root}") String storageRoot) throws IOException {
@@ -38,6 +43,13 @@ public class LocalFileStorageService {
             Files.copy(inputStream, destination, StandardCopyOption.REPLACE_EXISTING);
         }
 
+        if (objects != null) {
+            try {
+                objects.put("assets/" + storageKey, destination);
+            } finally {
+                Files.deleteIfExists(destination);
+            }
+        }
         return storageKey;
     }
 
@@ -50,7 +62,11 @@ public class LocalFileStorageService {
             throw new IOException("Invalid storage path");
         }
 
-        Files.write(destination, bytes);
+        if (objects != null) {
+            objects.put("assets/" + storageKey, bytes);
+        } else {
+            Files.write(destination, bytes);
+        }
 
         return storageKey;
     }
@@ -61,6 +77,11 @@ public class LocalFileStorageService {
 
         if (filePath.startsWith(storageRoot) && Files.exists(filePath) && Files.isReadable(filePath)) {
             return new UrlResource(filePath.toUri());
+        }
+
+        if (objects != null && filePath.startsWith(storageRoot)) {
+            Resource remote = objects.find("assets/" + storageKey);
+            if (remote != null) return remote;
         }
 
         // Check under books/
@@ -98,6 +119,7 @@ public class LocalFileStorageService {
             throw new IOException("Invalid storage path");
         }
 
+        if (objects != null) objects.delete("assets/" + storageKey);
         Files.deleteIfExists(filePath);
     }
 }

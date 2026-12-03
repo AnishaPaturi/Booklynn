@@ -1,16 +1,16 @@
-import '../../bookshelf/presentation/widgets/spine_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 import '../../../shared/services/providers.dart';
+import '../../../shared/models/book.dart';
 import '../../library/data/services/local_book_import_service.dart';
 import '../../library/presentation/providers/book_upload_provider.dart';
 import '../models/discovered_file.dart';
 import '../providers/book_discovery_providers.dart';
 import 'local_device_books_service.dart';
 
-const _reviewKey = 'booklynn_reviewed_folder_imports_v1';
+const _reviewKey = 'booklynn_auto_imported_folder_revisions_v1';
 
 String _revision(DiscoveredFile file) {
   final modified =
@@ -18,15 +18,14 @@ String _revision(DiscoveredFile file) {
   return '${file.pathOrUri}|${file.sizeBytes}|$modified';
 }
 
-/// Shows one consent dialog at a time. Import uses the same offline storage
-/// as the Library picker; a folder grant only gives scanning permission.
-Future<void> reviewFolderImports(
+/// Imports new documents from folders the user registered for scanning.
+Future<void> importFolderBooks(
   BuildContext context,
   WidgetRef ref, {
-  required bool Function() canPrompt,
+  required bool Function() canImport,
   bool useBackgroundSnapshot = false,
 }) async {
-  if (!usesAndroidLocalLibrary || !canPrompt()) return;
+  if (!usesAndroidLocalLibrary || !canImport()) return;
   final scanner = ref.read(bookScannerServiceProvider);
   if (scanner.isScanning) return;
   final importer = ref.read(bookUploadServiceProvider);
@@ -45,9 +44,10 @@ Future<void> reviewFolderImports(
   );
 
   for (final file in files) {
-    if (!canPrompt() || !context.mounted) return;
+    if (!canImport() || !context.mounted) return;
     if (file.sizeBytes <= 0 ||
-        !const {'pdf', 'epub', 'm4b'}.contains(file.extension.toLowerCase())) {
+        !BookFileFormat.values.any(
+            (format) => format.extensionName == file.extension.toLowerCase())) {
       continue;
     }
     final revision = _revision(file);
@@ -60,62 +60,36 @@ Future<void> reviewFolderImports(
       await prefs.setStringList(_reviewKey, reviewed.toList());
       continue;
     }
-    if (!context.mounted || !canPrompt()) return;
+    if (!context.mounted || !canImport()) return;
 
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add this book to Library?'),
-        content: Text('${file.name}\n${file.formattedSize}'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Skip'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Add to Library'),
-          ),
-        ],
-      ),
-    );
-
-    if (approved == null || !context.mounted) return;
-    if (approved) {
-      String? importId;
-      try {
-        final selected = await streamService.createSelectedBookFile(file);
-        final metadata = await importer.uploadBook(selected);
-        importId = metadata.uploadId!;
-        final book = await importer.confirmBook(
-          uploadId: importId,
-          metadata: metadata,
-          readingStatus: 'wantToRead',
-        );
-        if (!context.mounted) return;
-        ref.invalidate(booksProvider);
+    String? importId;
+    try {
+      final selected = await streamService.createSelectedBookFile(file);
+      final metadata = await importer.uploadBook(selected);
+      importId = metadata.uploadId!;
+      if (!context.mounted || !canImport()) return;
+      final book = await importer.confirmBook(
+        uploadId: importId,
+        metadata: metadata,
+        readingStatus: 'wantToRead',
+      );
+      for (final attachment in book.files) {
+        sizes.add(attachment.fileSize);
+        keys.add(attachment.storageKey);
+      }
+      reviewed.add(revision);
+      await prefs.setStringList(_reviewKey, reviewed.toList());
+      if (context.mounted) ref.invalidate(booksProvider);
+    } catch (error) {
+      if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Book added to your offline Library.'),
-            action: SnackBarAction(
-              label: 'Choose spine',
-              onPressed: () => showSpineArtworkDialog(context, ref, book),
-            ),
-          ),
+              content: Text(
+                  'Could not import ${file.name}. The next scan will retry.')),
         );
-      } catch (error) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not add ${file.name}: $error')),
-          );
-        }
-        return;
-      } finally {
-        if (importId != null) await importer.discard(importId);
       }
+    } finally {
+      if (importId != null) await importer.discard(importId);
     }
-
-    reviewed.add(revision);
-    await prefs.setStringList(_reviewKey, reviewed.toList());
   }
 }

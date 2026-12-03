@@ -1,9 +1,11 @@
+import '../../features/book_discovery/models/discovered_file.dart';
+import '../../features/book_discovery/services/file_checksum_service.dart';
+import '../../features/book_discovery/services/platform_file_stream_service.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../../features/library/data/models/book_metadata.dart';
 import '../../features/library/data/models/reconcile_response.dart';
-import '../../features/library/data/models/selected_book_file.dart';
 import '../../features/library/data/services/book_upload_service.dart';
 import '../models/metadata_text.dart';
 import 'dart:convert';
@@ -347,30 +349,36 @@ class HttpBookRepository implements BookRepository {
           continue;
         for (final attachment in book.files) {
           if (_apiClient.tokenProvider() != token) return;
-          final key = attachment.storageKey;
-          if (links.containsKey(attachment.id) ||
-              key == null ||
-              !key.startsWith('sha256:')) {
-            continue;
-          }
-          final file = File(attachment.id);
-          if (!await file.exists()) continue;
-          final checksum = key.substring('sha256:'.length);
+          if (links.containsKey(attachment.id)) continue;
+          if (!attachment.id.startsWith('content://') &&
+              !await File(attachment.id).exists()) continue;
+          final source = DiscoveredFile(
+            id: attachment.id,
+            name: attachment.fileName,
+            pathOrUri: attachment.id,
+            extension: attachment.format.extensionName,
+            sizeBytes: attachment.fileSize,
+            lastModified: book.addedAt,
+            parentFolderIdentifier: '',
+          );
           try {
+            final key = attachment.storageKey;
+            final checksum = key != null && key.startsWith('sha256:')
+                ? key.substring('sha256:'.length)
+                : await FileChecksumService().computeChecksum(source);
+            if (checksum == null || checksum.isEmpty) continue;
             final existing = await uploads.reconcileUpload(checksum: checksum);
             if (_apiClient.tokenProvider() != token) return;
             if (existing.status == ReconcileStatus.alreadyConfirmed &&
                 (existing.book?.id.isNotEmpty ?? false)) {
               remoteBookId = existing.book!.id;
             } else {
-              final uploadId = existing.uploadId ??
-                  (await uploads.uploadBook(SelectedBookFile(
-                    name: attachment.fileName,
-                    extension: attachment.format.extensionName,
-                    size: await file.length(),
-                    path: file.path,
-                  )))
-                      .uploadId;
+              var uploadId = existing.uploadId;
+              if (uploadId == null) {
+                final selected = await PlatformFileStreamService()
+                    .createSelectedBookFile(source);
+                uploadId = (await uploads.uploadBook(selected)).uploadId;
+              }
               if (_apiClient.tokenProvider() != token) return;
               if (uploadId == null) continue;
               final remote = await uploads.confirmBook(

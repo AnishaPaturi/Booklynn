@@ -84,7 +84,6 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
       final found = await engine.runDiscovery(
           useBackgroundSnapshot: useBackgroundSnapshot);
       if (mounted &&
-          !useBackgroundSnapshot &&
           found.any((item) => item.isImportable)) {
         await batch.startImport(found);
       }
@@ -289,8 +288,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
                                       if (selectedBooks.isEmpty) return;
                                       final count =
                                           await LocalDeviceBooksService()
-                                              .linkDiscoveredBooks(
-                                                  selectedBooks);
+                                              .linkDiscoveredBooks(selectedBooks);
                                       ref.invalidate(booksProvider);
                                       if (mounted) {
                                         ScaffoldMessenger.of(context)

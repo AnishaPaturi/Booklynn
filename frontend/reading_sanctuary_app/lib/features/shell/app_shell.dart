@@ -288,7 +288,7 @@ class _AppShellState extends ConsumerState<AppShell>
   Timer? _libraryRefreshTimer;
   bool _reviewingFolders = false;
 
-  bool get _canPromptForBooks =>
+  bool get _canImportFolderBooks =>
       mounted &&
       !_openingExternalFile &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
@@ -296,11 +296,13 @@ class _AppShellState extends ConsumerState<AppShell>
       ModalRoute.of(context)?.isCurrent != false;
 
   Future<void> _reviewFolders({bool useBackgroundSnapshot = false}) async {
-    if (_reviewingFolders || !_canPromptForBooks) return;
+    if (_reviewingFolders || !_canImportFolderBooks) return;
+    final owner = ref.read(authNotifierProvider).user?.id;
     _reviewingFolders = true;
     try {
-      await reviewFolderImports(context, ref,
-          canPrompt: () => _canPromptForBooks,
+      await importFolderBooks(context, ref,
+          canImport: () => _canImportFolderBooks &&
+              ref.read(authNotifierProvider).user?.id == owner,
           useBackgroundSnapshot: useBackgroundSnapshot);
     } finally {
       _reviewingFolders = false;
