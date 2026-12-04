@@ -364,6 +364,7 @@ class HttpBookRepository implements BookRepository {
   Future<String> _runUpload(List<Book>? snapshot, String token) async {
     var uploaded = 0;
     String? failure;
+    final sizeErrors = <String>{};
     final transport = http.Client();
     try {
       final prefs = await _accountStore;
@@ -568,6 +569,7 @@ class HttpBookRepository implements BookRepository {
               lastModified: book.addedAt,
               parentFolderIdentifier: '',
             );
+            checkBookUploadSize(attachment.fileName, source.sizeBytes);
             final key = attachment.storageKey;
             final checksum = key != null && key.startsWith('sha256:')
                 ? key.substring('sha256:'.length)
@@ -673,7 +675,11 @@ class HttpBookRepository implements BookRepository {
                 : error.message;
             debugPrint(
                 'Booklynn file sync: HTTP ${error.statusCode}, DNS failure: ${isDnsLookupFailure(error)}');
-            failure ??= '${book.title}: $message';
+            if (error is PayloadTooLargeException) {
+              sizeErrors.add(message);
+            } else {
+              failure ??= '${book.title}: $message';
+            }
           } catch (error) {
             debugPrint('Booklynn upload failed: ${error.runtimeType}');
             failure ??= '${book.title}: Could not finish syncing this file.';
@@ -687,7 +693,13 @@ class HttpBookRepository implements BookRepository {
       transport.close();
       _activeUploads.remove(token);
     }
-    if (failure != null) return 'Synced $uploaded file(s). $failure';
+    if (failure != null || sizeErrors.isNotEmpty) {
+      return [
+        'Synced $uploaded file(s).',
+        ...sizeErrors,
+        if (failure != null) failure,
+      ].join('\n');
+    }
     return uploaded == 0
         ? 'No new library files to sync.'
         : 'Synced $uploaded file(s).';

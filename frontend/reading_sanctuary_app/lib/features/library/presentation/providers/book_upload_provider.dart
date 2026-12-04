@@ -1,3 +1,4 @@
+import '../../../../core/network/api_exception.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:async';
 import '../../data/services/local_book_import_service.dart';
@@ -156,7 +157,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     } catch (e) {
       state = state.copyWith(
         status: BookUploadStatus.error,
-        errorMessage: e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
+        errorMessage: e is ApiException
+            ? e.message
+            : e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
       );
     }
   }
@@ -205,7 +208,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     } catch (e) {
       state = state.copyWith(
         status: BookUploadStatus.error,
-        errorMessage: e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
+        errorMessage: e is ApiException
+            ? e.message
+            : e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
       );
       return null;
     }

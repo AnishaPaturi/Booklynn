@@ -1,3 +1,4 @@
+import '../../../core/network/api_exception.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
@@ -250,7 +251,9 @@ class BatchImportService {
               errStr.contains('ClientException');
 
           failed++;
-          final cleanError = errStr.replaceFirst(RegExp(r'^Exception:\s*'), '');
+          final cleanError = confirmErr is ApiException
+            ? confirmErr.message
+            : errStr.replaceFirst(RegExp(r'^Exception:\s*'), '');
 
           currentItem = currentItem.copyWith(
             status: isNetworkDrop ? BatchItemStatus.uncertain : BatchItemStatus.failed,
@@ -267,7 +270,7 @@ class BatchImportService {
       } catch (e) {
         // One failed book must NOT terminate the entire batch
         failed++;
-        final cleanError = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+        final cleanError = e is ApiException ? e.message : e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
         currentItem = currentItem.copyWith(
           status: BatchItemStatus.failed,
           errorMessage: cleanError,

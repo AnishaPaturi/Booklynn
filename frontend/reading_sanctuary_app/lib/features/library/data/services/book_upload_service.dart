@@ -11,6 +11,16 @@ import '../models/book_metadata.dart';
 import '../models/reconcile_response.dart';
 import '../models/selected_book_file.dart';
 
+const bookUploadLimitBytes = 1024 * 1024 * 1024;
+
+void checkBookUploadSize(String fileName, int size) {
+  if (size > bookUploadLimitBytes) {
+    throw PayloadTooLargeException(
+      '"$fileName" exceeds the 1 GiB per-file limit. Compress it to 1 GiB or less, then upload it again.',
+    );
+  }
+}
+
 class BookUploadService {
   static const _chunkedThreshold = 32 * 1024 * 1024;
   final ApiClient _apiClient;
@@ -27,6 +37,7 @@ class BookUploadService {
     SelectedBookFile file, {
     void Function(int sent, int total)? onProgress,
   }) async {
+    checkBookUploadSize(file.name, file.size);
     final uri = Uri.parse('${_apiClient.baseUrl}/books/upload');
     final request = http.MultipartRequest('POST', uri);
 

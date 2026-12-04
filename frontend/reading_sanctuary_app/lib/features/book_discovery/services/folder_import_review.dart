@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../shared/services/providers.dart';
+import '../../library/data/services/book_upload_service.dart';
 import '../../../shared/services/http_book_repository.dart';
 import '../../../shared/models/book.dart';
 import '../../library/data/services/local_book_import_service.dart';
@@ -52,6 +54,7 @@ Future<void> importFolderBooks(
 
   var imported = 0;
   var failed = 0;
+  final oversized = <String>[];
   for (final file in files) {
     if (!canImport()) return;
     if (file.sizeBytes <= 0 ||
@@ -73,6 +76,7 @@ Future<void> importFolderBooks(
 
     String? importId;
     try {
+      checkBookUploadSize(file.name, file.sizeBytes);
       onProgress('Importing ${file.name}… You can leave this page.');
       final header = file.headerBytes ??
           await platformScanner.readFileHeader(file.pathOrUri, maxBytes: 12);
@@ -97,6 +101,8 @@ Future<void> importFolderBooks(
       reviewed.add(revision);
       await prefs.setStringList(_reviewKey, reviewed.toList());
       imported++;
+    } on PayloadTooLargeException {
+      oversized.add(file.name);
     } catch (error) {
       failed++;
       debugPrint('Folder import failed for ${file.name}: $error');
@@ -113,7 +119,11 @@ Future<void> importFolderBooks(
       debugPrint('Folder import sync failed: $error');
     }));
   }
-  onProgress(failed == 0
-      ? '$imported new files imported.'
-      : '$imported new files imported. $failed failed. Scan again to retry.');
+  onProgress([
+    '$imported new files imported.',
+    if (failed > 0) '$failed failed. Scan again to retry.',
+    if (oversized.isNotEmpty)
+      'Files exceeding the 1 GiB per-file limit: ${oversized.join(", ")}. '
+          'Compress each file to 1 GiB or less, then scan again.',
+  ].join(' '));
 }

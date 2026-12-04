@@ -40,6 +40,7 @@ class LocalBookImportService implements BookUploadService {
     SelectedBookFile file, {
     void Function(int sent, int total)? onProgress,
   }) async {
+    checkBookUploadSize(file.name, file.size);
     final format = BookFileFormat.values
         .where((format) => format.extensionName == file.extension.toLowerCase())
         .firstOrNull;
@@ -63,6 +64,7 @@ class LocalBookImportService implements BookUploadService {
         await sink.addStream(source.map((chunk) {
           hasher.add(chunk);
           written += chunk.length;
+          checkBookUploadSize(file.name, written);
           onProgress?.call(written, file.size);
           return chunk;
         }));
