@@ -1,312 +1,297 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../../../../core/widgets/clay_components.dart';
+import 'package:intl/intl.dart';
+
 import '../../application/analytics_providers.dart';
 import '../../data/models/yearly_wrap_up.dart';
 
-class YearlyWrapUpScreen extends ConsumerWidget {
+class YearlyWrapUpScreen extends ConsumerStatefulWidget {
+  const YearlyWrapUpScreen({super.key, this.year});
   final int? year;
 
-  const YearlyWrapUpScreen({
-    super.key,
-    this.year,
-  });
+  @override
+  ConsumerState<YearlyWrapUpScreen> createState() => _YearlyWrapUpScreenState();
+}
 
-  String _formatHoursAndMinutes(int minutes) {
-    if (minutes < 60) return '${minutes}m';
-    final h = minutes ~/ 60;
-    final m = minutes % 60;
-    return m > 0 ? '${h}h ${m}m' : '${h}h';
+class _YearlyWrapUpScreenState extends ConsumerState<YearlyWrapUpScreen> {
+  late int _year = widget.year ?? DateTime.now().year;
+  int? _month;
+
+  @override
+  Widget build(BuildContext context) {
+    final period = (year: _year, month: _month);
+    final report = ref.watch(wrappedReportProvider(period));
+    final annual = _month == null;
+    final periodLabel =
+        annual ? '$_year' : DateFormat.yMMMM().format(DateTime(_year, _month!));
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F0FA),
+      appBar: AppBar(title: const Text('Booklynn Wrapped')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Column(
+                children: [
+                  Wrap(
+                      spacing: 16,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        IconButton(
+                            tooltip: 'Previous year',
+                            icon: const Icon(Icons.chevron_left),
+                            onPressed: _year > 1900
+                                ? () => setState(() => _year--)
+                                : null),
+                        Text('$_year',
+                            style: Theme.of(context).textTheme.titleLarge),
+                        IconButton(
+                            tooltip: 'Next year',
+                            icon: const Icon(Icons.chevron_right),
+                            onPressed: _year < DateTime.now().year
+                                ? () => setState(() => _year++)
+                                : null),
+                        DropdownButton<int>(
+                          value: _month ?? 0,
+                          items: [
+                            const DropdownMenuItem(
+                                value: 0, child: Text('Full year')),
+                            for (var m = 1;
+                                m <=
+                                    (_year == DateTime.now().year
+                                        ? DateTime.now().month
+                                        : 12);
+                                m++)
+                              DropdownMenuItem(
+                                  value: m,
+                                  child: Text(DateFormat.MMMM()
+                                      .format(DateTime(_year, m)))),
+                            if (_year == DateTime.now().year &&
+                                (_month ?? 0) > DateTime.now().month)
+                              DropdownMenuItem(
+                                  value: _month!,
+                                  child: Text(DateFormat.MMMM()
+                                      .format(DateTime(_year, _month!)))),
+                          ],
+                          onChanged: (month) => setState(
+                              () => _month = month == 0 ? null : month),
+                        ),
+                      ]),
+                  const SizedBox(height: 8),
+                  Expanded(
+                      child: report.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (_, __) => Center(
+                        child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                            'Wrapped could not load. Check your connection and try again.'),
+                        TextButton(
+                            onPressed: () =>
+                                ref.invalidate(wrappedReportProvider(period)),
+                            child: const Text('Retry')),
+                      ],
+                    )),
+                    data: (data) => _WrappedStories(
+                        key: ValueKey(period),
+                        report: data,
+                        period: periodLabel),
+                  )),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WrappedStories extends StatefulWidget {
+  const _WrappedStories(
+      {super.key, required this.report, required this.period});
+  final YearlyWrapUpResponse report;
+  final String period;
+
+  @override
+  State<_WrappedStories> createState() => _WrappedStoriesState();
+}
+
+class _WrappedStoriesState extends State<_WrappedStories> {
+  final _pages = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final int selectedYear = year ?? ref.watch(selectedAnalyticsYearProvider);
-    final wrapUpAsync = ref.watch(yearlyWrapUpProvider(selectedYear));
-
-    return Scaffold(
-      backgroundColor: ClayColors.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
-          tooltip: 'Back',
-          onPressed: () => context.canPop() ? context.pop() : context.go('/statistics'),
+  Widget build(BuildContext context) {
+    final report = widget.report;
+    if (report.totalBooksCompleted == 0 &&
+        report.totalAllMinutes == 0 &&
+        report.activeReadingDays == 0 &&
+        report.pagesAdvanced == 0) {
+      return const Center(
+          child:
+              Text('No recorded books or reading sessions for this period.'));
+    }
+    final cards =
+        <({String label, String title, String detail, Color surface})>[
+      (
+        label: 'Your reading recap',
+        title: widget.period,
+        detail:
+            '${report.totalBooksCompleted} books finished · ${report.activeReadingDays} active days',
+        surface: const Color(0xFFDDD6FE)
+      ),
+      (
+        label: 'Time with stories',
+        title:
+            '${report.totalAllMinutes ~/ 60}h ${report.totalAllMinutes % 60}m',
+        detail:
+            '${report.totalReadingMinutes} min reading\n${report.totalAudiobookMinutes} min audiobooks\n${report.totalTtsMinutes} min text-to-speech',
+        surface: const Color(0xFFFFDDCF)
+      ),
+      if (report.pagesAdvanced > 0)
+        (
+          label: 'Pages advanced',
+          title: '${report.pagesAdvanced}',
+          detail: 'Across recorded reading sessions.',
+          surface: const Color(0xFFFFE8AF)
         ),
-        title: Text(
-          '$selectedYear Reading Wrap-Up',
-          style: GoogleFonts.inter(
-            color: ClayColors.textDark,
-            fontWeight: FontWeight.w800,
-            fontSize: 18,
-          ),
+      if (report.longestStreakDays > 0)
+        (
+          label: 'Longest streak',
+          title: '${report.longestStreakDays} days',
+          detail: report.busiestDay == null
+              ? ''
+              : 'Busiest day · ${report.busiestDay}\n${report.busiestDayMinutes} min recorded',
+          surface: const Color(0xFFBDE9E1)
         ),
-      ),
-      body: wrapUpAsync.when(
-        data: (wrapUp) => _buildWrapUpContent(context, wrapUp, selectedYear),
-        loading: () => const Center(
-          child: CircularProgressIndicator(color: ClayColors.deepPurple),
+      if (report.mostReadBook != null)
+        (
+          label: 'Most time spent reading',
+          title: report.mostReadBook!,
+          detail: '',
+          surface: const Color(0xFFDDD6FE)
         ),
-        error: (e, _) => Center(
-          child: Text(
-            'Failed to load wrap-up: $e',
-            style: GoogleFonts.inter(color: ClayColors.coral),
-          ),
+      if (report.topAuthor != null && report.topAuthor != 'None')
+        (
+          label: 'Most completed author',
+          title: report.topAuthor!,
+          detail: report.favoriteGenre == null
+              ? ''
+              : 'Top genre · ${report.favoriteGenre}',
+          surface: const Color(0xFFFFDDCF)
         ),
-      ),
-    );
-  }
-
-  Widget _buildWrapUpContent(BuildContext context, YearlyWrapUpResponse data, int year) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Banner / Story Header
-          ClayCard(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFAF7FE),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFDDD2F5)),
-                      ),
-                      child: const Icon(Icons.auto_awesome_rounded, color: ClayColors.primaryPurple, size: 24),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Your $year in Books',
-                        style: GoogleFonts.inter(
-                          color: ClayColors.textDark,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  data.summaryStory ??
-                      'In $year, you immersed yourself in stories, expanded your horizons, and dedicated meaningful hours to reading with Booklynn.',
-                  style: GoogleFonts.inter(
-                    color: ClayColors.textDark,
-                    fontSize: 13.5,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Big Milestone Numbers
-          Row(
-            children: [
-              Expanded(
-                child: _buildHeroStatCard(
-                  context,
-                  title: 'Books Completed',
-                  value: '${data.totalBooksCompleted}',
-                  icon: Icons.check_circle_rounded,
-                  color: const Color(0xFF2E9E67),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: _buildHeroStatCard(
-                  context,
-                  title: 'Total Time',
-                  value: _formatHoursAndMinutes(data.totalAllMinutes),
-                  icon: Icons.timer_rounded,
-                  color: ClayColors.deepPurple,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _buildHeroStatCard(
-                  context,
-                  title: 'Active Days',
-                  value: '${data.activeReadingDays}',
-                  icon: Icons.calendar_today_rounded,
-                  color: const Color(0xFF67B5EC),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: _buildHeroStatCard(
-                  context,
-                  title: 'Longest Streak',
-                  value: '${data.longestStreakDays} days',
-                  icon: Icons.local_fire_department_rounded,
-                  color: ClayColors.coral,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-
-          // Reading vs Listening split
-          ClayCard(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Format Breakdown',
-                  style: GoogleFonts.inter(
-                    color: ClayColors.textDark,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _buildSplitRow('Reading (PDF, EPUB, DOCX)', _formatHoursAndMinutes(data.totalReadingMinutes), ClayColors.deepPurple),
-                const SizedBox(height: 10),
-                _buildSplitRow('Audiobook Listening', _formatHoursAndMinutes(data.totalAudiobookMinutes), const Color(0xFF2E9E67)),
-                const SizedBox(height: 10),
-                _buildSplitRow('Text-to-Speech Listening', _formatHoursAndMinutes(data.totalTtsMinutes), const Color(0xFF67B5EC)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Literary Highlights
-          ClayCard(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Year Highlights',
-                  style: GoogleFonts.inter(
-                    color: ClayColors.textDark,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                if (data.favoriteGenre != null)
-                  _buildHighlightTile(Icons.category_rounded, 'Top Genre', data.favoriteGenre!),
-                if (data.topAuthor != null)
-                  _buildHighlightTile(Icons.person_rounded, 'Most Read Author', data.topAuthor!),
-                if (data.firstBookFinished != null)
-                  _buildHighlightTile(Icons.flight_takeoff_rounded, 'First Book of the Year', data.firstBookFinished!),
-                if (data.lastBookFinished != null)
-                  _buildHighlightTile(Icons.flight_land_rounded, 'Latest Completed Book', data.lastBookFinished!),
-                if (data.longestBookCompleted != null)
-                  _buildHighlightTile(Icons.menu_book_rounded, 'Longest Book Finished', data.longestBookCompleted!),
-              ],
-            ),
-          ),
-          const SizedBox(height: 32),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeroStatCard(
-    BuildContext context, {
-    required String title,
-    required String value,
-    required IconData icon,
-    required Color color,
-  }) {
-    return ClayCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: GoogleFonts.inter(
-              color: ClayColors.textDark,
-              fontWeight: FontWeight.w800,
-              fontSize: 20,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            title,
-            style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 11.5),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSplitRow(String label, String value, Color color) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      if (report.timeline.isNotEmpty)
+        (
+          label: 'Reading timeline',
+          title: 'Books you finished',
+          detail: report.timeline
+              .map((book) => '${book.date}  ·  ${book.title}')
+              .join('\n'),
+          surface: const Color(0xFFFFF4DB)
+        ),
+      if (report.monthlyActivity.length > 1)
+        (
+          label: 'Month by month',
+          title: 'Reading and listening',
+          detail: report.monthlyActivity.entries
+              .map((entry) =>
+                  '${DateFormat.MMMM().format(DateTime(report.year, entry.key))}  ·  ${entry.value} min')
+              .join('\n'),
+          surface: const Color(0xFFBDE9E1)
+        ),
+    ];
+    void turn(int delta) => _pages.animateToPage(_index + delta,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic);
+    return Column(
       children: [
-        Row(
-          children: [
-            Container(width: 10, height: 10, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
-            const SizedBox(width: 8),
-            Text(label, style: GoogleFonts.inter(color: ClayColors.textDark, fontSize: 12.5)),
-          ],
-        ),
-        Text(value, style: GoogleFonts.inter(color: color, fontWeight: FontWeight.w700, fontSize: 13)),
-      ],
-    );
-  }
-
-  Widget _buildHighlightTile(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAF7FE),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFDDD2F5)),
-            ),
-            child: Icon(icon, color: ClayColors.deepPurple, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 11.5)),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: GoogleFonts.inter(
-                    color: ClayColors.textDark,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13.5,
-                  ),
+        LinearProgressIndicator(
+            value: (_index + 1) / cards.length,
+            borderRadius: BorderRadius.circular(8),
+            semanticsLabel: 'Story progress'),
+        const SizedBox(height: 8),
+        Expanded(
+          child: PageView.builder(
+            controller: _pages,
+            onPageChanged: (index) => setState(() => _index = index),
+            itemCount: cards.length,
+            itemBuilder: (context, index) {
+              final card = cards[index];
+              const ink = Color(0xFF2B234A);
+              return Card(
+                elevation: 2,
+                margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                color: card.surface,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(28)),
+                child: SingleChildScrollView(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.auto_stories_rounded,
+                            color: ink.withValues(alpha: 0.7), size: 32),
+                        const SizedBox(height: 28),
+                        Text(card.label,
+                            style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: ink)),
+                        const SizedBox(height: 12),
+                        Text(card.title,
+                            style: const TextStyle(
+                                fontSize: 39,
+                                fontWeight: FontWeight.w900,
+                                color: ink,
+                                height: 1.08)),
+                        if (card.detail.isNotEmpty) ...[
+                          const SizedBox(height: 18),
+                          Text(card.detail,
+                              style: const TextStyle(
+                                  fontSize: 16, height: 1.55, color: ink)),
+                        ],
+                      ]),
                 ),
-              ],
-            ),
+              );
+            },
           ),
-        ],
-      ),
+        ),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          IconButton(
+              tooltip: 'Previous story',
+              onPressed: _index > 0 ? () => turn(-1) : null,
+              icon: const Icon(Icons.chevron_left)),
+          TextButton.icon(
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('Copy recap'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(
+                  text:
+                      'Booklynn Wrapped · ${widget.period}\n${report.totalBooksCompleted} books finished · ${report.totalAllMinutes} minutes recorded · ${report.longestStreakDays}-day streak'));
+              if (context.mounted)
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Recap copied')));
+            },
+          ),
+          IconButton(
+              tooltip: 'Next story',
+              onPressed: _index + 1 < cards.length ? () => turn(1) : null,
+              icon: const Icon(Icons.chevron_right)),
+        ]),
+      ],
     );
   }
 }

@@ -132,7 +132,7 @@ class AnalyticsHeader extends ConsumerWidget {
       onPressed: () => context.push('/statistics/wrap-up?year=$selectedYear'),
       icon: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 16),
       label: Text(
-        '$selectedYear Wrap-Up',
+        'Booklynn Wrapped',
         style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
       ),
       style: ElevatedButton.styleFrom(

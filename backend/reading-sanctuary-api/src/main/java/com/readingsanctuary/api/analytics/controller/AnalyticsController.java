@@ -130,11 +130,25 @@ public class AnalyticsController {
     @GetMapping("/wrap-up")
     public ResponseEntity<YearlyWrapUpResponse> getWrapUp(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestParam(required = false) Integer year) {
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) Integer month,
+            @RequestParam(defaultValue = "UTC") String timezone) {
 
         UUID userId = UUID.fromString(jwt.getSubject());
         int targetYear = (year != null) ? year : LocalDate.now().getYear();
-        return ResponseEntity.ok(wrapUpService.generateWrapUp(userId, targetYear));
+        if (targetYear < 1900 || targetYear > LocalDate.now().getYear() + 1
+                || (month != null && (month < 1 || month > 12))) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid Wrapped period");
+        }
+        java.time.ZoneId zone;
+        try {
+            zone = java.time.ZoneId.of(timezone);
+        } catch (java.time.DateTimeException error) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid time zone");
+        }
+        return ResponseEntity.ok(wrapUpService.generateWrapUp(userId, targetYear, month, zone));
     }
 
     @GetMapping("/calendar")

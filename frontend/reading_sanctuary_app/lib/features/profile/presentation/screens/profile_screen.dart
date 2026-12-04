@@ -592,6 +592,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
         const SizedBox(height: 18),
 
+        _buildSettingRow(Icons.auto_awesome_rounded, 'Booklynn Wrapped',
+            () => context.push('/statistics/wrap-up')),
+        const SizedBox(height: 12),
         _buildReadingDashboard(books),
         const SizedBox(height: 20),
         _buildAchievements(books),

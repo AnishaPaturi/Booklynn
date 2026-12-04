@@ -338,23 +338,24 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<YearlyWrapUpResponse> getYearlyWrapUp({int? year}) async {
+  Future<YearlyWrapUpResponse> getYearlyWrapUp({int? year}) =>
+      getWrappedReport(year: year);
+
+  Future<YearlyWrapUpResponse> getWrappedReport({int? year, int? month}) async {
     final uri = Uri.parse('$baseUrl/analytics/wrap-up').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
+      if (month != null) 'month': month.toString(),
+      'timezone': _deviceTimeZone(),
     });
-    final res = await http.get(uri, headers: _headers());
-    if (res.statusCode == 200) {
-      return YearlyWrapUpResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    final res = await http.get(uri, headers: _headers()).timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) {
+      throw StateError('Could not load Booklynn Wrapped.');
     }
-    return YearlyWrapUpResponse(
-      year: year ?? DateTime.now().year,
-      totalBooksCompleted: 0,
-      totalReadingMinutes: 0,
-      totalAudiobookMinutes: 0,
-      totalTtsMinutes: 0,
-      longestStreakDays: 0,
-      activeReadingDays: 0,
-    );
+    final report = YearlyWrapUpResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    if (month != null && report.month != month) {
+      throw StateError('Monthly Wrapped is unavailable on this server.');
+    }
+    return report;
   }
 
   @override

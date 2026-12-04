@@ -2,7 +2,6 @@ package com.readingsanctuary.api.analytics.service;
 
 import java.time.LocalDate;
 import java.time.Month;
-import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.TextStyle;
 import java.util.*;
@@ -10,9 +9,7 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.readingsanctuary.api.analytics.dto.StreakResponse;
 import com.readingsanctuary.api.analytics.dto.YearlyWrapUpResponse;
-import com.readingsanctuary.api.analytics.entity.ReadingActivitySession;
 import com.readingsanctuary.api.analytics.enums.ActivityType;
 import com.readingsanctuary.api.analytics.repository.ReadingActivitySessionRepository;
 import com.readingsanctuary.api.book.entity.Book;
@@ -24,88 +21,75 @@ public class ReadingWrapUpService {
 
     private final BookRepository bookRepository;
     private final ReadingActivitySessionRepository sessionRepository;
-    private final ReadingStreakService streakService;
 
     public ReadingWrapUpService(
             BookRepository bookRepository,
-            ReadingActivitySessionRepository sessionRepository,
-            ReadingStreakService streakService) {
+            ReadingActivitySessionRepository sessionRepository) {
         this.bookRepository = bookRepository;
         this.sessionRepository = sessionRepository;
-        this.streakService = streakService;
     }
 
     public YearlyWrapUpResponse generateWrapUp(UUID userId, int year) {
-        LocalDate startOfYear = LocalDate.of(year, 1, 1);
-        LocalDate endOfYear = LocalDate.of(year, 12, 31);
-        OffsetDateTime startOffset = startOfYear.atStartOfDay().atOffset(ZoneOffset.UTC);
-        OffsetDateTime endOffset = endOfYear.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC).minusNanos(1);
+        return generateWrapUp(userId, year, null, ZoneOffset.UTC);
+    }
 
-        long totalCompleted = bookRepository.countCompletedBooksBetween(userId, startOfYear, endOfYear);
-
-        List<Object[]> durationRows = sessionRepository.sumDurationByActivityType(userId, startOffset, endOffset);
-        long readingMinutes = 0;
-        long audiobookMinutes = 0;
-        long ttsMinutes = 0;
-        for (Object[] row : durationRows) {
-            ActivityType type = (ActivityType) row[0];
-            long mins = ((Number) row[1]).longValue() / 60;
-            switch (type) {
-                case READING -> readingMinutes += mins;
-                case AUDIOBOOK -> audiobookMinutes += mins;
-                case TTS -> ttsMinutes += mins;
+    public YearlyWrapUpResponse generateWrapUp(UUID userId, int year, Integer month, java.time.ZoneId zone) {
+        LocalDate start = LocalDate.of(year, month == null ? 1 : month, 1);
+        LocalDate endExclusive = month == null ? start.plusYears(1) : start.plusMonths(1);
+        LocalDate end = endExclusive.minusDays(1);
+        var sessions = sessionRepository.findAllByUser_IdAndStartedAtBetweenOrderByStartedAtAsc(
+                userId, start.atStartOfDay(zone).toOffsetDateTime(),
+                endExclusive.atStartOfDay(zone).toOffsetDateTime().minusNanos(1));
+        var seconds = new EnumMap<ActivityType, Long>(ActivityType.class);
+        var daily = new TreeMap<LocalDate, Long>();
+        var monthly = new TreeMap<Integer, Long>();
+        var byBook = new TreeMap<String, Long>();
+        long pages = 0;
+        for (var session : sessions) {
+            long duration = Math.max(0, session.getDurationSeconds());
+            if (session.getActivityType() == ActivityType.READING) {
+                pages += Math.max(0, session.getPagesAdvanced());
+            }
+            if (duration == 0) continue;
+            var day = session.getStartedAt().atZoneSameInstant(zone).toLocalDate();
+            seconds.merge(session.getActivityType(), duration, Long::sum);
+            daily.merge(day, duration, Long::sum);
+            monthly.merge(day.getMonthValue(), duration, Long::sum);
+            if (session.getBook() != null && session.getActivityType() == ActivityType.READING) {
+                byBook.merge(session.getBook().getTitle(), duration, Long::sum);
             }
         }
-
-        long pagesAdvanced = sessionRepository.sumPagesAdvanced(userId, startOffset, endOffset);
-
-        List<Object[]> genreRows = bookRepository.countCompletedBooksByGenre(userId, startOfYear, endOfYear);
-        String mostReadGenre = genreRows.isEmpty() ? "None" : (String) genreRows.get(0)[0];
-
-        List<Object[]> authorRows = bookRepository.countCompletedBooksByAuthor(userId, startOfYear, endOfYear);
-        String mostReadAuthor = authorRows.isEmpty() ? "None" : (String) authorRows.get(0)[0];
-
-        StreakResponse streakInfo = streakService.calculateStreaks(userId, ZoneOffset.UTC);
-        int longestStreak = streakInfo.longestStreak();
-
-        // Calculate most active month (by completed books or activity minutes)
-        List<Book> completedBooks = bookRepository.findCompletedBooksBetween(userId, startOfYear, endOfYear);
-        Map<Integer, Integer> monthCounts = new HashMap<>();
-        for (Book b : completedBooks) {
-            if (b.getCompletedAt() != null) {
-                int m = b.getCompletedAt().getMonthValue();
-                monthCounts.put(m, monthCounts.getOrDefault(m, 0) + 1);
-            }
+        int longest = 0;
+        int streak = 0;
+        LocalDate lastDay = null;
+        for (var day : daily.keySet()) {
+            streak = lastDay != null && lastDay.plusDays(1).equals(day) ? streak + 1 : 1;
+            longest = Math.max(longest, streak);
+            lastDay = day;
         }
-
-        int maxMonth = 1;
-        int maxCount = -1;
-        for (int m = 1; m <= 12; m++) {
-            int cnt = monthCounts.getOrDefault(m, 0);
-            if (cnt > maxCount) {
-                maxCount = cnt;
-                maxMonth = m;
-            }
-        }
-
-        String mostActiveMonth = (maxCount > 0)
-                ? Month.of(maxMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-                : "None";
-
-        double avgBooksPerMonth = Math.round((totalCompleted / 12.0) * 10.0) / 10.0;
-
+        var busiest = daily.entrySet().stream().max(Map.Entry.comparingByValue()).orElse(null);
+        var topMonth = monthly.entrySet().stream().max(Map.Entry.comparingByValue()).orElse(null);
+        var timeline = bookRepository.findCompletedBooksBetween(userId, start, end).stream()
+                .filter(book -> book.getCompletedAt() != null)
+                .sorted(Comparator.comparing(Book::getCompletedAt).thenComparing(Book::getTitle))
+                .map(book -> new YearlyWrapUpResponse.CompletedBook(book.getTitle(), book.getCompletedAt()))
+                .toList();
+        var genres = bookRepository.countCompletedBooksByGenre(userId, start, end);
+        var authors = bookRepository.countCompletedBooksByAuthor(userId, start, end);
         return new YearlyWrapUpResponse(
-                year,
-                totalCompleted,
-                readingMinutes,
-                audiobookMinutes,
-                ttsMinutes,
-                pagesAdvanced,
-                mostReadGenre,
-                mostReadAuthor,
-                longestStreak,
-                mostActiveMonth,
-                avgBooksPerMonth
-        );
+                year, timeline.size(),
+                seconds.getOrDefault(ActivityType.READING, 0L) / 60,
+                seconds.getOrDefault(ActivityType.AUDIOBOOK, 0L) / 60,
+                seconds.getOrDefault(ActivityType.TTS, 0L) / 60,
+                pages, genres.isEmpty() ? null : (String) genres.getFirst()[0],
+                authors.isEmpty() ? null : (String) authors.getFirst()[0],
+                longest, topMonth == null ? null : Month.of(topMonth.getKey()).getDisplayName(TextStyle.FULL, Locale.ENGLISH),
+                timeline.size() / (month == null ? 12.0 : 1.0), month, daily.size(),
+                busiest == null ? null : busiest.getKey().toString(),
+                busiest == null ? 0 : busiest.getValue() / 60,
+                byBook.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null),
+                timeline, monthly.entrySet().stream()
+                        .map(entry -> new YearlyWrapUpResponse.MonthlyActivity(entry.getKey(), entry.getValue() / 60))
+                        .toList());
     }
 }

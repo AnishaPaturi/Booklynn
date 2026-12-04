@@ -137,3 +137,12 @@ final goalProgressProvider = FutureProvider.family<GoalProgressResponse, String>
   final repo = ref.watch(analyticsRepositoryProvider);
   return repo.getGoalProgress(goalId);
 });
+
+final wrappedReportProvider = FutureProvider.autoDispose.family<
+    YearlyWrapUpResponse, ({int year, int? month})>((ref, period) {
+  final repo = ref.watch(analyticsRepositoryProvider);
+  if (repo is HttpAnalyticsRepository) {
+    return repo.getWrappedReport(year: period.year, month: period.month);
+  }
+  return repo.getYearlyWrapUp(year: period.year);
+});

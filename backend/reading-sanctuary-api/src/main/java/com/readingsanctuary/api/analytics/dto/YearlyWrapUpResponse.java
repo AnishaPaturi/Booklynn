@@ -11,6 +11,15 @@ public record YearlyWrapUpResponse(
         String mostReadAuthor,
         int longestStreak,
         String mostActiveMonth,
-        double averageBooksPerMonth
+        double averageBooksPerMonth,
+        Integer month,
+        int activeReadingDays,
+        String biggestReadingDay,
+        long biggestDayMinutes,
+        String mostReadBook,
+        java.util.List<CompletedBook> readingTimeline,
+        java.util.List<MonthlyActivity> monthlyActivity
 ) {
+    public record CompletedBook(String title, java.time.LocalDate date) {}
+    public record MonthlyActivity(int month, long minutes) {}
 }
