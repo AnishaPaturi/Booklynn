@@ -1,6 +1,9 @@
 {
   "framework": null,
   "installCommand": "true",
-  "buildCommand": "bash build-vercel.sh",
-  "outputDirectory": "build/web"
+  "buildCommand": "echo Booklynn is mobile-only",
+  "outputDirectory": "web-retired",
+  "headers": [
+    { "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+  ]
 }

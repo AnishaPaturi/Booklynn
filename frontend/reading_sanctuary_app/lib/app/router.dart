@@ -22,7 +22,6 @@ import '../features/bookshelf/presentation/screens/bookshelf_detail_screen.dart'
 import '../features/bookshelf/presentation/screens/deleted_books_screen.dart';
 import '../features/book_details/book_details_screen.dart';
 import '../features/book_discovery/presentation/screens/discover_books_screen.dart';
-import '../core/sync/presentation/screens/sync_settings_screen.dart';
 import '../features/discover/presentation/discover_screen.dart';
 import '../features/favorites/presentation/screens/favorites_screen.dart';
 import '../features/home/home_screen.dart';
@@ -379,10 +378,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/analytics',
             pageBuilder: (c, s) => _page(s, const AnalyticsDashboardScreen()),
-          ),
-          GoRoute(
-            path: '/sync/settings',
-            pageBuilder: (c, s) => _page(s, const SyncSettingsScreen()),
           ),
           GoRoute(
               path: '/help',

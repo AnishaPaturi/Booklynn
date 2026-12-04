@@ -20,6 +20,8 @@ import '../models/reconcile_response.dart';
 import '../models/selected_book_file.dart';
 import 'book_upload_service.dart';
 
+bool get usesMobileLocalLibrary => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
 bool get usesAndroidLocalLibrary => !kIsWeb && Platform.isAndroid;
 
 class LocalBookImportService implements BookUploadService {

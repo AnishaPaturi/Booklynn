@@ -13,7 +13,7 @@ final readingProgressApiProvider = Provider<ReadingProgressApi>((ref) {
 
 final readingProgressRepositoryProvider = Provider<ReadingProgressRepository>((ref) {
   final api = ref.watch(readingProgressApiProvider);
-  return DefaultReadingProgressRepository(api: api);
+  return DefaultReadingProgressRepository(api: api, localOnly: true);
 });
 
 class ReadingProgressState {

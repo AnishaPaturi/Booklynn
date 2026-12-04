@@ -13,7 +13,7 @@ final bookshelfApiServiceProvider = Provider<BookshelfApiService>((ref) {
 
 final bookshelfRepositoryProvider = Provider<BookshelfRepository>((ref) {
   ref.watch(authNotifierProvider.select((state) => state.user?.id));
-  return BookshelfRepository(apiService: ref.watch(bookshelfApiServiceProvider));
+  return BookshelfRepository();
 });
 
 class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel>>> {

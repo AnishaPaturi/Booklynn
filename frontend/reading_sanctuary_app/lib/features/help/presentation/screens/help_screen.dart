@@ -16,7 +16,7 @@ class _HelpScreenState extends State<HelpScreen> {
   final List<Map<String, String>> _faqs = [
     {
       'question': 'How does offline reading work?',
-      'answer': 'When you download a book or audiobook, its content is cached locally on your device in secure app storage. You can read or listen completely offline with automatic progress synchronization once you reconnect.',
+      'answer': 'When you download a book or audiobook, its content is cached locally on your device in secure app storage. You can read or listen offline. Your reading progress is saved on this device.',
     },
     {
       'question': 'How do I customize my character avatar?',

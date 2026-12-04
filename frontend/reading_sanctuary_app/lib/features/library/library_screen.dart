@@ -1,5 +1,4 @@
 import 'library_logic.dart';
-import '../../shared/services/http_book_repository.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../audiobook/presentation/widgets/audiobook_cover.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../core/widgets/clay_components.dart';
-import '../../core/sync/providers/sync_providers.dart';
 import '../../core/widgets/book_cover.dart';
 import '../../shared/models/book.dart';
 import '../../shared/services/providers.dart';
@@ -75,36 +73,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
-  bool _syncingLibrary = false;
-  String? _librarySyncResult;
 
   LibrarySortOption _sortOption = LibrarySortOption.recentlyAdded;
   (bool, String)? _browseGroup;
   _LibraryLayout _layout = _LibraryLayout.grid;
   bool _rereadingOnly = false;
   LibraryFilterState _filters = const LibraryFilterState();
-
-  Future<void> _syncLibrary(HttpBookRepository repo) async {
-    setState(() {
-      _syncingLibrary = true;
-      _librarySyncResult = null;
-    });
-    try {
-      final result =
-          repo.syncLocalImports ? await repo.syncLocalLibrary() : null;
-      if (!mounted) return;
-      ref.invalidate(booksProvider);
-      await ref.read(booksProvider.future);
-      if (mounted) setState(() => _librarySyncResult = result);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _librarySyncResult =
-            'Library sync could not finish. Please try again.');
-      }
-    } finally {
-      if (mounted) setState(() => _syncingLibrary = false);
-    }
-  }
 
   @override
   void initState() {
@@ -308,10 +282,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(syncEngineProvider.select((engine) => engine.libraryRevision),
-        (previous, next) {
-      if (previous != null && next > previous) ref.invalidate(booksProvider);
-    });
     final booksAsync = ref.watch(booksProvider);
     final localAudio = ref.watch(standaloneLibraryAudiobooksProvider);
     final allBooks =
@@ -393,31 +363,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                 availableGenres,
                               ),
                             ),
-
-                            if (ref.watch(bookRepositoryProvider)
-                                case HttpBookRepository repo)
-                              Column(
-                                children: [
-                                  TextButton.icon(
-                                    icon: const Icon(Icons.cloud_sync_outlined),
-                                    label: Text(_syncingLibrary
-                                        ? 'Syncing library...'
-                                        : 'Sync library'),
-                                    onPressed: _syncingLibrary
-                                        ? null
-                                        : () => _syncLibrary(repo),
-                                  ),
-                                  if (_syncingLibrary)
-                                    const LinearProgressIndicator(),
-                                  if (_librarySyncResult != null)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 16),
-                                      child: Text(_librarySyncResult!,
-                                          textAlign: TextAlign.center),
-                                    ),
-                                ],
-                              ),
 
                             // Search and Filter/Sort Bar
                             Padding(

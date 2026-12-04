@@ -73,7 +73,7 @@ class HttpBookRepository implements BookRepository {
     if (syncLocalImports && token != null && token.isNotEmpty) {
       unawaited(_uploadLocalAttachments(localBooks, token));
     }
-    if (localOnly && (token == null || token.isEmpty)) {
+    if (localOnly && (!syncLocalImports || token == null || token.isEmpty)) {
       return _mergeWithLocalBooks(
         cachedBooks
             .where((book) => book.status != ReadingStatus.deleted)
@@ -1277,11 +1277,16 @@ class HttpBookRepository implements BookRepository {
   }
 
   Future<String?> _reviewBookId(String id) async {
+    if (localOnly && !syncLocalImports) return null;
     if (!id.startsWith('local_')) return id;
     return _cloudLinks(await _accountStore)[id];
   }
 
   Future<Map<String, dynamic>?> getBookReview(String id) async {
+    if (localOnly && !syncLocalImports) {
+      final saved = (await _accountStore).getString('booklynn_review.$id');
+      return saved == null ? null : jsonDecode(saved) as Map<String, dynamic>;
+    }
     final remoteId = await _reviewBookId(id);
     if (remoteId == null) return null;
     try {
@@ -1294,6 +1299,11 @@ class HttpBookRepository implements BookRepository {
   }
 
   Future<void> saveBookReview(String id, Map<String, dynamic> review) async {
+    if (localOnly && !syncLocalImports) {
+      await (await _accountStore)
+          .setString('booklynn_review.$id', jsonEncode(review));
+      return;
+    }
     var remoteId = await _reviewBookId(id);
     if (remoteId == null) {
       await syncLocalLibrary();
@@ -1325,6 +1335,7 @@ class HttpBookRepository implements BookRepository {
       if (remoteId == null) return;
     }
 
+    if (remoteId == null) return;
     await _apiClient.put('/books/$remoteId', body: {
       'title': book.title,
       'series': book.series,

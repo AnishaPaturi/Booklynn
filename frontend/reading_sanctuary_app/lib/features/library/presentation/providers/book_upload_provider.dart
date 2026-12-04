@@ -1,12 +1,10 @@
+import 'dart:async';
 import '../../../../core/network/api_exception.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
-import 'dart:async';
 import '../../data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/models/book.dart';
-import '../../../../shared/services/providers.dart';
-import '../../../../shared/services/http_book_repository.dart';
 import '../../data/models/book_metadata.dart';
 import '../../data/models/selected_book_file.dart';
 import '../../data/services/book_file_picker_service.dart';
@@ -69,24 +67,7 @@ final bookFilePickerServiceProvider = Provider<BookFilePickerService>((ref) {
 
 final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
   ref.watch(authNotifierProvider.select((state) => state.user?.id));
-  if (usesAndroidLocalLibrary) {
-    final repository = ref.watch(bookRepositoryProvider);
-    Timer? pendingSync;
-    var disposed = false;
-    ref.onDispose(() {
-      disposed = true;
-      pendingSync?.cancel();
-    });
-    return LocalBookImportService(onImported: () {
-      if (disposed || repository is! HttpBookRepository) return;
-      pendingSync ??= Timer(const Duration(seconds: 1), () {
-        pendingSync = null;
-        unawaited(repository
-            .syncLocalLibrary()
-            .then<void>((_) {}, onError: (Object _) {}));
-      });
-    });
-  }
+  if (usesMobileLocalLibrary) return LocalBookImportService();
   final apiClient = ref.watch(apiClientProvider);
   return BookUploadService(apiClient: apiClient);
 });

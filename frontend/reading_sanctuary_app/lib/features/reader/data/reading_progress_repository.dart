@@ -19,15 +19,18 @@ abstract class ReadingProgressRepository {
 
 class DefaultReadingProgressRepository implements ReadingProgressRepository {
   final ReadingProgressApi _api;
+  final bool localOnly;
   static const String _keyPrefix = 'sanctuary_progress_';
   static const String _pendingSyncKey = 'sanctuary_pending_progress_sync';
 
-  DefaultReadingProgressRepository({required ReadingProgressApi api})
+  DefaultReadingProgressRepository(
+      {required ReadingProgressApi api, this.localOnly = false})
       : _api = api;
 
   @override
   Future<ReadingProgress?> getProgress(String bookFileId) async {
     final local = await getLocalProgress(bookFileId);
+    if (localOnly) return local;
     final isPending = await hasPendingSync(bookFileId);
 
     // If local has un-synced changes, prefer local
@@ -41,13 +44,15 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
         // If remote is newer or local doesn't exist, save local cache
         if (local == null ||
             (remote.updatedAt != null &&
-                (local.updatedAt == null || remote.updatedAt!.isAfter(local.updatedAt!)))) {
+                (local.updatedAt == null ||
+                    remote.updatedAt!.isAfter(local.updatedAt!)))) {
           await _saveLocalOnly(bookFileId, remote);
           return remote;
         }
       }
     } catch (e) {
-      debugPrint('ReadingProgressRepository: remote getProgress failed ($e). Using local cache.');
+      debugPrint(
+          'ReadingProgressRepository: remote getProgress failed ($e). Using local cache.');
     }
 
     return local;
@@ -68,18 +73,22 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
     // 1. Save locally immediately
     await _saveLocalOnly(bookFileId, progressWithTimestamp);
 
+    if (localOnly) return progressWithTimestamp;
+
     // 2. Mark pending sync
     await _markPendingSync(bookFileId);
 
     // 3. Attempt sync if requested
     if (syncRemote) {
       try {
-        final synced = await _api.saveProgress(bookFileId, progressWithTimestamp);
+        final synced =
+            await _api.saveProgress(bookFileId, progressWithTimestamp);
         await _saveLocalOnly(bookFileId, synced);
         await _clearPendingSync(bookFileId);
         return synced;
       } catch (e) {
-        debugPrint('ReadingProgressRepository: remote sync failed ($e). Queued offline.');
+        debugPrint(
+            'ReadingProgressRepository: remote sync failed ($e). Queued offline.');
       }
     }
 
@@ -91,6 +100,8 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
     // 1. Remove local
     final prefs = await AccountPreferences.getInstance();
     await prefs.remove('$_keyPrefix$bookFileId');
+
+    if (localOnly) return;
 
     // 2. Clear remote
     try {
@@ -105,6 +116,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
   @override
   Future<List<ReadingProgress>> getAllProgress() async {
     final localList = await _getAllLocal();
+    if (localOnly) return localList;
     final localMap = {for (var p in localList) p.bookFileId: p};
     final pendingIds = await _getPendingSyncIds();
 
@@ -149,6 +161,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
 
   @override
   Future<void> syncPendingRecords() async {
+    if (localOnly) return;
     final pendingIds = await _getPendingSyncIds();
     for (final bookFileId in pendingIds) {
       final local = await getLocalProgress(bookFileId);
@@ -172,6 +185,7 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
 
   @override
   Future<bool> hasPendingSync(String bookFileId) async {
+    if (localOnly) return false;
     final pending = await _getPendingSyncIds();
     return pending.contains(bookFileId);
   }
@@ -191,7 +205,8 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
     return null;
   }
 
-  Future<void> _saveLocalOnly(String bookFileId, ReadingProgress progress) async {
+  Future<void> _saveLocalOnly(
+      String bookFileId, ReadingProgress progress) async {
     try {
       final prefs = await AccountPreferences.getInstance();
       final map = progress.toJson();

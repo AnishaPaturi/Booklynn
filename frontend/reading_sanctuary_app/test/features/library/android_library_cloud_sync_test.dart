@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 import 'package:reading_sanctuary_app/core/network/api_client.dart';
 import 'package:reading_sanctuary_app/features/book_discovery/services/local_device_books_service.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
@@ -15,6 +16,38 @@ class _RealHttp extends HttpOverrides {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('mobile-only library and reviews stay on the device', () async {
+    SharedPreferences.setMockInitialValues({});
+    final api = ApiClient(
+      baseUrl: 'https://booklynn.example',
+      client:
+          MockClient((_) async => fail('Local library must not call the API')),
+      tokenProvider: () => 'signed-in-fixture',
+    );
+    final local = LocalDeviceBooksService();
+    await local.saveLocalBook(Book(
+      id: 'local_mobile_fixture',
+      title: 'Offline Fixture',
+      author: 'A Reader',
+      genre: '',
+      description: '',
+      status: ReadingStatus.wantToRead,
+      progress: 0,
+      pages: 12,
+      formats: const [BookFormat.ebook],
+      addedAt: DateTime(2026),
+      coverColors: const [],
+    ));
+    final repo = HttpBookRepository(
+      apiClient: api,
+      localOnly: true,
+      localDeviceBooksService: local,
+    );
+    expect((await repo.getBooks()).single.id, 'local_mobile_fixture');
+    await repo.saveBookReview('local_mobile_fixture', {'rating': 4});
+    expect(await repo.getBookReview('local_mobile_fixture'), {'rating': 4});
+  });
 
   for (final linked in [false, true]) {
     test('${linked ? "Linked" : "Imported"} attachment uploads only once',

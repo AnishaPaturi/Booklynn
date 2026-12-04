@@ -191,7 +191,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     uploadNotifier.updateMetadata(editedMetadata);
 
     String? existingBookId;
-    if (usesAndroidLocalLibrary) {
+    if (usesMobileLocalLibrary) {
       final books = await ref.read(booksProvider.future);
       if (!mounted) return;
       final matches = books
@@ -243,7 +243,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         ),
       );
       ref.read(bookUploadProvider.notifier).reset();
-      if (usesAndroidLocalLibrary) {
+      if (usesMobileLocalLibrary) {
         await showSpineArtworkDialog(context, ref, confirmedBook);
       }
       if (mounted) context.pop();
@@ -261,7 +261,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     final description = _descController.text.trim();
 
     final newBook = Book(
-      id: '${usesAndroidLocalLibrary ? "local_" : ""}book-${DateTime.now().microsecondsSinceEpoch}',
+      id: '${usesMobileLocalLibrary ? "local_" : ""}book-${DateTime.now().microsecondsSinceEpoch}',
       startDate: _manualStart,
       completionDate: _status == ReadingStatus.completed ? _manualFinish : null,
       coverImageUrl: _manualCover,
@@ -411,7 +411,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               const SizedBox(height: 20),
 
               Text(
-                usesAndroidLocalLibrary
+                usesMobileLocalLibrary
                     ? 'Import your book'
                     : 'Upload your book',
                 style: GoogleFonts.inter(
@@ -635,7 +635,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               Text(
                 isExtracting
                     ? 'Analyzing Book Metadata...'
-                    : (usesAndroidLocalLibrary
+                    : (usesMobileLocalLibrary
                         ? 'Saving book to this device…'
                         : 'Uploading Book...'),
                 style: GoogleFonts.inter(

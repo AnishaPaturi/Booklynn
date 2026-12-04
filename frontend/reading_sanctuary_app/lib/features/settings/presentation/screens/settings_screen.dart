@@ -554,15 +554,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        ClayTile(
-          title: 'Storage & Sync',
-          subtitle: 'Sync books & reading progress with Web',
-          color: ClayColors.skyBlue,
-          textColor: ClayColors.textDark,
-          icon: Icons.cloud_sync_rounded,
-          onTap: () => context.push('/sync/settings'),
-        ),
       ],
     );
   }

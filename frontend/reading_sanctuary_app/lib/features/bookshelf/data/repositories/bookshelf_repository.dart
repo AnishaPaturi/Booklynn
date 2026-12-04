@@ -5,14 +5,17 @@ import '../services/bookshelf_api_service.dart';
 
 class BookshelfRepository {
   late final _accountStore = AccountPreferences.getInstance();
-  final BookshelfApiService _apiService;
+  final BookshelfApiService? _apiService;
   static const String _storageKey = 'sanctuary_bookshelves_v2';
 
-  BookshelfRepository({required BookshelfApiService apiService}) : _apiService = apiService;
+  BookshelfRepository({BookshelfApiService? apiService})
+      : _apiService = apiService;
 
   Future<List<BookshelfModel>> getShelves({bool forceRefresh = false}) async {
+    final api = _apiService;
+    if (api == null) return _loadCachedShelves();
     try {
-      final remote = await _apiService.fetchShelves();
+      final remote = await api.fetchShelves();
       await _cacheShelves(remote);
       return remote;
     } catch (_) {
@@ -33,44 +36,48 @@ class BookshelfRepository {
     bool? isFavorite,
     int? sortOrder,
   }) async {
-    try {
-      final created = await _apiService.createShelf(
-        name: name,
-        description: description,
-        color: color,
-        themeColor: themeColor,
-        accentColor: accentColor,
-        icon: icon,
-        backgroundStyle: backgroundStyle,
-        layoutStyle: layoutStyle,
-        isFavorite: isFavorite,
-        sortOrder: sortOrder,
-      );
-      final current = await _loadCachedShelves();
-      await _cacheShelves([...current, created]);
-      return created;
-    } catch (e) {
-      // Fallback local shelf creation
-      final localShelf = BookshelfModel(
-        id: 'local_${DateTime.now().millisecondsSinceEpoch}',
-        name: name.trim(),
-        description: description?.trim(),
-        color: color,
-        themeColor: themeColor ?? color ?? '#2C221E',
-        accentColor: accentColor ?? '#D4AF37',
-        icon: icon ?? 'shelves',
-        backgroundStyle: backgroundStyle ?? 'solid',
-        layoutStyle: layoutStyle ?? 'shelf',
-        isFavorite: isFavorite ?? false,
-        sortOrder: sortOrder ?? 0,
-        bookCount: 0,
-        bookIds: const [],
-        createdAt: DateTime.now(),
-      );
-      final current = await _loadCachedShelves();
-      await _cacheShelves([...current, localShelf]);
-      return localShelf;
+    final api = _apiService;
+    if (api != null) {
+      try {
+        final created = await api.createShelf(
+          name: name,
+          description: description,
+          color: color,
+          themeColor: themeColor,
+          accentColor: accentColor,
+          icon: icon,
+          backgroundStyle: backgroundStyle,
+          layoutStyle: layoutStyle,
+          isFavorite: isFavorite,
+          sortOrder: sortOrder,
+        );
+        final current = await _loadCachedShelves();
+        await _cacheShelves([...current, created]);
+        return created;
+      } catch (_) {
+        // Keep local shelf edits available when the server is unreachable.
+      }
     }
+    // Fallback local shelf creation
+    final localShelf = BookshelfModel(
+      id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      description: description?.trim(),
+      color: color,
+      themeColor: themeColor ?? color ?? '#2C221E',
+      accentColor: accentColor ?? '#D4AF37',
+      icon: icon ?? 'shelves',
+      backgroundStyle: backgroundStyle ?? 'solid',
+      layoutStyle: layoutStyle ?? 'shelf',
+      isFavorite: isFavorite ?? false,
+      sortOrder: sortOrder ?? 0,
+      bookCount: 0,
+      bookIds: const [],
+      createdAt: DateTime.now(),
+    );
+    final current = await _loadCachedShelves();
+    await _cacheShelves([...current, localShelf]);
+    return localShelf;
   }
 
   Future<BookshelfModel> updateShelf({
@@ -86,30 +93,11 @@ class BookshelfRepository {
     bool? isFavorite,
     int? sortOrder,
   }) async {
-    try {
-      final updated = await _apiService.updateShelf(
-        shelfId: shelfId,
-        name: name,
-        description: description,
-        color: color,
-        themeColor: themeColor,
-        accentColor: accentColor,
-        icon: icon,
-        backgroundStyle: backgroundStyle,
-        layoutStyle: layoutStyle,
-        isFavorite: isFavorite,
-        sortOrder: sortOrder,
-      );
-      final current = await _loadCachedShelves();
-      final next = current.map((s) => s.id == shelfId ? updated : s).toList();
-      await _cacheShelves(next);
-      return updated;
-    } catch (_) {
-      final current = await _loadCachedShelves();
-      final idx = current.indexWhere((s) => s.id == shelfId);
-      if (idx >= 0) {
-        final existing = current[idx];
-        final updated = existing.copyWith(
+    final api = _apiService;
+    if (api != null) {
+      try {
+        final updated = await api.updateShelf(
+          shelfId: shelfId,
           name: name,
           description: description,
           color: color,
@@ -121,17 +109,40 @@ class BookshelfRepository {
           isFavorite: isFavorite,
           sortOrder: sortOrder,
         );
-        current[idx] = updated;
-        await _cacheShelves(current);
+        final current = await _loadCachedShelves();
+        final next = current.map((s) => s.id == shelfId ? updated : s).toList();
+        await _cacheShelves(next);
         return updated;
+      } catch (_) {
+        // Keep local shelf edits available when the server is unreachable.
       }
-      throw Exception('Bookshelf not found');
     }
+    final current = await _loadCachedShelves();
+    final idx = current.indexWhere((s) => s.id == shelfId);
+    if (idx >= 0) {
+      final existing = current[idx];
+      final updated = existing.copyWith(
+        name: name,
+        description: description,
+        color: color,
+        themeColor: themeColor,
+        accentColor: accentColor,
+        icon: icon,
+        backgroundStyle: backgroundStyle,
+        layoutStyle: layoutStyle,
+        isFavorite: isFavorite,
+        sortOrder: sortOrder,
+      );
+      current[idx] = updated;
+      await _cacheShelves(current);
+      return updated;
+    }
+    throw Exception('Bookshelf not found');
   }
 
   Future<void> deleteShelf(String shelfId) async {
     try {
-      await _apiService.deleteShelf(shelfId);
+      await _apiService?.deleteShelf(shelfId);
     } catch (_) {}
     final current = await _loadCachedShelves();
     await _cacheShelves(current.where((s) => s.id != shelfId).toList());
@@ -139,7 +150,7 @@ class BookshelfRepository {
 
   Future<void> addBookToShelf(String shelfId, String bookId) async {
     try {
-      await _apiService.addBookToShelf(shelfId, bookId);
+      await _apiService?.addBookToShelf(shelfId, bookId);
     } catch (_) {}
     final current = await _loadCachedShelves();
     final updated = current.map((s) {
@@ -156,7 +167,7 @@ class BookshelfRepository {
 
   Future<void> removeBookFromShelf(String shelfId, String bookId) async {
     try {
-      await _apiService.removeBookFromShelf(shelfId, bookId);
+      await _apiService?.removeBookFromShelf(shelfId, bookId);
     } catch (_) {}
     final current = await _loadCachedShelves();
     final updated = current.map((s) {
@@ -177,7 +188,8 @@ class BookshelfRepository {
         final decoded = jsonDecode(data);
         if (decoded is List) {
           return decoded
-              .map((item) => BookshelfModel.fromJson(item as Map<String, dynamic>))
+              .map((item) =>
+                  BookshelfModel.fromJson(item as Map<String, dynamic>))
               .toList();
         }
       }

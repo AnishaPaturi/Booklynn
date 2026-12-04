@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +6,6 @@ import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../shared/services/providers.dart';
 import '../../library/data/services/book_upload_service.dart';
-import '../../../shared/services/http_book_repository.dart';
 import '../../../shared/models/book.dart';
 import '../../library/data/services/local_book_import_service.dart';
 import '../../library/presentation/providers/book_upload_provider.dart';
@@ -112,13 +110,6 @@ Future<void> importFolderBooks(
   }
   if (!canImport()) return;
   if (imported > 0) ref.invalidate(booksProvider);
-  if (ref.read(bookRepositoryProvider) case HttpBookRepository repository
-      when imported > 0) {
-    unawaited(repository.syncLocalLibrary().then<void>((_) {},
-        onError: (Object error, StackTrace stack) {
-      debugPrint('Folder import sync failed: $error');
-    }));
-  }
   onProgress([
     '$imported new files imported.',
     if (failed > 0) '$failed failed. Scan again to retry.',

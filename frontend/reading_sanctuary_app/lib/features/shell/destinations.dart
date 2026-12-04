@@ -36,7 +36,6 @@ final Map<String, String> _routeTitles = {
   '/reading': 'Reading',
   '/profile': 'Profile',
   '/settings': 'Settings',
-  '/sync/settings': 'Sync & Devices',
   '/journal': 'Reading Journal',
   '/journal/new': 'New Journal Entry',
   '/bookshelves': 'My Bookshelves',
@@ -70,7 +69,6 @@ const _detailPaths = {
   '/library/add-manual',
   '/journal/new',
   '/search',
-  '/sync/settings',
 };
 
 bool isDetailRoute(String location) =>

@@ -14,7 +14,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/sync/providers/sync_providers.dart';
 import '../../core/widgets/clay_components.dart';
 import '../home/presentation/widgets/reader_sidebar.dart';
 import '../reader/presentation/providers/reader_settings_provider.dart';
@@ -26,7 +25,6 @@ import '../library/data/models/selected_book_file.dart';
 import '../library/presentation/providers/book_upload_provider.dart';
 import '../library/data/services/local_book_import_service.dart';
 import '../home/presentation/providers/home_reading_progress_provider.dart';
-import '../reader/data/reading_progress_sync_service.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key, required this.location, required this.child});
@@ -375,14 +373,11 @@ class _AppShellState extends ConsumerState<AppShell>
       if (usesAndroidLocalLibrary) {
         unawaited(_reviewFolders(useBackgroundSnapshot: true));
       }
-      unawaited(ref.read(readingProgressSyncServiceProvider).syncPending());
-      unawaited(ref.read(syncEngineProvider.notifier).syncNow());
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(readingProgressSyncServiceProvider);
     if (usesAndroidLocalLibrary) {
       ref.listen(booksProvider, (_, __) => unawaited(_publishWidgetCatalog()));
       ref.listen(homeProgressByFileIdProvider,
@@ -392,19 +387,6 @@ class _AppShellState extends ConsumerState<AppShell>
       ref.listen(audiobookLibraryProvider,
           (_, __) => unawaited(_publishWidgetCatalog()));
     }
-    ref.listen(syncEngineProvider.select((e) => e.libraryRevision),
-        (prev, next) {
-      if (prev != null && next > prev) {
-        ref.invalidate(booksProvider);
-      }
-    });
-    ref.listen(syncEngineProvider.select((e) => e.progressRevision),
-        (prev, next) {
-      if (prev != null && next > prev) {
-        ref.invalidate(homeReadingProgressProvider);
-        ref.invalidate(booksProvider);
-      }
-    });
     final location = widget.location;
     final segments = Uri.parse(location).pathSegments;
     final isReaderRoute = segments.length >= 2 && segments.first == 'reader';
@@ -412,8 +394,9 @@ class _AppShellState extends ConsumerState<AppShell>
         ref.watch(bookReaderSettingsProvider(segments[1])).fullScreenMode;
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 850;
-    final showMenu =
-        !isReaderRoute && !immersiveReader && !_pagesWithMenu.contains(location);
+    final showMenu = !isReaderRoute &&
+        !immersiveReader &&
+        !_pagesWithMenu.contains(location);
     final hasHeaderMenu =
         location == '/voice-recorder' || location == '/audiobooks/read-aloud';
     final showBar = !isReaderRoute &&

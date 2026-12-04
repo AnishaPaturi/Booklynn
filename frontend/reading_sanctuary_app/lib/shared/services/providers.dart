@@ -1,5 +1,3 @@
-import '../../features/audiobook/presentation/providers/audiobook_providers.dart';
-import '../../features/audiobook/data/models/audiobook.dart';
 import '../../core/sync/providers/sync_providers.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/library/data/services/local_book_import_service.dart';
@@ -11,93 +9,10 @@ import 'http_book_repository.dart';
 
 final bookRepositoryProvider = Provider<BookRepository>((ref) {
   ref.watch(authNotifierProvider.select((state) => state.user?.id));
-  final audiobooks = usesAndroidLocalLibrary
-      ? ref.watch(audiobookLocalDatasourceProvider)
-      : null;
   return HttpBookRepository(
-      apiClient: ref.watch(apiClientProvider),
-      localOnly: usesAndroidLocalLibrary,
-      syncLocalImports: usesAndroidLocalLibrary,
-      deletedLegacyAudioBooks: audiobooks == null
-          ? null
-          : () async {
-              await audiobooks.init();
-              return [
-                for (final audio in audiobooks.getAllAudiobooks())
-                  if (audio.deletedAt != null)
-                    Book(
-                      id: 'local-audio:${audio.id}',
-                      title: audio.title,
-                      author: audio.author,
-                      genre: audio.metadata['genre'] ?? '',
-                      description: audio.description ?? '',
-                      status: ReadingStatus.deleted,
-                      deletedAt: audio.deletedAt,
-                      progress: 0,
-                      pages: 0,
-                      addedAt: audio.dateAdded,
-                      coverColors: const [],
-                      formats: const [BookFormat.audiobook],
-                    ),
-              ];
-            },
-      legacyAudioBooks: audiobooks == null
-          ? null
-          : () async {
-              await audiobooks.init();
-              return [
-                for (final audio in audiobooks.getAllAudiobooks())
-                  if (audio.deletedAt == null &&
-                      audio.metadata['hidden'] != 'true')
-                    Book(
-                      id: 'local-audio:${audio.id}',
-                      title: audio.title,
-                      author: audio.author,
-                      genre: audio.metadata['genre'] ?? '',
-                      description: audio.description ?? '',
-                      status: switch (audio.status) {
-                        AudiobookStatus.current =>
-                          ReadingStatus.currentlyReading,
-                        AudiobookStatus.completed => ReadingStatus.completed,
-                        AudiobookStatus.notStarted => ReadingStatus.wantToRead,
-                      },
-                      progress:
-                          audio.status == AudiobookStatus.completed ? 1.0 : 0.0,
-                      pages: 0,
-                      addedAt: audio.dateAdded,
-                      coverColors: const [],
-                      coverImageUrl: audio.coverPath,
-                      audioDurationSeconds: audio.totalDurationMs > 0
-                          ? audio.totalDurationMs ~/ 1000
-                          : null,
-                      formats: const [BookFormat.audiobook],
-                      files: [
-                        for (final track
-                            in audiobooks.getTracksForBook(audio.id))
-                          for (final format in BookFileFormat.values)
-                            if (format.isAudio &&
-                                format.extensionName ==
-                                    track.format.toLowerCase() &&
-                                track.filePath.isNotEmpty &&
-                                !track.filePath.startsWith('http'))
-                              BookFile(
-                                id: track.filePath,
-                                format: format,
-                                fileName: track.fileName
-                                        .toLowerCase()
-                                        .endsWith('.${format.extensionName}')
-                                    ? track.fileName
-                                    : '${track.fileName}.${format.extensionName}',
-                                fileSize: track.fileSizeBytes,
-                              ),
-                      ],
-                    ),
-              ]
-                  .where((book) =>
-                      book.files.isNotEmpty ||
-                      book.status == ReadingStatus.completed)
-                  .toList();
-            });
+    apiClient: ref.watch(apiClientProvider),
+    localOnly: usesMobileLocalLibrary,
+  );
 });
 
 class BooksNotifier extends AsyncNotifier<List<Book>> {

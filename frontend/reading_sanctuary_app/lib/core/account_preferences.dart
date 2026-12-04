@@ -15,7 +15,7 @@ class AccountPreferences {
   final SharedPreferences _prefs;
   final String _prefix;
 
-  static bool get isScoped => !kIsWeb && Platform.isAndroid;
+  static bool get isScoped => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   static String? _accountId(SharedPreferences prefs) {
     if (prefs.getBool('booklynn_secure_session') != true &&

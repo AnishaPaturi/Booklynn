@@ -93,7 +93,7 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
     );
 
     try {
-      if (usesAndroidLocalLibrary) {
+      if (usesMobileLocalLibrary) {
         final service = _ref.read(bookUploadServiceProvider);
         final metadata =
             await service.uploadBook(SelectedBookFile.fromPlatformFile(file));

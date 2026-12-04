@@ -141,7 +141,7 @@ class ReaderPanelHeader extends ConsumerWidget {
                 if (value == 'profile') {
                   context.go('/profile');
                 } else if (value == 'settings') {
-                  context.go('/sync/settings');
+                  context.go('/settings');
                 } else if (value == 'logout') {
                   ref.read(authNotifierProvider.notifier).logout();
                   context.go('/login');
