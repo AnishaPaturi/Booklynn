@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/clay_components.dart';
+import '../../../../shared/services/providers.dart';
 import '../providers/audiobook_library_provider.dart';
 import '../providers/audiobook_providers.dart';
 import '../widgets/audiobook_cover.dart';
@@ -291,6 +292,7 @@ class _AudiobookImportPageState extends ConsumerState<AudiobookImportPage> {
       final result =
           await importService.commitImportedBooks(entries: _duplicateEntries);
       await ref.read(audiobookLibraryProvider.notifier).refresh();
+      ref.invalidate(booksProvider);
 
       if (!mounted) return;
 

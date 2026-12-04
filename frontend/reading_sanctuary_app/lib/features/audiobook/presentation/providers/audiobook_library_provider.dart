@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../shared/models/book.dart';
 import '../../../../shared/services/providers.dart';
@@ -65,9 +66,11 @@ class AudiobookLibraryState {
 
 class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
   final AudiobookLocalDatasource _datasource;
+  final VoidCallback? _onLibraryChanged;
 
-  AudiobookLibraryNotifier(this._datasource)
-      : super(const AudiobookLibraryState()) {
+  AudiobookLibraryNotifier(this._datasource, {VoidCallback? onLibraryChanged})
+      : _onLibraryChanged = onLibraryChanged,
+        super(const AudiobookLibraryState()) {
     refresh();
   }
 
@@ -112,6 +115,7 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
       'trashDeletedAt': DateTime.now().toUtc().toIso8601String(),
     }));
     await refresh();
+    _onLibraryChanged?.call();
   }
 
   Future<void> restoreAudiobook(String id) async {
@@ -128,6 +132,7 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
       metadata: {...book.metadata}..remove('trashDeletedAt'),
     ));
     await refresh();
+    _onLibraryChanged?.call();
   }
 
   Future<void> permanentlyDeleteAudiobook(String id) async {
@@ -135,6 +140,7 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
     if (_datasource.getAudiobook(id)?.deletedAt == null) return;
     await _datasource.deleteAudiobook(id);
     await refresh();
+    _onLibraryChanged?.call();
   }
 }
 
@@ -147,7 +153,10 @@ final audiobookLibraryProvider =
     StateNotifierProvider<AudiobookLibraryNotifier, AudiobookLibraryState>(
         (ref) {
   final ds = ref.watch(audiobookLibraryLocalDatasourceProvider);
-  return AudiobookLibraryNotifier(ds);
+  return AudiobookLibraryNotifier(
+    ds,
+    onLibraryChanged: () => ref.invalidate(booksProvider),
+  );
 });
 
 bool matchesAudiobookEdition(Book book, Audiobook audio) {

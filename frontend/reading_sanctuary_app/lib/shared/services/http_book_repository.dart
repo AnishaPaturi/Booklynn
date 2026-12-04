@@ -12,6 +12,7 @@ import '../../features/library/data/models/reconcile_response.dart';
 import '../../features/library/data/services/book_upload_service.dart';
 import '../models/metadata_text.dart';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../core/network/api_client.dart';
@@ -27,6 +28,7 @@ class HttpBookRepository implements BookRepository {
   final bool syncLocalImports;
   final LocalDeviceBooksService _localDeviceBooksService;
   final Future<List<Book>> Function()? legacyAudioBooks;
+  final Future<List<Book>> Function()? deletedLegacyAudioBooks;
   static const String _storageKey = 'sanctuary_dynamic_books';
   static const _cloudAttachmentKey = 'booklynn_cloud_attachments_v1';
   static const _trashActionsKey = 'booklynn_cloud_trash_actions_v1';
@@ -54,6 +56,7 @@ class HttpBookRepository implements BookRepository {
     this.localOnly = false,
     this.syncLocalImports = false,
     this.legacyAudioBooks,
+    this.deletedLegacyAudioBooks,
     LocalDeviceBooksService? localDeviceBooksService,
   })  : _apiClient = apiClient,
         _localDeviceBooksService =
@@ -164,32 +167,38 @@ class HttpBookRepository implements BookRepository {
               }
               continue;
             }
-            if (!_retired(remote.status) ||
-                remote.files.isNotEmpty ||
-                local.files.any((file) => !links.containsKey(file.id))) {
+            if (_retired(remote.status) &&
+                remote.files.isEmpty &&
+                local.files.every((file) => links.containsKey(file.id)) &&
+                !(local.files.isEmpty && local.status == remote.status)) {
+              await _localDeviceBooksService.saveLocalBook(local.copyWith(
+                status: remote.status,
+                progress: remote.progress,
+                coverImageUrl:
+                    local.effectiveCoverUrl ?? remote.effectiveCoverUrl,
+                audioDurationSeconds: remote.audioDurationSeconds,
+                startDate: remote.startDate ?? local.startDate,
+                completionDate: remote.completionDate ?? local.completionDate,
+                dnfDate: remote.dnfDate,
+                dnfReason: remote.dnfReason,
+                dnfNotes: remote.dnfNotes,
+                clearDnf: remote.status != ReadingStatus.dnf,
+              ));
+              await _localDeviceBooksService.removeManagedFiles(local.id,
+                  detachReferences: true);
+              for (final file in local.files) {
+                links.remove(file.id);
+              }
+              links[local.id] = remoteId;
+              await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
               continue;
             }
-            if (local.files.isEmpty && local.status == remote.status) continue;
-            await _localDeviceBooksService.saveLocalBook(local.copyWith(
-              status: remote.status,
-              progress: remote.progress,
-              coverImageUrl:
-                  local.effectiveCoverUrl ?? remote.effectiveCoverUrl,
-              audioDurationSeconds: remote.audioDurationSeconds,
-              startDate: remote.startDate ?? local.startDate,
-              completionDate: remote.completionDate ?? local.completionDate,
-              dnfDate: remote.dnfDate,
-              dnfReason: remote.dnfReason,
-              dnfNotes: remote.dnfNotes,
-              clearDnf: remote.status != ReadingStatus.dnf,
-            ));
-            await _localDeviceBooksService.removeManagedFiles(local.id,
-                detachReferences: true);
-            for (final file in local.files) {
-              links.remove(file.id);
+            if (_shouldAdoptRemoteMetadata(local, remote)) {
+              await _localDeviceBooksService.saveLocalBook(
+                _mergeLinkedEditions(local, remote)
+                    .copyWith(files: local.files),
+              );
             }
-            links[local.id] = remoteId;
-            await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
           }
           refreshedLocals = await _localDeviceBooksService.getLocalBooks();
         }
@@ -240,25 +249,45 @@ class HttpBookRepository implements BookRepository {
     ]);
   }
 
+  bool _shouldAdoptRemoteMetadata(Book local, Book remote) {
+    return local.title != remote.title ||
+        local.author != remote.author ||
+        local.status != remote.status ||
+        local.progress != remote.progress ||
+        local.rating != remote.rating ||
+        local.ratingOutOf100 != remote.ratingOutOf100 ||
+        local.spiceRating != remote.spiceRating ||
+        local.mood != remote.mood ||
+        local.recommendation != remote.recommendation ||
+        local.series != remote.series ||
+        local.description != remote.description;
+  }
+
   Book _mergeLinkedEditions(Book local, Book? remote) {
     if (remote == null) return local;
     final files = <BookFileFormat, BookFile>{
       for (final file in remote.files)
         file.format: file.copyWith(ownerBookId: remote.id),
-      for (final file in local.files) file.format: file,
+      for (final file in local.files)
+        file.format: file.copyWith(ownerBookId: file.ownerBookId ?? local.id),
     };
-    final primary = bookEditionPriority(remote) > bookEditionPriority(local)
-        ? remote
-        : local;
-    return primary.copyWith(
-      files: files.values.map((file) {
-        return file.copyWith(ownerBookId: file.ownerBookId ?? local.id);
-      }).toList(),
+    final localIsNewer = local.lastOpenedAt != null &&
+        (remote.lastOpenedAt == null ||
+            local.lastOpenedAt!.isAfter(remote.lastOpenedAt!));
+    final useLocalProgress = localIsNewer &&
+        local.progress > remote.progress &&
+        !_retired(remote.status);
+    return remote.copyWith(
+      id: local.id,
+      files: files.values.toList(),
       formats: {...local.formats, ...remote.formats}.toList(),
-      coverImageUrl: primary.effectiveCoverUrl ??
-          local.effectiveCoverUrl ??
-          remote.effectiveCoverUrl,
-      pages: primary.pages > 0 ? primary.pages : remote.pages,
+      coverImageUrl: remote.effectiveCoverUrl ?? local.effectiveCoverUrl,
+      hasCover: remote.hasCover || local.hasCover,
+      coverUpdatedAt: remote.coverUpdatedAt ?? local.coverUpdatedAt,
+      pages: remote.pages > 0 ? remote.pages : local.pages,
+      progress: remote.status == ReadingStatus.completed
+          ? 1.0
+          : (useLocalProgress ? local.progress : remote.progress),
       audioDurationSeconds:
           local.audioDurationSeconds ?? remote.audioDurationSeconds,
     );
@@ -342,6 +371,7 @@ class HttpBookRepository implements BookRepository {
           client: transport,
           baseUrl: _apiClient.baseUrl,
           tokenProvider: () => token);
+      await _syncLegacyAudiobookDeletions(client, prefs, links, token);
       await _syncTrash(client, prefs, token);
       final uploads =
           BookUploadService(apiClient: client, httpClient: transport);
@@ -388,7 +418,7 @@ class HttpBookRepository implements BookRepository {
         }
         final pending = prefs.getStringList(_retirementsKey) ?? [];
         final needsMetadataRecord = remoteBookId == null &&
-            book.files.isEmpty &&
+            (book.files.isEmpty || _retired(book.status)) &&
             book.status != ReadingStatus.deleted;
         if (pending.contains(book.id) || needsMetadataRecord) {
           try {
@@ -399,13 +429,20 @@ class HttpBookRepository implements BookRepository {
               final response = await client.post('/books', body: {
                 'title': book.title,
                 'publisher': book.author,
+                'language': book.genre,
                 'description': book.description,
-                'rating': book.rating,
-                'ratingOutOf100': book.ratingOutOf100,
-                'spiceRating': book.spiceRating,
-                'recommendation': book.recommendation,
-                'mood': book.mood,
-                'tropes': book.tropes.join(','),
+                if (book.series != null) 'series': book.series,
+                if (book.isbn != null) 'isbn': book.isbn,
+                'readingStatus': _statusToBackend(book.status),
+                'currentPage': book.currentPage,
+                if (book.rating != null) 'rating': book.rating,
+                if (book.ratingOutOf100 != null)
+                  'ratingOutOf100': book.ratingOutOf100,
+                if (book.spiceRating != null) 'spiceRating': book.spiceRating,
+                if (book.recommendation != null)
+                  'recommendation': book.recommendation,
+                if (book.mood != null) 'mood': book.mood,
+                if (book.tropes.isNotEmpty) 'tropes': book.tropes.join(','),
                 if ((book.audioDurationSeconds ?? 0) > 0)
                   'audioDurationSeconds': book.audioDurationSeconds,
                 if (book.pages > 0) 'totalPages': book.pages,
@@ -423,10 +460,17 @@ class HttpBookRepository implements BookRepository {
               return 'Sync stopped because the account changed.';
             links[book.id] = remoteBookId;
             await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+            if (book.id.startsWith('local-audio:') &&
+                await _hasCloudTextEdition(client, remoteBookId)) {
+              continue;
+            }
             await _uploadEmbeddedCover(transport, remoteBookId, book, token);
             if (_retired(book.status)) {
               await client.patch('/books/$remoteBookId/reading', body: {
                 'status': _statusToBackend(book.status),
+                if (book.pages > 0) 'totalPages': book.pages,
+                if (book.status == ReadingStatus.completed && book.pages > 0)
+                  'currentPage': book.pages,
                 if (book.startDate != null)
                   'startedAt':
                       book.startDate!.toIso8601String().split('T').first,
@@ -439,6 +483,12 @@ class HttpBookRepository implements BookRepository {
                 if (book.dnfReason != null) 'dnfReason': book.dnfReason,
                 if (book.dnfNotes != null) 'dnfNotes': book.dnfNotes,
               });
+              if (book.id.startsWith('local_') && book.files.isNotEmpty) {
+                try {
+                  await _localDeviceBooksService.removeManagedFiles(book.id,
+                      detachReferences: true);
+                } catch (_) {}
+              }
             }
             if (_apiClient.tokenProvider() != token)
               return 'Sync stopped because the account changed.';
@@ -447,6 +497,7 @@ class HttpBookRepository implements BookRepository {
                   in prefs.getStringList(_retirementsKey) ?? <String>[])
                 if (id != book.id) id,
             ]);
+            uploaded++;
           } catch (_) {
             continue;
           }
@@ -573,7 +624,9 @@ class HttpBookRepository implements BookRepository {
             if (latest == null || _retired(latest.status)) {
               links[book.id] = remoteBookId;
               await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
-              if (latest != null) {
+              if (latest != null &&
+                  (!book.id.startsWith('local-audio:') ||
+                      !await _hasCloudTextEdition(client, remoteBookId))) {
                 await client.patch('/books/$remoteBookId/reading',
                     body: {'status': _statusToBackend(latest.status)});
               }
@@ -583,11 +636,26 @@ class HttpBookRepository implements BookRepository {
             links[book.id] = remoteBookId;
             await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
             uploaded++;
-            if (latest.startDate != null) {
-              await client.patch('/books/$remoteBookId/reading', body: {
-                'startedAt':
-                    latest.startDate!.toIso8601String().split('T').first,
-              });
+            if (!book.id.startsWith('local-audio:') ||
+                !await _hasCloudTextEdition(client, remoteBookId)) {
+              try {
+                await _uploadEmbeddedCover(
+                    transport, remoteBookId, latest, token);
+              } catch (_) {}
+              if (latest.status != ReadingStatus.wantToRead ||
+                  latest.startDate != null ||
+                  latest.currentPage > 0) {
+                await client.patch('/books/$remoteBookId/reading', body: {
+                  'status': _statusToBackend(latest.status),
+                  if (latest.pages > 0) 'totalPages': latest.pages,
+                  if (latest.currentPage > 0 &&
+                      (latest.pages <= 0 || latest.currentPage <= latest.pages))
+                    'currentPage': latest.currentPage,
+                  if (latest.startDate != null)
+                    'startedAt':
+                        latest.startDate!.toIso8601String().split('T').first,
+                });
+              }
             }
             if (attachment.format.isAudio) {
               await _syncAudioPosition(client, prefs, remoteBookId, attachment);
@@ -896,27 +964,120 @@ class HttpBookRepository implements BookRepository {
             await _localDeviceBooksService.removeManagedFiles(id,
                 detachReferences: true);
           }
+          await _patchRemoteReading(
+              id,
+              lb.copyWith(
+                status: status,
+                progress: status == ReadingStatus.completed ? 1.0 : lb.progress,
+                completionDate: lb.completionDate ??
+                    (status == ReadingStatus.completed ? DateTime.now() : null),
+                dnfDate: effectiveDnfDate,
+                dnfReason: status == ReadingStatus.dnf ? dnfReason : null,
+                dnfNotes: status == ReadingStatus.dnf ? dnfNotes : null,
+              ));
           return;
         }
       }
     }
 
+    await _patchRemoteReading(
+      id,
+      updated.where((b) => b.id == id).firstOrNull ??
+          Book(
+            id: id,
+            title: '',
+            author: '',
+            genre: '',
+            description: '',
+            status: status,
+            progress: status == ReadingStatus.completed ? 1.0 : 0.0,
+            pages: 0,
+            formats: const [],
+            addedAt: DateTime.now(),
+            coverColors: const [],
+            dnfDate: effectiveDnfDate,
+            dnfReason: dnfReason,
+            dnfNotes: dnfNotes,
+          ),
+    );
+  }
+
+  Future<void> _syncLegacyAudiobookDeletions(
+    ApiClient client,
+    AccountPreferences prefs,
+    Map<String, String> links,
+    String token,
+  ) async {
+    final deleted = await deletedLegacyAudioBooks?.call() ?? const <Book>[];
+    if (deleted.isEmpty) return;
+    final actions = List<String>.from(
+        prefs.getStringList(_trashActionsKey) ?? const <String>[]);
+    var changed = false;
+    for (final audio in deleted) {
+      if (_apiClient.tokenProvider() != token) return;
+      final remoteId = links[audio.id] ??
+          audio.files
+              .map((file) => links[file.id])
+              .whereType<String>()
+              .firstOrNull;
+      if (remoteId == null) continue;
+      if (actions.any((entry) => entry.endsWith(':$remoteId'))) continue;
+      try {
+        if (await _hasCloudTextEdition(client, remoteId)) continue;
+      } on ApiException {
+        continue;
+      }
+      if (_apiClient.tokenProvider() != token) return;
+      actions.add('trash:$remoteId');
+      changed = true;
+    }
+    if (changed) {
+      await prefs.setStringList(_trashActionsKey, actions);
+    }
+  }
+
+  Future<bool> _hasCloudTextEdition(ApiClient client, String remoteId) async {
+    final files = await client.get('/books/$remoteId/files');
+    if (files is! List) return true;
+    return files.whereType<Map<String, dynamic>>().any((item) {
+      final format =
+          (item['format'] ?? item['fileFormat'])?.toString().toLowerCase();
+      return format != null &&
+          !BookFileFormat.values
+              .any((value) => value.isAudio && value.extensionName == format);
+    });
+  }
+
+  Future<void> _patchRemoteReading(String id, Book book) async {
+    final remoteId = await _reviewBookId(id);
+    if (remoteId == null || remoteId.isEmpty) return;
     try {
       final body = <String, dynamic>{
-        'status': _statusToBackend(status),
+        'status': _statusToBackend(book.status),
+        if (book.pages > 0) 'totalPages': book.pages,
+        if (book.pages > 0)
+          'currentPage': book.currentPage.clamp(0, book.pages)
+        else if (book.currentPage > 0)
+          'currentPage': book.currentPage,
+        if (book.startDate != null)
+          'startedAt': book.startDate!.toIso8601String().split('T').first,
+        if (book.status == ReadingStatus.completed &&
+            book.completionDate != null)
+          'completedAt':
+              book.completionDate!.toIso8601String().split('T').first,
       };
-      if (status == ReadingStatus.dnf) {
-        if (effectiveDnfDate != null) {
-          body['dnfAt'] = effectiveDnfDate.toIso8601String();
+      if (book.status == ReadingStatus.dnf) {
+        if (book.dnfDate != null) {
+          body['dnfAt'] = book.dnfDate!.toUtc().toIso8601String();
         }
-        if (dnfReason != null && dnfReason.isNotEmpty) {
-          body['dnfReason'] = dnfReason;
+        if (book.dnfReason != null && book.dnfReason!.isNotEmpty) {
+          body['dnfReason'] = book.dnfReason;
         }
-        if (dnfNotes != null && dnfNotes.isNotEmpty) {
-          body['dnfNotes'] = dnfNotes;
+        if (book.dnfNotes != null && book.dnfNotes!.isNotEmpty) {
+          body['dnfNotes'] = book.dnfNotes;
         }
       }
-      await _apiClient.patch('/books/$id/reading', body: body);
+      await _apiClient.patch('/books/$remoteId/reading', body: body);
     } catch (_) {}
   }
 
@@ -956,18 +1117,21 @@ class HttpBookRepository implements BookRepository {
     ];
     await _saveToCache(updated);
 
-    if (await _saveLocalProgress((lb) => _applyProgressUpdate(lb, p), id)) {
-      return;
+    Book? updatedLocal;
+    if (id.startsWith('local_')) {
+      final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
+      for (final lb in locals) {
+        if (lb.id == id) {
+          updatedLocal = _applyProgressUpdate(lb, p);
+          await _localDeviceBooksService.saveLocalBook(updatedLocal);
+          break;
+        }
+      }
     }
-
-    try {
-      final currentBook = updated.firstWhere((b) => b.id == id);
-      await _apiClient.patch('/books/$id/reading', body: {
-        'currentPage': currentBook.currentPage,
-        'totalPages': currentBook.pages,
-        'status': _statusToBackend(currentBook.status),
-      });
-    } catch (_) {}
+    final target = updatedLocal ?? updated.where((b) => b.id == id).firstOrNull;
+    if (target != null) {
+      await _patchRemoteReading(id, target);
+    }
   }
 
   Future<void> recordPdfPage(String id, int page, int total) async {
@@ -1010,27 +1174,44 @@ class HttpBookRepository implements BookRepository {
     ];
     await _saveToCache(updated);
 
-    if (await _saveLocalProgress(updateBookPage, id)) {
-      return;
+    Book? updatedLocal;
+    if (id.startsWith('local_')) {
+      final locals = await _localDeviceBooksService.getAllStoredLocalBooks();
+      for (final lb in locals) {
+        if (lb.id == id) {
+          updatedLocal = updateBookPage(lb);
+          await _localDeviceBooksService.saveLocalBook(updatedLocal);
+          break;
+        }
+      }
     }
-
-    try {
-      final currentBook = updated.firstWhere((b) => b.id == id);
-      await _apiClient.patch('/books/$id/reading', body: {
-        'currentPage': currentBook.currentPage,
-        'totalPages': currentBook.pages,
-        'status': _statusToBackend(currentBook.status),
-      });
-    } catch (_) {}
+    final target = updatedLocal ?? updated.where((b) => b.id == id).firstOrNull;
+    if (target != null) {
+      await _patchRemoteReading(id, target);
+    }
   }
 
   Future<void> _uploadEmbeddedCover(
       http.Client transport, String id, Book book, String token) async {
-    final uri = Uri.tryParse(book.coverImageUrl ?? '');
+    final rawUrl = book.coverImageUrl;
+    if (rawUrl == null || rawUrl.isEmpty || rawUrl.startsWith('/api/')) return;
+    List<int>? bytes;
+    final uri = Uri.tryParse(rawUrl);
     final data = uri?.data;
-    if (data == null || !data.isBase64) return;
-    final bytes = data.contentAsBytes();
-    if (bytes.length < 12 || bytes.length > 5 * 1024 * 1024) return;
+    if (data != null && data.isBase64) {
+      bytes = data.contentAsBytes();
+    } else if (!kIsWeb && !rawUrl.startsWith('http')) {
+      final file = File(rawUrl);
+      if (await file.exists()) {
+        final len = await file.length();
+        if (len >= 12 && len <= 5 * 1024 * 1024) {
+          bytes = await file.readAsBytes();
+        }
+      }
+    }
+    if (bytes == null || bytes.length < 12 || bytes.length > 5 * 1024 * 1024) {
+      return;
+    }
     final mime = switch (bytes) {
       [0xff, 0xd8, 0xff, ...] => 'jpeg',
       [0x89, 0x50, 0x4e, 0x47, ...] => 'png',

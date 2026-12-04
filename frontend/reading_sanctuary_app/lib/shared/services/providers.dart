@@ -18,6 +18,29 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
       apiClient: ref.watch(apiClientProvider),
       localOnly: usesAndroidLocalLibrary,
       syncLocalImports: usesAndroidLocalLibrary,
+      deletedLegacyAudioBooks: audiobooks == null
+          ? null
+          : () async {
+              await audiobooks.init();
+              return [
+                for (final audio in audiobooks.getAllAudiobooks())
+                  if (audio.deletedAt != null)
+                    Book(
+                      id: 'local-audio:${audio.id}',
+                      title: audio.title,
+                      author: audio.author,
+                      genre: audio.metadata['genre'] ?? '',
+                      description: audio.description ?? '',
+                      status: ReadingStatus.deleted,
+                      deletedAt: audio.deletedAt,
+                      progress: 0,
+                      pages: 0,
+                      addedAt: audio.dateAdded,
+                      coverColors: const [],
+                      formats: const [BookFormat.audiobook],
+                    ),
+              ];
+            },
       legacyAudioBooks: audiobooks == null
           ? null
           : () async {
@@ -25,21 +48,28 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
               return [
                 for (final audio in audiobooks.getAllAudiobooks())
                   if (audio.deletedAt == null &&
-                      audio.metadata['hidden'] != 'true' &&
-                      audio.status != AudiobookStatus.completed)
+                      audio.metadata['hidden'] != 'true')
                     Book(
                       id: 'local-audio:${audio.id}',
                       title: audio.title,
                       author: audio.author,
-                      genre: '',
+                      genre: audio.metadata['genre'] ?? '',
                       description: audio.description ?? '',
-                      status: audio.status == AudiobookStatus.current
-                          ? ReadingStatus.currentlyReading
-                          : ReadingStatus.wantToRead,
-                      progress: 0,
+                      status: switch (audio.status) {
+                        AudiobookStatus.current =>
+                          ReadingStatus.currentlyReading,
+                        AudiobookStatus.completed => ReadingStatus.completed,
+                        AudiobookStatus.notStarted => ReadingStatus.wantToRead,
+                      },
+                      progress:
+                          audio.status == AudiobookStatus.completed ? 1.0 : 0.0,
                       pages: 0,
                       addedAt: audio.dateAdded,
                       coverColors: const [],
+                      coverImageUrl: audio.coverPath,
+                      audioDurationSeconds: audio.totalDurationMs > 0
+                          ? audio.totalDurationMs ~/ 1000
+                          : null,
                       formats: const [BookFormat.audiobook],
                       files: [
                         for (final track
@@ -62,7 +92,11 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
                               ),
                       ],
                     ),
-              ].where((book) => book.files.isNotEmpty).toList();
+              ]
+                  .where((book) =>
+                      book.files.isNotEmpty ||
+                      book.status == ReadingStatus.completed)
+                  .toList();
             });
 });
 

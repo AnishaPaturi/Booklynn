@@ -156,13 +156,21 @@ class LocalDeviceBooksService {
     if (index < 0) return;
     final book = all[index];
     if (book.status == ReadingStatus.deleted) return;
-    final root = Directory(
-      '${(await getApplicationSupportDirectory()).path}/booklynn-books',
-    ).absolute.path;
+    String? root;
+    if (book.files.any((f) => f.storageKey?.startsWith('sha256:') ?? false)) {
+      try {
+        root = Directory(
+          '${(await getApplicationSupportDirectory()).path}/booklynn-books',
+        ).absolute.path;
+      } catch (_) {
+        root = null;
+      }
+    }
     final remaining = <BookFile>[];
     for (final attachment in book.files) {
       final file = File(attachment.id);
-      if (!(attachment.storageKey?.startsWith('sha256:') ?? false) ||
+      if (root == null ||
+          !(attachment.storageKey?.startsWith('sha256:') ?? false) ||
           file.parent.absolute.path != root) {
         if (!detachReferences) remaining.add(attachment);
         continue;
