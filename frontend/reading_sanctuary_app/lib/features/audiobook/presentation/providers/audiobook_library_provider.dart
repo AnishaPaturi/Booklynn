@@ -183,7 +183,7 @@ final catalogBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
   final local = ref.watch(standaloneLibraryAudiobooksProvider);
   final database = ref.watch(audiobookLibraryLocalDatasourceProvider);
   if (local.isEmpty && !books.hasValue) return books;
-  return AsyncData([
+  return AsyncData(groupBookEditions([
     ...?books.valueOrNull,
     for (final entry in local.entries)
       Book(
@@ -208,7 +208,7 @@ final catalogBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
         addedAt: entry.value.dateAdded,
         coverColors: const [],
       ),
-  ]);
+  ]));
 });
 
 final attachedLibraryAudioProvider = Provider<Map<String, Book>>((ref) {

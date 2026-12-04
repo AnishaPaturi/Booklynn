@@ -371,8 +371,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                             ),
 
                             if (ref.watch(bookRepositoryProvider)
-                                case HttpBookRepository repo
-                                when repo.syncLocalImports)
+                                case HttpBookRepository repo)
                               TextButton.icon(
                                 icon: const Icon(Icons.cloud_sync_outlined),
                                 label: const Text('Sync library'),
@@ -381,11 +380,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                       ScaffoldMessenger.of(context);
                                   messages.showSnackBar(const SnackBar(
                                       content: Text('Checking library sync…')));
-                                  final result = await repo.syncLocalLibrary();
+                                  final result = repo.syncLocalImports
+                                      ? await repo.syncLocalLibrary()
+                                      : null;
                                   if (!context.mounted) return;
                                   messages.hideCurrentSnackBar();
-                                  messages.showSnackBar(
-                                      SnackBar(content: Text(result)));
+                                  if (result != null) {
+                                    messages.showSnackBar(
+                                        SnackBar(content: Text(result)));
+                                  }
                                   ref.invalidate(booksProvider);
                                 },
                               ),

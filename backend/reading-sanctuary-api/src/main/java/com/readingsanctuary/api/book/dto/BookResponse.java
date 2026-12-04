@@ -67,7 +67,9 @@ public record BookResponse(
 
     String series,
 
-    Long audioDurationSeconds
+    Long audioDurationSeconds,
+
+    String author
 
 ) {
     public BookResponse(
@@ -126,6 +128,7 @@ public record BookResponse(
                 startedAt,
                 completedAt,
                 false,
+                null,
                 null,
                 null,
                 null,

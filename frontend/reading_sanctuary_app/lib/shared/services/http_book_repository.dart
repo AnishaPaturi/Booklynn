@@ -345,14 +345,13 @@ class HttpBookRepository implements BookRepository {
           BookUploadService(apiClient: client, httpClient: transport);
       final localBooks =
           snapshot ?? await _localDeviceBooksService.getAllStoredLocalBooks();
-      final response = await client.get('/books');
-      if (response is! List) {
-        return 'Could not check the cloud library. Your local books are safe.';
-      }
-      final cloud = {
-        for (final item in response.whereType<Map<String, dynamic>>())
-          item['id'].toString(): item,
-      };
+      final response = await client.get('/books').catchError((_) => null);
+      final cloud = response is List
+          ? {
+              for (final item in response.whereType<Map<String, dynamic>>())
+                item['id'].toString(): item,
+            }
+          : null;
       final fileInventory = <String, List>{};
       for (final book in localBooks) {
         if (book.status == ReadingStatus.deleted) continue;
@@ -363,7 +362,9 @@ class HttpBookRepository implements BookRepository {
                 .map((file) => links[file.id])
                 .whereType<String>()
                 .firstOrNull;
-        if (remoteBookId != null && !cloud.containsKey(remoteBookId)) {
+        if (remoteBookId != null &&
+            cloud != null &&
+            !cloud.containsKey(remoteBookId)) {
           try {
             final deletion =
                 await client.get('/books/$remoteBookId/deletion-state');
@@ -454,7 +455,7 @@ class HttpBookRepository implements BookRepository {
           List? listedFiles;
           if (linkedId != null) {
             try {
-              final inline = cloud[linkedId]?['files'];
+              final inline = cloud?[linkedId]?['files'];
               if (inline is List) {
                 listedFiles = inline;
               } else {
@@ -573,13 +574,13 @@ class HttpBookRepository implements BookRepository {
             links[attachment.id] = remoteBookId;
             links[book.id] = remoteBookId;
             await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+            uploaded++;
             if (latest.startDate != null) {
               await client.patch('/books/$remoteBookId/reading', body: {
                 'startedAt':
                     latest.startDate!.toIso8601String().split('T').first,
               });
             }
-            uploaded++;
             if (attachment.format.isAudio) {
               await _syncAudioPosition(client, prefs, remoteBookId, attachment);
             }
@@ -633,6 +634,15 @@ class HttpBookRepository implements BookRepository {
     }
     await client.put(endpoint, body: local.toJson()..remove('updatedAt'));
     await prefs.setString(marker, raw);
+  }
+
+  String _serverAuthor(Map<String, dynamic> item) {
+    final author = item['author']?.toString().trim();
+    if (author != null && author.isNotEmpty) return author;
+    final publisher = item['publisher']?.toString().trim();
+    return publisher == null || publisher.isEmpty
+        ? 'Unknown Author'
+        : publisher;
   }
 
   Future<Book> _hydrateServerBook(Map<String, dynamic> item) async {
@@ -726,7 +736,7 @@ class HttpBookRepository implements BookRepository {
     return Book(
       id: bookId,
       title: item['title']?.toString() ?? 'Untitled',
-      author: item['publisher']?.toString() ?? 'Community Author',
+      author: _serverAuthor(item),
       genre: item['language']?.toString() ?? 'Fiction',
       description: readableMetadata(item['description']?.toString() ?? ''),
       status: status,
@@ -734,7 +744,10 @@ class HttpBookRepository implements BookRepository {
           ? progress
           : (currentPage > 0 ? (currentPage / totalPages) : 0.0),
       pages: totalPages,
-      formats: const [BookFormat.ebook, BookFormat.audiobook],
+      formats: {
+        for (final file in files)
+          file.format.isAudio ? BookFormat.audiobook : BookFormat.ebook,
+      }.toList(),
       files: files,
       addedAt: DateTime.tryParse(item['createdAt']?.toString() ?? '') ??
           DateTime.now(),
@@ -1274,7 +1287,7 @@ class HttpBookRepository implements BookRepository {
             deletedBooks.add(Book(
               id: bookId,
               title: item['title']?.toString() ?? 'Untitled',
-              author: item['publisher']?.toString() ?? 'Community Author',
+              author: _serverAuthor(item),
               genre: item['language']?.toString() ?? 'Fiction',
               description:
                   readableMetadata(item['description']?.toString() ?? ''),

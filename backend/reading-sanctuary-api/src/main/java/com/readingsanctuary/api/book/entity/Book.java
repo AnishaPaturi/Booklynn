@@ -246,6 +246,16 @@ public class Book {
         return updatedAt;
     }
 
+    public String getEditionAuthor() {
+        return authors.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(Author::getName)
+                .filter(name -> name != null && !name.isBlank())
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .findFirst()
+                .orElse(publisher);
+    }
+
     public Set<Author> getAuthors() {
         return authors;
     }

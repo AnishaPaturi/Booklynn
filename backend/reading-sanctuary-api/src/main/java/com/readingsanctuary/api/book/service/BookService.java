@@ -454,7 +454,8 @@ public class BookService {
                 coverUrl,
                 coverUpdatedAt,
                 book.getSeries(),
-                book.getAudioDurationSeconds()
+                book.getAudioDurationSeconds(),
+                book.getEditionAuthor()
         );
     }
 }

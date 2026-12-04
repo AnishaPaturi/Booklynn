@@ -935,7 +935,8 @@ public class BookUploadService {
                 coverUrl,
                 coverUpdatedAt,
                 book.getSeries(),
-                book.getAudioDurationSeconds()
+                book.getAudioDurationSeconds(),
+                book.getEditionAuthor()
         );
     }
 
