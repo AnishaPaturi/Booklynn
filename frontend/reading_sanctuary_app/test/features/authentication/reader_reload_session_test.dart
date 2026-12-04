@@ -504,14 +504,10 @@ void main() {
       '/reader/book-1/file-1?title=Dune&format=DOCX',
     );
     expect(find.byType(LoginScreen), findsNothing);
-    expect(find.byTooltip('Open menu'), findsOneWidget);
-    expect(find.byTooltip('Library'), findsOneWidget);
-    await tester.tap(find.byTooltip('Open menu'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Trash'), findsOneWidget);
-    router.go('/reader/book-1/file-1?title=Dune&format=DOCX');
-    await tester.pump();
+    expect(find.byTooltip('Open menu'), findsNothing);
+    expect(find.byTooltip('Library'), findsNothing);
+    expect(find.text('Booklynn reader'), findsOneWidget);
+    expect(find.byTooltip('Exit Reader'), findsOneWidget);
 
     expect(storage.loadCalls, 1);
     expect(api.fetchProfileCalls, 1);

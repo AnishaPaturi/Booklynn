@@ -888,6 +888,31 @@ class HttpBookRepository implements BookRepository {
     } catch (_) {}
   }
 
+  Future<void> recordPdfPage(String id, int page, int total) async {
+    if (total < 1 || page < 1 || page > total) return;
+    Book apply(Book book) =>
+        _applyProgressUpdate(book.copyWith(pages: total), page / total);
+    final local = await _saveLocalProgress(apply, id);
+    if (!local) {
+      final cached = await _loadFromCache();
+      await _saveToCache([
+        for (final book in cached)
+          if (book.id == id) apply(book) else book,
+      ]);
+    }
+    final remoteId = await _reviewBookId(id);
+    if (remoteId != null) {
+      try {
+        await _apiClient.patch('/books/$remoteId/reading', body: {
+          'currentPage': page,
+          'totalPages': total,
+        });
+      } catch (_) {
+        // The verified page count stays available in the device library.
+      }
+    }
+  }
+
   @override
   Future<void> setPage(String id, int page) async {
     Book updateBookPage(Book b) {

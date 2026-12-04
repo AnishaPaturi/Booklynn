@@ -130,6 +130,7 @@ class LocalBookImportService implements BookUploadService {
     required BookMetadata metadata,
     required String readingStatus,
     String? existingBookId,
+    bool notifyImported = true,
   }) async {
     final pending = _pending[uploadId];
     if (pending == null) throw StateError('Select the book file again.');
@@ -204,7 +205,7 @@ class LocalBookImportService implements BookUploadService {
         );
     await _books.saveLocalBook(book);
     _pending.remove(uploadId);
-    onImported?.call();
+    if (notifyImported) onImported?.call();
     return book;
   }
 
@@ -301,7 +302,7 @@ BookMetadata? readLocalEpubMetadata(String filePath) {
                 attribute.name.local == 'type' &&
                 attribute.value.split(RegExp(r'\s+')).contains('page-list')))
         .firstOrNull;
-    final listedPages = pageList?.descendants
+    var listedPages = pageList?.descendants
             .whereType<XmlElement>()
             .where((element) =>
                 element.name.local == 'a' &&
@@ -310,16 +311,48 @@ BookMetadata? readLocalEpubMetadata(String filePath) {
             .toSet()
             .length ??
         0;
+    if (listedPages == 0) {
+      final ncxHref = elements
+          .where((item) =>
+              item.name.local == 'item' &&
+              item.getAttribute('media-type') == 'application/x-dtbncx+xml')
+          .firstOrNull
+          ?.getAttribute('href');
+      if (ncxHref != null) {
+        try {
+          final ncx = readXml(
+              Uri.decodeComponent(Uri.parse(opfPath).resolve(ncxHref).path));
+          final ncxPageList = ncx?.descendants
+              .whereType<XmlElement>()
+              .where((item) => item.name.local == 'pageList')
+              .firstOrNull;
+          listedPages = ncxPageList?.descendants
+                  .whereType<XmlElement>()
+                  .where((item) => item.name.local == 'content')
+                  .map((item) => item.getAttribute('src')?.trim() ?? '')
+                  .where((target) => target.isNotEmpty)
+                  .toSet()
+                  .length ??
+              0;
+        } on FormatException {
+          // Optional navigation is malformed.
+        } on XmlException {
+          // Optional navigation is malformed.
+        }
+      }
+    }
     final declaredPages = elements
         .where((element) =>
             element.name.local == 'meta' &&
             {
-              'schema:numberOfPages',
+              'schema:numberofpages',
               'calibre:pages',
-              'totalPageCount',
+              'totalpagecount',
               'page-count'
-            }.contains(element.getAttribute('property') ??
-                element.getAttribute('name')))
+            }.contains((element.getAttribute('property') ??
+                    element.getAttribute('name'))
+                ?.trim()
+                .toLowerCase()))
         .map((element) => int.tryParse(
             (element.getAttribute('content') ?? element.innerText).trim()))
         .whereType<int>()

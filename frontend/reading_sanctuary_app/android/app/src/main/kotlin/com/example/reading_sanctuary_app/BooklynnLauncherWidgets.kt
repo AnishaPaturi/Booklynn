@@ -11,9 +11,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Canvas
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -194,23 +191,12 @@ class PdfReaderWidgetProvider : AppWidgetProvider() {
                                     val ratio = (page.height.toDouble() / page.width).coerceIn(0.25, 4.0)
                                     val width = minOf(720, (1000 / ratio).toInt())
                                     val image = Bitmap.createBitmap(width, (width * ratio).toInt(), Bitmap.Config.ARGB_8888)
-                                    image.eraseColor(Color.WHITE)
+                                    bitmap = image
+                                    image.eraseColor(Color.rgb(249, 246, 232))
                                     page.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                     views.setViewVisibility(R.id.widget_pdf_image, View.VISIBLE)
                                     views.setContentDescription(R.id.widget_pdf_image, "PDF page image")
-                                    val darkPage = Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888)
-                                    bitmap = darkPage
-                                    val paint = Paint().apply {
-                                        colorFilter = ColorMatrixColorFilter(floatArrayOf(
-                                            -1f, 0f, 0f, 0f, 255f,
-                                            0f, -1f, 0f, 0f, 255f,
-                                            0f, 0f, -1f, 0f, 255f,
-                                            0f, 0f, 0f, 1f, 0f
-                                        ))
-                                    }
-                                    Canvas(darkPage).drawBitmap(image, 0f, 0f, paint)
-                                    image.recycle()
-                                    views.setImageViewBitmap(R.id.widget_pdf_image, darkPage)
+                                    views.setImageViewBitmap(R.id.widget_pdf_image, image)
                                 }
                                 if (direction != 0) prefs.edit().remove("$cursorKey:page").apply()
                             }

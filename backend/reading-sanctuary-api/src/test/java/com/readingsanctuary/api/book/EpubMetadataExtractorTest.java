@@ -67,6 +67,7 @@ class EpubMetadataExtractorTest {
                       <manifest>
                         <item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>
                         <item id="chapter1" href="chap1.xhtml" media-type="application/xhtml+xml"/>
+                        <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
                       </manifest>
                       <spine>
                         <itemref idref="chapter1"/>
@@ -74,6 +75,17 @@ class EpubMetadataExtractorTest {
                     </package>
                     """;
             zos.write(opfXml.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("OEBPS/nav.xhtml"));
+            zos.write("""
+                    <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+                      <body><nav epub:type="page-list"><ol>
+                        <li><a href="chap1.xhtml#page1">1</a></li>
+                        <li><a href="chap1.xhtml#page2">2</a></li>
+                      </ol></nav></body>
+                    </html>
+                    """.getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
 
             // OEBPS/cover.jpg
@@ -84,6 +96,7 @@ class EpubMetadataExtractorTest {
 
         ExtractedBookMetadata metadata = extractor.extract(epubFile, "sample.epub");
 
+        assertThat(metadata.pages()).isEqualTo(2);
         assertThat(metadata.series()).isEqualTo("Six of Crows");
         assertThat(metadata.title()).isEqualTo("Six of Crows");
         assertThat(metadata.author()).isEqualTo("Leigh Bardugo");

@@ -169,8 +169,8 @@ void main() {
 
       await trackingService.startSession(
         activityType: ActivityType.READING,
-        bookId: 'book-123',
-        bookFileId: 'file-456',
+        bookId: '8b55022e-9618-4894-a9cb-07734ff8055c',
+        bookFileId: 'ea1caf96-e732-4e5d-88da-db1f29fc351e',
         startingLocation: 'page=10',
         startingPage: 10,
       );
@@ -179,7 +179,7 @@ void main() {
       expect(trackingService.currentSessionId, 'session-xyz');
       expect(trackingService.currentActivityType, ActivityType.READING);
       expect(fakeRepo.sessionStarted, isTrue);
-      expect(fakeRepo.lastStartRequest?.bookId, 'book-123');
+      expect(fakeRepo.lastStartRequest?.bookId, '8b55022e-9618-4894-a9cb-07734ff8055c');
 
       // Update progress
       trackingService.updateProgress(

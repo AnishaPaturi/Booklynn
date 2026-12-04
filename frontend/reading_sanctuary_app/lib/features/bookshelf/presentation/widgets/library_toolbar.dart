@@ -50,16 +50,15 @@ class LibraryToolbar extends StatelessWidget {
         const SizedBox(height: 12),
 
         // 3D Clay Action Pills Row
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
+        Row(
           children: [
-            if (onManageTap != null)
-              GestureDetector(
+            if (onManageTap != null) ...[
+              Flexible(
+                  child: GestureDetector(
                 onTap: onManageTap,
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(999),
                     gradient: const LinearGradient(
@@ -83,36 +82,44 @@ class LibraryToolbar extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.tune_rounded,
-                        size: 16,
-                        color: Color(0xFF472B7A),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Manage',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF281A45),
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.tune_rounded,
+                            size: 16,
+                            color: Color(0xFF472B7A),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Manage',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF281A45),
+                            ),
+                          ),
+                        ],
+                      )),
                 ),
-              ),
-            if (onAddBookTap != null)
-              _ClayPlumActionPill(
-                label: 'Add Book',
+              )),
+              const SizedBox(width: 6),
+            ],
+            if (onAddBookTap != null) ...[
+              Flexible(
+                  child: _ClayPlumActionPill(
+                label: 'Add Books',
                 onTap: onAddBookTap!,
-              ),
-            _ClayPlumActionPill(
+              )),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+                child: _ClayPlumActionPill(
               label: 'New Shelf',
               onTap: onCreateShelfTap,
-            ),
+            )),
           ],
         ),
         const SizedBox(height: 14),
@@ -195,7 +202,7 @@ class _ClayPlumActionPill extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(999),
           gradient: const LinearGradient(
@@ -218,21 +225,23 @@ class _ClayPlumActionPill extends StatelessWidget {
             ),
           ],
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.add_rounded, size: 17, color: Colors.white),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-          ],
-        ),
+        child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.add_rounded, size: 17, color: Colors.white),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            )),
       ),
     );
   }

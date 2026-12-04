@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../library/data/services/local_book_import_service.dart';
 import '../services/local_device_books_service.dart';
@@ -146,11 +147,25 @@ final folderImportJobProvider = Provider<
     }
   }
 
+  const channel = MethodChannel('reading_sanctuary/saf');
   Future<void> drain(bool useBackgroundSnapshot) async {
-    await run(useBackgroundSnapshot);
-    while (active && rescanRequested) {
-      rescanRequested = false;
-      await run(false);
+    var foregroundStarted = false;
+    try {
+      do {
+        if (usesAndroidLocalLibrary &&
+            !useBackgroundSnapshot &&
+            !foregroundStarted) {
+          foregroundStarted =
+              await channel.invokeMethod<bool>('startFolderImportService') ??
+                  false;
+        }
+        rescanRequested = false;
+        if (active) await run(useBackgroundSnapshot);
+        useBackgroundSnapshot = false;
+      } while (active && rescanRequested);
+    } finally {
+      if (foregroundStarted)
+        await channel.invokeMethod<void>('stopFolderImportService');
     }
   }
 

@@ -407,15 +407,17 @@ class _AppShellState extends ConsumerState<AppShell>
     });
     final location = widget.location;
     final segments = Uri.parse(location).pathSegments;
-    final immersiveReader = segments.length >= 2 &&
-        segments.first == 'reader' &&
+    final isReaderRoute = segments.length >= 2 && segments.first == 'reader';
+    final immersiveReader = isReaderRoute &&
         ref.watch(bookReaderSettingsProvider(segments[1])).fullScreenMode;
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 850;
-    final showMenu = !immersiveReader && !_pagesWithMenu.contains(location);
+    final showMenu =
+        !isReaderRoute && !immersiveReader && !_pagesWithMenu.contains(location);
     final hasHeaderMenu =
         location == '/voice-recorder' || location == '/audiobooks/read-aloud';
-    final showBar = !immersiveReader &&
+    final showBar = !isReaderRoute &&
+        !immersiveReader &&
         location != '/calendar' &&
         (isWide || !_pagesWithMobileBar.contains(location));
     final activeRoute = switch (segments.firstOrNull) {

@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <!-- Storage permissions for file picker -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32"/>
@@ -18,6 +19,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:networkSecurityConfig="@xml/booklynn_network_security">
+        <service android:name=".FolderImportService" android:foregroundServiceType="dataSync" android:exported="false" />
         <service
             android:name=".BookScanJob"
             android:permission="android.permission.BIND_JOB_SERVICE"

@@ -330,7 +330,7 @@ public class BookUploadService {
                 requireMissingFormat(book, format);
                 storageService.delete(pendingKey);
                 pendingKey = null;
-                fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
+                fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages(), format);
                 duplicate.setBook(book);
                 fileRepository.save(duplicate);
                 if (changePublisher != null) {
@@ -346,7 +346,7 @@ public class BookUploadService {
             permanentKey = storageService.promoteToPermanent(pendingKey);
             pendingKey = null;
             if (attaching) {
-                fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages());
+                fillMissingEditionMetadata(book, metadata.coverBase64(), metadata.pages(), format);
             } else {
                 book = new Book();
                 book.setCreatedBy(user);
@@ -509,7 +509,7 @@ public class BookUploadService {
                     && !pending.getCoverBase64().isBlank()) {
                 saveExtractedCover(book, pending.getCoverBase64());
             }
-            fillMissingEditionMetadata(book, pending.getCoverBase64(), pending.getPages());
+            fillMissingEditionMetadata(book, pending.getCoverBase64(), pending.getPages(), pending.getFileFormat());
         } else {
             // Create a brand new Book record
             book = new Book();
@@ -846,12 +846,16 @@ public class BookUploadService {
         }
     }
 
-    private void fillMissingEditionMetadata(Book book, String cover, Integer pages) {
+    private void fillMissingEditionMetadata(Book book, String cover, Integer pages, String format) {
         if (book.getCoverStorageKey() == null && cover != null && !cover.isBlank()) {
             saveExtractedCover(book, cover);
         }
-        if ((book.getTotalPages() == null || book.getTotalPages() <= 0) && pages != null && pages > 0) {
+        if (pages != null && pages > 0 && ("pdf".equalsIgnoreCase(format)
+                || book.getTotalPages() == null || book.getTotalPages() <= 0)) {
             book.setTotalPages(pages);
+            if (book.getCurrentPage() != null && book.getCurrentPage() > pages) {
+                book.setCurrentPage(pages);
+            }
         }
     }
 

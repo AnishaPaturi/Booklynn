@@ -1,7 +1,7 @@
+import 'library_logic.dart';
 import '../../shared/services/http_book_repository.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../audiobook/presentation/widgets/audiobook_cover.dart';
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -74,8 +74,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
-  Timer? _debounceTimer;
-  String _debouncedSearch = '';
+  String _searchQuery = '';
 
   LibrarySortOption _sortOption = LibrarySortOption.recentlyAdded;
   (bool, String)? _browseGroup;
@@ -100,20 +99,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   void _onSearchChanged(String value) {
-    _debounceTimer?.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 300), () {
-      if (mounted) {
-        setState(() {
-          _debouncedSearch = value.trim().toLowerCase();
-        });
-      }
-    });
+    setState(() => _searchQuery = value);
   }
 
   void _openAddBooksSheet() {
@@ -156,28 +147,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   List<Book> _filterAndSort(List<Book> books) {
     var result = List<Book>.from(books);
 
-    // 1. Search Query Debounced (title, author, genre, publisher, isbn, tropes)
-    if (_debouncedSearch.isNotEmpty) {
-      result = result.where((b) {
-        final t = b.title.toLowerCase();
-        final a = b.author.toLowerCase();
-        final g = b.genre.toLowerCase();
-        final p = (b.publisher ?? '').toLowerCase();
-        final i = (b.isbn ?? '').toLowerCase();
-        final tr = b.tropes.join(' ').toLowerCase();
-        return t.contains(_debouncedSearch) ||
-            a.contains(_debouncedSearch) ||
-            g.contains(_debouncedSearch) ||
-            p.contains(_debouncedSearch) ||
-            i.contains(_debouncedSearch) ||
-            tr.contains(_debouncedSearch) ||
-            (b.series ?? '').toLowerCase().contains(_debouncedSearch) ||
-            b.files.any((file) =>
-                file.fileName.toLowerCase().contains(_debouncedSearch) ||
-                file.format.extensionName.contains(_debouncedSearch)) ||
-            b.formats.any((format) =>
-                format.name.toLowerCase().contains(_debouncedSearch));
-      }).toList();
+    if (_searchQuery.trim().isNotEmpty) {
+      result = result
+          .where((book) => matchesLibrarySearch(book, _searchQuery))
+          .toList();
     }
 
     if (_rereadingOnly) {
@@ -190,7 +163,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     // 2. Reading Status Filter
     if (_filters.readingStatus != null) {
-      result = result.where((b) => b.status == _filters.readingStatus).toList();
+      result = result
+          .where((b) => b.status.canonical == _filters.readingStatus!.canonical)
+          .toList();
     }
 
     // 3. Book Status Filter
@@ -908,6 +883,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             ),
             child: TextField(
               controller: _searchController,
+              textInputAction: TextInputAction.search,
               onChanged: _onSearchChanged,
               style: GoogleFonts.inter(
                 fontSize: 13,
@@ -922,7 +898,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                             size: 18, color: Color(0xFF5D4E7B)),
                         onPressed: () {
                           _searchController.clear();
-                          setState(() => _debouncedSearch = '');
+                          setState(() => _searchQuery = '');
                         },
                       )
                     : null,
@@ -1195,7 +1171,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               onPressed: () {
                 setState(() {
                   _searchController.clear();
-                  _debouncedSearch = '';
+                  _searchQuery = '';
                   _filters = const LibraryFilterState();
                 });
               },

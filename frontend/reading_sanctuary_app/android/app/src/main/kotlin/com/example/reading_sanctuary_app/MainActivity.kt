@@ -319,6 +319,22 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
             .setMethodCallHandler { call: MethodCall, result: MethodChannel.Result ->
                 when (call.method) {
+                    "startFolderImportService" -> {
+                        try {
+                            androidx.core.content.ContextCompat.startForegroundService(
+                                this, Intent(this, FolderImportService::class.java)
+                            )
+                            result.success(true)
+                        } catch (e: IllegalStateException) {
+                            result.success(false)
+                        } catch (e: SecurityException) {
+                            result.success(false)
+                        }
+                    }
+                    "stopFolderImportService" -> {
+                        stopService(Intent(this, FolderImportService::class.java))
+                        result.success(null)
+                    }
                     "openDocumentTree" -> handleOpenDocumentTree(call, result)
                     "getStorageVolumes" -> handleGetStorageVolumes(result)
                     "getSystemFonts" -> handleGetSystemFonts(result)

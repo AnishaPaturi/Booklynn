@@ -23,7 +23,6 @@ import '../widgets/empty_library_state.dart';
 import '../widgets/library_header.dart';
 import '../widgets/library_statistics.dart';
 import '../widgets/library_toolbar.dart';
-import '../widgets/scan_spines_sheet.dart';
 import 'bookshelf_detail_screen.dart';
 import 'edit_bookshelf_screen.dart';
 
@@ -48,18 +47,10 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     super.dispose();
   }
 
-  void _openScanSpines() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const ScanSpinesSheet(),
-    );
-  }
-
   void _showBookPreview(Book book) {
     if (book.id.startsWith('local-audio:')) {
-      context.push('/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}');
+      context.push(
+          '/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}');
       return;
     }
     showModalBottomSheet(
@@ -79,13 +70,15 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
 
   void _openEditShelf(BookshelfModel shelf) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => EditBookshelfScreen(existingShelf: shelf)),
+      MaterialPageRoute(
+          builder: (_) => EditBookshelfScreen(existingShelf: shelf)),
     );
   }
 
   void _openShelfDetail(BookshelfModel shelf) {
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => BookshelfDetailScreen(shelfId: shelf.id)),
+      MaterialPageRoute(
+          builder: (_) => BookshelfDetailScreen(shelfId: shelf.id)),
     );
   }
 
@@ -119,16 +112,20 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: Text('Cancel', style: GoogleFonts.inter(color: ClayColors.textMuted)),
+            child: Text('Cancel',
+                style: GoogleFonts.inter(color: ClayColors.textMuted)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFC94A4A),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () async {
               Navigator.of(ctx).pop();
-              await ref.read(bookshelfListNotifierProvider.notifier).deleteShelf(shelf.id);
+              await ref
+                  .read(bookshelfListNotifierProvider.notifier)
+                  .deleteShelf(shelf.id);
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -190,7 +187,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                       Navigator.of(ctx).pop();
                       _openCreateShelf();
                     },
-                    icon: const Icon(Icons.add, size: 18, color: ClayColors.primaryPurple),
+                    icon: const Icon(Icons.add,
+                        size: 18, color: ClayColors.primaryPurple),
                     label: Text(
                       'New Shelf',
                       style: GoogleFonts.inter(
@@ -217,7 +215,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                         itemBuilder: (_, index) {
                           final shelf = shelves[index];
                           return Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 12),
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(16),
@@ -228,15 +227,19 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
-                                    color: ClayColors.lightLilac.withValues(alpha: 0.5),
+                                    color: ClayColors.lightLilac
+                                        .withValues(alpha: 0.5),
                                     shape: BoxShape.circle,
                                   ),
-                                  child: Icon(shelf.resolveIcon(), size: 20, color: ClayColors.primaryPurple),
+                                  child: Icon(shelf.resolveIcon(),
+                                      size: 20,
+                                      color: ClayColors.primaryPurple),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         shelf.name,
@@ -257,14 +260,16 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 18, color: ClayColors.textMuted),
+                                  icon: const Icon(Icons.edit_outlined,
+                                      size: 18, color: ClayColors.textMuted),
                                   onPressed: () {
                                     Navigator.of(ctx).pop();
                                     _openEditShelf(shelf);
                                   },
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFC94A4A)),
+                                  icon: const Icon(Icons.delete_outline_rounded,
+                                      size: 18, color: Color(0xFFC94A4A)),
                                   onPressed: () {
                                     Navigator.of(ctx).pop();
                                     _confirmDeleteShelf(shelf);
@@ -287,7 +292,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     if (_searchQuery.isEmpty) return books;
     final q = _searchQuery.toLowerCase();
     return books.where((b) {
-      return b.title.toLowerCase().contains(q) || b.author.toLowerCase().contains(q);
+      return b.title.toLowerCase().contains(q) ||
+          b.author.toLowerCase().contains(q);
     }).toList();
   }
 
@@ -295,7 +301,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     if (_searchQuery.isEmpty) return true;
     final q = _searchQuery.toLowerCase();
     if (shelfName.toLowerCase().contains(q)) return true;
-    return books.any((b) => b.title.toLowerCase().contains(q) || b.author.toLowerCase().contains(q));
+    return books.any((b) =>
+        b.title.toLowerCase().contains(q) ||
+        b.author.toLowerCase().contains(q));
   }
 
   static const List<(SmartShelfCategory, String, IconData)> _smartCategories = [
@@ -310,10 +318,22 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     (SmartShelfCategory.format, 'By Format', Icons.devices_rounded),
     (SmartShelfCategory.price, 'By Price', Icons.payments_rounded),
     (SmartShelfCategory.spice, 'By Spice', Icons.whatshot_rounded),
-    (SmartShelfCategory.recommendation, 'By Recommendation', Icons.thumb_up_alt_rounded),
+    (
+      SmartShelfCategory.recommendation,
+      'By Recommendation',
+      Icons.thumb_up_alt_rounded
+    ),
     (SmartShelfCategory.mood, 'By Mood', Icons.mood_rounded),
-    (SmartShelfCategory.series, 'By Series', Icons.collections_bookmark_rounded),
-    (SmartShelfCategory.collections, 'By Collections', Icons.folder_special_rounded),
+    (
+      SmartShelfCategory.series,
+      'By Series',
+      Icons.collections_bookmark_rounded
+    ),
+    (
+      SmartShelfCategory.collections,
+      'By Collections',
+      Icons.folder_special_rounded
+    ),
   ];
 
   @override
@@ -327,7 +347,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     final localAudiobooks = ref.watch(visibleLocalAudiobooksProvider);
     final standaloneAudio = ref.watch(standaloneLibraryAudiobooksProvider);
     final activeTrack = ref.watch(audiobookProvider.select(
-      (state) => state.isPlaying && !state.isCompleted ? state.currentTrack : null,
+      (state) =>
+          state.isPlaying && !state.isCompleted ? state.currentTrack : null,
     ));
     final currentlyReadingBooks = allBooks.where((book) {
       if (book.status == ReadingStatus.completed ||
@@ -356,8 +377,10 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
             (book.status == ReadingStatus.wantToRead ||
                 book.status == ReadingStatus.toRead))
         .toList();
-    final completedBooks = allBooks.where((b) => b.status == ReadingStatus.completed).toList();
-    final dnfBooks = allBooks.where((b) => b.status == ReadingStatus.dnf).toList();
+    final completedBooks =
+        allBooks.where((b) => b.status == ReadingStatus.completed).toList();
+    final dnfBooks =
+        allBooks.where((b) => b.status == ReadingStatus.dnf).toList();
 
     // Filter custom shelves
     final filteredShelves = allShelves.where((shelf) {
@@ -376,25 +399,28 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
 
     final filteredSmartShelves = smartShelves.where((s) {
       final shelfBooks = _filterBooks(s.books);
-      return _matchesShelfOrBooks(s.title, shelfBooks) && (_searchQuery.isEmpty || shelfBooks.isNotEmpty);
+      return _matchesShelfOrBooks(s.title, shelfBooks) &&
+          (_searchQuery.isEmpty || shelfBooks.isNotEmpty);
     }).toList();
 
     final isLibraryEmpty = allBooks.isEmpty && allShelves.isEmpty;
-    final showCurrentlyReading = currentlyReadingBooks.isNotEmpty || (allBooks.isNotEmpty && allShelves.isEmpty);
+    final showCurrentlyReading = currentlyReadingBooks.isNotEmpty ||
+        (allBooks.isNotEmpty && allShelves.isEmpty);
     final showWantToRead = wantToReadBooks.isNotEmpty;
     final showCompleted = completedBooks.isNotEmpty;
     final showDnf = dnfBooks.isNotEmpty;
 
     final hasAnyMatchingShelf = _selectedSmartCategory == SmartShelfCategory.all
-        ? (!isLibraryEmpty && (
-            (_searchQuery.isNotEmpty
-                ? (_matchesShelfOrBooks('All Books', allBooks) ||
-                   _matchesShelfOrBooks('Currently Reading / Listening', currentlyReadingBooks) ||
-                   _matchesShelfOrBooks('Want to Read', wantToReadBooks) ||
-                   _matchesShelfOrBooks('Completed', completedBooks) ||
-                   _matchesShelfOrBooks('Did Not Finish', dnfBooks))
-                : allBooks.isNotEmpty) ||
-            filteredShelves.isNotEmpty))
+        ? (!isLibraryEmpty &&
+            ((_searchQuery.isNotEmpty
+                    ? (_matchesShelfOrBooks('All Books', allBooks) ||
+                        _matchesShelfOrBooks('Currently Reading / Listening',
+                            currentlyReadingBooks) ||
+                        _matchesShelfOrBooks('Want to Read', wantToReadBooks) ||
+                        _matchesShelfOrBooks('Completed', completedBooks) ||
+                        _matchesShelfOrBooks('Did Not Finish', dnfBooks))
+                    : allBooks.isNotEmpty) ||
+                filteredShelves.isNotEmpty))
         : filteredSmartShelves.isNotEmpty;
 
     return LayoutBuilder(
@@ -466,8 +492,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                       title: 'My Library',
                                       subtitle: 'A little world of stories',
                                       showMenuButton: !isWide,
-                                      onMenuTap: () =>
-                                          _scaffoldKey.currentState?.openDrawer(),
+                                      onMenuTap: () => _scaffoldKey.currentState
+                                          ?.openDrawer(),
                                       onTrashTap: () =>
                                           context.push('/library/deleted'),
                                     ),
@@ -486,7 +512,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                     child: LibraryStatistics(
                                       totalBooks: allBooks.length,
                                       readCount: completedBooks.length,
-                                      readingCount: currentlyReadingBooks.length,
+                                      readingCount:
+                                          currentlyReadingBooks.length,
                                       wantToReadCount: wantToReadBooks.length,
                                       totalShelves: allShelves.length,
                                       allBooks: allBooks,
@@ -522,7 +549,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                   ),
                                 ),
 
-                                // 3.5 Bookshelf Controls (Covers/Spines switcher, Adjust Sizes, Scan Spines, Smart categories)
+                                // 3.5 Bookshelf Controls (Covers/Spines switcher, Adjust Sizes, Smart categories)
                                 SliverPadding(
                                   padding: EdgeInsets.fromLTRB(
                                     isWide ? 32 : 18,
@@ -557,16 +584,22 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                       delegate: SliverChildListDelegate([
                                         if (_selectedSmartCategory ==
                                             SmartShelfCategory.all) ...[
-                                          if (_matchesShelfOrBooks('All Books', allBooks))
+                                          if (_matchesShelfOrBooks(
+                                              'All Books', allBooks))
                                             BookshelfSection(
                                               title: 'All Books',
                                               bookCount: allBooks.length,
                                               books: _filterBooks(allBooks),
-                                              icon: Icons.library_books_outlined,
-                                              accentColor: ClayColors.primaryPurple,
-                                              decorationType: BookshelfDecorationType.pottedPlant,
+                                              icon:
+                                                  Icons.library_books_outlined,
+                                              accentColor:
+                                                  ClayColors.primaryPurple,
+                                              decorationType:
+                                                  BookshelfDecorationType
+                                                      .pottedPlant,
                                               onBookTap: _showBookPreview,
-                                              onAddBooksTap: () => context.push('/library/add'),
+                                              onAddBooksTap: () =>
+                                                  context.push('/library/add'),
                                             ),
                                           // Shelf: Currently Reading
                                           if (_matchesShelfOrBooks(
@@ -575,7 +608,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                               (_searchQuery.isNotEmpty ||
                                                   showCurrentlyReading))
                                             BookshelfSection(
-                                              title: 'Currently Reading / Listening',
+                                              title:
+                                                  'Currently Reading / Listening',
                                               bookCount:
                                                   currentlyReadingBooks.length,
                                               books: _filterBooks(
@@ -613,8 +647,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                             ),
 
                                           // Shelf: Completed
-                                          if (_matchesShelfOrBooks(
-                                                  'Completed', completedBooks) &&
+                                          if (_matchesShelfOrBooks('Completed',
+                                                  completedBooks) &&
                                               (_searchQuery.isNotEmpty ||
                                                   showCompleted))
                                             BookshelfSection(
@@ -813,7 +847,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
 
             // 3D Clay Adjust Sizes pill
             GestureDetector(
-              onTap: () => ref.read(bookSizeProvider.notifier).toggleResizeMode(),
+              onTap: () =>
+                  ref.read(bookSizeProvider.notifier).toggleResizeMode(),
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -853,9 +888,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                           ? Icons.check_circle_rounded
                           : Icons.photo_size_select_large_rounded,
                       size: 15,
-                      color: isResize
-                          ? Colors.white
-                          : const Color(0xFF281A45),
+                      color: isResize ? Colors.white : const Color(0xFF281A45),
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -863,60 +896,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                       style: GoogleFonts.inter(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
-                        color: isResize
-                            ? Colors.white
-                            : const Color(0xFF281A45),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // 3D Clay Scan Spines pill
-            GestureDetector(
-              onTap: _openScanSpines,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xFFFFFFFF),
-                      Color(0xFFEDE6FA),
-                      Color(0xFFE0D5F5),
-                    ],
-                  ),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.94),
-                    width: 1.2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF8C7AB8).withValues(alpha: 0.24),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.document_scanner_outlined,
-                      size: 15,
-                      color: Color(0xFF472B7A),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Scan Spines',
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF281A45),
+                        color:
+                            isResize ? Colors.white : const Color(0xFF281A45),
                       ),
                     ),
                   ],
@@ -951,7 +932,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                 },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(999),
                     gradient: LinearGradient(
@@ -990,9 +972,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                       Icon(
                         cat.$3,
                         size: 14,
-                        color: isSelected
-                            ? Colors.white
-                            : const Color(0xFF472B7A),
+                        color:
+                            isSelected ? Colors.white : const Color(0xFF472B7A),
                       ),
                       const SizedBox(width: 6),
                       Text(

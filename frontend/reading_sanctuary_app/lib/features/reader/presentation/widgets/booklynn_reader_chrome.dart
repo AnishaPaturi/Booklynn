@@ -34,7 +34,7 @@ class BooklynnClayCanvas extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (showOrnaments) const _FloatingClayOrnaments(),
+          if (showOrnaments) const SafeArea(child: _FloatingClayOrnaments()),
           child,
         ],
       ),
@@ -59,46 +59,54 @@ class BooklynnReaderShell extends StatelessWidget {
     if (fullScreen) return child;
 
     return SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 740),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(34),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFFFFFFFF),
-                    Color(0xFFFAF8FF),
-                    Color(0xFFF3EEFC),
-                  ],
-                  stops: [0.0, 0.55, 1.0],
-                ),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.92),
-                  width: 1.6,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF6B599C).withValues(alpha: 0.20),
-                    blurRadius: 28,
-                    offset: const Offset(0, 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isTall = constraints.maxHeight >= 560;
+          final outerPadding = isTall
+              ? const EdgeInsets.fromLTRB(20, 42, 20, 40)
+              : const EdgeInsets.fromLTRB(16, 12, 16, 14);
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 740),
+              child: Padding(
+                padding: outerPadding,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(34),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFFFFFFFF),
+                        Color(0xFFFAF8FF),
+                        Color(0xFFF3EEFC),
+                      ],
+                      stops: [0.0, 0.55, 1.0],
+                    ),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      width: 1.6,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF6B599C).withValues(alpha: 0.20),
+                        blurRadius: 28,
+                        offset: const Offset(0, 14),
+                      ),
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.05),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 8,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: child,
+                ),
               ),
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              child: child,
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -778,12 +786,12 @@ class _InsetWellShadowPainter extends CustomPainter {
     final rect = Offset.zero & size;
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(22));
 
-    // Top-left inner shadow so the reading page feels gently recessed.
+    // Soft inner shadow around the recessed rim, slightly deeper along the top.
     final outerRect = rect.inflate(24);
     final shadowPath = Path.combine(
       PathOperation.difference,
       Path()..addRect(outerRect),
-      Path()..addRRect(rrect.shift(const Offset(1.5, 3.0))),
+      Path()..addRRect(rrect.deflate(0.5).shift(const Offset(0.0, 2.5))),
     );
 
     canvas.save();
@@ -792,8 +800,8 @@ class _InsetWellShadowPainter extends CustomPainter {
       shadowPath,
       Paint()
         ..color = (isDark ? Colors.black : const Color(0xFF7B6D57))
-            .withValues(alpha: isDark ? 0.42 : 0.22)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+            .withValues(alpha: isDark ? 0.42 : 0.24)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
     );
     canvas.restore();
   }

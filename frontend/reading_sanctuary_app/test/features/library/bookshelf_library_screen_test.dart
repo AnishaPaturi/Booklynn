@@ -114,6 +114,16 @@ void main() {
     expect(find.byType(LibraryToolbar), findsOneWidget);
     expect(find.text('Your Bookshelves'), findsOneWidget);
     expect(find.text('New Shelf'), findsOneWidget);
+    final toolbar = find.byType(LibraryToolbar);
+    final labels = ['Manage', 'Add Books', 'New Shelf'].map((label) =>
+        find.descendant(of: toolbar, matching: find.text(label))).toList();
+    for (final label in labels) {
+      expect(label, findsOneWidget);
+    }
+    expect(labels.map((label) => tester.getCenter(label).dy.round()).toSet(),
+        hasLength(1));
+    expect(find.text('Scan Spines'), findsNothing);
+
 
     // Scroll down to reveal EmptyLibraryState in mobile sliver viewport
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -450));
@@ -268,4 +278,37 @@ void main() {
     await tester.tap(find.text('Reading'));
     await tester.pumpAndSettle();
   });
+  testWidgets('Mobile Library searches and clears results with labeled controls',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    final samples = MockBookRepository.sample();
+    await tester.pumpWidget(buildTestableWidget(
+      books: [
+        samples.first.copyWith(title: 'The Hunter', author: 'L. J. Shen'),
+        samples.last.copyWith(title: 'God of Ruin', author: 'Rina Kent'),
+      ],
+      screen: const LibraryScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    final manual = find.text('Add New Book Manually');
+    final deleted = find.text('Deleted');
+    expect(manual, findsOneWidget);
+    expect(deleted, findsOneWidget);
+    expect(tester.getCenter(manual).dy, tester.getCenter(deleted).dy);
+    expect(find.byTooltip('Downloads'), findsNothing);
+
+    final search = find.byType(TextField);
+    await tester.enterText(search, 'Hunter LJ Shen');
+    await tester.pumpAndSettle();
+    expect(find.text('The Hunter'), findsWidgets);
+    expect(find.text('God of Ruin'), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.clear));
+    await tester.pumpAndSettle();
+    expect(find.text('God of Ruin'), findsWidgets);
+  });
+
 }

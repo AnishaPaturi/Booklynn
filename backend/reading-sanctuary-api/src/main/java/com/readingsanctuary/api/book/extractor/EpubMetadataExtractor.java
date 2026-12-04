@@ -97,12 +97,7 @@ public class EpubMetadataExtractor implements BookMetadataExtractor {
             // 3. Extract Cover Image
             String coverBase64 = extractCoverImage(zip, doc, opfPath);
 
-            // Estimate pages from spine item count (approx 3 pages per spine document) or null
-            Integer pages = null;
-            NodeList itemrefs = doc.getElementsByTagName("itemref");
-            if (itemrefs != null && itemrefs.getLength() > 0) {
-                pages = Math.max(10, itemrefs.getLength() * 3);
-            }
+            Integer pages = readPageCount(zip, doc, opfPath);
 
             return new ExtractedBookMetadata(
                     title,
@@ -120,6 +115,53 @@ public class EpubMetadataExtractor implements BookMetadataExtractor {
             log.warn("Failed to extract EPUB metadata for {}: {}", originalFileName, e.getMessage());
             throw new IOException("Failed to extract EPUB metadata: " + e.getMessage(), e);
         }
+    }
+
+    private Integer readPageCount(ZipFile zip, Document packageDoc, String packagePath) {
+        var keys = java.util.Set.of("schema:numberofpages", "calibre:pages", "totalpagecount", "page-count");
+        NodeList metadata = packageDoc.getElementsByTagNameNS("*", "meta");
+        for (int i = 0; i < metadata.getLength(); i++) {
+            Element item = (Element) metadata.item(i);
+            String key = item.hasAttribute("property") ? item.getAttribute("property") : item.getAttribute("name");
+            if (!keys.contains(key.trim().toLowerCase(Locale.ROOT))) continue;
+            String value = item.hasAttribute("content") ? item.getAttribute("content") : item.getTextContent();
+            try {
+                int pages = Integer.parseInt(value.trim());
+                if (pages > 0) return pages;
+            } catch (NumberFormatException ignored) {
+                // Continue to a valid declaration or the navigation page list.
+            }
+        }
+        NodeList manifest = packageDoc.getElementsByTagNameNS("*", "item");
+        for (int i = 0; i < manifest.getLength(); i++) {
+            Element item = (Element) manifest.item(i);
+            boolean nav = java.util.Arrays.asList(item.getAttribute("properties").split("\\s+")).contains("nav");
+            boolean ncx = "application/x-dtbncx+xml".equals(item.getAttribute("media-type"));
+            if (!nav && !ncx) continue;
+            ZipEntry entry = zip.getEntry(resolveRelativePath(packagePath, item.getAttribute("href")));
+            if (entry == null) continue;
+            try (InputStream in = zip.getInputStream(entry)) {
+                byte[] bytes = in.readNBytes(524289);
+                if (bytes.length > 524288) continue;
+                var doc = parseXml(new java.io.ByteArrayInputStream(bytes));
+                var sections = doc.getElementsByTagNameNS("*", nav ? "nav" : "pageList");
+                for (int j = 0; j < sections.getLength(); j++) {
+                    Element section = (Element) sections.item(j);
+                    if (nav && !java.util.Arrays.asList(section.getAttributeNS(
+                            "http://www.idpf.org/2007/ops", "type").split("\\s+")).contains("page-list")) continue;
+                    var links = section.getElementsByTagNameNS("*", nav ? "a" : "content");
+                    var targets = new java.util.HashSet<String>();
+                    for (int k = 0; k < links.getLength(); k++) {
+                        String target = ((Element) links.item(k)).getAttribute(nav ? "href" : "src").trim();
+                        if (!target.isEmpty()) targets.add(target);
+                    }
+                    if (!targets.isEmpty()) return targets.size();
+                }
+            } catch (Exception ignored) {
+                // Navigation is optional. Keep the rest of the metadata.
+            }
+        }
+        return null;
     }
 
     private String extractSeries(Document doc) {
@@ -182,7 +224,7 @@ public class EpubMetadataExtractor implements BookMetadataExtractor {
 
     private Document parseXml(InputStream inputStream) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setNamespaceAware(false);
+        factory.setNamespaceAware(true);
         factory.setValidating(false);
         // Disable external entities to prevent XXE attacks
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false);

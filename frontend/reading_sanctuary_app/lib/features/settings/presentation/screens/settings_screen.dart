@@ -296,40 +296,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Linked Accounts & Privacy
-        Row(
-          children: [
-            Expanded(
-              child: ClayTile(
-                title: 'Linked\nAccounts',
-                color: ClayColors.peach,
-                icon: Icons.link_rounded,
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Linked accounts managed')),
-                  );
-                },
-              ),
+        if (ref.watch(authNotifierProvider).isAuthenticated)
+          ClayTile(
+            title: 'Privacy & Security',
+            subtitle: 'Private profile and account recovery',
+            color: ClayColors.coral,
+            icon: Icons.security_rounded,
+            onTap: () => ForgotPasswordDialog.show(
+              context,
+              api: ref.read(authApiServiceProvider),
+              setup: true,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: ClayTile(
-                title: 'Privacy &\nSecurity',
-                color: ClayColors.coral,
-                icon: Icons.security_rounded,
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Security settings updated')),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 28),
-
-        // 2. Preferences
+          ),
+        const SizedBox(height: 16),
         Text(
           'Preferences',
           style: GoogleFonts.inter(
@@ -577,7 +556,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 12),
         ClayTile(
-          title: 'Backup & Sync',
+          title: 'Storage & Sync',
           subtitle: 'Sync books & reading progress with Web',
           color: ClayColors.skyBlue,
           textColor: ClayColors.textDark,
@@ -804,18 +783,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Terms of Service
         ClayTile(
-          title: 'Terms of Service',
+          title: 'Help & About Booklynn',
           color: ClayColors.darkNavy,
-          icon: Icons.description_outlined,
-          onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Terms of Service opened')),
-            );
-          },
+          icon: Icons.info_outline,
+          onTap: () => context.push('/help'),
         ),
-
         const SizedBox(height: 16),
 
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)

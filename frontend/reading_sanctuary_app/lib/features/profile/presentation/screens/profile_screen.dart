@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/account_preferences.dart';
+import '../../../../core/widgets/book_cover.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,17 +11,17 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:reading_sanctuary_app/features/analytics/application/analytics_providers.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/discover_banner.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/hero_reading_banner.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/metric_cards_row.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_sidebar.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/reading_overview_chart.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/recently_read_card.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/todays_picks_card.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/top_genres_chart.dart';
 import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
+
+final _profilePreferencesProvider =
+    FutureProvider<AccountPreferences?>((ref) async {
+  final id = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  if (id == null || id.isEmpty) return null;
+  return AccountPreferences(await SharedPreferences.getInstance(), id);
+});
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -59,9 +64,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 850;
-        final contentWidth =
-            isWide ? constraints.maxWidth - 260 : constraints.maxWidth - 40;
-        final useTwoColumns = contentWidth >= 640;
 
         return Scaffold(
           key: _scaffoldKey,
@@ -144,7 +146,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 child: _activeTab == 0
                                     ? _buildProfileTab(
                                         userName,
-                                        useTwoColumns: useTwoColumns,
                                         avatarAsset: avatarAsset,
                                         isBoy: isBoy,
                                       )
@@ -392,12 +393,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Widget _buildProfileTab(
     String userName, {
-    required bool useTwoColumns,
     required String avatarAsset,
     required bool isBoy,
   }) {
     final books = ref.watch(booksProvider).valueOrNull ?? [];
     final rankLabel = _computeReaderRank(books);
+    final user = ref.watch(authNotifierProvider).user;
+    final preferences = ref.watch(_profilePreferencesProvider).valueOrNull;
+    final bio = preferences?.getString('profile.bio');
+    final avatar = preferences?.getString('profile.avatar');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -437,10 +441,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(24),
-                    child: Image.asset(
-                      avatarAsset,
-                      fit: BoxFit.cover,
-                    ),
+                    child: avatar != null
+                        ? Image.memory(base64Decode(avatar),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                Image.asset(avatarAsset, fit: BoxFit.cover))
+                        : Image.asset(avatarAsset, fit: BoxFit.cover),
                   ),
                 ),
               ),
@@ -457,6 +463,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 6),
+
+              if (user?.email.isNotEmpty ?? false) Text(user!.email),
+              if (bio?.isNotEmpty ?? false)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                  child: Text(bio!, textAlign: TextAlign.center),
+                ),
+              TextButton(
+                onPressed: () => _showEditProfileDialog(context, userName),
+                child: const Text('Edit profile'),
+              ),
 
               // Dynamic 3D Peach Reader Rank Badge
               GestureDetector(
@@ -574,99 +592,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
         const SizedBox(height: 18),
 
-        // 3D Hero Banner
-        const HeroReadingBanner(),
-        const SizedBox(height: 16),
-
-        // 4 Pastel Metric Cards
-        const MetricCardsRow(),
-        const SizedBox(height: 16),
-
-        // Charts Section: Reading Overview & Top Genres
-        if (useTwoColumns)
-          const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 5,
-                child: ReadingOverviewChart(),
-              ),
-              SizedBox(width: 16),
-              Expanded(
-                flex: 4,
-                child: TopGenresChart(),
-              ),
-            ],
-          )
-        else ...[
-          const ReadingOverviewChart(),
-          const SizedBox(height: 16),
-          const TopGenresChart(),
-        ],
+        _buildReadingDashboard(books),
         const SizedBox(height: 20),
-
-        // Dynamic & Interactive Achievements Section
         _buildAchievements(books),
-        const SizedBox(height: 20),
-
-        // Lower Section: Recently Read & Today's Picks
-        Builder(
-          builder: (context) {
-            final activeBooks = books
-                .where((b) =>
-                    b.status == ReadingStatus.currentlyReading ||
-                    b.progress > 0)
-                .toList()
-              ..sort((a, b) {
-                final aTime = a.lastOpenedAt ?? a.addedAt;
-                final bTime = b.lastOpenedAt ?? b.addedAt;
-                return bTime.compareTo(aTime);
-              });
-            final dynamicRecent = activeBooks
-                .take(3)
-                .map((b) => RecentlyReadBook(
-                      title: b.title,
-                      imagePath: 'assets/images/dashboard/book_midnight.png',
-                      progress: b.progress,
-                      book: b,
-                    ))
-                .toList();
-
-            final recentCard = RecentlyReadCard(
-              books: dynamicRecent.isNotEmpty ? dynamicRecent : null,
-            );
-
-            if (useTwoColumns) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: recentCard,
-                  ),
-                  const SizedBox(width: 16),
-                  const Expanded(
-                    flex: 4,
-                    child: TodaysPicksCard(),
-                  ),
-                ],
-              );
-            } else {
-              return Column(
-                children: [
-                  recentCard,
-                  const SizedBox(height: 16),
-                  const TodaysPicksCard(),
-                ],
-              );
-            }
-          },
-        ),
-        const SizedBox(height: 18),
-
-        // Bottom Discover New Books Banner
-        const DiscoverBanner(),
-        const SizedBox(height: 16),
       ],
     );
   }
@@ -731,8 +659,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final completedCount =
         books.where((b) => b.status == ReadingStatus.completed).length;
     final activeCount = books
-        .where((b) =>
-            b.status == ReadingStatus.currentlyReading || b.progress > 0)
+        .where(
+            (b) => b.status == ReadingStatus.currentlyReading || b.progress > 0)
         .length;
     final streakCount = streak?.currentStreakDays ?? 0;
 
@@ -1032,9 +960,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           height: 78,
           onTap: () => GoRouter.maybeOf(context)?.go('/reading'),
         ),
-
         const SizedBox(height: 28),
-
         Text(
           'Account Settings',
           style: GoogleFonts.inter(
@@ -1044,7 +970,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
         ),
         const SizedBox(height: 12),
-
         _buildSettingRow(Icons.person_outline_rounded, 'Edit Profile', () {
           _showEditProfileDialog(context, userName);
         }),
@@ -1052,6 +977,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _buildSettingRow(Icons.track_changes_rounded, 'Reading Goals', () {
           GoRouter.maybeOf(context)?.push('/statistics/goals');
         }),
+        const SizedBox(height: 10),
+        _buildSettingRow(Icons.auto_stories_outlined, 'Reading preferences',
+            _editReadingPreferences),
+        const SizedBox(height: 10),
+        _buildSettingRow(Icons.settings_outlined, 'Preferences & account',
+            () => context.push('/settings')),
+        const SizedBox(height: 10),
+        _buildSettingRow(Icons.cloud_sync_outlined, 'Storage & sync',
+            () => context.push('/sync/settings')),
+        const SizedBox(height: 10),
+        _buildSettingRow(Icons.help_outline_rounded, 'Help & about',
+            () => context.push('/help')),
         const SizedBox(height: 10),
         _buildSettingRow(Icons.logout_rounded, 'Log Out', () async {
           await ref.read(authNotifierProvider.notifier).logout();
@@ -1063,95 +1000,285 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  void _showEditProfileDialog(BuildContext context, String currentName) {
-    final textController =
-        TextEditingController(text: currentName == 'Reader' ? '' : currentName);
-    showDialog(
+  Future<void> _showEditProfileDialog(
+      BuildContext context, String currentName) async {
+    final owner = ref.read(authNotifierProvider).user?.id;
+    final preferences = ref.read(_profilePreferencesProvider).valueOrNull;
+    if (preferences == null) return;
+    var name = currentName;
+    var bio = preferences.getString('profile.bio') ?? '';
+    var avatar = preferences.getString('profile.avatar');
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFFFAF6EE),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Text(
-          'Edit Profile Name',
-          style: GoogleFonts.inter(
-            fontWeight: FontWeight.w800,
-            color: const Color(0xFF472B7A),
-            fontSize: 18,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, update) {
+        return AlertDialog(
+          title: const Text('Edit profile'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                  initialValue: name,
+                  onChanged: (text) => name = text,
+                  maxLength: 80,
+                  decoration: const InputDecoration(labelText: 'Display name')),
+              TextFormField(
+                  initialValue: bio,
+                  onChanged: (text) => bio = text,
+                  maxLength: 160,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Short bio')),
+              TextButton.icon(
+                icon: const Icon(Icons.photo_outlined),
+                label: Text(avatar == null
+                    ? 'Choose profile photo'
+                    : 'Change profile photo'),
+                onPressed: () async {
+                  final result = await FilePicker.platform.pickFiles(
+                    type: FileType.custom,
+                    allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+                    withData: true,
+                  );
+                  if (!context.mounted || result == null) return;
+                  final bytes = result.files.single.bytes;
+                  if (bytes == null || bytes.length > 512 * 1024) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text('Choose an image under 512 KB.')));
+                    return;
+                  }
+                  update(() => avatar = base64Encode(bytes));
+                },
+              ),
+              if (avatar != null)
+                TextButton(
+                    onPressed: () => update(() => avatar = null),
+                    child: const Text('Remove photo')),
+            ],
           ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Enter your display name:',
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                color: ClayColors.textMuted,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: textController,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'Your name',
-                filled: true,
-                fillColor: const Color(0xFFF4F0FA),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide.none,
-                ),
-                prefixIcon: const Icon(Icons.person_outline,
-                    color: ClayColors.primaryPurple),
-              ),
-            ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Save')),
           ],
-        ),
+        );
+      }),
+    );
+    if (!mounted ||
+        saved != true ||
+        ref.read(authNotifierProvider).user?.id != owner) return;
+    final ok = name.trim().isNotEmpty &&
+        (name.trim() == currentName ||
+            await ref
+                .read(authNotifierProvider.notifier)
+                .updateDisplayName(name.trim()));
+    if (!mounted || ref.read(authNotifierProvider).user?.id != owner) return;
+    if (!ok) {
+      ScaffoldMessenger.of(this.context).showSnackBar(
+          const SnackBar(content: Text('Could not save the display name.')));
+      return;
+    }
+    await preferences.setString('profile.bio', bio.trim());
+    if (avatar == null) {
+      await preferences.remove('profile.avatar');
+    } else {
+      await preferences.setString('profile.avatar', avatar!);
+    }
+    if (mounted) ref.invalidate(_profilePreferencesProvider);
+  }
+
+  Future<void> _editReadingPreferences() async {
+    final preferences = ref.read(_profilePreferencesProvider).valueOrNull;
+    if (preferences == null) return;
+    final fields = [
+      'Favourite genres',
+      'Favourite author',
+      'Favourite book',
+      'Preferred format',
+      'Preferred language',
+      'Preferred theme'
+    ];
+    final values = {
+      for (final field in fields)
+        field: preferences.getString('profile.preference.$field') ?? '',
+    };
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Reading preferences'),
+        scrollable: true,
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final field in fields)
+            TextFormField(
+                initialValue: values[field],
+                maxLength: 100,
+                decoration: InputDecoration(labelText: field),
+                onChanged: (value) => values[field] = value),
+        ]),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(
-              'Cancel',
-              style: GoogleFonts.inter(
-                  color: ClayColors.textMuted, fontWeight: FontWeight.w600),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: ClayColors.primaryPurple,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            ),
-            onPressed: () async {
-              final newName = textController.text.trim();
-              if (newName.isNotEmpty) {
-                final messenger = ScaffoldMessenger.of(context);
-                Navigator.of(ctx).pop();
-                final ok = await ref
-                    .read(authNotifierProvider.notifier)
-                    .updateDisplayName(newName);
-                if (ok && mounted) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Name updated to $newName!'),
-                      behavior: SnackBarBehavior.floating,
-                      backgroundColor: const Color(0xFF2E9E67),
-                    ),
-                  );
-                }
-              }
-            },
-            child: Text(
-              'Save',
-              style: GoogleFonts.inter(
-                  color: Colors.white, fontWeight: FontWeight.w700),
-            ),
-          ),
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Save')),
         ],
       ),
     );
+    if (saved != true) return;
+    for (final entry in values.entries) {
+      await preferences.setString(
+          'profile.preference.${entry.key}', entry.value.trim());
+    }
+  }
+
+  Widget _buildReadingDashboard(List<Book> books) {
+    final overview = ref.watch(analyticsOverviewProvider).valueOrNull;
+    final streak = ref.watch(readingStreakProvider).valueOrNull;
+    final activity = ref.watch(dailyActivityProvider).valueOrNull;
+    final goal = ref
+        .watch(readingGoalsProvider)
+        .valueOrNull
+        ?.where((item) => item.active && item.targetValue > 0)
+        .firstOrNull;
+    final progress = goal == null
+        ? null
+        : ref.watch(goalProgressProvider(goal.id)).valueOrNull;
+    final completed =
+        books.where((book) => book.status == ReadingStatus.completed).length;
+    final reading = books
+        .where((book) => book.status == ReadingStatus.currentlyReading)
+        .length;
+    final prefs = ref.watch(_profilePreferencesProvider).valueOrNull;
+    final pins = prefs?.getStringList('profile.pinnedBooks') ?? const [];
+    final pinned = books.where((book) => pins.contains(book.id)).toList();
+    final days = activity?.dailyBreakdown.reversed.take(28).toList().reversed ??
+        const [];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSettingRow(Icons.insights_outlined, 'Reading statistics',
+            () => context.push('/statistics')),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final item in [
+            ('Books', '${books.length}'),
+            ('Completed', '$completed'),
+            ('Currently reading', '$reading'),
+            if (books.isNotEmpty)
+              (
+                'Completion rate',
+                '${(completed / books.length * 100).round()}%'
+              ),
+            if (streak != null)
+              ('Longest streak', '${streak.longestStreakDays} days'),
+            if (overview != null)
+              ('Finished this year', '${overview.booksCompletedThisYear}'),
+            (
+              'Reading time',
+              overview == null
+                  ? 'Unavailable'
+                  : '${overview.totalReadingMinutes ~/ 60}h ${overview.totalReadingMinutes % 60}m'
+            ),
+          ])
+            Chip(label: Text('${item.$1} · ${item.$2}')),
+        ]),
+        const SizedBox(height: 12),
+        _buildSettingRow(Icons.flag_outlined, 'Reading goals',
+            () => context.push('/statistics/goals')),
+        if (goal != null) ...[
+          const SizedBox(height: 8),
+          Text('${goal.periodType.displayName} · ${goal.goalType.displayName}'),
+          if (progress != null) ...[
+            LinearProgressIndicator(
+                value: (progress.currentValue / goal.targetValue)
+                    .clamp(0.0, 1.0)
+                    .toDouble()),
+            Text(
+                '${progress.currentValue} / ${goal.targetValue} ${goal.goalType.unit} · ${progress.remainingValue} remaining'),
+          ],
+        ],
+        const SizedBox(height: 12),
+        _buildSettingRow(Icons.favorite_border, 'Favourite books',
+            () => _choosePinnedBooks(books, pins, prefs)),
+        for (final book in pinned)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: SizedBox(width: 34, child: BookCover(book: book)),
+            title: Text(book.title),
+            subtitle: Text([book.author, book.genre]
+                .where((value) => value.isNotEmpty)
+                .join(' · ')),
+            onTap: () => context.push('/book/${book.id}'),
+          ),
+        const SizedBox(height: 12),
+        Text('Reading activity',
+            style: Theme.of(context).textTheme.titleMedium),
+        if (days.isEmpty)
+          const Text('No recorded activity to show yet.')
+        else
+          Wrap(spacing: 5, runSpacing: 5, children: [
+            for (final day in days)
+              Tooltip(
+                  message: '${day.date} · ${day.totalMinutes} min',
+                  child: Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: day.totalMinutes > 0
+                            ? ClayColors.primaryPurple
+                            : ClayColors.softLilac,
+                        borderRadius: BorderRadius.circular(4),
+                      ))),
+          ]),
+      ],
+    );
+  }
+
+  Future<void> _choosePinnedBooks(List<Book> books, List<String> pins,
+      AccountPreferences? preferences) async {
+    if (preferences == null) return;
+    final selected =
+        pins.where((id) => books.any((book) => book.id == id)).toSet();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+                title: const Text('Pin up to five books'),
+                content: SizedBox(
+                    width: 340,
+                    child: ListView(shrinkWrap: true, children: [
+                      for (final book in books)
+                        CheckboxListTile(
+                            title: Text(book.title),
+                            subtitle: Text(book.author),
+                            value: selected.contains(book.id),
+                            onChanged: selected.length >= 5 &&
+                                    !selected.contains(book.id)
+                                ? null
+                                : (value) => update(() {
+                                      if (value == true) {
+                                        selected.add(book.id);
+                                      } else {
+                                        selected.remove(book.id);
+                                      }
+                                    })),
+                    ])),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('Save')),
+                ],
+              )),
+    );
+    if (saved != true || !mounted) return;
+    await preferences.setStringList('profile.pinnedBooks', selected.toList());
+    if (mounted) ref.invalidate(_profilePreferencesProvider);
   }
 
   Widget _buildSettingRow(IconData icon, String label, VoidCallback onTap) {

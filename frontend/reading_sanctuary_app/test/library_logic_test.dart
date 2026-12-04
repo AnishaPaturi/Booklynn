@@ -7,6 +7,27 @@ import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/book_repository.dart';
 
 void main() {
+  test('Library search matches author initials and terms across fields', () {
+    final book = Book(
+      id: 'hunter',
+      title: 'The Hunter',
+      author: 'L. J. Shen',
+      genre: 'Romance',
+      description: '',
+      status: ReadingStatus.wantToRead,
+      progress: 0,
+      pages: 100,
+      formats: const [BookFormat.ebook],
+      addedAt: DateTime(2026),
+      coverColors: const [],
+      series: 'Boston Belles',
+    );
+    expect(matchesLibrarySearch(book, '  HUNTER  LJ Shen '), isTrue);
+    expect(matchesLibrarySearch(book, 'Boston romance'), isTrue);
+    expect(matchesLibrarySearch(book, 'Hunter Kent'), isFalse);
+    expect(matchesLibrarySearch(book, ''), isTrue);
+  });
+
   test(
       'matching text and audiobook editions share one entry and keep file ownership',
       () {

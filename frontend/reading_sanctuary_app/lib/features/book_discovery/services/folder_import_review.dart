@@ -88,6 +88,7 @@ Future<void> importFolderBooks(
         uploadId: importId,
         metadata: metadata,
         readingStatus: 'wantToRead',
+        notifyImported: false,
       );
       for (final attachment in book.files) {
         sizes.add(attachment.fileSize);
@@ -96,7 +97,6 @@ Future<void> importFolderBooks(
       reviewed.add(revision);
       await prefs.setStringList(_reviewKey, reviewed.toList());
       imported++;
-      if (canImport()) ref.invalidate(booksProvider);
     } catch (error) {
       failed++;
       debugPrint('Folder import failed for ${file.name}: $error');
@@ -105,6 +105,7 @@ Future<void> importFolderBooks(
     }
   }
   if (!canImport()) return;
+  if (imported > 0) ref.invalidate(booksProvider);
   if (ref.read(bookRepositoryProvider) case HttpBookRepository repository
       when imported > 0) {
     unawaited(repository.syncLocalLibrary().then<void>((_) {},

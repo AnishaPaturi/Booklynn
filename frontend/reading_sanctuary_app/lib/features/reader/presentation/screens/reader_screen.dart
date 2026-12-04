@@ -649,6 +649,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         );
       } else if (position.locationType == 'PDF_PAGE') {
         _pdfPageTotal = position.totalPages;
+        _pdfCurrentPage = position.pageNumber;
         final params = ReadingProgressParams(
           bookFileId: widget.fileId,
           format: 'PDF',
@@ -671,6 +672,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   int? _pdfPageTotal;
+  int? _pdfCurrentPage;
 
   void _scheduleBookProgressUpdate(double progress) {
     _pendingBookProgress = progress.clamp(0.0, 1.0);
@@ -694,21 +696,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
     try {
       final total = _pdfPageTotal;
-      final book = ref
-          .read(booksProvider)
-          .valueOrNull
-          ?.where((item) => item.id == widget.bookId)
-          .firstOrNull;
-      final notifier = ref.read(booksProvider.notifier);
-      if (total != null &&
-          total > 0 &&
-          book != null &&
-          book.id.startsWith('local_') &&
-          book.pages != total) {
-        await notifier
-            .updateBookDetails(book.copyWith(pages: total, progress: progress));
+      final page = _pdfCurrentPage;
+      final repository = ref.read(bookRepositoryProvider);
+      if (page != null && total != null && repository is HttpBookRepository) {
+        await repository.recordPdfPage(widget.bookId, page, total);
+        if (mounted) ref.invalidate(booksProvider);
       } else {
-        await notifier.setProgress(widget.bookId, progress);
+        await ref
+            .read(booksProvider.notifier)
+            .setProgress(widget.bookId, progress);
       }
 
       ref.invalidate(homeReadingProgressProvider);

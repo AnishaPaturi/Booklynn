@@ -1,3 +1,7 @@
+import '../../../../features/book_discovery/services/local_device_books_service.dart';
+import '../../../../features/authentication/presentation/providers/auth_provider.dart';
+import '../../../../shared/services/providers.dart';
+import '../../../../shared/services/http_book_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +11,24 @@ import '../../../../core/widgets/clay_components.dart';
 import '../../models/sync_models.dart';
 import '../../providers/sync_providers.dart';
 import '../widgets/sync_conflict_card.dart';
+
+final _localStorageSummary = FutureProvider((ref) async {
+  ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  ref.watch(booksProvider);
+  final books = await LocalDeviceBooksService().getLocalBooks();
+  final files = {
+    for (final book in books)
+      for (final file in book.files)
+        if (file.storageKey?.startsWith('sha256:') ?? false)
+          file.id: file.fileSize,
+  };
+  return (
+    books
+        .where((book) => book.files.any((file) => files.containsKey(file.id)))
+        .length,
+    files.values.fold<int>(0, (total, bytes) => total + bytes)
+  );
+});
 
 class SyncSettingsScreen extends ConsumerStatefulWidget {
   const SyncSettingsScreen({super.key});
@@ -38,8 +60,34 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
     }
   }
 
+  bool _syncingLibrary = false;
+
+  Future<void> _syncNow() async {
+    if (_syncingLibrary) return;
+    setState(() => _syncingLibrary = true);
+    final engine = ref.read(syncEngineProvider);
+    final repository = ref.read(bookRepositoryProvider);
+    try {
+      String? result;
+      if (repository is HttpBookRepository && repository.syncLocalImports) {
+        result = await repository.syncLocalLibrary();
+      }
+      await engine.syncNow();
+      if (!mounted) return;
+      ref.invalidate(booksProvider);
+      await _loadDevices();
+      if (mounted && result != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(result)));
+      }
+    } finally {
+      if (mounted) setState(() => _syncingLibrary = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final storage = ref.watch(_localStorageSummary);
     final status = ref.watch(syncStatusProvider);
     final engine = ref.watch(syncEngineProvider);
     final localDb = ref.watch(localStorageDbProvider);
@@ -57,12 +105,14 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
+          icon:
+              const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
           tooltip: 'Back',
-          onPressed: () => context.canPop() ? context.pop() : context.go('/settings'),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/settings'),
         ),
         title: Text(
-          'Sync & Devices',
+          'Storage & Sync',
           style: GoogleFonts.inter(
             color: ClayColors.textDark,
             fontWeight: FontWeight.w800,
@@ -71,24 +121,17 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: ClayColors.deepPurple),
+            icon:
+                const Icon(Icons.refresh_rounded, color: ClayColors.deepPurple),
             tooltip: 'Sync Now',
-            onPressed: engine.isSyncing
-                ? null
-                : () async {
-                    await engine.syncNow();
-                    _loadDevices();
-                  },
+            onPressed: engine.isSyncing || _syncingLibrary ? null : _syncNow,
           ),
           const SizedBox(width: 8),
         ],
       ),
       body: RefreshIndicator(
         color: ClayColors.deepPurple,
-        onRefresh: () async {
-          await engine.syncNow();
-          await _loadDevices();
-        },
+        onRefresh: _syncNow,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
@@ -100,6 +143,16 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  ListTile(
+                    leading: const Icon(Icons.storage_outlined),
+                    title: const Text('Local book storage'),
+                    subtitle: Text(storage.when(
+                      data: (value) =>
+                          '${value.$1} books · ${(value.$2 / (1024 * 1024)).toStringAsFixed(1)} MB',
+                      loading: () => 'Calculating…',
+                      error: (_, __) => 'Storage information unavailable',
+                    )),
+                  ),
                   // Sync Status Header Card
                   ClayCard(
                     padding: const EdgeInsets.all(20),
@@ -152,40 +205,48 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                                 lastSync != null
                                     ? 'Last synced: ${timeFormatter.format(lastSync)}'
                                     : 'Never synchronized',
-                                style: GoogleFonts.inter(fontSize: 12.5, color: ClayColors.textMuted),
+                                style: GoogleFonts.inter(
+                                    fontSize: 12.5,
+                                    color: ClayColors.textMuted),
                               ),
                               if (engine.lastErrorMessage != null) ...[
                                 const SizedBox(height: 4),
                                 Text(
                                   engine.lastErrorMessage!,
-                                  style: GoogleFonts.inter(fontSize: 12, color: Colors.redAccent),
+                                  style: GoogleFonts.inter(
+                                      fontSize: 12, color: Colors.redAccent),
                                 ),
                               ],
                             ],
                           ),
                         ),
                         ElevatedButton.icon(
-                          onPressed: engine.isSyncing
+                          onPressed: engine.isSyncing || _syncingLibrary
                               ? null
-                              : () async {
-                                  await engine.syncNow();
-                                  _loadDevices();
-                                },
+                              : _syncNow,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: ClayColors.deepPurple,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16)),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 12),
                           ),
                           icon: engine.isSyncing
                               ? const SizedBox(
                                   width: 14,
                                   height: 14,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
                                 )
-                              : const Icon(Icons.sync_rounded, size: 18, color: Colors.white),
+                              : const Icon(Icons.sync_rounded,
+                                  size: 18, color: Colors.white),
                           label: Text(
-                            engine.isSyncing ? 'Syncing...' : 'Sync Now',
-                            style: GoogleFonts.inter(fontWeight: FontWeight.w700, color: Colors.white),
+                            (engine.isSyncing || _syncingLibrary)
+                                ? 'Syncing...'
+                                : 'Sync Now',
+                            style: GoogleFonts.inter(
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white),
                           ),
                         ),
                       ],
@@ -197,11 +258,15 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                     const SizedBox(height: 24),
                     Row(
                       children: [
-                        const Icon(Icons.warning_amber_rounded, color: ClayColors.coral, size: 20),
+                        const Icon(Icons.warning_amber_rounded,
+                            color: ClayColors.coral, size: 20),
                         const SizedBox(width: 8),
                         Text(
                           'Conflicts Requiring Resolution (${conflicts.length})',
-                          style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: ClayColors.textDark),
+                          style: GoogleFonts.inter(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: ClayColors.textDark),
                         ),
                       ],
                     ),
@@ -222,20 +287,27 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                           children: [
                             Text(
                               'Pending Changes (Outbox)',
-                              style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15, color: ClayColors.textDark),
+                              style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: ClayColors.textDark),
                             ),
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
                                 color: engine.pendingCount > 0
                                     ? ClayColors.amber.withValues(alpha: 0.2)
-                                    : const Color(0xFF2E9E67).withValues(alpha: 0.15),
+                                    : const Color(0xFF2E9E67)
+                                        .withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
                                 '${engine.pendingCount} pending',
                                 style: GoogleFonts.inter(
-                                  color: engine.pendingCount > 0 ? const Color(0xFFB47814) : const Color(0xFF2E9E67),
+                                  color: engine.pendingCount > 0
+                                      ? const Color(0xFFB47814)
+                                      : const Color(0xFF2E9E67),
                                   fontWeight: FontWeight.w800,
                                   fontSize: 12,
                                 ),
@@ -247,12 +319,14 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                         if (engine.pendingCount == 0)
                           Text(
                             'All offline changes have been sent to the cloud.',
-                            style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 13),
+                            style: GoogleFonts.inter(
+                                color: ClayColors.textMuted, fontSize: 13),
                           )
                         else
                           Text(
                             '${engine.pendingCount} reading position, bookmark, note or goal updates saved locally and queued for upload.',
-                            style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 13),
+                            style: GoogleFonts.inter(
+                                color: ClayColors.textMuted, fontSize: 13),
                           ),
                       ],
                     ),
@@ -267,11 +341,15 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                       children: [
                         Text(
                           'This Device',
-                          style: GoogleFonts.inter(fontWeight: FontWeight.w800, fontSize: 15, color: ClayColors.textDark),
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                              color: ClayColors.textDark),
                         ),
                         const SizedBox(height: 12),
                         _DetailRow(label: 'Name', value: deviceName),
-                        _DetailRow(label: 'Platform', value: engine.devicePlatform),
+                        _DetailRow(
+                            label: 'Platform', value: engine.devicePlatform),
                         _DetailRow(label: 'Identifier', value: deviceId),
                         _DetailRow(label: 'Sync Cursor', value: '$cursor'),
                       ],
@@ -282,11 +360,18 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                   const SizedBox(height: 24),
                   Text(
                     'Registered Devices',
-                    style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.w800, color: ClayColors.textDark),
+                    style: GoogleFonts.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: ClayColors.textDark),
                   ),
                   const SizedBox(height: 10),
                   if (_loadingDevices)
-                    const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator(color: ClayColors.deepPurple)))
+                    const Center(
+                        child: Padding(
+                            padding: EdgeInsets.all(20),
+                            child: CircularProgressIndicator(
+                                color: ClayColors.deepPurple)))
                   else if (_devices.isEmpty)
                     ClayCard(
                       padding: const EdgeInsets.all(22),
@@ -302,7 +387,8 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                     for (final dev in _devices)
                       ClayCard(
                         margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 8),
                         child: ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: Container(
@@ -310,66 +396,99 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                             decoration: BoxDecoration(
                               color: const Color(0xFFFAF7FE),
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFFDDD2F5)),
+                              border:
+                                  Border.all(color: const Color(0xFFDDD2F5)),
                             ),
                             child: Icon(
                               dev.platform == 'ANDROID'
                                   ? Icons.phone_android_rounded
-                                  : (dev.platform == 'IOS' ? Icons.phone_iphone_rounded : Icons.laptop_rounded),
+                                  : (dev.platform == 'IOS'
+                                      ? Icons.phone_iphone_rounded
+                                      : Icons.laptop_rounded),
                               color: ClayColors.deepPurple,
                               size: 22,
                             ),
                           ),
                           title: Text(
                             dev.deviceName,
-                            style: GoogleFonts.inter(fontWeight: FontWeight.w700, color: ClayColors.textDark, fontSize: 14),
+                            style: GoogleFonts.inter(
+                                fontWeight: FontWeight.w700,
+                                color: ClayColors.textDark,
+                                fontSize: 14),
                           ),
                           subtitle: Text(
                             dev.lastSeenAt != null
                                 ? 'Last seen ${timeFormatter.format(dev.lastSeenAt!)} · Cursor ${dev.lastSyncCursor}'
                                 : 'Cursor ${dev.lastSyncCursor}',
-                            style: GoogleFonts.inter(fontSize: 12, color: ClayColors.textMuted),
+                            style: GoogleFonts.inter(
+                                fontSize: 12, color: ClayColors.textMuted),
                           ),
                           trailing: dev.id == deviceId
                               ? Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: ClayColors.lavender.withValues(alpha: 0.35),
+                                    color: ClayColors.lavender
+                                        .withValues(alpha: 0.35),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
                                     'Current',
-                                    style: GoogleFonts.inter(color: ClayColors.deepPurple, fontSize: 11.5, fontWeight: FontWeight.w700),
+                                    style: GoogleFonts.inter(
+                                        color: ClayColors.deepPurple,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700),
                                   ),
                                 )
                               : IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.redAccent),
+                                  icon: const Icon(Icons.delete_outline_rounded,
+                                      size: 20, color: Colors.redAccent),
                                   tooltip: 'Deactivate device',
                                   onPressed: () async {
                                     final confirmed = await showDialog<bool>(
                                       context: context,
                                       builder: (ctx) => AlertDialog(
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                                        title: Text('Deactivate Device', style: GoogleFonts.inter(fontWeight: FontWeight.w800)),
-                                        content: Text('Remove "${dev.deviceName}" from your synced devices?', style: GoogleFonts.inter()),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(20)),
+                                        title: Text('Deactivate Device',
+                                            style: GoogleFonts.inter(
+                                                fontWeight: FontWeight.w800)),
+                                        content: Text(
+                                            'Remove "${dev.deviceName}" from your synced devices?',
+                                            style: GoogleFonts.inter()),
                                         actions: [
                                           TextButton(
-                                            onPressed: () => Navigator.pop(ctx, false),
-                                            child: Text('Cancel', style: GoogleFonts.inter(color: ClayColors.textMuted)),
+                                            onPressed: () =>
+                                                Navigator.pop(ctx, false),
+                                            child: Text('Cancel',
+                                                style: GoogleFonts.inter(
+                                                    color:
+                                                        ClayColors.textMuted)),
                                           ),
                                           ElevatedButton(
                                             style: ElevatedButton.styleFrom(
                                               backgroundColor: Colors.redAccent,
-                                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          14)),
                                             ),
-                                            onPressed: () => Navigator.pop(ctx, true),
-                                            child: Text('Deactivate', style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700)),
+                                            onPressed: () =>
+                                                Navigator.pop(ctx, true),
+                                            child: Text('Deactivate',
+                                                style: GoogleFonts.inter(
+                                                    color: Colors.white,
+                                                    fontWeight:
+                                                        FontWeight.w700)),
                                           ),
                                         ],
                                       ),
                                     );
                                     if (confirmed == true) {
-                                      await ref.read(syncApiServiceProvider).deactivateDevice(dev.id);
+                                      await ref
+                                          .read(syncApiServiceProvider)
+                                          .deactivateDevice(dev.id);
                                       _loadDevices();
                                     }
                                   },
@@ -399,11 +518,16 @@ class _DetailRow extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 13)),
+          Text(label,
+              style:
+                  GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 13)),
           Flexible(
             child: Text(
               value,
-              style: GoogleFonts.inter(color: ClayColors.textDark, fontWeight: FontWeight.w600, fontSize: 13),
+              style: GoogleFonts.inter(
+                  color: ClayColors.textDark,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13),
               overflow: TextOverflow.ellipsis,
             ),
           ),
