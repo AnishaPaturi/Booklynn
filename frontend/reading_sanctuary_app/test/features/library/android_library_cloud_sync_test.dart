@@ -110,4 +110,117 @@ void main() {
       expect(uploadCount, 1);
     });
   }
+
+  test('Sync uploads both legacy audiobooks and the web sees all formats',
+      () async {
+    final previous = HttpOverrides.current;
+    HttpOverrides.global = _RealHttp();
+    addTearDown(() => HttpOverrides.global = previous);
+    SharedPreferences.setMockInitialValues({});
+    final folder =
+        await Directory.systemTemp.createTemp('booklynn-legacy-sync-');
+    addTearDown(() => folder.delete(recursive: true));
+
+    Future<Book> legacy(String title, String author) async {
+      final file = await File('${folder.path}/$title.m4b').writeAsString(title);
+      return Book(
+        id: 'local-audio:$title',
+        title: title,
+        author: author,
+        genre: '',
+        description: '',
+        status: ReadingStatus.wantToRead,
+        progress: 0,
+        pages: 0,
+        addedAt: DateTime(2026),
+        coverColors: const [],
+        formats: const [BookFormat.audiobook],
+        files: [
+          BookFile(
+            id: file.path,
+            fileName: '$title.m4b',
+            fileSize: await file.length(),
+            format: BookFileFormat.m4b,
+          ),
+        ],
+      );
+    }
+
+    final imports = [
+      await legacy('Dissonance GGL', 'Adeline Humphries'),
+      await legacy('The Hunter vlbs66', 'L.J. Shen'),
+    ];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final uploaded = <String>[];
+    final confirmed = <String>[];
+    server.listen((request) async {
+      final response = request.response;
+      response.headers.contentType = ContentType.json;
+      switch (request.uri.path) {
+        case '/books':
+          response.write(jsonEncode([
+            {
+              'id': 'dissonance-pdf',
+              'title': 'DISSONANCE',
+              'author': 'Adeline Humphries',
+              'files': [
+                {'id': 'pdf', 'format': 'pdf', 'fileName': 'Dissonance.pdf'},
+              ],
+            },
+            for (final title in confirmed)
+              {
+                'id': title,
+                'title': title,
+                'author':
+                    imports.firstWhere((book) => book.title == title).author,
+                'files': [
+                  {
+                    'id': '$title-audio',
+                    'format': 'm4b',
+                    'fileName': '$title.m4b'
+                  },
+                ],
+              },
+          ]));
+        case '/books/reconcile':
+          response.write('{"status":"NOT_FOUND"}');
+        case '/books/upload':
+          uploaded.add(await utf8.decoder.bind(request).join());
+          response.write('{"uploadId":"fixture-upload"}');
+        case '/books/confirm':
+          final body =
+              jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+          final title = body['title'] as String;
+          confirmed.add(title);
+          response.write(jsonEncode({'id': title, 'title': title}));
+        default:
+          response.statusCode = 404;
+          response.write('{}');
+      }
+      await response.close();
+    });
+
+    final api = ApiClient(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      tokenProvider: () => 'legacy-fixture-account',
+    );
+    final android = HttpBookRepository(
+      apiClient: api,
+      localOnly: true,
+      syncLocalImports: true,
+      legacyAudioBooks: () async => imports,
+    );
+    expect(await android.syncLocalLibrary(), 'Synced 2 file(s).');
+    expect(uploaded, hasLength(2));
+    expect(uploaded.first, contains('Dissonance GGL.m4b'));
+    expect(uploaded.last, contains('The Hunter vlbs66.m4b'));
+
+    final web = HttpBookRepository(apiClient: api);
+    final books = await web.getBooks();
+    expect(books, hasLength(2));
+    final dissonance = books.firstWhere((book) => book.id == 'dissonance-pdf');
+    expect(dissonance.files.map((file) => file.format),
+        unorderedEquals([BookFileFormat.pdf, BookFileFormat.m4b]));
+  });
 }

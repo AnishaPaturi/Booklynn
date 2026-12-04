@@ -830,6 +830,7 @@ public class BookUploadService {
     private static String editionTitleKey(String title) {
         return title == null ? "" : editionKey(title.split(":", 2)[0]
                 .replaceFirst("(?i)\\s*[\\[(](unabridged|abridged|audiobook)[\\])]\\s*$", "")
+                .replaceFirst("(?i)\\s+(?:ggl|vlbs\\d+)\\s*$", "")
                 .strip().replaceFirst("(?i)^the\\s+", ""));
     }
 

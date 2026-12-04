@@ -91,6 +91,7 @@ String bookEditionTitleKey(String value) => bookEditionKey(value
         RegExp(r'\s*[\[(](?:unabridged|abridged|audiobook)[\])]\s*$',
             caseSensitive: false),
         '')
+    .replaceFirst(RegExp(r'\s+(?:ggl|vlbs\d+)\s*$', caseSensitive: false), '')
     .trim()
     .replaceFirst(RegExp(r'^the\s+', caseSensitive: false), ''));
 

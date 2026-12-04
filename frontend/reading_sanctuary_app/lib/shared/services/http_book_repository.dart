@@ -26,6 +26,7 @@ class HttpBookRepository implements BookRepository {
   final bool localOnly;
   final bool syncLocalImports;
   final LocalDeviceBooksService _localDeviceBooksService;
+  final Future<List<Book>> Function()? legacyAudioBooks;
   static const String _storageKey = 'sanctuary_dynamic_books';
   static const _cloudAttachmentKey = 'booklynn_cloud_attachments_v1';
   static const _trashActionsKey = 'booklynn_cloud_trash_actions_v1';
@@ -52,6 +53,7 @@ class HttpBookRepository implements BookRepository {
     required ApiClient apiClient,
     this.localOnly = false,
     this.syncLocalImports = false,
+    this.legacyAudioBooks,
     LocalDeviceBooksService? localDeviceBooksService,
   })  : _apiClient = apiClient,
         _localDeviceBooksService =
@@ -343,8 +345,11 @@ class HttpBookRepository implements BookRepository {
       await _syncTrash(client, prefs, token);
       final uploads =
           BookUploadService(apiClient: client, httpClient: transport);
-      final localBooks =
-          snapshot ?? await _localDeviceBooksService.getAllStoredLocalBooks();
+      final localBooks = [
+        ...snapshot ?? await _localDeviceBooksService.getAllStoredLocalBooks(),
+        ...await legacyAudioBooks?.call() ?? const <Book>[],
+      ];
+      final seenPaths = <String>{};
       final response = await client.get('/books').catchError((_) => null);
       final cloud = response is List
           ? {
@@ -449,6 +454,7 @@ class HttpBookRepository implements BookRepository {
         if (_retired(book.status) || book.status == ReadingStatus.deleted)
           continue;
         for (final attachment in book.files) {
+          if (!seenPaths.add(attachment.id)) continue;
           if (_apiClient.tokenProvider() != token)
             return 'Sync stopped because the account changed.';
           final linkedId = links[attachment.id];
@@ -556,10 +562,12 @@ class HttpBookRepository implements BookRepository {
               }
               remoteBookId = remote.id;
             }
-            final latest =
-                (await _localDeviceBooksService.getAllStoredLocalBooks())
-                    .where((candidate) => candidate.id == book.id)
-                    .firstOrNull;
+            final currentBooks = book.id.startsWith('local-audio:')
+                ? await legacyAudioBooks?.call() ?? const <Book>[]
+                : await _localDeviceBooksService.getAllStoredLocalBooks();
+            final latest = currentBooks
+                .where((candidate) => candidate.id == book.id)
+                .firstOrNull;
             if (_apiClient.tokenProvider() != token)
               return 'Sync stopped because the account changed.';
             if (latest == null || _retired(latest.status)) {

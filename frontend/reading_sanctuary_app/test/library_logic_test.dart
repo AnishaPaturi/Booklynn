@@ -69,7 +69,7 @@ void main() {
   test('Dissonance uses the PDF entry and cover when imported last', () {
     Book edition(BookFileFormat format) => Book(
           id: format.name,
-          title: 'Dissonance',
+          title: format.isAudio ? 'Dissonance GGL' : 'DISSONANCE',
           author: 'Adeline Humphreys',
           genre: '',
           description: '',
@@ -93,6 +93,11 @@ void main() {
     final epub = edition(BookFileFormat.epub);
     final pdf = edition(BookFileFormat.pdf);
     expect(groupBookEditions([audio, epub]).single.id, epub.id);
+    expect(
+        bookEditionIdentity('The Hunter vlbs66', 'L. J. Shen'),
+        bookEditionIdentity(
+            'The Hunter: An Enemies to Lovers Romance', 'LJ Shen'));
+
     for (final order in [
       [audio, epub, pdf],
       [pdf, epub, audio]
