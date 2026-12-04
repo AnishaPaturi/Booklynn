@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/network/dns_retry.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
 import '../models/book.dart';
 import 'book_repository.dart';
@@ -584,9 +585,15 @@ class HttpBookRepository implements BookRepository {
             } else {
               var uploadId = existing.uploadId;
               if (uploadId == null) {
-                final selected = await PlatformFileStreamService()
-                    .createSelectedBookFile(source);
-                uploadId = (await uploads.uploadBook(selected)).uploadId;
+                uploadId = await retryDnsLookup(() async {
+                  if (_apiClient.tokenProvider() != token) {
+                    throw const NetworkException(
+                        'Sync stopped because the account changed.');
+                  }
+                  final selected = await PlatformFileStreamService()
+                      .createSelectedBookFile(source);
+                  return (await uploads.uploadBook(selected)).uploadId;
+                });
               }
               if (_apiClient.tokenProvider() != token)
                 return 'Sync stopped because the account changed.';
@@ -661,7 +668,12 @@ class HttpBookRepository implements BookRepository {
               await _syncAudioPosition(client, prefs, remoteBookId, attachment);
             }
           } on ApiException catch (error) {
-            failure ??= '${book.title}: ${error.message}';
+            final message = isDnsLookupFailure(error)
+                ? 'The phone could not find the Booklynn server. Check your internet connection and retry.'
+                : error.message;
+            debugPrint(
+                'Booklynn file sync: HTTP ${error.statusCode}, DNS failure: ${isDnsLookupFailure(error)}');
+            failure ??= '${book.title}: $message';
           } catch (error) {
             debugPrint('Booklynn upload failed: ${error.runtimeType}');
             failure ??= '${book.title}: Could not finish syncing this file.';

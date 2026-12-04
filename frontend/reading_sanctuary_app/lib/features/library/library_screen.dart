@@ -75,12 +75,36 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _syncingLibrary = false;
+  String? _librarySyncResult;
 
   LibrarySortOption _sortOption = LibrarySortOption.recentlyAdded;
   (bool, String)? _browseGroup;
   _LibraryLayout _layout = _LibraryLayout.grid;
   bool _rereadingOnly = false;
   LibraryFilterState _filters = const LibraryFilterState();
+
+  Future<void> _syncLibrary(HttpBookRepository repo) async {
+    setState(() {
+      _syncingLibrary = true;
+      _librarySyncResult = null;
+    });
+    try {
+      final result =
+          repo.syncLocalImports ? await repo.syncLocalLibrary() : null;
+      if (!mounted) return;
+      ref.invalidate(booksProvider);
+      await ref.read(booksProvider.future);
+      if (mounted) setState(() => _librarySyncResult = result);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _librarySyncResult =
+            'Library sync could not finish. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _syncingLibrary = false);
+    }
+  }
 
   @override
   void initState() {
@@ -372,25 +396,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
                             if (ref.watch(bookRepositoryProvider)
                                 case HttpBookRepository repo)
-                              TextButton.icon(
-                                icon: const Icon(Icons.cloud_sync_outlined),
-                                label: const Text('Sync library'),
-                                onPressed: () async {
-                                  final messages =
-                                      ScaffoldMessenger.of(context);
-                                  messages.showSnackBar(const SnackBar(
-                                      content: Text('Checking library sync…')));
-                                  final result = repo.syncLocalImports
-                                      ? await repo.syncLocalLibrary()
-                                      : null;
-                                  if (!context.mounted) return;
-                                  messages.hideCurrentSnackBar();
-                                  if (result != null) {
-                                    messages.showSnackBar(
-                                        SnackBar(content: Text(result)));
-                                  }
-                                  ref.invalidate(booksProvider);
-                                },
+                              Column(
+                                children: [
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.cloud_sync_outlined),
+                                    label: Text(_syncingLibrary
+                                        ? 'Syncing library...'
+                                        : 'Sync library'),
+                                    onPressed: _syncingLibrary
+                                        ? null
+                                        : () => _syncLibrary(repo),
+                                  ),
+                                  if (_syncingLibrary)
+                                    const LinearProgressIndicator(),
+                                  if (_librarySyncResult != null)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16),
+                                      child: Text(_librarySyncResult!,
+                                          textAlign: TextAlign.center),
+                                    ),
+                                ],
                               ),
 
                             // Search and Filter/Sort Bar

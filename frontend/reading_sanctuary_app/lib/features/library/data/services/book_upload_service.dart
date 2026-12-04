@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import '../../../../core/network/dns_retry.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_config.dart';
@@ -10,6 +12,7 @@ import '../models/reconcile_response.dart';
 import '../models/selected_book_file.dart';
 
 class BookUploadService {
+  static const _chunkedThreshold = 32 * 1024 * 1024;
   final ApiClient _apiClient;
   final http.Client _httpClient;
 
@@ -58,25 +61,32 @@ class BookUploadService {
       throw Exception('Selected file has no readable data, path, or stream.');
     }
 
+    if (file.size > _chunkedThreshold) {
+      return _uploadInChunks(file, multipartFile.finalize(), onProgress);
+    }
     request.files.add(multipartFile);
 
     // Initial progress indication
     onProgress?.call(10, 100);
 
     try {
-      final streamedResponse = await _httpClient.send(request).timeout(ApiConfig.uploadTimeout);
+      final streamedResponse =
+          await _httpClient.send(request).timeout(ApiConfig.uploadTimeout);
       final responseBody = await streamedResponse.stream.bytesToString();
 
       onProgress?.call(100, 100);
 
-      if (streamedResponse.statusCode >= 200 && streamedResponse.statusCode < 300) {
+      if (streamedResponse.statusCode >= 200 &&
+          streamedResponse.statusCode < 300) {
         if (responseBody.isEmpty) {
           throw Exception('Empty server response during book upload scan.');
         }
-        final Map<String, dynamic> json = jsonDecode(responseBody) as Map<String, dynamic>;
+        final Map<String, dynamic> json =
+            jsonDecode(responseBody) as Map<String, dynamic>;
         return BookMetadata.fromJson(json);
       } else {
-        String errorMessage = 'Upload failed with status ${streamedResponse.statusCode}';
+        String errorMessage =
+            'Upload failed with status ${streamedResponse.statusCode}';
         try {
           final decoded = jsonDecode(responseBody);
           if (decoded is Map<String, dynamic>) {
@@ -94,17 +104,128 @@ class BookUploadService {
           throw UnauthorizedException(errorMessage);
         } else if (streamedResponse.statusCode == 413) {
           throw PayloadTooLargeException(errorMessage);
-        } else if (streamedResponse.statusCode >= 400 && streamedResponse.statusCode < 500) {
+        } else if (streamedResponse.statusCode >= 400 &&
+            streamedResponse.statusCode < 500) {
           throw BadRequestException(errorMessage);
         } else {
           throw ServerException(errorMessage);
         }
       }
     } on TimeoutException {
-      throw const NetworkException('Book upload timed out. Please check your connection and retry.');
+      throw const NetworkException(
+          'Book upload timed out. Please check your connection and retry.');
     } catch (e) {
       if (e is ApiException) rethrow;
       throw NetworkException('Upload connection failed: ${e.toString()}');
+    }
+  }
+
+  Future<BookMetadata> _uploadInChunks(
+    SelectedBookFile file,
+    Stream<List<int>> stream,
+    void Function(int, int)? onProgress,
+  ) async {
+    final token = _apiClient.tokenProvider();
+    final session = await _apiClient.post('/books/upload-chunks', body: {
+      'fileName': file.name,
+      'size': file.size,
+    });
+    if (session is! Map ||
+        session['uploadId'] is! String ||
+        session['chunkBytes'] is! int) {
+      throw const ServerException(
+          'The server could not start the large upload.');
+    }
+
+    final uploadId = session['uploadId'] as String;
+    final chunkSize = session['chunkBytes'] as int;
+    if (chunkSize <= 0 || chunkSize > 8 * 1024 * 1024) {
+      throw const ServerException('Invalid large upload chunk size.');
+    }
+    final endpoint = '/books/upload-chunks/$uploadId';
+    var sent = 0;
+    Future<void> send(Uint8List bytes) async {
+      if (sent + bytes.length > file.size) {
+        throw const BadRequestException(
+            'The book file changed while uploading.');
+      }
+      await retryDnsLookup(() async {
+        if (_apiClient.tokenProvider() != token) {
+          throw const UnauthorizedException(
+              'Sync stopped because the account changed.');
+        }
+        final request = http.MultipartRequest(
+          'POST',
+          Uri.parse('${_apiClient.baseUrl}$endpoint'),
+        );
+        if (token != null) request.headers['Authorization'] = 'Bearer $token';
+        request.fields['offset'] = sent.toString();
+        request.files.add(
+            http.MultipartFile.fromBytes('file', bytes, filename: 'chunk'));
+        final response =
+            await _httpClient.send(request).timeout(ApiConfig.timeout);
+        final body =
+            await response.stream.bytesToString().timeout(ApiConfig.timeout);
+        if (response.statusCode != 204) {
+          String? detail;
+          try {
+            final json = jsonDecode(body);
+            if (json is Map) detail = json['detail']?.toString();
+          } on FormatException {
+            // An intermediary may return HTML for a rejected request.
+          }
+          throw ApiException(
+            message: detail ??
+                'Large book upload failed (HTTP ${response.statusCode}).',
+            statusCode: response.statusCode,
+          );
+        }
+      });
+      sent += bytes.length;
+      onProgress?.call(sent, file.size);
+    }
+
+    try {
+      final buffer = Uint8List(chunkSize);
+      var used = 0;
+      await for (final block in stream) {
+        var cursor = 0;
+        while (cursor < block.length) {
+          final count = (block.length - cursor).clamp(0, chunkSize - used);
+          buffer.setRange(used, used + count, block, cursor);
+          cursor += count;
+          used += count;
+          if (used == chunkSize) {
+            await send(buffer);
+            used = 0;
+          }
+        }
+      }
+      if (used > 0) await send(Uint8List.sublistView(buffer, 0, used));
+      if (sent != file.size) {
+        throw const BadRequestException(
+            'Android could not read the entire book file.');
+      }
+      if (_apiClient.tokenProvider() != token) {
+        throw const UnauthorizedException(
+            'Sync stopped because the account changed.');
+      }
+      final response = await _apiClient.post('$endpoint/finish',
+          timeout: ApiConfig.uploadTimeout);
+      if (response is! Map<String, dynamic>) {
+        throw const ServerException(
+            'The server could not prepare the uploaded book.');
+      }
+      return BookMetadata.fromJson(response);
+    } catch (error) {
+      if (_apiClient.tokenProvider() == token) {
+        unawaited(_apiClient
+            .delete(endpoint)
+            .then<void>((_) {}, onError: (Object _) {}));
+      }
+      if (error is ApiException) rethrow;
+      throw const NetworkException(
+          'The large book upload was interrupted. Please retry sync.');
     }
   }
 
@@ -117,7 +238,9 @@ class BookUploadService {
   }) async {
     final payload = {
       'uploadId': uploadId,
-      'title': (metadata.title ?? '').trim().isNotEmpty ? metadata.title!.trim() : 'Untitled Book',
+      'title': (metadata.title ?? '').trim().isNotEmpty
+          ? metadata.title!.trim()
+          : 'Untitled Book',
       'author': metadata.author?.trim(),
       'genre': metadata.genre?.trim(),
       'description': metadata.description?.trim(),

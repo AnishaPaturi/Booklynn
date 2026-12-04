@@ -1,3 +1,4 @@
+import '../../network/dns_retry.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../network/api_config.dart';
@@ -149,7 +150,9 @@ class SyncApiService {
     };
     final url =
         Uri.parse('$baseUrl/sync/pull').replace(queryParameters: params);
-    final response = await _client.get(url, headers: _headers());
+    final headers = _headers();
+    final response =
+        await retryDnsLookup(() => _client.get(url, headers: headers));
 
     if (response.statusCode == 200) {
       return PullResult.fromJson(

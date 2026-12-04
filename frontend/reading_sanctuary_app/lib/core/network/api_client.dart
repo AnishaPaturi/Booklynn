@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'api_config.dart';
 import 'api_exception.dart';
+import 'dns_retry.dart';
 
 class ApiClient {
   final http.Client _client;
@@ -144,9 +145,10 @@ class ApiClient {
   }) async {
     try {
       final uri = _buildUri(endpoint, queryParameters);
-      final response = await _client
-          .get(uri, headers: _buildHeaders(extraHeaders: headers))
-          .timeout(timeout ?? ApiConfig.timeout);
+      final requestHeaders = _buildHeaders(extraHeaders: headers);
+      final response = await retryDnsLookup(() => _client
+          .get(uri, headers: requestHeaders)
+          .timeout(timeout ?? ApiConfig.timeout));
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         if (response.body.isEmpty) return null;

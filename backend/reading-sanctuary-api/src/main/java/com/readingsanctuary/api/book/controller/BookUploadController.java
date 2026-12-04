@@ -1,5 +1,6 @@
 package com.readingsanctuary.api.book.controller;
 
+import java.io.IOException;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -10,6 +11,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,6 +28,7 @@ import com.readingsanctuary.api.book.dto.CheckDuplicatesResponse;
 import com.readingsanctuary.api.book.dto.ConfirmBookRequest;
 import com.readingsanctuary.api.book.dto.ReconcileUploadResponse;
 import com.readingsanctuary.api.book.service.BookUploadService;
+import com.readingsanctuary.api.book.service.ChunkedBookUploadService;
 
 import jakarta.validation.Valid;
 
@@ -34,9 +38,40 @@ public class BookUploadController {
 
     private final BookUploadService bookUploadService;
 
-    public BookUploadController(BookUploadService bookUploadService) {
+    private final ChunkedBookUploadService chunkedUploads;
+
+    public BookUploadController(BookUploadService bookUploadService, ChunkedBookUploadService chunkedUploads) {
         this.bookUploadService = bookUploadService;
+        this.chunkedUploads = chunkedUploads;
     }
+
+    @PostMapping("/upload-chunks")
+    public ChunkedBookUploadService.Started startUpload(@RequestBody ChunkUploadRequest request,
+            @AuthenticationPrincipal Jwt jwt) throws IOException {
+        return chunkedUploads.start(UUID.fromString(jwt.getSubject()), request.fileName(), request.size());
+    }
+
+    @PostMapping(value = "/upload-chunks/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> appendUpload(@PathVariable UUID id, @RequestParam long offset,
+            @RequestParam("file") MultipartFile file, @AuthenticationPrincipal Jwt jwt) throws IOException {
+        chunkedUploads.append(UUID.fromString(jwt.getSubject()), id, offset, file);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/upload-chunks/{id}/finish")
+    public BookUploadResponse finishUpload(@PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt) throws IOException {
+        return chunkedUploads.finish(UUID.fromString(jwt.getSubject()), id);
+    }
+
+    @DeleteMapping("/upload-chunks/{id}")
+    public ResponseEntity<Void> cancelUpload(@PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt) throws IOException {
+        chunkedUploads.cancel(UUID.fromString(jwt.getSubject()), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    public record ChunkUploadRequest(String fileName, long size) {}
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ProblemDetail> handleUploadFailure(ResponseStatusException exception) {
