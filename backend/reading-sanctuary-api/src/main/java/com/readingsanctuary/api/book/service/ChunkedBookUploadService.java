@@ -23,9 +23,9 @@ import com.readingsanctuary.api.book.dto.BookUploadResponse;
 @Service
 public class ChunkedBookUploadService {
     public static final int CHUNK_BYTES = 8 * 1024 * 1024;
-    private static final long MAX_BYTES = 700L * 1024 * 1024;
+    private static final long MAX_BYTES = 1024L * 1024 * 1024;
     private static final Duration EXPIRATION = Duration.ofHours(2);
-    private static final int MAX_SESSIONS = 6;
+    private static final int MAX_SESSIONS = 2;
 
     private final BookUploadService uploads;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
@@ -36,7 +36,7 @@ public class ChunkedBookUploadService {
 
     public synchronized Started start(UUID user, String name, long size) throws IOException {
         if (size <= 0 || size > MAX_BYTES) {
-            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Book files must be at most 700 MB");
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Book files must be at most 1 GiB");
         }
         if (name == null || name.isBlank() || name.length() > 255) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid book filename");
