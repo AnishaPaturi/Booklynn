@@ -66,6 +66,45 @@ void main() {
         'audio');
   });
 
+  test('Dissonance uses the PDF entry and cover when imported last', () {
+    Book edition(BookFileFormat format) => Book(
+          id: format.name,
+          title: 'Dissonance',
+          author: 'Adeline Humphreys',
+          genre: '',
+          description: '',
+          status: ReadingStatus.wantToRead,
+          progress: 0,
+          pages: 0,
+          addedAt: DateTime(2026),
+          coverColors: const [],
+          formats: [format.isAudio ? BookFormat.audiobook : BookFormat.ebook],
+          coverImageUrl: 'https://example.com/${format.name}.png',
+          files: [
+            BookFile(
+                id: format.name,
+                format: format,
+                fileName: format.name,
+                fileSize: 1),
+          ],
+        );
+
+    final audio = edition(BookFileFormat.m4b);
+    final epub = edition(BookFileFormat.epub);
+    final pdf = edition(BookFileFormat.pdf);
+    expect(groupBookEditions([audio, epub]).single.id, epub.id);
+    for (final order in [
+      [audio, epub, pdf],
+      [pdf, epub, audio]
+    ]) {
+      final book = groupBookEditions(order).single;
+      expect(book.id, pdf.id);
+      expect(book.effectiveCoverUrl, pdf.effectiveCoverUrl);
+      expect(book.files.map((file) => file.ownerBookId),
+          unorderedEquals([audio.id, epub.id, pdf.id]));
+    }
+  });
+
   progressTests();
   discoverTests();
   late List<Book> books;

@@ -505,10 +505,6 @@ public class BookUploadService {
         boolean attaching = book != null;
         if (attaching) {
             requireMissingFormat(book, pending.getFileFormat());
-            if (request.existingBookId() != null && pending.getCoverBase64() != null
-                    && !pending.getCoverBase64().isBlank()) {
-                saveExtractedCover(book, pending.getCoverBase64());
-            }
             fillMissingEditionMetadata(book, pending.getCoverBase64(), pending.getPages(), pending.getFileFormat());
         } else {
             // Create a brand new Book record
@@ -808,7 +804,17 @@ public class BookUploadService {
                         || editionKey(book.getPublisher()).equals(authorKey))
                 .sorted(java.util.Comparator.comparing(Book::getId))
                 .toList();
-        return matches.stream().findFirst();
+        if (matches.size() <= 1) return matches.stream().findFirst();
+        Book primary = null;
+        int highestPriority = -1;
+        for (Book match : matches) {
+            int priority = editionPriority(match);
+            if (priority > highestPriority) {
+                primary = match;
+                highestPriority = priority;
+            }
+        }
+        return Optional.ofNullable(primary);
     }
 
     private ResponseStatusException activeFileConflict(BookFile file) {
@@ -846,8 +852,21 @@ public class BookUploadService {
         }
     }
 
+    private static int formatPriority(String format) {
+        if ("pdf".equalsIgnoreCase(format)) return 3;
+        if ("epub".equalsIgnoreCase(format)) return 2;
+        return 1;
+    }
+
+    private int editionPriority(Book book) {
+        return fileRepository.findAllByBook_Id(book.getId()).stream()
+                .mapToInt(file -> formatPriority(file.getFileFormat()))
+                .max().orElse(0);
+    }
+
     private void fillMissingEditionMetadata(Book book, String cover, Integer pages, String format) {
-        if (book.getCoverStorageKey() == null && cover != null && !cover.isBlank()) {
+        if (cover != null && !cover.isBlank()
+                && (book.getCoverStorageKey() == null || formatPriority(format) > editionPriority(book))) {
             saveExtractedCover(book, cover);
         }
         if (pages != null && pages > 0 && ("pdf".equalsIgnoreCase(format)

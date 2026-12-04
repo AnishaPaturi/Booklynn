@@ -1,36 +1,61 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:web/web.dart' as web;
+
 import '../models/auth_user.dart';
 import 'session_storage_interface.dart';
 
 class WebAuthSessionStorage implements AuthSessionStorage {
-  static const String _tokenKey = 'sanctuary_auth_token';
-  static const String _userKey = 'sanctuary_auth_user';
+  static const _sessionKey = 'booklynn_auth_session';
+  static const _legacyTokenKey = 'sanctuary_auth_token';
+  static const _legacyUserKey = 'sanctuary_auth_user';
 
   @override
-  Future<void> saveSession({required String token, required AuthUser user}) async {
+  Future<void> saveSession({
+    required String token,
+    required AuthUser user,
+  }) async {
     try {
-      web.window.sessionStorage.setItem(_tokenKey, token);
-      web.window.sessionStorage.setItem(_userKey, jsonEncode(user.toJson()));
-    } catch (e) {
-      debugPrint('Error saving session to web sessionStorage: $e');
+      _writeSession(token, user);
+    } catch (_) {
+      debugPrint('Could not save the Booklynn web session.');
     }
+  }
+
+  void _writeSession(String token, AuthUser user) {
+    web.window.localStorage.setItem(
+      _sessionKey,
+      jsonEncode({
+        'token': token,
+        'user': user.toJson()..remove('token'),
+      }),
+    );
+    _clearLegacySession();
   }
 
   @override
   Future<AuthSessionData?> loadSession() async {
     try {
-      final token = web.window.sessionStorage.getItem(_tokenKey);
-      final userJson = web.window.sessionStorage.getItem(_userKey);
-      if (token == null || token.isEmpty || userJson == null || userJson.isEmpty) {
-        return null;
+      final saved = web.window.localStorage.getItem(_sessionKey);
+      if (saved != null) {
+        final session = jsonDecode(saved) as Map<String, dynamic>;
+        final token = session['token'] as String;
+        if (token.isEmpty) return null;
+        final user = AuthUser.fromJson(session['user'] as Map<String, dynamic>);
+        return AuthSessionData(token: token, user: user);
       }
-      final userMap = jsonDecode(userJson) as Map<String, dynamic>;
-      final user = AuthUser.fromJson(userMap);
+
+      final legacy = web.window.sessionStorage;
+      final token = legacy.getItem(_legacyTokenKey);
+      final profile = legacy.getItem(_legacyUserKey);
+      if (token == null || token.isEmpty || profile == null) return null;
+      final user =
+          AuthUser.fromJson(jsonDecode(profile) as Map<String, dynamic>);
+      await saveSession(token: token, user: user);
       return AuthSessionData(token: token, user: user);
-    } catch (e) {
-      debugPrint('Error loading session from web sessionStorage: $e');
+    } catch (_) {
+      debugPrint('Could not restore the Booklynn web session.');
       return null;
     }
   }
@@ -38,11 +63,16 @@ class WebAuthSessionStorage implements AuthSessionStorage {
   @override
   Future<void> clearSession() async {
     try {
-      web.window.sessionStorage.removeItem(_tokenKey);
-      web.window.sessionStorage.removeItem(_userKey);
-    } catch (e) {
-      debugPrint('Error clearing session from web sessionStorage: $e');
+      _clearLegacySession();
+    } finally {
+      web.window.localStorage.removeItem(_sessionKey);
     }
+  }
+
+  void _clearLegacySession() {
+    final legacy = web.window.sessionStorage;
+    legacy.removeItem(_legacyTokenKey);
+    legacy.removeItem(_legacyUserKey);
   }
 }
 

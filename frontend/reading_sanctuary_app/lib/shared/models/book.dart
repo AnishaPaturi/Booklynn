@@ -84,7 +84,9 @@ extension BookFileFormatX on BookFileFormat {
       this == BookFileFormat.m4a;
 }
 
-String bookEditionTitleKey(String value) => bookEditionKey(value.split(':').first
+String bookEditionTitleKey(String value) => bookEditionKey(value
+    .split(':')
+    .first
     .replaceFirst(
         RegExp(r'\s*[\[(](?:unabridged|abridged|audiobook)[\])]\s*$',
             caseSensitive: false),
@@ -103,6 +105,15 @@ String? bookEditionIdentity(String title, String author) {
   return '$name:$writer';
 }
 
+int bookEditionPriority(Book book) {
+  if (book.files.any((file) => file.format == BookFileFormat.pdf)) return 3;
+  if (book.files.any((file) => file.format == BookFileFormat.epub)) return 2;
+  if (book.files.isNotEmpty || book.formats.contains(BookFormat.audiobook)) {
+    return 1;
+  }
+  return 0;
+}
+
 /// Presents matching records as one entry while keeping each file's original
 /// owner for authenticated reader, playback, and progress requests.
 List<Book> groupBookEditions(List<Book> books) {
@@ -117,8 +128,9 @@ List<Book> groupBookEditions(List<Book> books) {
       grouped[key] = book;
       continue;
     }
-    final primary =
-        current.files.isEmpty && book.files.isNotEmpty ? book : current;
+    final primary = bookEditionPriority(book) > bookEditionPriority(current)
+        ? book
+        : current;
     final secondary = identical(primary, current) ? book : current;
     final files = <BookFileFormat, BookFile>{
       for (final item in secondary.files)

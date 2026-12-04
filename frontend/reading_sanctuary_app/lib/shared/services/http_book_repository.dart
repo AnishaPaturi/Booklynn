@@ -39,16 +39,13 @@ class HttpBookRepository implements BookRepository {
     if (!syncLocalImports || token == null || token.isEmpty) {
       return 'Sign in to sync your device library.';
     }
-    // An older upload pass may have captured the library before new files were saved.
-    await _activeUploads[token];
+    while (_activeUploads[token] != null) {
+      await _activeUploads[token];
+    }
     if (_apiClient.tokenProvider() != token) {
       return 'Sync stopped because the account changed.';
     }
-    final books = await _localDeviceBooksService.getLocalBooks();
-    if (_apiClient.tokenProvider() != token) {
-      return 'Sync stopped because the account changed.';
-    }
-    return _uploadLocalAttachments(books, token);
+    return _uploadLocalAttachments(null, token);
   }
 
   HttpBookRepository({
@@ -223,12 +220,7 @@ class HttpBookRepository implements BookRepository {
             book.files.isNotEmpty ||
             !remoteWithFiles.contains(links[book.id]))
         .toList();
-    final localRemoteIds = {
-      for (final book in visibleLocal) ...[
-        links[book.id],
-        ...book.files.map((file) => links[file.id]),
-      ],
-    };
+    final localRemoteIds = {for (final book in visibleLocal) links[book.id]};
     final hiddenRemoteIds = {
       for (final entry in prefs.getStringList(_trashActionsKey) ?? <String>[])
         if (!entry.startsWith('restore:')) entry.split(':').last,
@@ -253,10 +245,18 @@ class HttpBookRepository implements BookRepository {
         file.format: file.copyWith(ownerBookId: remote.id),
       for (final file in local.files) file.format: file,
     };
-    return local.copyWith(
-      files: files.values.toList(),
+    final primary = bookEditionPriority(remote) > bookEditionPriority(local)
+        ? remote
+        : local;
+    return primary.copyWith(
+      files: files.values.map((file) {
+        return file.copyWith(ownerBookId: file.ownerBookId ?? local.id);
+      }).toList(),
       formats: {...local.formats, ...remote.formats}.toList(),
-      coverImageUrl: local.effectiveCoverUrl ?? remote.effectiveCoverUrl,
+      coverImageUrl: primary.effectiveCoverUrl ??
+          local.effectiveCoverUrl ??
+          remote.effectiveCoverUrl,
+      pages: primary.pages > 0 ? primary.pages : remote.pages,
       audioDurationSeconds:
           local.audioDurationSeconds ?? remote.audioDurationSeconds,
     );
@@ -325,10 +325,11 @@ class HttpBookRepository implements BookRepository {
     }
   }
 
-  Future<String> _uploadLocalAttachments(List<Book> localBooks, String token) =>
+  Future<String> _uploadLocalAttachments(
+          List<Book>? localBooks, String token) =>
       _activeUploads.putIfAbsent(token, () => _runUpload(localBooks, token));
 
-  Future<String> _runUpload(List<Book> localBooks, String token) async {
+  Future<String> _runUpload(List<Book>? snapshot, String token) async {
     var uploaded = 0;
     String? failure;
     final transport = http.Client();
@@ -342,7 +343,19 @@ class HttpBookRepository implements BookRepository {
       await _syncTrash(client, prefs, token);
       final uploads =
           BookUploadService(apiClient: client, httpClient: transport);
+      final localBooks =
+          snapshot ?? await _localDeviceBooksService.getAllStoredLocalBooks();
+      final response = await client.get('/books');
+      if (response is! List) {
+        return 'Could not check the cloud library. Your local books are safe.';
+      }
+      final cloud = {
+        for (final item in response.whereType<Map<String, dynamic>>())
+          item['id'].toString(): item,
+      };
+      final fileInventory = <String, List>{};
       for (final book in localBooks) {
+        if (book.status == ReadingStatus.deleted) continue;
         if (_apiClient.tokenProvider() != token)
           return 'Sync stopped because the account changed.';
         String? remoteBookId = links[book.id] ??
@@ -350,6 +363,23 @@ class HttpBookRepository implements BookRepository {
                 .map((file) => links[file.id])
                 .whereType<String>()
                 .firstOrNull;
+        if (remoteBookId != null && !cloud.containsKey(remoteBookId)) {
+          try {
+            final deletion =
+                await client.get('/books/$remoteBookId/deletion-state');
+            if (deletion is! Map || deletion['state'] != 'unknown') continue;
+            links.remove(book.id);
+            for (final file in book.files) {
+              links.remove(file.id);
+            }
+            await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+            remoteBookId = null;
+          } catch (_) {
+            failure ??=
+                '${book.title}: Could not verify the existing cloud record.';
+            continue;
+          }
+        }
         final pending = prefs.getStringList(_retirementsKey) ?? [];
         final needsMetadataRecord = remoteBookId == null &&
             book.files.isEmpty &&
@@ -420,7 +450,37 @@ class HttpBookRepository implements BookRepository {
         for (final attachment in book.files) {
           if (_apiClient.tokenProvider() != token)
             return 'Sync stopped because the account changed.';
-          if (links.containsKey(attachment.id)) {
+          final linkedId = links[attachment.id];
+          List? listedFiles;
+          if (linkedId != null) {
+            try {
+              final inline = cloud[linkedId]?['files'];
+              if (inline is List) {
+                listedFiles = inline;
+              } else {
+                listedFiles = fileInventory[linkedId];
+                if (listedFiles == null) {
+                  final response = await client.get('/books/$linkedId/files');
+                  if (response is! List) {
+                    failure ??=
+                        '${book.title}: Could not verify the cloud files.';
+                    continue;
+                  }
+                  listedFiles = fileInventory[linkedId] = response;
+                }
+              }
+            } catch (_) {
+              failure ??= '${book.title}: Could not verify the cloud files.';
+              continue;
+            }
+          }
+          final linkedFormatIsMissing = listedFiles is List &&
+              !listedFiles.whereType<Map<String, dynamic>>().any((file) =>
+                  file['format']?.toString().toLowerCase() ==
+                      attachment.format.extensionName ||
+                  file['fileFormat']?.toString().toLowerCase() ==
+                      attachment.format.extensionName);
+          if (linkedId != null && !linkedFormatIsMissing) {
             if (attachment.format.isAudio) {
               try {
                 await _syncAudioPosition(
@@ -431,23 +491,24 @@ class HttpBookRepository implements BookRepository {
             }
             continue;
           }
-          final isDocumentUri = attachment.id.startsWith('content://');
-          final localFile = File(attachment.id);
-          if (!isDocumentUri && !await localFile.exists()) {
-            failure ??= '${book.title}: Android can no longer read the file.';
-            continue;
-          }
-          final source = DiscoveredFile(
-            id: attachment.id,
-            name: attachment.fileName,
-            pathOrUri: attachment.id,
-            extension: attachment.format.extensionName,
-            sizeBytes:
-                isDocumentUri ? attachment.fileSize : await localFile.length(),
-            lastModified: book.addedAt,
-            parentFolderIdentifier: '',
-          );
           try {
+            final isDocumentUri = attachment.id.startsWith('content://');
+            final localFile = File(attachment.id);
+            if (!isDocumentUri && !await localFile.exists()) {
+              failure ??= '${book.title}: Android can no longer read the file.';
+              continue;
+            }
+            final source = DiscoveredFile(
+              id: attachment.id,
+              name: attachment.fileName,
+              pathOrUri: attachment.id,
+              extension: attachment.format.extensionName,
+              sizeBytes: isDocumentUri
+                  ? attachment.fileSize
+                  : await localFile.length(),
+              lastModified: book.addedAt,
+              parentFolderIdentifier: '',
+            );
             final key = attachment.storageKey;
             final checksum = key != null && key.startsWith('sha256:')
                 ? key.substring('sha256:'.length)
@@ -537,7 +598,7 @@ class HttpBookRepository implements BookRepository {
       transport.close();
       _activeUploads.remove(token);
     }
-    if (failure != null) return failure;
+    if (failure != null) return 'Synced $uploaded file(s). $failure';
     return uploaded == 0
         ? 'No new library files to sync.'
         : 'Synced $uploaded file(s).';
