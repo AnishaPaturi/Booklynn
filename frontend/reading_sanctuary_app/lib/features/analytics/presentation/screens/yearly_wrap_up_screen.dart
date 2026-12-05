@@ -1,3 +1,4 @@
+import '../../../reading_activity/reading_activity_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,6 +81,7 @@ class _YearlyWrapUpScreenState extends ConsumerState<YearlyWrapUpScreen> {
                               () => _month = month == 0 ? null : month),
                         ),
                       ]),
+                  ReadingActivitySummary(year: _year, month: _month),
                   const SizedBox(height: 8),
                   Expanded(
                       child: report.when(

@@ -1,3 +1,4 @@
+import '../../../reading_activity/activity_store.dart';
 import '../../../text_to_speech/data/services/reading_assistant_client.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -419,6 +420,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   @override
   void dispose() {
+    _readingActivityTimer?.cancel();
     _cancelFullScreenTap();
     ReaderPlatformService.clearVolumeKeyListener();
     unawaited(ReaderPlatformService.setVolumeFlipEnabled(false));
@@ -602,7 +604,65 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
+  Timer? _readingActivityTimer;
+  String? _readingActivityLocation;
+
+  void _trackVisibleLocation(ReaderPosition position) {
+    if (position.locationType != 'PDF_PAGE' &&
+        position.locationType != 'EPUB_CFI') return;
+    final isPdf = position.locationType == 'PDF_PAGE';
+    final location =
+        isPdf ? position.pageNumber?.toString() : position.locationValue;
+    if (location == null ||
+        location.isEmpty ||
+        location.length > 512 ||
+        (isPdf && (position.pageNumber ?? 0) < 1) ||
+        location == _readingActivityLocation) return;
+    final store = ref.read(readingActivityProvider);
+    if (store == null) return;
+    _readingActivityLocation = location;
+    _readingActivityTimer?.cancel();
+    final route = ModalRoute.of(context);
+    var visibleSince = DateTime.now();
+    _readingActivityTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) async {
+      if (!mounted) return;
+      final now = DateTime.now();
+      final drawer = _scaffoldKey.currentState;
+      final active =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+              (route?.isCurrent ?? false) &&
+              drawer?.isDrawerOpen != true &&
+              drawer?.isEndDrawerOpen != true &&
+              identical(ref.read(readingActivityProvider), store);
+      final elapsed = now.difference(visibleSince);
+      final from = visibleSince;
+      visibleSince = now;
+      if (!active ||
+          elapsed < const Duration(seconds: 5) ||
+          elapsed > const Duration(seconds: 8)) return;
+      try {
+        await store.page(
+            book: widget.bookId,
+            file: widget.fileId,
+            title: widget.bookTitle,
+            format: isPdf ? 'PDF' : 'EPUB',
+            location: location,
+            observed: now);
+        await store.time(
+            book: widget.bookId,
+            title: widget.bookTitle,
+            audio: false,
+            from: from,
+            to: now);
+      } catch (error) {
+        debugPrint('Could not persist reading activity: ${error.runtimeType}');
+      }
+    });
+  }
+
   void _onPositionChanged(ReaderPosition position) {
+    _trackVisibleLocation(position);
     _pendingHistoryPosition = position;
     _historyDebounce?.cancel();
     _historyDebounce =

@@ -90,9 +90,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color(0xFFF5F0FD),
-                        Color(0xFFEEE6FA),
-                        Color(0xFFEAE1F9),
+                        Color(0xFFF6F3FF),
+                        Color(0xFFEFEAFB),
+                        Color(0xFFEAE5FA),
                       ],
                     ),
                   ),
@@ -117,7 +117,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           // 3D Clay Header Bar
                           Padding(
                             padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-                            child: _buildHeader(userName, isWide),
+                            child: _buildHeader(isWide),
                           ),
 
                           // 3D Clay Segmented Tabs: [ Overview | Shelves & Settings ]
@@ -170,7 +170,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Widget _buildHeader(String userName, bool isWide) {
+  Widget _buildHeader(bool isWide) {
     return Row(
       children: [
         if (!isWide) ...[
@@ -213,7 +213,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ],
         Expanded(
           child: Text(
-            _activeTab == 0 ? 'My Profile' : "$userName's Library",
+            'My Profile',
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
               fontSize: 22,
@@ -1167,11 +1167,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ('Books', '${books.length}'),
             ('Completed', '$completed'),
             ('Currently reading', '$reading'),
-            if (books.isNotEmpty)
-              (
-                'Completion rate',
-                '${(completed / books.length * 100).round()}%'
-              ),
+            (
+              'Completion rate',
+              '${books.isEmpty ? 0 : (completed / books.length * 100).round()}%'
+            ),
             if (streak != null)
               ('Longest streak', '${streak.longestStreakDays} days'),
             if (overview != null)
@@ -1183,7 +1182,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   : '${overview.totalReadingMinutes ~/ 60}h ${overview.totalReadingMinutes % 60}m'
             ),
           ])
-            Chip(label: Text('${item.$1} · ${item.$2}')),
+            ClayCard(
+              color: const Color(0xFFF9F6FF),
+              borderRadius: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              child: Text('${item.$1} · ${item.$2}',
+                  style: const TextStyle(
+                      color: ClayColors.textDark, fontWeight: FontWeight.w600)),
+            ),
         ]),
         const SizedBox(height: 12),
         _buildSettingRow(Icons.flag_outlined, 'Reading goals',
@@ -1245,36 +1251,105 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialog) => StatefulBuilder(
-          builder: (context, update) => AlertDialog(
-                title: const Text('Pin up to five books'),
-                content: SizedBox(
-                    width: 340,
-                    child: ListView(shrinkWrap: true, children: [
-                      for (final book in books)
-                        CheckboxListTile(
-                            title: Text(book.title),
+        builder: (context, update) => Dialog(
+          backgroundColor: const Color(0xFFF8F5FD),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Pin up to five books',
+                      style: Theme.of(context)
+                          .textTheme
+                          .headlineSmall
+                          ?.copyWith(
+                              fontWeight: FontWeight.w900,
+                              color: ClayColors.textDark)),
+                  const SizedBox(height: 14),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(2, 3, 5, 12),
+                      itemCount: books.length,
+                      separatorBuilder: (_, index) =>
+                          const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final book = books[index];
+                        final checked = selected.contains(book.id);
+                        return ClayCard(
+                          color: const Color(0xFFF5EFE6),
+                          padding: EdgeInsets.zero,
+                          child: CheckboxListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 5),
+                            title: Text(book.title,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: ClayColors.textDark)),
                             subtitle: Text(book.author),
-                            value: selected.contains(book.id),
-                            onChanged: selected.length >= 5 &&
-                                    !selected.contains(book.id)
+                            fillColor: WidgetStateProperty.resolveWith(
+                                (states) =>
+                                    states.contains(WidgetState.selected)
+                                        ? ClayColors.primaryPurple
+                                        : const Color(0xFFFFFCF7)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20)),
+                            checkboxShape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(5)),
+                            value: checked,
+                            onChanged: selected.length >= 5 && !checked
                                 ? null
-                                : (value) => update(() {
+                                : (value) {
+                                    update(() {
                                       if (value == true) {
                                         selected.add(book.id);
                                       } else {
                                         selected.remove(book.id);
                                       }
-                                    })),
-                    ])),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(dialog, false),
-                      child: const Text('Cancel')),
-                  FilledButton(
-                      onPressed: () => Navigator.pop(dialog, true),
-                      child: const Text('Save')),
+                                    });
+                                  },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (books.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child:
+                          Text('Add books to your library to pin them here.'),
+                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                          child: ClayPillButton(
+                              text: 'Cancel',
+                              color: ClayColors.softLilac,
+                              textColor: ClayColors.textDark,
+                              height: 48,
+                              onTap: () => Navigator.pop(dialog, false))),
+                      const SizedBox(width: 14),
+                      Expanded(
+                          child: ClayPillButton(
+                              text: 'Save',
+                              height: 48,
+                              onTap: () => Navigator.pop(dialog, true))),
+                    ],
+                  ),
                 ],
-              )),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
     if (saved != true || !mounted) return;
     await preferences.setStringList('profile.pinnedBooks', selected.toList());
@@ -1289,8 +1364,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Color(0xFFFCF9EA),
-            Color(0xFFF5EED8),
+            Color(0xFFFFF5D5),
+            Color(0xFFF3DDA8),
           ],
         ),
         border: Border.all(

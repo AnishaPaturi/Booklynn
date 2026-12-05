@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../notifications/booklynn_notifications.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 
 class ReaderPanelHeader extends ConsumerWidget {
@@ -129,6 +130,7 @@ class ReaderPanelHeader extends ConsumerWidget {
               const SizedBox(width: 4),
             ],
 
+            const BooklynnNotificationBell(),
             // User Profile Section in Menu Bar
             PopupMenuButton<String>(
               tooltip: 'Profile options',

@@ -403,13 +403,16 @@ class _AppShellState extends ConsumerState<AppShell>
         !immersiveReader &&
         location != '/calendar' &&
         (isWide || !_pagesWithMobileBar.contains(location));
-    final activeRoute = switch (segments.firstOrNull) {
-      'dashboard' => '/home',
-      'bookshelf' => '/bookshelves',
-      'book' || 'reader' || 'add-book' => '/library',
-      'listen' || 'read-aloud' => '/audiobooks',
-      _ => location,
-    };
+    final isGoals = location == '/statistics/goals';
+    final activeRoute = isGoals
+        ? '/home'
+        : switch (segments.firstOrNull) {
+            'dashboard' => '/home',
+            'bookshelf' => '/bookshelves',
+            'book' || 'reader' || 'add-book' => '/library',
+            'listen' || 'read-aloud' => '/audiobooks',
+            _ => location,
+          };
     return Scaffold(
       key: _navigationScaffold,
       backgroundColor: const Color(0xFFF4F0FA),
@@ -433,13 +436,30 @@ class _AppShellState extends ConsumerState<AppShell>
               bottom: false,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: IconButton(
-                  tooltip: 'Open menu',
-                  onPressed: () =>
-                      _navigationScaffold.currentState?.openDrawer(),
-                  icon: const Icon(Icons.menu_rounded,
-                      color: ClayColors.deepPurple),
-                ),
+                child: isGoals
+                    ? Padding(
+                        padding:
+                            const EdgeInsets.only(left: 16, top: 8, bottom: 4),
+                        child: ClayCard(
+                          color: const Color(0xFFFFF1D1),
+                          borderRadius: 16,
+                          padding: EdgeInsets.zero,
+                          child: IconButton(
+                            tooltip: 'Open menu',
+                            onPressed: () =>
+                                _navigationScaffold.currentState?.openDrawer(),
+                            icon: const Icon(Icons.menu_rounded,
+                                color: ClayColors.deepPurple),
+                          ),
+                        ),
+                      )
+                    : IconButton(
+                        tooltip: 'Open menu',
+                        onPressed: () =>
+                            _navigationScaffold.currentState?.openDrawer(),
+                        icon: const Icon(Icons.menu_rounded,
+                            color: ClayColors.deepPurple),
+                      ),
               ),
             ),
           Expanded(key: const ValueKey('route-content'), child: widget.child),

@@ -52,6 +52,41 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "booklynn/notifications")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "state" -> result.success(BooklynnNotifications.settings(this))
+                        "configure" -> {
+                            BooklynnNotifications.configure(
+                                this, requireNotNull(call.argument<String>("category")),
+                                requireNotNull(call.argument<Boolean>("enabled")),
+                                requireNotNull(call.argument<Int>("hour")),
+                                requireNotNull(call.argument<Int>("minute"))
+                            )
+                            result.success(null)
+                        }
+                        "publish" -> {
+                            BooklynnNotifications.publish(
+                                this, requireNotNull(call.argument<String>("id")),
+                                requireNotNull(call.argument<String>("category")),
+                                requireNotNull(call.argument<String>("title")),
+                                requireNotNull(call.argument<String>("body"))
+                            )
+                            result.success(null)
+                        }
+                        "markRead" -> {
+                            BooklynnNotifications.markRead(this, call.argument<String>("id"))
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (error: IllegalArgumentException) {
+                    result.error("INVALID_NOTIFICATION", error.message, null)
+                }
+            }
+
         LauncherAudioCommands.connect(this)
         val voiceRecorderChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "booklynn/voice_recorder")
         val recorder = VoiceRecorder(this, voiceRecorderChannel::invokeMethod)

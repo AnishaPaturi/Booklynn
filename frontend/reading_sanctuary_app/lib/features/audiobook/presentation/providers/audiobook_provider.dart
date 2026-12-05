@@ -1,3 +1,5 @@
+import '../../../reading_activity/activity_store.dart';
+import '../../../reading_activity/audiobook_activity_sampler.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:io';
 import 'dart:convert';
@@ -120,6 +122,7 @@ class AudiobookState {
 }
 
 class AudiobookNotifier extends StateNotifier<AudiobookState> {
+  final _activitySampler = AudiobookActivitySampler();
   final AudioPlayerService _playerService;
   final AudioPositionService _positionService;
   final Ref _ref;
@@ -146,6 +149,20 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   void _initStreams() {
     if (_posSub != null) return;
     _posSub = _playerService.positionStream.listen((pos) {
+      unawaited(_activitySampler
+          .sample(
+        store: _ref.read(readingActivityProvider),
+        track: state.currentTrack,
+        chapters: state.chapters,
+        position: pos,
+        speed: state.playbackSpeed,
+        playing: state.isPlaying && !state.isLoading,
+        now: DateTime.now(),
+      )
+          .catchError((Object error) {
+        debugPrint(
+            'Could not persist listening activity: ${error.runtimeType}');
+      }));
       final chapter =
           state.chapters.lastIndexWhere((item) => pos >= item.start);
       state = state.copyWith(
@@ -177,6 +194,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       final isLoading = status == AudioPlaybackStatus.loading;
       final isCompleted = status == AudioPlaybackStatus.completed;
 
+      if (!isPlaying || isLoading) _activitySampler.reset();
       final wasPlaying = state.isPlaying;
 
       state = state.copyWith(
@@ -345,15 +363,18 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> seek(Duration position) async {
+    _activitySampler.reset();
     await _playerService.seek(position);
     await savePosition();
   }
 
   Future<void> skipForward() async {
+    _activitySampler.reset();
     await _playerService.skipForward();
   }
 
   Future<void> skipBackward() async {
+    _activitySampler.reset();
     await _playerService.skipBackward();
   }
 
@@ -364,6 +385,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> playChapter(int index) async {
+    _activitySampler.reset();
     if (index < 0 || index >= state.chapters.length) return;
     await _playerService.playChapter(index);
     state = state.copyWith(
@@ -374,6 +396,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> playNextChapter() async {
+    _activitySampler.reset();
     await _playerService.playNextChapter();
     state = state.copyWith(
       currentChapterIndex: _playerService.currentChapterIndex,
@@ -381,6 +404,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> playPreviousChapter() async {
+    _activitySampler.reset();
     await _playerService.playPreviousChapter();
     state = state.copyWith(
       currentChapterIndex: _playerService.currentChapterIndex,

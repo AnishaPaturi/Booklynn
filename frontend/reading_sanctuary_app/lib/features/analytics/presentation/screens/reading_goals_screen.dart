@@ -22,90 +22,106 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
     final goalsAsync = ref.watch(readingGoalsProvider);
 
     return Scaffold(
-      backgroundColor: ClayColors.background,
+      backgroundColor: const Color(0xFFF0ECFB),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
-          tooltip: 'Back',
-          onPressed: () => context.canPop() ? context.pop() : context.go('/statistics'),
-        ),
-        title: Text(
-          'Reading Goals',
-          style: GoogleFonts.inter(
-            color: ClayColors.textDark,
-            fontWeight: FontWeight.w800,
-            fontSize: 18,
-          ),
+        automaticallyImplyLeading: false,
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            _GoalHeaderButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: 'Back',
+              onPressed: () =>
+                  context.canPop() ? context.pop() : context.go('/statistics'),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+                child: Text(
+              'Reading Goals',
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                color: ClayColors.textDark,
+                fontWeight: FontWeight.w900,
+                fontSize: 23,
+              ),
+            )),
+          ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add_circle_rounded, color: ClayColors.deepPurple, size: 28),
-            tooltip: 'Add Goal',
+          _GoalHeaderButton(
+            icon: Icons.add_rounded,
+            tooltip: 'Add goal',
+            primary: true,
             onPressed: () => _showGoalDialog(context),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 16),
         ],
       ),
       body: goalsAsync.when(
         data: (goals) {
           if (goals.isEmpty) {
-            return SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(
-                parent: BouncingScrollPhysics(),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: ClayColors.primaryPurple.withValues(alpha: 0.15),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
+            return LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                      minHeight: (constraints.maxHeight - 56)
+                          .clamp(0.0, double.infinity)),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 380),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              ClayCard(
+                                color: const Color(0xFFFFF3D6),
+                                borderRadius: 100,
+                                padding: const EdgeInsets.all(29),
+                                child: Icon(Icons.track_changes_rounded,
+                                    size: 86, color: ClayColors.primaryPurple),
+                              ),
+                              Positioned(
+                                  right: -16,
+                                  top: -8,
+                                  child: Icon(Icons.auto_awesome,
+                                      color: ClayColors.coral, size: 30)),
+                              Positioned(
+                                  left: -12,
+                                  bottom: 5,
+                                  child: Icon(Icons.auto_awesome,
+                                      color: Color(0xFFE6AD51), size: 20)),
+                            ],
+                          ),
+                          const SizedBox(height: 34),
+                          Text('No Reading Goals Yet',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                  color: ClayColors.textDark,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 25)),
+                          const SizedBox(height: 12),
+                          Text(
+                              'Set targets for reading minutes, completed books, or listening time.',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.inter(
+                                  color: ClayColors.textMuted, fontSize: 16)),
+                          const SizedBox(height: 28),
+                          ClayPillButton(
+                            text: 'Create Your First Goal',
+                            icon: Icons.add_rounded,
+                            height: 50,
+                            fontSize: 15,
+                            onTap: () => _showGoalDialog(context),
                           ),
                         ],
                       ),
-                      child: const Icon(Icons.track_changes_rounded, size: 44, color: ClayColors.deepPurple),
                     ),
-                    const SizedBox(height: 18),
-                    Text(
-                      'No Reading Goals Yet',
-                      style: GoogleFonts.inter(
-                        color: ClayColors.textDark,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 18,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Set targets for reading minutes, completed books, or listening time.',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 13),
-                    ),
-                    const SizedBox(height: 20),
-                    ElevatedButton.icon(
-                      onPressed: () => _showGoalDialog(context),
-                      icon: const Icon(Icons.add_rounded, color: Colors.white, size: 18),
-                      label: Text(
-                        'Create Your First Goal',
-                        style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: ClayColors.deepPurple,
-                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             );
@@ -127,7 +143,8 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                 const SizedBox(height: 24),
               ],
               if (pastGoals.isNotEmpty) ...[
-                _buildSectionHeader('Past & Inactive Goals (${pastGoals.length})'),
+                _buildSectionHeader(
+                    'Past & Inactive Goals (${pastGoals.length})'),
                 const SizedBox(height: 10),
                 ...pastGoals.map((g) => _buildGoalCard(context, g)),
               ],
@@ -194,8 +211,10 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                 ),
               ),
               PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert_rounded, color: ClayColors.textDark, size: 20),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                icon: const Icon(Icons.more_vert_rounded,
+                    color: ClayColors.textDark, size: 20),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
                 onSelected: (val) {
                   if (val == 'edit') {
                     _showGoalDialog(context, existingGoal: goal);
@@ -205,7 +224,10 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                 },
                 itemBuilder: (context) => [
                   const PopupMenuItem(value: 'edit', child: Text('Edit Goal')),
-                  const PopupMenuItem(value: 'delete', child: Text('Delete Goal', style: TextStyle(color: Colors.redAccent))),
+                  const PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Delete Goal',
+                          style: TextStyle(color: Colors.redAccent))),
                 ],
               ),
             ],
@@ -232,7 +254,9 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                       Text(
                         '${progress.percentage.toStringAsFixed(0)}%',
                         style: GoogleFonts.inter(
-                          color: isDone ? const Color(0xFF2E9E67) : ClayColors.coral,
+                          color: isDone
+                              ? const Color(0xFF2E9E67)
+                              : ClayColors.coral,
                           fontWeight: FontWeight.w800,
                           fontSize: 13,
                         ),
@@ -256,7 +280,9 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                     Text(
                       progress.message,
                       style: GoogleFonts.inter(
-                        color: isDone ? const Color(0xFF2E9E67) : ClayColors.textMuted,
+                        color: isDone
+                            ? const Color(0xFF2E9E67)
+                            : ClayColors.textMuted,
                         fontSize: 11.5,
                       ),
                     ),
@@ -268,12 +294,14 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
               padding: EdgeInsets.symmetric(vertical: 8),
               child: LinearProgressIndicator(
                 backgroundColor: Color(0xFFDDD2F5),
-                valueColor: AlwaysStoppedAnimation<Color>(ClayColors.deepPurple),
+                valueColor:
+                    AlwaysStoppedAnimation<Color>(ClayColors.deepPurple),
               ),
             ),
             error: (_, __) => Text(
               'Target: ${goal.targetValue} ${goal.goalType.unit}',
-              style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 12),
+              style:
+                  GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 12),
             ),
           ),
         ],
@@ -287,7 +315,9 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text('Delete Goal?', style: GoogleFonts.inter(color: ClayColors.textDark, fontWeight: FontWeight.w800)),
+        title: Text('Delete Goal?',
+            style: GoogleFonts.inter(
+                color: ClayColors.textDark, fontWeight: FontWeight.w800)),
         content: Text(
           'Are you sure you want to delete this reading goal? This action cannot be undone.',
           style: GoogleFonts.inter(color: ClayColors.textMuted),
@@ -295,7 +325,9 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: GoogleFonts.inter(color: ClayColors.textMuted, fontWeight: FontWeight.w600)),
+            child: Text('Cancel',
+                style: GoogleFonts.inter(
+                    color: ClayColors.textMuted, fontWeight: FontWeight.w600)),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -304,25 +336,31 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.redAccent,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
             ),
-            child: Text('Delete', style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700)),
+            child: Text('Delete',
+                style: GoogleFonts.inter(
+                    color: Colors.white, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
     );
   }
 
-  void _showGoalDialog(BuildContext context, {ReadingGoalResponse? existingGoal}) {
+  void _showGoalDialog(BuildContext context,
+      {ReadingGoalResponse? existingGoal}) {
     GoalType selectedType = existingGoal?.goalType ?? GoalType.READING_MINUTES;
     GoalPeriod selectedPeriod = existingGoal?.periodType ?? GoalPeriod.DAILY;
     final targetController = TextEditingController(
-      text: existingGoal?.targetValue.toString() ?? (selectedType == GoalType.BOOKS_COMPLETED ? '1' : '30'),
+      text: existingGoal?.targetValue.toString() ??
+          (selectedType == GoalType.BOOKS_COMPLETED ? '1' : '30'),
     );
 
     final now = DateTime.now();
     DateTime startDate = existingGoal?.startDate ?? now;
-    DateTime endDate = existingGoal?.endDate ?? _calculateDefaultEndDate(now, selectedPeriod);
+    DateTime endDate =
+        existingGoal?.endDate ?? _calculateDefaultEndDate(now, selectedPeriod);
 
     showDialog(
       context: context,
@@ -330,17 +368,27 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
         builder: (ctx, setDialogState) {
           return AlertDialog(
             backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             title: Text(
-              existingGoal != null ? 'Edit Reading Goal' : 'Create Reading Goal',
-              style: GoogleFonts.inter(color: ClayColors.textDark, fontWeight: FontWeight.w800, fontSize: 18),
+              existingGoal != null
+                  ? 'Edit Reading Goal'
+                  : 'Create Reading Goal',
+              style: GoogleFonts.inter(
+                  color: ClayColors.textDark,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18),
             ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Goal Type', style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('Goal Type',
+                      style: GoogleFonts.inter(
+                          color: ClayColors.textMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<GoalType>(
                     initialValue: selectedType,
@@ -348,18 +396,33 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                     decoration: InputDecoration(
                       filled: true,
                       fillColor: const Color(0xFFFAF7FE),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFDDD2F5))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFDDD2F5))),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFDDD2F5))),
+                      enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFDDD2F5))),
                     ),
                     items: GoalType.values.map((t) {
-                      return DropdownMenuItem(value: t, child: Text(t.displayName, style: GoogleFonts.inter(color: ClayColors.textDark, fontWeight: FontWeight.w600)));
+                      return DropdownMenuItem(
+                          value: t,
+                          child: Text(t.displayName,
+                              style: GoogleFonts.inter(
+                                  color: ClayColors.textDark,
+                                  fontWeight: FontWeight.w600)));
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) setDialogState(() => selectedType = val);
                     },
                   ),
                   const SizedBox(height: 14),
-                  Text('Period', style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('Period',
+                      style: GoogleFonts.inter(
+                          color: ClayColors.textMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<GoalPeriod>(
                     initialValue: selectedPeriod,
@@ -367,11 +430,22 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                     decoration: InputDecoration(
                       filled: true,
                       fillColor: const Color(0xFFFAF7FE),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFDDD2F5))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFDDD2F5))),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFDDD2F5))),
+                      enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFDDD2F5))),
                     ),
                     items: GoalPeriod.values.map((p) {
-                      return DropdownMenuItem(value: p, child: Text(p.displayName, style: GoogleFonts.inter(color: ClayColors.textDark, fontWeight: FontWeight.w600)));
+                      return DropdownMenuItem(
+                          value: p,
+                          child: Text(p.displayName,
+                              style: GoogleFonts.inter(
+                                  color: ClayColors.textDark,
+                                  fontWeight: FontWeight.w600)));
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) {
@@ -383,17 +457,29 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                     },
                   ),
                   const SizedBox(height: 14),
-                  Text('Target (${selectedType.unit})', style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('Target (${selectedType.unit})',
+                      style: GoogleFonts.inter(
+                          color: ClayColors.textMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: targetController,
                     keyboardType: TextInputType.number,
-                    style: GoogleFonts.inter(color: ClayColors.textDark, fontWeight: FontWeight.w600),
+                    style: GoogleFonts.inter(
+                        color: ClayColors.textDark,
+                        fontWeight: FontWeight.w600),
                     decoration: InputDecoration(
                       filled: true,
                       fillColor: const Color(0xFFFAF7FE),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFDDD2F5))),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFDDD2F5))),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFDDD2F5))),
+                      enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide:
+                              const BorderSide(color: Color(0xFFDDD2F5))),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -403,7 +489,11 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Start Date', style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                            Text('Start Date',
+                                style: GoogleFonts.inter(
+                                    color: ClayColors.textMuted,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600)),
                             const SizedBox(height: 4),
                             TextButton.icon(
                               onPressed: () async {
@@ -416,12 +506,18 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                                 if (d != null) {
                                   setDialogState(() {
                                     startDate = d;
-                                    endDate = _calculateDefaultEndDate(d, selectedPeriod);
+                                    endDate = _calculateDefaultEndDate(
+                                        d, selectedPeriod);
                                   });
                                 }
                               },
-                              icon: const Icon(Icons.calendar_today_rounded, size: 14, color: ClayColors.deepPurple),
-                              label: Text(_dateFormat.format(startDate), style: GoogleFonts.inter(color: ClayColors.textDark, fontSize: 12, fontWeight: FontWeight.w600)),
+                              icon: const Icon(Icons.calendar_today_rounded,
+                                  size: 14, color: ClayColors.deepPurple),
+                              label: Text(_dateFormat.format(startDate),
+                                  style: GoogleFonts.inter(
+                                      color: ClayColors.textDark,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600)),
                             ),
                           ],
                         ),
@@ -430,7 +526,11 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('End Date', style: GoogleFonts.inter(color: ClayColors.textMuted, fontSize: 12, fontWeight: FontWeight.w600)),
+                            Text('End Date',
+                                style: GoogleFonts.inter(
+                                    color: ClayColors.textMuted,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600)),
                             const SizedBox(height: 4),
                             TextButton.icon(
                               onPressed: () async {
@@ -440,10 +540,16 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                                   firstDate: startDate,
                                   lastDate: DateTime(2035),
                                 );
-                                if (d != null) setDialogState(() => endDate = d);
+                                if (d != null)
+                                  setDialogState(() => endDate = d);
                               },
-                              icon: const Icon(Icons.event_rounded, size: 14, color: ClayColors.deepPurple),
-                              label: Text(_dateFormat.format(endDate), style: GoogleFonts.inter(color: ClayColors.textDark, fontSize: 12, fontWeight: FontWeight.w600)),
+                              icon: const Icon(Icons.event_rounded,
+                                  size: 14, color: ClayColors.deepPurple),
+                              label: Text(_dateFormat.format(endDate),
+                                  style: GoogleFonts.inter(
+                                      color: ClayColors.textDark,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600)),
                             ),
                           ],
                         ),
@@ -456,7 +562,10 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: Text('Cancel', style: GoogleFonts.inter(color: ClayColors.textMuted, fontWeight: FontWeight.w600)),
+                child: Text('Cancel',
+                    style: GoogleFonts.inter(
+                        color: ClayColors.textMuted,
+                        fontWeight: FontWeight.w600)),
               ),
               ElevatedButton(
                 onPressed: () async {
@@ -471,19 +580,26 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
 
                   Navigator.pop(ctx);
                   if (existingGoal != null) {
-                    await ref.read(readingGoalsProvider.notifier).updateGoal(existingGoal.id, req);
+                    await ref
+                        .read(readingGoalsProvider.notifier)
+                        .updateGoal(existingGoal.id, req);
                   } else {
-                    await ref.read(readingGoalsProvider.notifier).createGoal(req);
+                    await ref
+                        .read(readingGoalsProvider.notifier)
+                        .createGoal(req);
                   }
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: ClayColors.deepPurple,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                 ),
                 child: Text(
                   existingGoal != null ? 'Save' : 'Create',
-                  style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w700),
+                  style: GoogleFonts.inter(
+                      color: Colors.white, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -504,4 +620,31 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
         return DateTime(start.year, 12, 31);
     }
   }
+}
+
+class _GoalHeaderButton extends StatelessWidget {
+  const _GoalHeaderButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.primary = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) => ClayCard(
+        color: primary ? ClayColors.primaryPurple : const Color(0xFFFFF1D1),
+        borderRadius: primary ? 28 : 16,
+        padding: EdgeInsets.zero,
+        child: IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon:
+              Icon(icon, color: primary ? Colors.white : ClayColors.deepPurple),
+        ),
+      );
 }

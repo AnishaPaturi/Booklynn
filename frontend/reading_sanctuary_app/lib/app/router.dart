@@ -1,3 +1,4 @@
+import '../features/reading_activity/reading_activity_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -356,6 +357,22 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/book/:id',
             pageBuilder: (c, s) =>
                 _page(s, BookDetailsScreen(bookId: s.pathParameters['id']!)),
+          ),
+          GoRoute(
+            path: '/reading-activity',
+            pageBuilder: (c, s) => _page(s, const ReadingActivityScreen()),
+            routes: [
+              for (final entry
+                  in const {'daily': 0, 'weekly': 1, 'calendar': 2}.entries)
+                GoRoute(
+                    path: entry.key,
+                    pageBuilder: (c, s) => _page(
+                        s,
+                        ReadingActivityScreen(
+                            initialView: entry.value,
+                            initialDate: DateTime.tryParse(
+                                s.uri.queryParameters['date'] ?? '')))),
+            ],
           ),
           GoRoute(
             path: '/statistics',

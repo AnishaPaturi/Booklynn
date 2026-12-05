@@ -1,7 +1,6 @@
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:permission_handler/permission_handler.dart';
+import '../../../notifications/booklynn_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -27,7 +26,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  bool _readingReminders = true;
   bool _nightMode = false;
   bool _autoSync = true;
   int _activeTab = 0; // 0: Settings, 1: Preferences & Support
@@ -646,34 +644,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Reading Reminders with 3D Switch
-        ClayCard(
-          color: ClayColors.peach,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              const Icon(Icons.alarm_rounded,
-                  color: Color(0xFF4C2A1E), size: 28),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  'Reading Reminders',
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF4C2A1E),
-                  ),
-                ),
-              ),
-              ClaySwitch(
-                value: _readingReminders,
-                onChanged: (v) => setState(() => _readingReminders = v),
-              ),
-            ],
+        if (supportsBooklynnNotifications) ...[
+          ListTile(
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Notifications'),
+            onTap: () => openBooklynnNotifications(context),
           ),
-        ),
-        const SizedBox(height: 12),
-
+          const SizedBox(height: 12),
+        ],
         // Night Mode & Automatic Sync
         Row(
           children: [
@@ -782,19 +760,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 16),
 
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-          ListTile(
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Notifications'),
-            onTap: () async {
-              final status = await Permission.notification.status;
-              if (status.isGranted || status.isPermanentlyDenied) {
-                await openAppSettings();
-              } else {
-                await Permission.notification.request();
-              }
-            },
-          ),
         if (ref.watch(authNotifierProvider).isAuthenticated) ...[
           ListTile(
             leading: const Icon(Icons.key_outlined),

@@ -1,3 +1,4 @@
+import '../reading_activity/reading_activity_screen.dart';
 import '../audiobook/presentation/providers/audiobook_provider.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
@@ -52,9 +53,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final booksAsync = ref.watch(catalogBooksProvider);
     final progressMap = ref.watch(homeProgressByFileIdProvider);
     ref.watch(audiobookProvider.select((state) => (
-      state.currentTrack?.bookId, state.isPlaying,
-      state.currentChapterIndex, state.chapters.length,
-    )));
+          state.currentTrack?.bookId,
+          state.isPlaying,
+          state.currentChapterIndex,
+          state.chapters.length,
+        )));
 
     ref.listen<AsyncValue<List<Book>>>(booksProvider, (_, next) {
       final books = next.valueOrNull;
@@ -136,6 +139,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 _scaffoldKey.currentState?.openDrawer(),
                           ),
                         ),
+                        const ReadingActivitySummary(),
                         Expanded(
                           child: booksAsync.when(
                             loading: () => const Center(

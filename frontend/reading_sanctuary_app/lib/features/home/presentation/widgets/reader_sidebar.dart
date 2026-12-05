@@ -182,7 +182,8 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.auto_stories_rounded,
-                      label: AppLocalizations.of(context)?.navLibrary ?? 'Library',
+                      label:
+                          AppLocalizations.of(context)?.navLibrary ?? 'Library',
                       isActive: activeRoute == '/library',
                       onTap: () {
                         onItemTapped?.call();
@@ -192,11 +193,22 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.shelves,
-                      label: AppLocalizations.of(context)?.navBookshelves ?? 'Bookshelves',
+                      label: AppLocalizations.of(context)?.navBookshelves ??
+                          'Bookshelves',
                       isActive: activeRoute == '/bookshelves',
                       onTap: () {
                         onItemTapped?.call();
                         context.go('/bookshelves');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _SidebarNavItem(
+                      icon: Icons.insights_outlined,
+                      label: 'Reading Activity',
+                      isActive: activeRoute.startsWith('/reading-activity'),
+                      onTap: () {
+                        onItemTapped?.call();
+                        context.push('/reading-activity');
                       },
                     ),
                     const SizedBox(height: 8),
@@ -233,7 +245,8 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.headphones_rounded,
-                      label: AppLocalizations.of(context)?.navAudiobooks ?? 'Audiobooks',
+                      label: AppLocalizations.of(context)?.navAudiobooks ??
+                          'Audiobooks',
                       isActive: activeRoute == '/audiobooks',
                       onTap: () {
                         onItemTapped?.call();
@@ -243,7 +256,8 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.person_rounded,
-                      label: AppLocalizations.of(context)?.navProfile ?? 'Profile',
+                      label:
+                          AppLocalizations.of(context)?.navProfile ?? 'Profile',
                       isActive: activeRoute == '/profile',
                       onTap: () {
                         onItemTapped?.call();
@@ -263,7 +277,8 @@ class ReaderSidebar extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _SidebarNavItem(
                       icon: Icons.settings_rounded,
-                      label: AppLocalizations.of(context)?.settingsTitle ?? 'Settings',
+                      label: AppLocalizations.of(context)?.settingsTitle ??
+                          'Settings',
                       isActive: activeRoute == '/settings' ||
                           activeRoute == '/sync/settings',
                       onTap: () {
