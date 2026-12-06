@@ -328,16 +328,19 @@ class BooklynnNotificationsController
         FirebaseMessaging.onBackgroundMessage(
             booklynnFirebaseBackgroundHandler);
         _tokenSub?.cancel();
-        _tokenSub = messaging.onRegistered.listen((newToken) {
+        _tokenSub = messaging.onTokenRefresh.listen((newToken) {
           if (newToken.isNotEmpty) {
             unawaited(_registerDeviceWithBackend(newToken, fingerprint));
           }
         });
-        await messaging.register(
+        final token = await messaging.getToken(
           vapidKey: kIsWeb && dotenv.isInitialized
               ? dotenv.env['FIREBASE_WEB_VAPID_KEY']
               : null,
         );
+        if (token != null && token.isNotEmpty) {
+          unawaited(_registerDeviceWithBackend(token, fingerprint));
+        }
         _fgSub?.cancel();
         _fgSub = FirebaseMessaging.onMessage.listen((msg) {
           unawaited(_handleForegroundFcm(msg));
