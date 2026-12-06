@@ -1,3 +1,6 @@
+import 'package:reading_sanctuary_app/features/analytics/application/analytics_providers.dart';
+import 'package:reading_sanctuary_app/features/analytics/data/models/reading_streak.dart';
+import 'package:reading_sanctuary_app/features/audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +24,9 @@ void main() {
     return ProviderScope(
       overrides: [
         bookRepositoryProvider.overrideWithValue(sampleRepo),
+        catalogBooksProvider.overrideWithValue(AsyncData(MockBookRepository.sample())),
+        readingStreakProvider.overrideWith((ref) async => const StreakResponse(currentStreakDays: 0, longestStreakDays: 0, activeDatesThisYear: [], totalActiveDaysThisYear: 0)),
+
       ],
       child: MaterialApp(
         home: MediaQuery(
@@ -156,6 +162,8 @@ void main() {
         overrides: [
           bookRepositoryProvider.overrideWithValue(
               MockBookRepository(MockBookRepository.sample())),
+          catalogBooksProvider.overrideWithValue(AsyncData(MockBookRepository.sample())),
+          readingStreakProvider.overrideWith((ref) async => const StreakResponse(currentStreakDays: 0, longestStreakDays: 0, activeDatesThisYear: [], totalActiveDaysThisYear: 0)),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
