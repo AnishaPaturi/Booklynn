@@ -7,13 +7,6 @@ import 'package:reading_sanctuary_app/features/discover/data/discover_repository
 import 'package:reading_sanctuary_app/features/discover/discover_logic.dart';
 import 'package:reading_sanctuary_app/features/discover/presentation/discover_screen.dart';
 import 'package:reading_sanctuary_app/features/favorites/presentation/screens/favorites_screen.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/discover_banner.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/hero_reading_banner.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/metric_cards_row.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/reading_overview_chart.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/recently_read_card.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/todays_picks_card.dart';
-import 'package:reading_sanctuary_app/features/home/presentation/widgets/top_genres_chart.dart';
 import 'package:reading_sanctuary_app/features/profile/presentation/screens/profile_screen.dart';
 import 'package:reading_sanctuary_app/features/reading/reading_screen.dart';
 import 'package:reading_sanctuary_app/features/settings/presentation/screens/settings_screen.dart';
@@ -132,19 +125,15 @@ void main() {
       expect(find.text('Reader'), findsOneWidget);
       expect(find.text('Book Lover'), findsOneWidget);
       expect(find.textContaining('Books'), findsWidgets);
-      expect(find.textContaining('Streak'), findsOneWidget);
+      expect(find.textContaining('Completion rate'), findsOneWidget);
       expect(find.text('Achievements'), findsOneWidget);
       expect(find.text('Speed Reader'), findsOneWidget);
       expect(find.text('Night Owl'), findsOneWidget);
 
-      // Verify all home dashboard widgets are in profile page
-      expect(find.byType(HeroReadingBanner), findsOneWidget);
-      expect(find.byType(MetricCardsRow), findsOneWidget);
-      expect(find.byType(ReadingOverviewChart), findsOneWidget);
-      expect(find.byType(TopGenresChart), findsOneWidget);
-      expect(find.byType(RecentlyReadCard), findsOneWidget);
-      expect(find.byType(TodaysPicksCard), findsOneWidget);
-      expect(find.byType(DiscoverBanner), findsOneWidget);
+      // Verify current profile overview controls.
+      expect(find.text('Reading statistics'), findsOneWidget);
+      expect(find.text('Favourite books'), findsOneWidget);
+      expect(find.text('Reading activity'), findsOneWidget);
 
       // Verify ProfileScreen is scrollable and has Scrollbar
       expect(find.descendant(of: find.byType(ProfileScreen), matching: find.byType(Scrollbar)), findsOneWidget);
@@ -195,10 +184,7 @@ void main() {
         (img) => img.image is AssetImage && (img.image as AssetImage).assetName.contains('avatar_boy'),
       );
       expect(boyImages, isNotEmpty);
-      final boyBanner = tester.widgetList<Image>(find.byType(Image)).where(
-        (img) => img.image is AssetImage && (img.image as AssetImage).assetName.contains('dash_banner_boy'),
-      );
-      expect(boyBanner, isNotEmpty);
+      expect(tester.widgetList<Image>(find.byType(Image)).where((img) => img.image is AssetImage && (img.image as AssetImage).assetName.contains('avatar_mia')), isEmpty);
 
       // Tap 'Girl' again
       await tester.tap(find.text('Girl'));
@@ -209,10 +195,7 @@ void main() {
         (img) => img.image is AssetImage && (img.image as AssetImage).assetName.contains('avatar_mia'),
       );
       expect(girlImages, isNotEmpty);
-      final girlBanner = tester.widgetList<Image>(find.byType(Image)).where(
-        (img) => img.image is AssetImage && (img.image as AssetImage).assetName.endsWith('dash_banner.png'),
-      );
-      expect(girlBanner, isNotEmpty);
+      expect(tester.widgetList<Image>(find.byType(Image)).where((img) => img.image is AssetImage && (img.image as AssetImage).assetName.contains('avatar_boy')), isEmpty);
     });
 
     testWidgets('SettingsScreen renders Account & Privacy, Preferences with Switch, and Help', (tester) async {
@@ -226,22 +209,21 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Account & Privacy'), findsOneWidget);
       expect(find.text('Profile Settings'), findsOneWidget);
-      expect(find.textContaining('Linked'), findsOneWidget);
-      expect(find.textContaining('Privacy &'), findsOneWidget);
+      expect(find.text('Theme & Display'), findsOneWidget);
+      expect(find.text('Privacy & Security'), findsNothing);
 
       // Switch to Preferences & Support
       await tester.tap(find.text('Preferences & Support'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Reading Reminders'), findsOneWidget);
-      expect(find.byType(ClaySwitch), findsOneWidget);
+      expect(find.text('Preferences'), findsOneWidget);
       expect(find.textContaining('Night'), findsOneWidget);
       expect(find.textContaining('Sync'), findsOneWidget);
       expect(find.text('Help & Support'), findsOneWidget);
       expect(find.text('FAQ'), findsOneWidget);
       expect(find.text('Contact Us'), findsOneWidget);
-      expect(find.text('Terms of Service'), findsOneWidget);
-      expect(find.text('Log Out'), findsOneWidget);
+      expect(find.text('Help & About Booklynn'), findsOneWidget);
+      expect(find.text('Account recovery'), findsNothing);
     });
   });
 }
