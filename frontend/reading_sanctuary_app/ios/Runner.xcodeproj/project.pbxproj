@@ -13,6 +13,10 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
+		B00C10012EC3CC0700C636F2 /* BooklynnIosBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00C10022EC3CC0700C636F2 /* BooklynnIosBridge.swift */; };
+		B00C10032EC3CC0700C636F2 /* BooklynnNotificationsIos.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00C10042EC3CC0700C636F2 /* BooklynnNotificationsIos.swift */; };
+		B00C10052EC3CC0700C636F2 /* BooklynnVoiceRecorderIos.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00C10062EC3CC0700C636F2 /* BooklynnVoiceRecorderIos.swift */; };
+		B00C10072EC3CC0700C636F2 /* BooklynnVoiceoverIos.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00C10082EC3CC0700C636F2 /* BooklynnVoiceoverIos.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -59,6 +63,10 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B00C10022EC3CC0700C636F2 /* BooklynnIosBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BooklynnIosBridge.swift; sourceTree = "<group>"; };
+		B00C10042EC3CC0700C636F2 /* BooklynnNotificationsIos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BooklynnNotificationsIos.swift; sourceTree = "<group>"; };
+		B00C10062EC3CC0700C636F2 /* BooklynnVoiceRecorderIos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BooklynnVoiceRecorderIos.swift; sourceTree = "<group>"; };
+		B00C10082EC3CC0700C636F2 /* BooklynnVoiceoverIos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BooklynnVoiceoverIos.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -123,6 +131,10 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
+				B00C10022EC3CC0700C636F2 /* BooklynnIosBridge.swift */,
+				B00C10042EC3CC0700C636F2 /* BooklynnNotificationsIos.swift */,
+				B00C10062EC3CC0700C636F2 /* BooklynnVoiceRecorderIos.swift */,
+				B00C10082EC3CC0700C636F2 /* BooklynnVoiceoverIos.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -284,6 +296,10 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				B00C10012EC3CC0700C636F2 /* BooklynnIosBridge.swift in Sources */,
+				B00C10032EC3CC0700C636F2 /* BooklynnNotificationsIos.swift in Sources */,
+				B00C10052EC3CC0700C636F2 /* BooklynnVoiceRecorderIos.swift in Sources */,
+				B00C10072EC3CC0700C636F2 /* BooklynnVoiceoverIos.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -383,7 +399,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.readingSanctuaryApp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.booklynn.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -399,7 +415,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.readingSanctuaryApp.RunnerTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.booklynn.app.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -416,7 +432,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.readingSanctuaryApp.RunnerTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.booklynn.app.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
@@ -431,7 +447,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.readingSanctuaryApp.RunnerTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.booklynn.app.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
@@ -564,7 +580,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.readingSanctuaryApp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.booklynn.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -586,7 +602,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.readingSanctuaryApp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.booklynn.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;

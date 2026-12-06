@@ -175,7 +175,7 @@ class BookCover extends StatelessWidget {
     final rawUrl = book.effectiveCoverUrl;
 
     if (rawUrl == null || rawUrl.isEmpty) {
-      if (usesAndroidLocalLibrary && book.id.startsWith('local_')) {
+      if (usesMobileLocalLibrary && book.id.startsWith('local_')) {
         final file = book.files
             .where((file) =>
                 file.id.startsWith('/') &&

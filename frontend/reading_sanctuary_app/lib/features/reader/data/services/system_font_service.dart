@@ -93,7 +93,7 @@ class SystemFontService {
       merged.add(entry.family);
     }
 
-    if (!kIsWeb && Platform.isAndroid) {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
       try {
         final raw = await _safChannel.invokeMethod('getSystemFonts');
         if (raw is List) {

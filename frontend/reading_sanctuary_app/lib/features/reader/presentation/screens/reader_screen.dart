@@ -199,7 +199,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   bool _appliedVolumeFlip = false;
 
   bool get _supportsOrientationPicker =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   Future<void> _setReaderOrientation(_ReaderOrientation value) async {
     if (!mounted) return;
@@ -433,7 +435,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _brightnessHudTimer?.cancel();
     _brightnessHud.dispose();
     if (!kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS) &&
         _readerOrientation.value != _ReaderOrientation.automatic) {
       unawaited(SystemChrome.setPreferredOrientations([]));
     }
@@ -1813,8 +1816,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               onListenTts: () => _openTtsScreen(
                                   fileType, doc, currentPosition),
                               onAskPage: !kIsWeb &&
-                                      defaultTargetPlatform ==
-                                          TargetPlatform.android &&
+                                      (defaultTargetPlatform ==
+                                              TargetPlatform.android ||
+                                          defaultTargetPlatform ==
+                                              TargetPlatform.iOS) &&
                                       fileType == ReaderFileType.pdf
                                   ? () => _askAboutPdfPage(doc)
                                   : null,
@@ -2117,18 +2122,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     ReaderDocument doc,
     ReaderPosition? currentPosition,
   ) {
-    final page = !kIsWeb &&
-            defaultTargetPlatform == TargetPlatform.android &&
-            fileType == ReaderFileType.pdf
+    final isMobile = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    final page = isMobile && fileType == ReaderFileType.pdf
         ? currentPosition?.pageNumber ?? doc.initialPosition?.pageNumber ?? 1
         : null;
     final cfi = (currentPosition ?? doc.initialPosition)?.locationValue;
-    final chapter = fileType == ReaderFileType.epub &&
-            !kIsWeb &&
-            defaultTargetPlatform == TargetPlatform.android &&
-            cfi != null
-        ? RegExp(r'^epubcfi\(/\d+/(\d+)').firstMatch(cfi)?.group(1)
-        : null;
+    final chapter =
+        fileType == ReaderFileType.epub && isMobile && cfi != null
+            ? RegExp(r'^epubcfi\(/\d+/(\d+)').firstMatch(cfi)?.group(1)
+            : null;
     final spineStep = int.tryParse(chapter ?? '');
     context.pushNamed(
       'readAloud',

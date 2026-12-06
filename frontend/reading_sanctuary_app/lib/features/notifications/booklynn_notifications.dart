@@ -295,7 +295,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                     const ListTile(
                       leading: Icon(Icons.notifications_off_outlined),
                       title: Text('Allow system notifications'),
-                      subtitle: Text('Enable them in Android settings.'),
+                      subtitle: Text('Enable them in device settings.'),
                       onTap: openAppSettings,
                     ),
                 ],

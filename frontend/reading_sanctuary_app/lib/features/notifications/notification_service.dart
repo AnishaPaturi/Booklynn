@@ -22,7 +22,9 @@ const MethodChannel notificationChannel =
     MethodChannel('booklynn/notifications');
 
 bool get isAndroidNotifications =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
 
 @pragma('vm:entry-point')
 Future<void> booklynnFirebaseBackgroundHandler(RemoteMessage message) async {
@@ -320,6 +322,9 @@ class BooklynnNotificationsController
     if (await _ensureFirebaseInitialized()) {
       try {
         final messaging = FirebaseMessaging.instance;
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+          await messaging.requestPermission();
+        }
         FirebaseMessaging.onBackgroundMessage(
             booklynnFirebaseBackgroundHandler);
         _tokenSub?.cancel();

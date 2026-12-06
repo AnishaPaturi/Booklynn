@@ -175,7 +175,7 @@ class _VoiceoverStudioScreenState extends State<VoiceoverStudioScreen> {
                     .contains(query.toLowerCase().trim()))
             .toList();
         return AlertDialog(
-          title: Text('Android voices (${_voices.length})'),
+          title: Text('Device voices (${_voices.length})'),
           content: SizedBox(
               width: 420,
               height: 380,

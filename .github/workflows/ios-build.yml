@@ -1,0 +1,53 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/reading_sanctuary_app/**'
+      - '.github/workflows/ios-build.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/reading_sanctuary_app/**'
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build iOS App (No Codesign)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Codebase
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Dependencies
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter pub get
+
+      - name: Run Static Analysis
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter analyze
+
+      - name: Run Flutter Tests
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter test
+
+      - name: Build iOS Release (Unsigned)
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://booklynn-api.onrender.com
+
+      - name: Upload Unsigned Runner.app Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: booklynn-ios-unsigned
+          path: frontend/reading_sanctuary_app/build/ios/iphoneos/Runner.app
+          retention-days: 14

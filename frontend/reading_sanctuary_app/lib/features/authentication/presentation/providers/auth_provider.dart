@@ -37,11 +37,11 @@ class GoogleSignInManager {
   static String? _singletonKey;
 
   static GoogleSignIn resolve({
-    required String clientId,
+    String? clientId,
     String? serverClientId,
     List<String> scopes = const ['email', 'profile'],
   }) {
-    final key = '$clientId|${serverClientId ?? ''}|${scopes.join(',')}';
+    final key = '${clientId ?? ''}|${serverClientId ?? ''}|${scopes.join(',')}';
     if (_singleton != null && _singletonKey == key) {
       return _singleton!;
     }
@@ -439,7 +439,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _sessionRestoredNotifier?.state = true;
 
     await _sessionStorage.clearSession();
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
       try {
         await const MethodChannel('booklynn/launcher_widgets')
             .invokeMethod<void>('refreshAfterSignOut');
@@ -478,6 +480,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
 }
 
 final googleSignInProvider = Provider<GoogleSignIn>((ref) {
+  final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  final iosClientId =
+      dotenv.isInitialized ? dotenv.env['GOOGLE_IOS_CLIENT_ID']?.trim() : null;
   final webClientId =
       dotenv.isInitialized ? dotenv.env['GOOGLE_WEB_CLIENT_ID']?.trim() : null;
 
@@ -490,7 +495,9 @@ final googleSignInProvider = Provider<GoogleSignIn>((ref) {
       : 'dummy_web_client_id';
 
   return GoogleSignInManager.resolve(
-    clientId: effectiveClientId,
+    clientId: isIos
+        ? ((iosClientId != null && iosClientId.isNotEmpty) ? iosClientId : null)
+        : effectiveClientId,
 
     // Google Sign-In Web does not support serverClientId.
     serverClientId: kIsWeb

@@ -162,6 +162,9 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
 
     final player = ref.read(ttsProvider.notifier);
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final mobile = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
     return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.space,
@@ -178,7 +181,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
               player.previousChunk,
           const SingleActivator(LogicalKeyboardKey.keyL, alt: true):
               player.nextChunk,
-          if (android)
+          if (mobile)
             const SingleActivator(LogicalKeyboardKey.keyI, alt: true): () =>
                 _scanImage(false),
         },
@@ -206,8 +209,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                   ),
                 ),
                 actions: [
-                  if (!kIsWeb &&
-                      defaultTargetPlatform == TargetPlatform.android)
+                  if (mobile)
                     PopupMenuButton<String>(
                       enabled: !_recognizing,
                       icon: const Icon(Icons.document_scanner_outlined),
@@ -287,19 +289,19 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                                   title: const Text('Read-aloud shortcuts'),
                                   content: Text(
                                       'Ctrl + Shift + Space   Play or pause\nAlt + S   Stop\nAlt + J   Previous section\nAlt + L   Next section'
-                                      '${android ? '\nAlt + I   Open screenshot' : ''}'),
+                                      '${mobile ? '\nAlt + I   Open screenshot' : ''}'),
                                 ));
                       }
                     },
                     itemBuilder: (context) => [
-                      if (android &&
+                      if (mobile &&
                           !ttsState.isLoading &&
                           ttsState.document?.hasReadableText == true)
                         const PopupMenuItem(
                           value: 'assistant',
                           child: Text('Ask about this reading'),
                         ),
-                      if (android &&
+                      if (mobile &&
                           ttsState.document != null &&
                           !{'image', 'source'}
                               .contains(ttsState.document!.format) &&
@@ -310,14 +312,14 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                               ? 'Go to section'
                               : 'Go to page'),
                         ),
-                      if (android &&
+                      if (mobile &&
                           player.pdfPageCount != null &&
                           !ttsState.isLoading)
                         const PopupMenuItem(
                             value: 'chapters', child: Text('Choose chapter')),
                       const PopupMenuItem(
                           value: 'display', child: Text('Read-along display')),
-                      if (android && ttsState.document?.hasReadableText == true)
+                      if (mobile && ttsState.document?.hasReadableText == true)
                         PopupMenuItem(
                           enabled: !_recognizing,
                           value: 'voiceCommand',
@@ -422,7 +424,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                                   ),
                                   child: const Text('Retry'),
                                 ),
-                                if (android &&
+                                if (mobile &&
                                     ttsState.document?.hasReadableText == false)
                                   TextButton(
                                     onPressed: () => _scanImage(false),

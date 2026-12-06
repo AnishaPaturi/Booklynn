@@ -336,16 +336,20 @@ class _AppShellState extends ConsumerState<AppShell>
         ref.invalidate(booksProvider);
       }
     });
-    if (usesAndroidLocalLibrary) {
+    if (usesMobileLocalLibrary) {
       _widgets.setMethodCallHandler((call) async {
         if (call.method == 'widgetRouteAvailable') await _openWidgetTarget();
         if (call.method == 'externalFileAvailable') await _openExternalFiles();
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(_openWidgetTarget());
         unawaited(_openExternalFiles());
-        unawaited(_publishWidgetCatalog());
+        if (usesAndroidLocalLibrary) {
+          unawaited(_openWidgetTarget());
+          unawaited(_publishWidgetCatalog());
+        }
       });
+    }
+    if (usesAndroidLocalLibrary) {
       WidgetsBinding.instance.addPostFrameCallback(
           (_) => _reviewFolders(useBackgroundSnapshot: true));
       _folderTimer = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -356,7 +360,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void dispose() {
-    if (usesAndroidLocalLibrary) _widgets.setMethodCallHandler(null);
+    if (usesMobileLocalLibrary) _widgets.setMethodCallHandler(null);
     _folderTimer?.cancel();
     _libraryRefreshTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);

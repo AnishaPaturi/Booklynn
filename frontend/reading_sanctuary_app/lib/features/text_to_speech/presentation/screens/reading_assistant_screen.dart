@@ -520,7 +520,9 @@ class _ReadingAssistantScreenState
 
   @override
   Widget build(BuildContext context) {
-    final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final android = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
     return Scaffold(
       backgroundColor: _AssistantPalette.bgTop,
       body: Container(

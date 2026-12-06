@@ -473,7 +473,9 @@ class EpubReaderViewState extends State<EpubReaderView> {
     _lastEmittedPosition = position;
     final revision = ++_positionRevision;
     String? anchor;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
       try {
         final result = await _controller.webViewController?.callMethod(
             'booklynnTextAnchor', [
@@ -854,14 +856,16 @@ class EpubReaderViewState extends State<EpubReaderView> {
           // TEXT SELECTION
           // ---------------------------------------------------
 
-          // Android needs its native selection handles and action mode to
+          // Mobile platforms need native selection handles and action mode to
           // establish a range before the reader can receive its EPUB CFI.
-          suppressNativeContextMenu:
-              kIsWeb || defaultTargetPlatform != TargetPlatform.android,
+          suppressNativeContextMenu: kIsWeb ||
+              (defaultTargetPlatform != TargetPlatform.android &&
+                  defaultTargetPlatform != TargetPlatform.iOS),
 
-          selectionContextMenu:
-              !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-                  ? EpubContextMenu(
+          selectionContextMenu: !kIsWeb &&
+                  (defaultTargetPlatform == TargetPlatform.android ||
+                      defaultTargetPlatform == TargetPlatform.iOS)
+              ? EpubContextMenu(
                       hideDefaultSystemItems: true,
                       items: [
                         EpubContextMenuItem(

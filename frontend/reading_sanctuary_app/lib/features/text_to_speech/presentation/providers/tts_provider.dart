@@ -23,7 +23,9 @@ import '../../../analytics/data/services/activity_tracking_service.dart';
 
 final ttsRepositoryProvider = Provider<TtsRepository>((ref) {
   final token = ref.watch(authTokenProvider);
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
     return LocalTtsRepository(
       tokenProvider: () => token,
       files: ref.watch(readerFileServiceProvider),
@@ -321,7 +323,8 @@ class TtsNotifier extends StateNotifier<TtsState> {
       _savedSourceId = null;
     }
     if (!kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS) &&
         (fileFormat?.trim().toLowerCase() ?? narrationFileExtension(fileId)) ==
             'pdf' &&
         _ref != null) {

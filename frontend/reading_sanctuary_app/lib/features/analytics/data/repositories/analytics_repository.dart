@@ -114,7 +114,9 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   }
 
   Future<StreakResponse?> _androidCheckIns({bool mark = false}) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) return null;
     List<String>? entries;
     try {
       entries = await const MethodChannel('booklynn/launcher_widgets')

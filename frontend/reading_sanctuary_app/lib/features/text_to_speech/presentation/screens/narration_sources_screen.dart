@@ -27,7 +27,9 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
   bool _busy = false;
 
   bool get _isAndroid =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   Future<void> _import(Future<SavedNarrationSource?> Function() action) async {
     if (_busy) return;

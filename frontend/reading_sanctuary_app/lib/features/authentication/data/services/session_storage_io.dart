@@ -10,7 +10,9 @@ class IoAuthSessionStorage implements AuthSessionStorage {
   static const String _userKey = 'sanctuary_auth_user';
   static const String _sessionMarker = 'booklynn_secure_session';
   static const _secure = FlutterSecureStorage();
-  bool get _android => defaultTargetPlatform == TargetPlatform.android;
+  bool get _android =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   Future<void> saveSession(

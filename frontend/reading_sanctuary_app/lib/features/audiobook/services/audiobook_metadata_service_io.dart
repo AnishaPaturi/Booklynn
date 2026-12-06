@@ -14,7 +14,8 @@ class AudiobookMetadataService {
     final tags = filePath.startsWith('content://')
         ? const AudioMetadataResult()
         : await compute(_readMetadata, filePath);
-    if (defaultTargetPlatform != TargetPlatform.android ||
+    if ((defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS) ||
         (tags.title != null &&
             tags.artist != null &&
             tags.durationMs != null &&

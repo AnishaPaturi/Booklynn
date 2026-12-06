@@ -59,6 +59,10 @@ class TtsService {
   bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  bool get _ios => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  bool get _isMobile => _android || _ios;
+
   VoidCallback? onComplete;
   VoidCallback? onStart;
   ValueChanged<TtsProgress>? onProgress;
@@ -66,7 +70,7 @@ class TtsService {
 
   TtsService({FlutterTts? tts}) : _tts = tts ?? FlutterTts() {
     _initCallbacks();
-    if (_android) {
+    if (_isMobile) {
       _media.setMethodCallHandler((call) async {
         if (call.method == 'transport' && call.arguments is String) {
           await onTransport?.call(call.arguments as String);
@@ -124,6 +128,22 @@ class TtsService {
       await _tts.setPitch(1.0);
       await _tts.setVolume(1.0);
       await _tts.awaitSpeakCompletion(false);
+      if (_ios) {
+        try {
+          await _tts.setSharedInstance(true);
+          await _tts.setIosAudioCategory(
+            IosTextToSpeechAudioCategory.playback,
+            [
+              IosTextToSpeechAudioCategoryOptions.allowBluetooth,
+              IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
+              IosTextToSpeechAudioCategoryOptions.mixWithOthers,
+            ],
+            IosTextToSpeechAudioMode.spokenAudio,
+          );
+        } catch (e) {
+          debugPrint('iOS TTS audio category warning: $e');
+        }
+      }
       if (_android) _androidEngine = await _systemEngine();
     } catch (e) {
       debugPrint('TtsService init warning: $e');
@@ -187,7 +207,7 @@ class TtsService {
     String text, {
     int minimumLength = 80,
   }) async {
-    if (!_android || text.trim().length < minimumLength) return null;
+    if (!_isMobile || text.trim().length < minimumLength) return null;
     try {
       return await _media.invokeMethod<String>(
         'identifySpeechLanguage',
@@ -391,7 +411,7 @@ class TtsService {
     int? position,
     int? duration,
   }) async {
-    if (!_android || (!_mediaActive && !playing)) return;
+    if (!_isMobile || (!_mediaActive && !playing)) return;
     if (_mediaUpdateSucceeded &&
         _mediaActive &&
         _mediaPlaying == playing &&
@@ -527,7 +547,7 @@ class TtsService {
     await _piperPlayer?.dispose();
     narrationEngine.dispose();
     _startupTimer?.cancel();
-    if (_android) _media.setMethodCallHandler(null);
+    if (_isMobile) _media.setMethodCallHandler(null);
     await clearMedia();
     await _tts.stop();
   }

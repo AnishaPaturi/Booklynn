@@ -9,6 +9,11 @@ class ReaderPlatformService {
   static bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  static bool get _isMobile =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   static void listenVolumeKeys(ValueChanged<bool> onPageFlip) {
     if (!_isAndroid) return;
     _channel.setMethodCallHandler((call) async {
@@ -47,14 +52,14 @@ class ReaderPlatformService {
   }
 
   static Future<void> setKeepScreenOn(bool enabled) async {
-    if (!_isAndroid) return;
+    if (!_isMobile) return;
     try {
       await _channel.invokeMethod('setKeepScreenOn', {'enabled': enabled});
     } catch (_) {}
   }
 
   static Future<void> setScreenBrightness(double brightness) async {
-    if (!_isAndroid) return;
+    if (!_isMobile) return;
     try {
       await _channel
           .invokeMethod('setScreenBrightness', {'brightness': brightness});
@@ -67,7 +72,7 @@ class ReaderPlatformService {
     required String fileName,
     required String title,
   }) async {
-    if (!_isAndroid) return false;
+    if (!_isMobile) return false;
     try {
       final result = await _channel.invokeMethod('shareBookFile', {
         'filePath': filePath,

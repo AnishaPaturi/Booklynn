@@ -202,7 +202,8 @@ class _SpineDialogState extends State<_SpineDialog> {
                       onPressed: _busy ? null : _searchWeb,
                       child: const Text('Google Images')),
                   if (!kIsWeb &&
-                      defaultTargetPlatform == TargetPlatform.android)
+                      (defaultTargetPlatform == TargetPlatform.android ||
+                          defaultTargetPlatform == TargetPlatform.iOS))
                     OutlinedButton(
                         onPressed: _busy ? null : _takePhoto,
                         child: const Text('Take photo')),

@@ -75,7 +75,7 @@ class DictionaryService {
 
   Future<DictionaryLaunchResult> lookupInInstalledApp(String text) async {
     final query = text.trim();
-    if (query.isEmpty || kIsWeb || !Platform.isAndroid) {
+    if (query.isEmpty || kIsWeb || !(Platform.isAndroid || Platform.isIOS)) {
       return const DictionaryLaunchResult(launched: false);
     }
     try {

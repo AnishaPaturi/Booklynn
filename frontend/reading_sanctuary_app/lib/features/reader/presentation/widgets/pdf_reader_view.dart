@@ -586,15 +586,16 @@ class PdfReaderViewState extends State<PdfReaderView> {
             details.type == PdfViewerGeneralTapType.tap) {
           return false;
         }
-        final android =
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-        if (android && details.type == PdfViewerGeneralTapType.longPress) {
+        final isMobile = !kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS);
+        if (isMobile && details.type == PdfViewerGeneralTapType.longPress) {
           if (details.tapOn != PdfViewerPart.selectedText) {
             unawaited(_selectPdfPassage(details.documentPosition));
           }
           return true;
         }
-        if (android &&
+        if (isMobile &&
             details.type == PdfViewerGeneralTapType.doubleTap &&
             details.tapOn == PdfViewerPart.nonSelectedText) {
           unawaited(_selectPdfPassage(details.documentPosition));
@@ -742,10 +743,11 @@ class PdfReaderViewState extends State<PdfReaderView> {
       onPageChanged: _handlePageChanged,
       textSelectionParams: PdfTextSelectionParams(
         enabled: true,
-        enableSelectionHandles:
-            !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-                ? true
-                : null,
+        enableSelectionHandles: !kIsWeb &&
+                (defaultTargetPlatform == TargetPlatform.android ||
+                    defaultTargetPlatform == TargetPlatform.iOS)
+            ? true
+            : null,
         onTextSelectionChange: _handleTextSelectionChange,
       ),
       pagePaintCallbacks: [

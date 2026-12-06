@@ -30,7 +30,9 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   bool _busy = false;
 
   bool get _supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
   void initState() {
@@ -100,7 +102,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       if (!await Permission.microphone.request().isGranted) {
         throw PlatformException(
             code: 'MIC_PERMISSION',
-            message: 'Allow microphone access in Android settings to record.');
+            message: 'Allow microphone access in device settings to record.');
       }
       if (!mounted) return;
       await _player.stop();
@@ -392,7 +394,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
                         }
                         if (!_supported) {
                           return const Text(
-                            'Voice Recorder is available in the Booklynn Android app.',
+                            'Voice Recorder is available in the Booklynn mobile app.',
                           );
                         }
                         return Column(
