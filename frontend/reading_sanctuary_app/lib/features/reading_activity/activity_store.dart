@@ -11,6 +11,7 @@ import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/network_providers.dart';
 import '../authentication/presentation/providers/auth_provider.dart';
+import '../notifications/notification_service.dart';
 
 final readingActivityProvider = Provider<ReadingActivityStore?>((ref) {
   final owner =
@@ -21,8 +22,13 @@ final readingActivityProvider = Provider<ReadingActivityStore?>((ref) {
           .contains(defaultTargetPlatform)) {
     return null;
   }
-  final store = ReadingActivityStore(owner, ref.read(apiClientProvider),
-      () => ref.read(authNotifierProvider).user?.id == owner);
+  final store = ReadingActivityStore(
+    owner,
+    ref.read(apiClientProvider),
+    () => ref.read(authNotifierProvider).user?.id == owner,
+    onSynced: () =>
+        ref.read(notificationsControllerProvider.notifier).notifyReadingSynced(),
+  );
   ref.onDispose(store.dispose);
   return store;
 });
@@ -50,7 +56,8 @@ final _uuidPattern = RegExp(r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$',
     caseSensitive: false);
 
 class ReadingActivityStore {
-  ReadingActivityStore(this._owner, this._api, this._isCurrent) {
+  ReadingActivityStore(this._owner, this._api, this._isCurrent,
+      {this.onSynced}) {
     _retry = Timer.periodic(const Duration(minutes: 2), (_) => sync());
   }
 
@@ -59,6 +66,7 @@ class ReadingActivityStore {
   final String _owner;
   final ApiClient _api;
   final bool Function() _isCurrent;
+  final Future<void> Function()? onSynced;
   final _changes = StreamController<void>.broadcast();
   Stream<void> get changes => _changes.stream;
   late final Timer _retry;
@@ -339,6 +347,9 @@ class ReadingActivityStore {
       for (final group in groups.entries) {
         if (_disposed || !_isCurrent()) return;
         await _upload(db, group.key, group.value);
+      }
+      if (onSynced != null) {
+        unawaited(onSynced!());
       }
     } catch (_) {
       // Leave events pending when connectivity or the server is unavailable.

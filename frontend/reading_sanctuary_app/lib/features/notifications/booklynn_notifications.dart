@@ -1,41 +1,25 @@
-import 'dart:convert';
+import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import '../../shared/models/book.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
+import 'notification_models.dart';
+import 'notification_service.dart';
 
-const _channel = MethodChannel('booklynn/notifications');
-const _categories = {
-  'reading': 'Daily reading reminder',
-  'milestones': 'Reading milestones',
-  'reviews': 'Review reminders',
-  'tbr': 'TBR reminders',
-  'reports': 'Monthly reading reports',
-};
+bool get supportsBooklynnNotifications => true;
 
-bool get supportsBooklynnNotifications =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-
-final _notificationState =
-    FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
-  if (!supportsBooklynnNotifications) return <String, dynamic>{};
-  return await _channel.invokeMapMethod<String, dynamic>('state') ??
-      <String, dynamic>{};
-});
-
-List<Map<String, dynamic>> _entries(Map<String, dynamic> state) =>
-    (jsonDecode(state['history'] as String? ?? '[]') as List)
-        .cast<Map<String, dynamic>>();
-
-Future<void> openBooklynnNotifications(BuildContext context) =>
-    Navigator.of(context).push<void>(MaterialPageRoute<void>(
-      builder: (_) => const _NotificationsPage(),
-    ));
+Future<void> openBooklynnNotifications(BuildContext context) {
+  final router = GoRouter.maybeOf(context);
+  if (router != null) {
+    return router.push<void>('/notifications');
+  }
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
+  );
+}
 
 class BooklynnNotificationBell extends ConsumerStatefulWidget {
   const BooklynnNotificationBell({super.key});
@@ -54,17 +38,32 @@ class _BooklynnNotificationBellState
     super.initState();
     _lifecycle = AppLifecycleListener(
       onResume: () {
-        if (!supportsBooklynnNotifications) return;
-        ref.invalidate(_notificationState);
+        if (!mounted) return;
+        final controller = ref.read(notificationsControllerProvider.notifier);
+        unawaited(controller.refresh(evaluate: true));
         final books = ref.read(catalogBooksProvider).valueOrNull;
-        if (books != null) _evaluateActivity(books);
+        if (books != null) unawaited(controller.evaluateCatalog(books));
       },
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !supportsBooklynnNotifications) return;
+      if (!mounted) return;
       final books = ref.read(catalogBooksProvider).valueOrNull;
-      if (books != null) _evaluateActivity(books);
+      if (books != null) {
+        unawaited(
+          ref.read(notificationsControllerProvider.notifier).evaluateCatalog(books),
+        );
+      }
+      _consumePendingRoute(ref.read(notificationsControllerProvider).pendingRoute);
     });
+  }
+
+  void _consumePendingRoute(String? route) {
+    if (route == null || route.isEmpty || !mounted) return;
+    ref.read(notificationsControllerProvider.notifier).clearPendingRoute();
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.push(route);
+    }
   }
 
   @override
@@ -73,89 +72,23 @@ class _BooklynnNotificationBellState
     super.dispose();
   }
 
-  Future<void> _evaluateActivity(List<Book> books) async {
-    try {
-      final settings = await _channel.invokeMapMethod<String, dynamic>('state');
-      final enabled = (settings?['enabled'] as List? ?? []).toSet();
-      final now = DateTime.now();
-      final completed = books
-          .where((book) => book.status == ReadingStatus.completed)
-          .toList();
-      final previousMonth = DateTime(now.year, now.month - 1);
-      final monthStart = DateTime(now.year, now.month);
-      final recent = completed.where((book) {
-        final completedAt = book.completionDate;
-        return completedAt != null &&
-            !completedAt.isBefore(now.subtract(const Duration(days: 7))) &&
-            !completedAt.isAfter(now);
-      }).toList();
-
-      Future<void> publish(
-          String id, String category, String title, String body) {
-        return _channel.invokeMethod<void>('publish', {
-          'id': id,
-          'category': category,
-          'title': title,
-          'body': body,
-        });
-      }
-
-      if (enabled.contains('reviews')) {
-        final unrated = recent.where((book) => book.rating == null).firstOrNull;
-        if (unrated != null) {
-          await publish('review:${unrated.id}', 'reviews', 'How was your read?',
-              'A recently completed book is ready for your rating.');
-        }
-      }
-      if (enabled.contains('milestones') && recent.isNotEmpty) {
-        final count = completed.length;
-        if (const [1, 5, 10, 25, 50, 100].contains(count)) {
-          await publish('milestone:${recent.first.id}:$count', 'milestones',
-              'Reading milestone unlocked', 'You completed $count books.');
-        }
-      }
-      if (enabled.contains('tbr')) {
-        final threshold = now.subtract(const Duration(days: 30));
-        final waiting = books.where((book) =>
-            (book.status == ReadingStatus.toRead ||
-                book.status == ReadingStatus.wantToRead) &&
-            book.addedAt.isBefore(threshold));
-        if (waiting.isNotEmpty) {
-          await publish(
-              'tbr:${now.year}:${now.month}',
-              'tbr',
-              'Pick your next read',
-              'A book has been on your TBR for 30 days.');
-        }
-      }
-      if (enabled.contains('reports') && now.day <= 7) {
-        final count = completed.where((book) {
-          final date = book.completionDate?.toLocal();
-          return date != null &&
-              !date.isBefore(previousMonth) &&
-              date.isBefore(monthStart);
-        }).length;
-        if (count > 0) {
-          await publish('report:${now.year}:${now.month}', 'reports',
-              'Last month in books', 'You completed $count books last month.');
-        }
-      }
-      if (mounted) ref.invalidate(_notificationState);
-    } on PlatformException catch (error) {
-      debugPrint('Could not refresh Booklynn notifications: ${error.code}');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (!supportsBooklynnNotifications) return const SizedBox.shrink();
     ref.listen(catalogBooksProvider, (_, next) {
       final books = next.valueOrNull;
-      if (books != null) _evaluateActivity(books);
+      if (books != null) {
+        unawaited(
+          ref.read(notificationsControllerProvider.notifier).evaluateCatalog(books),
+        );
+      }
     });
-    final unread = _entries(ref.watch(_notificationState).valueOrNull ?? {})
-        .where((entry) => entry['read'] != true)
-        .length;
+    ref.listen<String?>(
+      notificationsControllerProvider.select((s) => s.pendingRoute),
+      (_, next) => _consumePendingRoute(next),
+    );
+    final unread = ref.watch(
+      notificationsControllerProvider.select((s) => s.unreadCount),
+    );
     return IconButton(
       tooltip: unread == 0 ? 'Notifications' : 'Notifications, $unread unread',
       icon: Badge(
@@ -168,23 +101,68 @@ class _BooklynnNotificationBellState
   }
 }
 
-class _NotificationsPage extends ConsumerStatefulWidget {
-  const _NotificationsPage();
+class NotificationsScreen extends ConsumerStatefulWidget {
+  const NotificationsScreen({super.key});
 
   @override
-  ConsumerState<_NotificationsPage> createState() => _NotificationsPageState();
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
 }
 
-class _NotificationsPageState extends ConsumerState<_NotificationsPage> {
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   String _filter = 'All';
   bool _busy = false;
 
-  Future<void> _change(Future<void> Function() operation) async {
+  static const _filters = [
+    'All',
+    'Unread',
+    'Reading',
+    'Milestones',
+    'Updates',
+  ];
+
+  static const _preferenceItems = <({
+    NotificationCategory category,
+    String title,
+    String subtitle,
+  })>[
+    (
+      category: NotificationCategory.reading,
+      title: 'Daily reading reminders',
+      subtitle: 'Get reminded to read every day.',
+    ),
+    (
+      category: NotificationCategory.milestones,
+      title: 'Reading milestones',
+      subtitle: 'Celebrate your reading achievements.',
+    ),
+    (
+      category: NotificationCategory.reviews,
+      title: 'Review reminders',
+      subtitle: 'Remember to review completed books.',
+    ),
+    (
+      category: NotificationCategory.tbr,
+      title: 'TBR reminders',
+      subtitle: 'Get reminders about your reading list.',
+    ),
+    (
+      category: NotificationCategory.reports,
+      title: 'Monthly reading reports',
+      subtitle: 'Receive your monthly statistics.',
+    ),
+    (
+      category: NotificationCategory.updates,
+      title: 'Product updates',
+      subtitle: 'News about Booklynn features.',
+    ),
+  ];
+
+  Future<void> _runBusy(Future<void> Function() action) async {
     setState(() => _busy = true);
     try {
-      await operation();
-      if (mounted) ref.invalidate(_notificationState);
-    } on PlatformException {
+      await action();
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not update notifications.')),
@@ -195,137 +173,209 @@ class _NotificationsPageState extends ConsumerState<_NotificationsPage> {
     }
   }
 
-  Future<void> _configure(String category, bool enabled, TimeOfDay time) =>
-      _change(() async {
-        if (enabled) await Permission.notification.request();
-        await _channel.invokeMethod<void>('configure', {
-          'category': category,
-          'enabled': enabled,
-          'hour': time.hour,
-          'minute': time.minute,
-        });
-      });
+  IconData _iconFor(NotificationCategory category) => switch (category) {
+        NotificationCategory.reading => Icons.menu_book_rounded,
+        NotificationCategory.milestones => Icons.emoji_events_outlined,
+        NotificationCategory.reviews => Icons.rate_review_outlined,
+        NotificationCategory.tbr => Icons.bookmarks_outlined,
+        NotificationCategory.reports => Icons.insights_outlined,
+        NotificationCategory.updates => Icons.system_update_alt_rounded,
+      };
+
+  Future<void> _handleNotificationTap(BooklynnNotificationItem item) async {
+    if (!item.read) {
+      await _runBusy(
+        () => ref.read(notificationsControllerProvider.notifier).markRead(item.id),
+      );
+    }
+    if (!mounted) return;
+    final route = item.actionRoute;
+    if (route != null && route.isNotEmpty && route != '/notifications') {
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        await router.push(route);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(_notificationState);
+    final state = ref.watch(notificationsControllerProvider);
+    final controller = ref.read(notificationsControllerProvider.notifier);
+    final prefs = state.preferences;
+    final reminderTime = TimeOfDay(
+      hour: prefs.reminderHour,
+      minute: prefs.reminderMinute,
+    );
+    final now = DateTime.now();
+    final visible = state.items.where((entry) => switch (_filter) {
+          'Unread' => !entry.read,
+          'Reading' => entry.category.filterBucket == 'Reading',
+          'Milestones' => entry.category.filterBucket == 'Milestones',
+          'Updates' => entry.category.filterBucket == 'Updates',
+          _ => true,
+        }).toList();
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
-      body: state.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, stackTrace) => Center(
-          child: TextButton(
-            onPressed: () => ref.invalidate(_notificationState),
-            child: const Text('Retry loading notifications'),
+      appBar: AppBar(
+        title: const Text('Notifications'),
+        actions: [
+          if (state.unreadCount > 0)
+            TextButton(
+              onPressed: _busy ? null : () => _runBusy(controller.markAllRead),
+              child: const Text('Mark all as read'),
+            ),
+          IconButton(
+            tooltip: 'Refresh notifications',
+            onPressed: _busy || state.syncing
+                ? null
+                : () => _runBusy(() => controller.refresh(evaluate: true)),
+            icon: state.syncing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
           ),
-        ),
-        data: (data) {
-          final enabled = (data['enabled'] as List? ?? []).toSet();
-          final time = TimeOfDay(
-            hour: data['hour'] as int? ?? 20,
-            minute: data['minute'] as int? ?? 0,
-          );
-          final entries = _entries(data);
-          final visible = entries.where((entry) => switch (_filter) {
-                'Unread' => entry['read'] != true,
-                'Reading' => entry['category'] != 'milestones',
-                'Milestones' => entry['category'] == 'milestones',
-                _ => true,
-              });
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-            children: [
-              Card(
-                child: ExpansionTile(
-                  title: const Text('Notification preferences'),
-                  initiallyExpanded: entries.isEmpty,
-                  children: [
-                    for (final category in _categories.entries)
-                      SwitchListTile(
-                        title: Text(category.value),
-                        value: enabled.contains(category.key),
-                        onChanged: _busy
-                            ? null
-                            : (value) => _configure(category.key, value, time),
-                      ),
-                    ListTile(
-                      leading: const Icon(Icons.schedule),
-                      title: const Text('Reminder time'),
-                      subtitle: Text(time.format(context)),
-                      onTap: _busy
-                          ? null
-                          : () async {
-                              final selected = await showTimePicker(
-                                  context: context, initialTime: time);
-                              if (mounted && selected != null) {
-                                await _configure('reading',
-                                    enabled.contains('reading'), selected);
-                              }
-                            },
-                    ),
-                    if (data['allowed'] == false)
-                      ListTile(
-                        title: const Text('Allow system notifications'),
-                        subtitle:
-                            const Text('Enable them in Android settings.'),
-                        onTap: openAppSettings,
-                      ),
-                  ],
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () => controller.refresh(evaluate: true),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          children: [
+            Card(
+              child: ExpansionTile(
+                title: const Text('Notification preferences'),
+                subtitle: Text(
+                  controller.isAuthenticated
+                      ? 'Synced to your Booklynn account'
+                      : 'Saved locally on this device',
                 ),
-              ),
-              Wrap(
-                spacing: 8,
+                initiallyExpanded: state.items.isEmpty,
                 children: [
-                  for (final label in [
-                    'All',
-                    'Unread',
-                    'Reading',
-                    'Milestones'
-                  ])
-                    ChoiceChip(
-                      label: Text(label),
-                      selected: label == _filter,
-                      onSelected: (_) => setState(() => _filter = label),
+                  for (final item in _preferenceItems)
+                    SwitchListTile(
+                      title: Text(item.title),
+                      subtitle: Text(item.subtitle),
+                      value: prefs.isEnabled(item.category),
+                      onChanged: _busy
+                          ? null
+                          : (value) => _runBusy(
+                                () => controller.updatePreferences(
+                                  prefs.withCategory(item.category, value),
+                                ),
+                              ),
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.schedule),
+                    title: const Text('Reminder time'),
+                    subtitle: Text(reminderTime.format(context)),
+                    onTap: _busy
+                        ? null
+                        : () async {
+                            final selected = await showTimePicker(
+                              context: context,
+                              initialTime: reminderTime,
+                            );
+                            if (mounted && selected != null) {
+                              await _runBusy(
+                                () => controller.updatePreferences(
+                                  prefs.copyWith(
+                                    reminderHour: selected.hour,
+                                    reminderMinute: selected.minute,
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                  ),
+                  if (isAndroidNotifications && !state.systemAllowed)
+                    const ListTile(
+                      leading: Icon(Icons.notifications_off_outlined),
+                      title: Text('Allow system notifications'),
+                      subtitle: Text('Enable them in Android settings.'),
+                      onTap: openAppSettings,
                     ),
                 ],
               ),
-              if (entries.any((entry) => entry['read'] != true))
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: _busy
-                        ? null
-                        : () => _change(
-                            () => _channel.invokeMethod<void>('markRead')),
-                    child: const Text('Mark all as read'),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final label in _filters)
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: label == _filter,
+                    onSelected: (_) => setState(() => _filter = label),
                   ),
-                ),
-              if (visible.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: Text('No notifications here yet.')),
-                ),
-              for (final entry in visible)
-                Card(
-                  child: ListTile(
-                    leading: Icon(entry['read'] == true
-                        ? Icons.notifications_none
-                        : Icons.notifications_active_outlined),
-                    title: Text(entry['title'] as String),
-                    subtitle: Text('${entry['body']}\n'
-                        '${MaterialLocalizations.of(context).formatShortDate(
-                      DateTime.fromMillisecondsSinceEpoch(entry['at'] as int),
-                    )}'),
-                    isThreeLine: true,
-                    onTap: _busy || entry['read'] == true
-                        ? null
-                        : () => _change(() => _channel.invokeMethod<void>(
-                            'markRead', {'id': entry['id']})),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (visible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('No notifications here yet.')),
+              ),
+            for (final entry in visible)
+              Card(
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: entry.read
+                        ? Theme.of(context).colorScheme.surfaceContainerHighest
+                        : Theme.of(context).colorScheme.primaryContainer,
+                    child: Icon(
+                      _iconFor(entry.category),
+                      color: entry.read
+                          ? Theme.of(context).colorScheme.onSurfaceVariant
+                          : Theme.of(context).colorScheme.primary,
+                    ),
                   ),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.title,
+                          style: TextStyle(
+                            fontWeight:
+                                entry.read ? FontWeight.w500 : FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (entry.isNewAt(now))
+                        Container(
+                          margin: const EdgeInsets.only(left: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.primary,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            'New',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onPrimary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  subtitle: Text(
+                    '${entry.body}\n${entry.relativeTimestamp(now)}',
+                  ),
+                  isThreeLine: true,
+                  onTap: _busy ? null : () => _handleNotificationTap(entry),
                 ),
-            ],
-          );
-        },
+              ),
+          ],
+        ),
       ),
     );
   }

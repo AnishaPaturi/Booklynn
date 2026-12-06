@@ -49,15 +49,36 @@ class MainActivity : AudioServiceActivity() {
     private val activeStreamSessions = ConcurrentHashMap<String, InputStream>()
     private var readerPlatformChannel: MethodChannel? = null
     private var volumeFlipEnabled: Boolean = false
+    private var pendingNotificationRoute: String? = null
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pendingNotificationRoute = intent?.getStringExtra(BooklynnNotifications.extraRoute)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "booklynn/notifications")
             .setMethodCallHandler { call, result ->
                 try {
                     when (call.method) {
                         "state" -> result.success(BooklynnNotifications.settings(this))
+                        "setOwner" -> {
+                            BooklynnNotifications.setOwner(
+                                this, call.argument<String>("owner") ?: "guest"
+                            )
+                            result.success(null)
+                        }
+                        "setSession" -> {
+                            BooklynnNotifications.setSession(
+                                this,
+                                call.argument<String>("owner") ?: "guest",
+                                requireNotNull(call.argument<String>("baseUrl")),
+                                requireNotNull(call.argument<String>("token"))
+                            )
+                            result.success(null)
+                        }
+                        "clearSession" -> {
+                            BooklynnNotifications.clearSession(this)
+                            result.success(null)
+                        }
                         "configure" -> {
                             BooklynnNotifications.configure(
                                 this, requireNotNull(call.argument<String>("category")),
@@ -67,18 +88,36 @@ class MainActivity : AudioServiceActivity() {
                             )
                             result.success(null)
                         }
+                        "configureAll" -> {
+                            BooklynnNotifications.configureAll(
+                                this,
+                                call.argument<String>("owner") ?: "guest",
+                                call.argument<List<String>>("enabled") ?: emptyList(),
+                                requireNotNull(call.argument<Int>("hour")),
+                                requireNotNull(call.argument<Int>("minute"))
+                            )
+                            result.success(null)
+                        }
                         "publish" -> {
                             BooklynnNotifications.publish(
-                                this, requireNotNull(call.argument<String>("id")),
+                                this,
+                                requireNotNull(call.argument<String>("id")),
                                 requireNotNull(call.argument<String>("category")),
                                 requireNotNull(call.argument<String>("title")),
-                                requireNotNull(call.argument<String>("body"))
+                                requireNotNull(call.argument<String>("body")),
+                                call.argument<String>("actionRoute") ?: "/notifications",
+                                call.argument<Boolean>("bypassPreference") ?: false
                             )
                             result.success(null)
                         }
                         "markRead" -> {
                             BooklynnNotifications.markRead(this, call.argument<String>("id"))
                             result.success(null)
+                        }
+                        "takeRoute" -> {
+                            val route = pendingNotificationRoute
+                            pendingNotificationRoute = null
+                            result.success(route)
                         }
                         else -> result.notImplemented()
                     }
@@ -1138,6 +1177,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        intent.getStringExtra(BooklynnNotifications.extraRoute)?.takeIf { it.isNotBlank() }?.let { pendingNotificationRoute = it }
         if (intent.action == Intent.ACTION_VIEW) {
             enqueueExternalFile(this.intent)
             enqueueExternalFile(intent)

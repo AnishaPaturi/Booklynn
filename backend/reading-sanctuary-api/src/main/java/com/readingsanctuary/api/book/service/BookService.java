@@ -32,8 +32,11 @@ public class BookService {
     @Autowired
     private com.readingsanctuary.api.user.service.AccountStorageCleanup attachmentCleanup;
 
-    @Autowired
+    @Autowired(required = false)
     private com.readingsanctuary.api.sync.repository.SyncChangeRepository syncChanges;
+
+    @Autowired(required = false)
+    private com.readingsanctuary.api.notification.service.NotificationTriggerService notificationTriggerService;
 
     @Transactional(readOnly = true)
     public java.util.Map<String, Object> getDeletionState(UUID userId, UUID bookId) {
@@ -146,6 +149,7 @@ public class BookService {
         if (request.tropes() != null) {
             book.setTropes(request.tropes());
         }
+        ReadingStatus previousStatus = book.getReadingStatus();
         if (request.readingStatus() != null) {
             try {
                 book.setReadingStatus(ReadingStatus.valueOf(request.readingStatus().toUpperCase()));
@@ -167,6 +171,11 @@ public class BookService {
         book.setCreatedBy(user);
 
         Book savedBook = bookRepository.save(book);
+        if (notificationTriggerService != null && savedBook.getReadingStatus() == ReadingStatus.COMPLETED) {
+            try {
+                notificationTriggerService.onBookCompleted(userId, savedBook);
+            } catch (Exception ignored) {}
+        }
         BookResponse response = mapToResponse(savedBook);
         if (changePublisher != null) {
             changePublisher.publishCreate(userId, "BOOK", savedBook.getId().toString(), 1L, response);
@@ -268,6 +277,7 @@ public class BookService {
         if (request.tropes() != null) {
             book.setTropes(request.tropes());
         }
+        ReadingStatus previousStatus = book.getReadingStatus();
         if (request.readingStatus() != null) {
             try {
                 book.setReadingStatus(ReadingStatus.valueOf(request.readingStatus().toUpperCase()));
@@ -287,6 +297,13 @@ public class BookService {
         }
 
         Book updatedBook = bookRepository.save(book);
+        if (notificationTriggerService != null
+                && previousStatus != ReadingStatus.COMPLETED
+                && updatedBook.getReadingStatus() == ReadingStatus.COMPLETED) {
+            try {
+                notificationTriggerService.onBookCompleted(userId, updatedBook);
+            } catch (Exception ignored) {}
+        }
         BookResponse response = mapToResponse(updatedBook);
         if (changePublisher != null) {
             changePublisher.publishUpdate(userId, "BOOK", updatedBook.getId().toString(), 2L, response);

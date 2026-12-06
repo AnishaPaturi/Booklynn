@@ -1,3 +1,4 @@
+import '../features/notifications/booklynn_notifications.dart';
 import '../features/reading_activity/reading_activity_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -346,6 +347,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: '/settings',
               pageBuilder: (c, s) => _page(s, const SettingsScreen())),
+          GoRoute(
+              path: '/notifications',
+              pageBuilder: (c, s) => _page(s, const NotificationsScreen())),
           GoRoute(
               path: '/journal',
               pageBuilder: (c, s) => _page(s, const JournalScreen())),

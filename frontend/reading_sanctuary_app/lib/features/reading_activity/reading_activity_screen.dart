@@ -53,6 +53,152 @@ class _Totals {
   int display(int index) => index < 3 ? values[index] : values[index] ~/ 60;
 }
 
+final _todayTotalsProvider = Provider.autoDispose<_Totals?>((ref) {
+  if (ref.watch(readingActivityProvider) == null) return null;
+  final today = DateUtils.dateOnly(DateTime.now());
+  final rows =
+      ref.watch(activityRowsProvider((first: today, last: today))).valueOrNull;
+  if (rows == null) return null;
+  final totals = _Totals();
+  for (final row in rows) {
+    totals.add(row);
+  }
+  return totals;
+});
+
+class FloatingActivityCounters extends ConsumerWidget {
+  const FloatingActivityCounters({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final totals = ref.watch(_todayTotalsProvider);
+    if (totals == null) return const SizedBox.shrink();
+    final pages = totals.values[0];
+    final locations = totals.values[1];
+    final chapters = totals.values[2];
+    void open() => context.push('/reading-activity');
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _FloatingCounter(
+          icon: Icons.menu_book_rounded,
+          value: pages + locations,
+          color: ClayColors.deepPurple,
+          label:
+              'Today: $pages PDF pages and $locations EPUB locations. Open reading stats',
+          onTap: open,
+        ),
+        const SizedBox(width: 10),
+        _FloatingCounter(
+          icon: Icons.headphones_rounded,
+          value: chapters,
+          color: const Color(0xFF785027),
+          label:
+              'Today: $chapters audiobook chapters completed. Open reading stats',
+          onTap: open,
+        ),
+      ],
+    );
+  }
+}
+
+class _FloatingCounter extends StatelessWidget {
+  const _FloatingCounter(
+      {required this.icon,
+      required this.value,
+      required this.color,
+      required this.label,
+      required this.onTap});
+
+  final IconData icon;
+  final int value;
+  final Color color;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        onTap: onTap,
+        label: label,
+        child: ExcludeSemantics(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(28),
+              onTap: onTap,
+              child: SizedBox(
+                width: 56,
+                height: 66,
+                child: Stack(
+                  alignment: Alignment.topCenter,
+                  children: [
+                    ClayCard(
+                      color: color,
+                      borderRadius: 28,
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
+                      child: Icon(icon, color: Colors.white, size: 22),
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      child: ClayCard(
+                        color: const Color(0xFFFFF2D1),
+                        borderRadius: 18,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        border: Border.all(color: color, width: 1.5),
+                        child: Text(value > 999 ? '999+' : '$value',
+                            style: TextStyle(
+                                color: color, fontWeight: FontWeight.w900)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ProfileActivityStats extends ConsumerWidget {
+  const ProfileActivityStats({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final totals = ref.watch(_todayTotalsProvider);
+    if (totals == null) return const SizedBox.shrink();
+    return ClayCard(
+      color: const Color(0xFFFFF3D5),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Today’s stats',
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 16, runSpacing: 8, children: [
+          Text('${totals.values[0]} PDF pages'),
+          Text('${totals.values[1]} EPUB locations'),
+          Text('${totals.values[2]} audiobook chapters completed'),
+        ]),
+        TextButton.icon(
+          onPressed: () => context.push('/reading-activity'),
+          icon: const Icon(Icons.insights_outlined),
+          label: const Text('See activity history'),
+        ),
+      ]),
+    );
+  }
+}
+
 class ReadingActivitySummary extends ConsumerWidget {
   const ReadingActivitySummary({super.key, this.year, this.month});
 

@@ -13,6 +13,7 @@ import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../reading_activity/movable_activity_counters.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/widgets/clay_components.dart';
 import '../home/presentation/widgets/reader_sidebar.dart';
@@ -462,7 +463,22 @@ class _AppShellState extends ConsumerState<AppShell>
                       ),
               ),
             ),
-          Expanded(key: const ValueKey('route-content'), child: widget.child),
+          Expanded(
+            key: const ValueKey('route-content'),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                widget.child,
+                if (!immersiveReader &&
+                    MediaQuery.viewInsetsOf(context).bottom == 0 &&
+                    !location.startsWith('/reading-activity'))
+                  Positioned.fill(
+                    bottom: showBar ? 0 : 84,
+                    child: const MovableActivityCounters(),
+                  ),
+              ],
+            ),
+          ),
           if (!immersiveReader && segments.firstOrNull != 'read-aloud')
             const MiniAudioPlayer(),
           if (showBar)

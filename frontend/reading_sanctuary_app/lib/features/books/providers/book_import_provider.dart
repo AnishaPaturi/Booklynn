@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../library/data/models/selected_book_file.dart';
 import '../../library/data/services/local_book_import_service.dart';
 import '../../library/presentation/providers/book_upload_provider.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_config.dart';
 import '../../../features/authentication/presentation/providers/auth_provider.dart';
 import '../../../features/bookshelf/presentation/providers/bookshelf_provider.dart';
+import '../../../features/notifications/notification_service.dart';
 import '../../../features/reader/presentation/providers/reader_provider.dart';
 import '../../../shared/models/book.dart';
 import '../../../shared/services/providers.dart';
@@ -104,6 +106,9 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
             readingStatus: readingStatus,
           );
           _ref.invalidate(booksProvider);
+          unawaited(_ref
+              .read(notificationsControllerProvider.notifier)
+              .notifyBookUploaded(book.id, book.title));
           state = BookImportState(
               status: BookImportStatus.success,
               uploadProgress: 1,
@@ -143,6 +148,9 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
       // Invalidate existing library and bookshelf providers
       _ref.invalidate(booksProvider);
       _ref.invalidate(bookshelfListNotifierProvider);
+      unawaited(_ref
+          .read(notificationsControllerProvider.notifier)
+          .notifyBookUploaded(book.id, book.title));
 
       if (shelfId != null && shelfId.isNotEmpty) {
         try {

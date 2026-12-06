@@ -448,6 +448,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
       } on PlatformException catch (error) {
         debugPrint('Could not refresh Booklynn widgets: ${error.code}');
       }
+      try {
+        await const MethodChannel('booklynn/notifications')
+            .invokeMethod<void>('clearSession');
+      } catch (_) {}
     }
     try {
       final prefs = await SharedPreferences.getInstance();

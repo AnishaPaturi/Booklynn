@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/account_preferences.dart';
 import '../../../../core/widgets/book_cover.dart';
 import 'package:flutter/material.dart';
+import '../../../reading_activity/reading_activity_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -594,6 +595,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
         _buildSettingRow(Icons.auto_awesome_rounded, 'Booklynn Wrapped',
             () => context.push('/statistics/wrap-up')),
+        const SizedBox(height: 12),
+        const ProfileActivityStats(),
         const SizedBox(height: 12),
         _buildReadingDashboard(books),
         const SizedBox(height: 20),

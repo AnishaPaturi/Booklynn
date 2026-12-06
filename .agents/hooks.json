@@ -1,0 +1,11 @@
+{
+  "completion-sound": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File play-done-sound.ps1",
+        "timeout": 10
+      }
+    ]
+  }
+}

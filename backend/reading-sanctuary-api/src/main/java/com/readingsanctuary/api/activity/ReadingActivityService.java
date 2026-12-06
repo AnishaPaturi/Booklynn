@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 class ReadingActivityService {
     private final JdbcClient jdbc;
+
+    @Autowired(required = false)
+    private com.readingsanctuary.api.notification.service.NotificationTriggerService notificationTriggerService;
 
     ReadingActivityService(JdbcClient jdbc) {
         this.jdbc = jdbc;
@@ -42,6 +46,11 @@ class ReadingActivityService {
         for (PageEvent event : batch.pages()) pages += page(user, zone, limit, event);
         for (ChapterEvent event : batch.chapters()) chapters += chapter(user, zone, limit, event);
         for (SessionEvent event : batch.sessions()) sessions += session(user, zone, limit, event);
+        if (notificationTriggerService != null && (pages + chapters + sessions) > 0) {
+            try {
+                notificationTriggerService.onReadingSynced(user, pages, chapters, sessions, zone);
+            } catch (Exception ignored) {}
+        }
         return new SyncResult(pages, chapters, sessions);
     }
 

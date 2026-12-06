@@ -58,6 +58,9 @@ public class BookUploadService {
 
     private static final Logger log = LoggerFactory.getLogger(BookUploadService.class);
 
+    @Autowired(required = false)
+    private com.readingsanctuary.api.notification.service.NotificationTriggerService notificationTriggerService;
+
     private static final Set<String> SUPPORTED_FORMATS = Set.of("pdf", "epub", "docx", "txt", "mp3", "m4b", "m4a");
     private static final long MAX_FILE_SIZE = 2048L * 1024 * 1024; // 2 GB (2048 MB)
     private static final long MAX_COVER_SIZE = 5L * 1024 * 1024; // 5 MB
@@ -426,6 +429,14 @@ public class BookUploadService {
                 }
             }
 
+            if (notificationTriggerService != null) {
+                try {
+                    notificationTriggerService.onBookUploaded(userId, book.getId(), book.getTitle());
+                } catch (Exception ex) {
+                    log.debug("Upload notification skipped: {}", ex.getMessage());
+                }
+            }
+
             return toBookResponse(book);
 
         } catch (DataIntegrityViolationException e) {
@@ -628,6 +639,14 @@ public class BookUploadService {
 
         // Delete pending upload record
         pendingRepository.delete(pending);
+
+        if (notificationTriggerService != null) {
+            try {
+                notificationTriggerService.onBookUploaded(userId, book.getId(), book.getTitle());
+            } catch (Exception ex) {
+                log.debug("Upload notification skipped: {}", ex.getMessage());
+            }
+        }
 
         return toBookResponse(book);
     }
