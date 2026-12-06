@@ -8,13 +8,64 @@ import 'features/audiobook/services/launcher_playback.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Load environment variables before starting the application.
-  await dotenv.load(fileName: '.env');
+  ErrorWidget.builder = (details) {
+    return const Material(
+      color: Colors.white,
+      child: Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Booklynn could not display this screen. Please restart the app.',
+            textDirection: TextDirection.ltr,
+          ),
+        ),
+      ),
+    );
+  };
 
-  final container = ProviderContainer();
-  installLauncherPlayback(container);
-  runApp(UncontrolledProviderScope(
-    container: container,
-    child: const ReadingSanctuaryApp(),
-  ));
+  var stage = 'environment';
+  try {
+    try {
+      await dotenv.load(fileName: '.env').timeout(const Duration(seconds: 10));
+    } catch (error) {
+      debugPrint('Booklynn environment initialization: ${error.runtimeType}');
+      dotenv.testLoad(fileInput: '');
+    }
+
+    stage = 'providers';
+    final container = ProviderContainer();
+    stage = 'launcher playback';
+    try {
+      installLauncherPlayback(container);
+    } catch (error) {
+      debugPrint('Booklynn launcher initialization: ${error.runtimeType}');
+    }
+    stage = 'application';
+    runApp(UncontrolledProviderScope(
+      container: container,
+      child: const ReadingSanctuaryApp(),
+    ));
+  } catch (error, stack) {
+    FlutterError.reportError(FlutterErrorDetails(
+      exception: error,
+      stack: stack,
+      library: 'Booklynn startup',
+    ));
+    runApp(MaterialApp(
+      home: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'Booklynn could not start.\\nStage: $stage\\n'
+                'Error: ${error.runtimeType}\\nPlease restart the app.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+  }
 }
