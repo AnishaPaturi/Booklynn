@@ -94,6 +94,7 @@ void main() {
           closed = true;
           return true;
       }
+      return null;
     });
 
     final chunks = await streamService

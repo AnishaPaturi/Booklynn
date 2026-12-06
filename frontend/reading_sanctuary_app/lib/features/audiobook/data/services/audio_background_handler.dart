@@ -1,6 +1,4 @@
 import '../../services/audiobook_player_handler.dart';
 
-/// Backward-compatible alias for existing imports
-class AudioBackgroundHandler extends AudiobookPlayerHandler {
-  AudioBackgroundHandler({super.player});
-}
+/// Backward-compatible type alias for the factory-based audiobook handler.
+typedef AudioBackgroundHandler = AudiobookPlayerHandler;
