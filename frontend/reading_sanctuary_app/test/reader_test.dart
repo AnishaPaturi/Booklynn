@@ -272,7 +272,7 @@ void main() {
   group('ReaderSettingsNotifier', () {
     test('updates theme, fontSize, and spacing correctly', () {
       final notifier = ReaderSettingsNotifier();
-      expect(notifier.state.themeMode, ReaderThemeMode.twilight);
+      expect(notifier.state.themeMode, ReaderThemeMode.nightContrast);
 
       notifier.setThemeMode(ReaderThemeMode.dark);
       expect(notifier.state.themeMode, ReaderThemeMode.dark);
