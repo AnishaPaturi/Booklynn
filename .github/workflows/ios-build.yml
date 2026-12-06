@@ -42,16 +42,28 @@ jobs:
         run: flutter analyze --no-fatal-infos
 
       - name: Run Flutter Tests
+        id: flutter_tests
         working-directory: frontend/reading_sanctuary_app
         run: flutter test
 
       - name: Build iOS Release (Unsigned)
+        if: ${{ !cancelled() && (success() || steps.flutter_tests.outcome == 'failure') }}
+        id: ios_compile
         working-directory: frontend/reading_sanctuary_app
         run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://booklynn-api.onrender.com
 
-      - name: Upload Unsigned Runner.app Artifact
+      - name: Package unsigned diagnostic IPA
+        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
+        working-directory: frontend/reading_sanctuary_app/build/ios/iphoneos
+        run: |
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          ditto -c -k --keepParent Payload Booklynn-unsigned.ipa
+
+      - name: Upload Unsigned Diagnostic IPA
+        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: booklynn-ios-unsigned
-          path: frontend/reading_sanctuary_app/build/ios/iphoneos/Runner.app
+          path: frontend/reading_sanctuary_app/build/ios/iphoneos/Booklynn-unsigned.ipa
           retention-days: 14
