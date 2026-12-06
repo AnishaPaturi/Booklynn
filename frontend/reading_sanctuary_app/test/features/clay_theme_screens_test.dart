@@ -216,7 +216,8 @@ void main() {
       await tester.tap(find.text('Preferences & Support'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Preferences'), findsOneWidget);
+      // The preferences tab and its section heading both use this label.
+      expect(find.text('Preferences'), findsNWidgets(2));
       expect(find.textContaining('Night'), findsOneWidget);
       expect(find.textContaining('Sync'), findsOneWidget);
       expect(find.text('Help & Support'), findsOneWidget);
