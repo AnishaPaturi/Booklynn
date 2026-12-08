@@ -53,7 +53,8 @@ public class CloudStorageService {
         String sanitizedName = sanitizeFilename(request.fileName());
         String objectKey = "users/%s/books/%s/files/%s/%s".formatted(userId, book.getId(), fileId, sanitizedName);
 
-        StorageProvider provider = storageConfig.getResolvedProvider();
+        // LOCAL is the compatibility identifier for the PostgreSQL-backed API storage.
+        StorageProvider provider = StorageProvider.LOCAL;
         StorageService storageService = storageFactory.getActiveStorageService();
 
         BookFile bookFile = new BookFile();
