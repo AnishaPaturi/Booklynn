@@ -86,36 +86,36 @@ public class LocalFileStorageService {
         Path filePath = storageRoot.resolve(storageKey).normalize();
 
         if (filePath.startsWith(storageRoot) && Files.exists(filePath) && Files.isReadable(filePath)) {
-            return new UrlResource(filePath.toUri());
+            return durable.migrateLegacy(storageKey, new UrlResource(filePath.toUri()));
         }
 
         if (objects != null && filePath.startsWith(storageRoot)) {
             Resource remote = objects.find("assets/" + storageKey);
-            if (remote != null) return remote;
+            if (remote != null) return durable.migrateLegacy(storageKey, remote);
         }
 
         // Check under books/
         Path inBooks = storageRoot.resolve("books").resolve(storageKey).normalize();
         if (inBooks.startsWith(storageRoot) && Files.exists(inBooks) && Files.isReadable(inBooks)) {
-            return new UrlResource(inBooks.toUri());
+            return durable.migrateLegacy(storageKey, new UrlResource(inBooks.toUri()));
         }
 
         // Check under pending/
         Path inPending = storageRoot.resolve("pending").resolve(storageKey).normalize();
         if (inPending.startsWith(storageRoot) && Files.exists(inPending) && Files.isReadable(inPending)) {
-            return new UrlResource(inPending.toUri());
+            return durable.migrateLegacy(storageKey, new UrlResource(inPending.toUri()));
         }
 
         // Check base filename under books/ and pending/
         String baseName = Path.of(storageKey).getFileName().toString();
         Path inBooksBase = storageRoot.resolve("books").resolve(baseName).normalize();
         if (inBooksBase.startsWith(storageRoot) && Files.exists(inBooksBase) && Files.isReadable(inBooksBase)) {
-            return new UrlResource(inBooksBase.toUri());
+            return durable.migrateLegacy(storageKey, new UrlResource(inBooksBase.toUri()));
         }
 
         Path inPendingBase = storageRoot.resolve("pending").resolve(baseName).normalize();
         if (inPendingBase.startsWith(storageRoot) && Files.exists(inPendingBase) && Files.isReadable(inPendingBase)) {
-            return new UrlResource(inPendingBase.toUri());
+            return durable.migrateLegacy(storageKey, new UrlResource(inPendingBase.toUri()));
         }
 
         throw new IOException("File not found or not readable: " + storageKey);
