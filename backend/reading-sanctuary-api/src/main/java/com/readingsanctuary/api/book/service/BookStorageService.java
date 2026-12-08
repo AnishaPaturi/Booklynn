@@ -25,6 +25,9 @@ public class BookStorageService {
     private final Path pendingDir;
     private final Path booksDir;
 
+    @Autowired
+    private com.readingsanctuary.api.storage.service.DatabaseBookStorage durable;
+
     @Autowired(required = false)
     private BookObjectStorage objects;
 
@@ -56,13 +59,11 @@ public class BookStorageService {
             Files.copy(in, destination, StandardCopyOption.REPLACE_EXISTING);
         }
 
-        if (objects != null) {
-            try {
-                objects.put(key, destination);
-            } catch (IOException ex) {
-                Files.deleteIfExists(destination);
-                throw ex;
-            }
+        try (InputStream in = Files.newInputStream(destination)) {
+            durable.put(key, in);
+        } catch (IOException | RuntimeException ex) {
+            Files.deleteIfExists(destination);
+            throw ex;
         }
         return key;
     }
@@ -74,6 +75,15 @@ public class BookStorageService {
         Path resolved = rootDir.resolve(storageKey).normalize();
         if (!resolved.startsWith(rootDir)) {
             throw new IOException("Path traversal attempt detected");
+        }
+        if (!Files.exists(resolved)) {
+            Resource stored = durable.find(storageKey);
+            if (stored != null) {
+                Files.createDirectories(resolved.getParent());
+                try (InputStream in = stored.getInputStream()) {
+                    Files.copy(in, resolved, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
         }
         return resolved;
     }
@@ -96,16 +106,14 @@ public class BookStorageService {
             throw new IOException("Invalid target storage path");
         }
 
-        if (objects != null) {
-            if (objects.find(pendingKey) != null) {
-                objects.move(pendingKey, permanentKey);
-            } else {
-                objects.put(permanentKey, source);
-            }
-            Files.deleteIfExists(source);
+        if (durable.find(pendingKey) != null) {
+            durable.move(pendingKey, permanentKey);
         } else {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
+            try (InputStream in = load(pendingKey).getInputStream()) {
+                durable.put(permanentKey, in);
+            }
         }
+        Files.deleteIfExists(source);
         return permanentKey;
     }
 
@@ -119,6 +127,8 @@ public class BookStorageService {
             throw new IOException("Invalid storage path");
         }
 
+        Resource stored = durable.find(storageKey);
+        if (stored != null) return stored;
         if (objects != null) {
             Resource remote = objects.find(storageKey);
             if (remote != null) return remote;
@@ -150,6 +160,7 @@ public class BookStorageService {
         if (!path.startsWith(rootDir) || path.equals(rootDir)) {
             throw new IOException("Invalid book storage key");
         }
+        durable.delete(storageKey);
         if (objects != null) objects.delete(storageKey);
         Files.deleteIfExists(path);
     }
