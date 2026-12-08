@@ -451,6 +451,8 @@ class AudiobookPlaybackService {
     publishLauncherAudio(
       title: _currentBook!.title,
       subtitle: currentChapter?.title ?? _currentBook!.author,
+      author: _currentBook!.author,
+      audiobookId: _currentBook!.id,
       cover: _currentBook!.coverPath,
       playing: player?.playing == true &&
           player?.processingState != ProcessingState.completed,

@@ -90,6 +90,25 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         }
       }
     });
+    final latest = _recordings
+        .map((r) => (r['text'] ?? '').trim())
+        .firstWhere((t) => t.isNotEmpty, orElse: () => '');
+    if (latest.isNotEmpty) {
+      unawaited(_syncTranscriptWidget(latest));
+    }
+  }
+
+  Future<void> _syncTranscriptWidget(String text) async {
+    if (!_supported) return;
+    try {
+      await _launcherWidgets.invokeMethod<void>('latestTranscript', {
+        'text': text,
+      });
+    } on PlatformException {
+      // Ignore widget sync failures in non-native environments.
+    } on MissingPluginException {
+      // Ignore in widget tests without native bridge.
+    }
   }
 
   Future<void> _start() async {
@@ -140,6 +159,9 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         _notice = result['notice'];
         _recordings.insert(0, recording);
       });
+      if (recording['text']!.trim().isNotEmpty) {
+        unawaited(_syncTranscriptWidget(recording['text']!));
+      }
       final prefs = await AccountPreferences.getInstance();
       if (!await prefs.setStringList(
           _key, _recordings.map(jsonEncode).toList())) {
@@ -262,6 +284,10 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         _transcript = text;
       }
     });
+    if (identical(_recordings.firstOrNull, recording) &&
+        text.trim().isNotEmpty) {
+      unawaited(_syncTranscriptWidget(text));
+    }
   }
 
   Future<void> _shareTranscript(String text) async {

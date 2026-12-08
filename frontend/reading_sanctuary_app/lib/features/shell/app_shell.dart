@@ -12,11 +12,15 @@ import '../audiobook/data/models/audiobook.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../reading_activity/movable_activity_counters.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/ios_widget_service.dart';
+import '../../core/sync/providers/sync_providers.dart';
 import '../../core/widgets/clay_components.dart';
 import '../home/presentation/widgets/reader_sidebar.dart';
+import '../reader/presentation/providers/reader_provider.dart';
 import '../reader/presentation/providers/reader_settings_provider.dart';
 import '../../shared/services/providers.dart';
 import '../audiobook/presentation/widgets/mini_audio_player.dart';
@@ -149,18 +153,47 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
+  static bool _isAllowedWidgetRoute(String route) {
+    if (!route.startsWith('/') ||
+        route.startsWith('//') ||
+        route.contains('..')) {
+      return false;
+    }
+    final path = Uri.tryParse(route)?.path;
+    const shellRoutes = {
+      '/home',
+      '/dashboard',
+      '/library',
+      '/audiobooks',
+      '/tracker/reading',
+      '/voice-recorder',
+      '/reading-activity',
+    };
+    if (shellRoutes.contains(path)) return true;
+    return route.startsWith('/audiobooks/') ||
+        route.startsWith('/listen/') ||
+        route.startsWith('/reader/') ||
+        route.startsWith('/book/') ||
+        route.startsWith('/reading-activity/');
+  }
+
   Future<void> _openWidgetTarget() async {
     try {
       final route = await _widgets.invokeMethod<String>('takeRoute');
-      if (!mounted || route == null) return;
-      if (route.startsWith('/audiobooks/') || route.startsWith('/listen/')) {
-        context.push(route);
+      if (!mounted || route == null || !_isAllowedWidgetRoute(route)) return;
+      if (route.startsWith('/audiobooks/') ||
+          route.startsWith('/listen/') ||
+          route.startsWith('/reader/') ||
+          route.startsWith('/book/')) {
+        unawaited(context.push(route));
+      } else {
+        context.go(route);
       }
     } on PlatformException catch (_) {}
   }
 
   Future<void> _publishWidgetCatalog() async {
-    if (!mounted || !usesAndroidLocalLibrary) return;
+    if (!mounted || !usesMobileLocalLibrary) return;
     final books = ref.read(booksProvider).valueOrNull;
     if (books == null) return;
     final audiobooks = ref.read(visibleLocalAudiobooksProvider);
@@ -169,6 +202,9 @@ class _AppShellState extends ConsumerState<AppShell>
     final currentlyPlaying =
         playback.isPlaying ? playback.currentTrack?.bookId : null;
     final readingProgress = ref.read(homeProgressByFileIdProvider);
+    final downloadManager = ref.read(downloadManagerProvider);
+    final authToken = ref.read(authTokenProvider);
+    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final prefs = await AccountPreferences.getInstance();
     if (!mounted) return;
     bool hasAudioProgress(BookFile file) {
@@ -184,42 +220,70 @@ class _AppShellState extends ConsumerState<AppShell>
     }
 
     Future<String?> widgetCover(String? cover) async {
-      final uri = await audiobookArtworkUri(cover);
+      final resolved = isIos ? IOSWidgetService.resolveCoverUrl(cover) : cover;
+      final uri = await audiobookArtworkUri(resolved);
       return uri?.scheme == 'file' ? uri!.toFilePath() : uri?.toString();
+    }
+
+    final pdfEntries = <Map<String, dynamic>>[];
+    for (final book in books) {
+      if (book.status == ReadingStatus.completed ||
+          book.status == ReadingStatus.dnf) continue;
+      final isActiveBook = book.status == ReadingStatus.currentlyReading ||
+          book.lastOpenedAt != null ||
+          book.files.any((file) {
+            final progress = readingProgress[file.id];
+            return progress != null &&
+                ((progress.currentPage ?? 1) > 1 ||
+                    (progress.progressPercentage > 0 &&
+                        progress.progressPercentage < 100));
+          });
+      if (!isActiveBook) continue;
+      for (final file in book.files) {
+        if (file.format != BookFileFormat.pdf &&
+            file.format != BookFileFormat.epub) continue;
+        final isAndroidLocal = file.id.startsWith('/') ||
+            file.id.startsWith('content://') ||
+            (file.storageKey?.startsWith('content://') ?? false);
+        if (!isIos && !isAndroidLocal) continue;
+        final localPath = file.id.startsWith('/')
+            ? file.id
+            : downloadManager.getLocalFilePath(file.id);
+        final progress = readingProgress[file.id];
+        final route = Uri(
+          pathSegments: ['', 'reader', book.id, file.id],
+          queryParameters: {
+            'title': book.title,
+            'format': file.format.label,
+          },
+        ).toString();
+        pdfEntries.add({
+          'id': file.id,
+          'fileId': file.id,
+          'bookId': book.id,
+          'path': localPath ?? file.id,
+          if (localPath != null && localPath.isNotEmpty) 'localPath': localPath,
+          'title': book.title,
+          'format': file.format.label,
+          'route': route,
+          'page': progress?.currentPage ?? 1,
+          'totalPages': progress?.totalPages ?? book.pages,
+          if (isIos)
+            'cover': (await widgetCover(book.effectiveCoverUrl)) ?? '',
+        });
+      }
     }
 
     try {
       await _widgets.invokeMethod<void>('updateCatalog', {
-        'pdfs': jsonEncode([
-          for (final book in books)
-            if (book.status != ReadingStatus.completed &&
-                book.status != ReadingStatus.dnf &&
-                (book.status == ReadingStatus.currentlyReading ||
-                    book.lastOpenedAt != null ||
-                    book.files.any((file) {
-                      final progress = readingProgress[file.id];
-                      return progress != null &&
-                          ((progress.currentPage ?? 1) > 1 ||
-                              (progress.progressPercentage > 0 &&
-                                  progress.progressPercentage < 100));
-                    })))
-              for (final file in book.files)
-                if ((file.format == BookFileFormat.pdf ||
-                        file.format == BookFileFormat.epub) &&
-                    (file.id.startsWith('/') ||
-                        file.id.startsWith('content://') ||
-                        (file.storageKey?.startsWith('content://') ?? false)))
-                  {
-                    'id': file.id,
-                    'path': file.id,
-                    'title': book.title,
-                    'format': file.format.label
-                  },
-        ]),
+        if (isIos && authToken != null && authToken.isNotEmpty)
+          'authToken': authToken,
+        'pdfs': jsonEncode(pdfEntries),
         'listening': jsonEncode([
           for (final book in audiobooks)
             if (book.status == AudiobookStatus.current)
               {
+                'id': book.id,
                 'title': book.title,
                 'author': book.author,
                 'cover': await widgetCover(book.coverPath),
@@ -230,6 +294,7 @@ class _AppShellState extends ConsumerState<AppShell>
                 case final BookFile file)
               if (book.id == currentlyPlaying || hasAudioProgress(file))
                 {
+                  'id': book.id,
                   'title': book.title,
                   'author': book.author,
                   'cover': await widgetCover(
@@ -251,6 +316,8 @@ class _AppShellState extends ConsumerState<AppShell>
       });
     } on PlatformException catch (error) {
       debugPrint('Could not refresh launcher widgets: ${error.code}');
+    } on MissingPluginException {
+      // Launcher bridge unavailable in non-mobile/test hosts.
     }
   }
 
@@ -275,6 +342,13 @@ class _AppShellState extends ConsumerState<AppShell>
         _recordedVisit = visit;
         ref.invalidate(readingStreakProvider);
         ref.invalidate(dailyActivityProvider);
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+          unawaited(IOSWidgetService.updateStreak(
+            streak: streak.currentStreakDays,
+            checkedInToday: streak.isTodayComplete,
+            activeDates: streak.activeDatesThisYear,
+          ));
+        }
       }
     } catch (_) {
       // A later foreground visit can retry when the service is available.
@@ -343,10 +417,8 @@ class _AppShellState extends ConsumerState<AppShell>
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(_openExternalFiles());
-        if (usesAndroidLocalLibrary) {
-          unawaited(_openWidgetTarget());
-          unawaited(_publishWidgetCatalog());
-        }
+        unawaited(_openWidgetTarget());
+        unawaited(_publishWidgetCatalog());
       });
     }
     if (usesAndroidLocalLibrary) {
@@ -378,12 +450,15 @@ class _AppShellState extends ConsumerState<AppShell>
       if (usesAndroidLocalLibrary) {
         unawaited(_reviewFolders(useBackgroundSnapshot: true));
       }
+      if (usesMobileLocalLibrary) {
+        unawaited(_openWidgetTarget());
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (usesAndroidLocalLibrary) {
+    if (usesMobileLocalLibrary) {
       ref.listen(booksProvider, (_, __) => unawaited(_publishWidgetCatalog()));
       ref.listen(homeProgressByFileIdProvider,
           (_, __) => unawaited(_publishWidgetCatalog()));

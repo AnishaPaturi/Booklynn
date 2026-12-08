@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../../../core/network/api_config.dart';
+import '../../../../core/services/ios_widget_service.dart';
 import '../../../calendar/data/models/reading_calendar_models.dart';
 import '../models/activity_session.dart';
 import '../models/analytics_overview.dart';
@@ -184,16 +186,84 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     return '${minutes < 0 ? '-' : '+'}$hours:$remainder';
   }
 
+  Future<void> _syncIosStreak(StreakResponse response) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    await IOSWidgetService.updateStreak(
+      streak: response.currentStreakDays,
+      checkedInToday: response.isTodayComplete,
+      activeDates: response.activeDatesThisYear,
+    );
+  }
+
+  Future<StreakResponse?> _fetchRemoteStreak({String? timezone}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) return null;
+    try {
+      final uri = Uri.parse('$baseUrl/analytics/streaks').replace(queryParameters: {
+        'timezone': timezone ?? _deviceTimeZone(),
+      });
+      final res = await http.get(uri, headers: _headers());
+      if (res.statusCode == 200) {
+        return StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  StreakResponse _mergeStreakResponses(
+    StreakResponse local,
+    StreakResponse remote,
+  ) {
+    final mergedDates = <String>{
+      ...local.activeDatesThisYear,
+      ...remote.activeDatesThisYear,
+    }.toList()
+      ..sort();
+    final useRemote =
+        remote.currentStreakDays > local.currentStreakDays ||
+            remote.longestStreakDays > local.longestStreakDays;
+    return StreakResponse(
+      currentStreakDays: useRemote
+          ? remote.currentStreakDays
+          : local.currentStreakDays,
+      longestStreakDays: remote.longestStreakDays > local.longestStreakDays
+          ? remote.longestStreakDays
+          : local.longestStreakDays,
+      lastActiveDate: local.lastActiveDate ?? remote.lastActiveDate,
+      activeDatesThisYear: mergedDates,
+      totalActiveDaysThisYear: mergedDates.length,
+      isTodayComplete: local.isTodayComplete || remote.isTodayComplete,
+      momentumDaysActiveLast7:
+          remote.momentumDaysActiveLast7 > local.momentumDaysActiveLast7
+              ? remote.momentumDaysActiveLast7
+              : local.momentumDaysActiveLast7,
+      momentumStatus: local.momentumStatus,
+      weeklyActivity: local.weeklyActivity,
+    );
+  }
+
   @override
   Future<StreakResponse> getStreaks({String? timezone}) async {
     final local = await _androidCheckIns();
-    if (local != null) return local;
+    if (local != null) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final remote = await _fetchRemoteStreak(timezone: timezone);
+        final resolved =
+            remote != null ? _mergeStreakResponses(local, remote) : local;
+        unawaited(_syncIosStreak(resolved));
+        return resolved;
+      }
+      return local;
+    }
     final uri = Uri.parse('$baseUrl/analytics/streaks').replace(queryParameters: {
       'timezone': timezone ?? _deviceTimeZone(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      final parsed =
+          StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      unawaited(_syncIosStreak(parsed));
+      return parsed;
     }
     return const StreakResponse(
       currentStreakDays: 0,
@@ -239,14 +309,39 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   @override
   Future<StreakResponse> markTodayComplete({String? timezone}) async {
     final local = await _androidCheckIns(mark: true);
-    if (local != null) return local;
+    if (local != null) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        StreakResponse resolved = local;
+        final token = tokenProvider();
+        if (token != null && token.isNotEmpty) {
+          try {
+            final uri = Uri.parse('$baseUrl/analytics/mark-today-complete')
+                .replace(queryParameters: {
+              'timezone': timezone ?? _deviceTimeZone(),
+            });
+            final res = await http.post(uri, headers: _headers());
+            if (res.statusCode == 200) {
+              final remote = StreakResponse.fromJson(
+                  jsonDecode(res.body) as Map<String, dynamic>);
+              resolved = _mergeStreakResponses(local, remote);
+            }
+          } catch (_) {}
+        }
+        unawaited(_syncIosStreak(resolved));
+        return resolved;
+      }
+      return local;
+    }
     try {
       final uri = Uri.parse('$baseUrl/analytics/mark-today-complete').replace(queryParameters: {
         'timezone': timezone ?? _deviceTimeZone(),
       });
       final res = await http.post(uri, headers: _headers());
       if (res.statusCode == 200) {
-        return StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        final parsed =
+            StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        unawaited(_syncIosStreak(parsed));
+        return parsed;
       }
     } catch (_) {}
     return getStreaks(timezone: timezone);

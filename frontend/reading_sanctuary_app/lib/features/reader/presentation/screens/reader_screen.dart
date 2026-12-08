@@ -21,6 +21,7 @@ import 'package:flutter_epub_viewer/flutter_epub_viewer.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pointer_interceptor/pointer_interceptor.dart';
+import '../../../../core/services/ios_widget_service.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../analytics/application/analytics_providers.dart';
 import '../../../analytics/data/models/activity_session.dart';
@@ -362,9 +363,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   Future<void> _resumeFromWidgetPosition() async {
-    if (kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android ||
-        !widget.bookId.startsWith('local_')) return;
+    if (kIsWeb) return;
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+    if (!isAndroid && !isIos) return;
+    if (isAndroid && !widget.bookId.startsWith('local_')) return;
     final repo = ref.read(readerRepositoryProvider);
     final position =
         await repo.getPosition(bookId: widget.bookId, fileId: widget.fileId);
@@ -375,7 +378,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         position.pageNumber != current?.pageNumber) {
       _pdfKey.currentState?.goToPage(position.pageNumber!);
     } else if (position.locationType == 'EPUB_WIDGET_ANCHOR') {
-      await _epubKey.currentState?.restoreWidgetPosition(position);
+      if (isIos && position.spineIndex == null) {
+        if (position.progressPercentage > 0) {
+          await _epubKey.currentState
+              ?.toProgressPercentage(position.progressPercentage);
+        }
+      } else {
+        await _epubKey.currentState?.restoreWidgetPosition(position);
+      }
     }
   }
 
@@ -388,6 +398,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         state == AppLifecycleState.detached) {
       _bookProgressDebounce?.cancel();
       _flushBookProgress();
+      _flushIosWidgetSync();
       ref.read(readerPositionServiceProvider).flushPending();
       ref.read(activityTrackingServiceProvider).closeSession();
     } else if (state == AppLifecycleState.resumed) {
@@ -406,6 +417,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
     _bookProgressDebounce?.cancel();
     await _flushBookProgress();
+    await _flushIosWidgetSync();
 
     await ref.read(readerPositionServiceProvider).flushPending();
     try {
@@ -422,6 +434,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   @override
   void dispose() {
+    _iosWidgetSyncTimer?.cancel();
     _readingActivityTimer?.cancel();
     _cancelFullScreenTap();
     ReaderPlatformService.clearVolumeKeyListener();
@@ -664,8 +677,80 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     });
   }
 
+  Timer? _iosWidgetSyncTimer;
+  int? _lastIosCachedPage;
+  ReaderPosition? _pendingIosWidgetPosition;
+
+  void _scheduleIosWidgetSync(ReaderPosition position) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    if (position.locationType != 'PDF_PAGE' &&
+        position.locationType != 'EPUB_CFI') return;
+    _pendingIosWidgetPosition = position;
+    _iosWidgetSyncTimer?.cancel();
+    if (_lastIosCachedPage == null) {
+      unawaited(_flushIosWidgetSync());
+      return;
+    }
+    _iosWidgetSyncTimer = Timer(const Duration(milliseconds: 600), () {
+      unawaited(_flushIosWidgetSync());
+    });
+  }
+
+  Future<void> _flushIosWidgetSync() async {
+    _iosWidgetSyncTimer?.cancel();
+    final position = _pendingIosWidgetPosition;
+    if (position == null || !mounted) return;
+    _pendingIosWidgetPosition = null;
+    final isPdf = position.locationType == 'PDF_PAGE';
+    final format = isPdf ? 'PDF' : 'EPUB';
+    final doc = ref.read(readerDocumentProvider(_args)).valueOrNull;
+    final book = ref
+        .read(booksProvider)
+        .valueOrNull
+        ?.where((b) => b.id == widget.bookId)
+        .firstOrNull;
+    String snippet = (position.textAnchor ?? '').trim();
+    var page = position.pageNumber ?? 1;
+    if (isPdf) {
+      final pdfPage = await _pdfKey.currentState?.currentPageText();
+      if (!mounted) return;
+      if (pdfPage != null && pdfPage.text.isNotEmpty) {
+        page = pdfPage.page;
+        snippet = pdfPage.text;
+      }
+    } else if (snippet.isEmpty && position.progressPercentage > 0) {
+      snippet =
+          'Reading ${widget.bookTitle} (${position.progressPercentage.toStringAsFixed(0)}%)';
+    }
+    if (snippet.length > 1200) {
+      snippet = snippet.substring(0, 1200);
+    }
+    final shouldCachePages = _lastIosCachedPage == null ||
+        (isPdf && (page - _lastIosCachedPage!).abs() >= 12);
+    if (shouldCachePages && (doc?.localFilePath?.isNotEmpty ?? false)) {
+      _lastIosCachedPage = page;
+    }
+    final totalPages = position.totalPages ??
+        ((book != null && book.pages > 0) ? book.pages : null);
+    await IOSWidgetService.updateReader(
+      title: widget.bookTitle,
+      text: snippet,
+      page: page < 1 ? 1 : page,
+      bookId: widget.bookId,
+      fileId: widget.fileId,
+      format: format,
+      totalPages: totalPages,
+      progressPercentage: position.progressPercentage,
+      coverPath: book?.effectiveCoverUrl,
+      localFilePath: doc?.localFilePath,
+      authToken: ref.read(authTokenProvider),
+      cachePages: shouldCachePages,
+    );
+  }
+
   void _onPositionChanged(ReaderPosition position) {
     _trackVisibleLocation(position);
+    _scheduleIosWidgetSync(position);
     _pendingHistoryPosition = position;
     _historyDebounce?.cancel();
     _historyDebounce =

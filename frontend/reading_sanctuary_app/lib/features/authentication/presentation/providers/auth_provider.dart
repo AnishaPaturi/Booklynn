@@ -236,6 +236,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
         _sessionExpiredNotifier?.state = true;
         state = const AuthState();
         _sessionRestoredNotifier?.state = true;
+        if (!kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS)) {
+          try {
+            await const MethodChannel('booklynn/launcher_widgets')
+                .invokeMethod<void>('refreshAfterSignOut');
+          } on MissingPluginException {
+            // No launcher bridge in this environment.
+          } on PlatformException {
+            // Ignore bridge cleanup error.
+          }
+        }
       }
     }
   }

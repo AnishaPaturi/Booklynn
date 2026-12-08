@@ -10,7 +10,11 @@ import UserNotifications
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
     if let launchURL = launchOptions?[.url] as? URL {
-      BooklynnIosBridge.shared.enqueueExternalURL(launchURL)
+      if launchURL.isFileURL {
+        BooklynnIosBridge.shared.enqueueExternalURL(launchURL)
+      } else {
+        BooklynnIosBridge.shared.enqueueWidgetURL(launchURL)
+      }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -21,6 +25,9 @@ import UserNotifications
     options: [UIApplication.OpenURLOptionsKey: Any] = [:]
   ) -> Bool {
     if url.isFileURL && BooklynnIosBridge.shared.enqueueExternalURL(url) {
+      return true
+    }
+    if BooklynnIosBridge.shared.enqueueWidgetURL(url) {
       return true
     }
     return super.application(app, open: url, options: options)

@@ -1,17 +1,50 @@
 import AVFoundation
+import CoreFoundation
+import CryptoKit
 import Flutter
 import MediaPlayer
 import NaturalLanguage
+import PDFKit
 import Speech
 import UIKit
 import Vision
+import WidgetKit
 
 final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
   static let shared = BooklynnIosBridge()
 
   private var pendingExternalFiles: [[String: Any]] = []
+  private var pendingWidgetRoute: String?
   private var launcherWidgetsChannel: FlutterMethodChannel?
+  private var widgetPlaybackChannel: FlutterMethodChannel?
   private var readerSpeechChannel: FlutterMethodChannel?
+  private var widgetCommandObserverInstalled = false
+
+  private let widgetDefaults = UserDefaults(suiteName: BooklynnWidgetGroup.appGroupId)
+  private let widgetIOQueue = DispatchQueue(label: "com.booklynn.widget.io", qos: .utility)
+
+  private func currentAccountId() -> String? {
+    let defaults = UserDefaults.standard
+    let hasSession = defaults.bool(forKey: "flutter.booklynn_secure_session") ||
+      !(defaults.string(forKey: "flutter.sanctuary_auth_token") ?? "").isEmpty
+    guard hasSession,
+          let rawUser = defaults.string(forKey: "flutter.sanctuary_auth_user"),
+          let data = rawUser.data(using: .utf8),
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      return nil
+    }
+    let rawId = (obj["userId"] as? String) ?? (obj["id"] as? String) ?? ""
+    guard !rawId.isEmpty,
+          rawId.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else {
+      return nil
+    }
+    return rawId
+  }
+
+  private func scopedKey(_ base: String, accountId: String? = nil) -> String {
+    let owner = accountId ?? currentAccountId() ?? "signed-out"
+    return "\(base)_\(owner)"
+  }
 
   private var originalBrightness: CGFloat?
   private var pendingImageResult: FlutterResult?
@@ -59,6 +92,16 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       self?.handleLauncherWidgets(call, result: result)
     }
 
+    let playbackChannel = FlutterMethodChannel(
+      name: "booklynn/widget_playback",
+      binaryMessenger: messenger
+    )
+    widgetPlaybackChannel = playbackChannel
+    playbackChannel.setMethodCallHandler { [weak self] call, result in
+      self?.handleWidgetPlayback(call, result: result)
+    }
+    installWidgetCommandObserversIfNeeded()
+
     let speechChannel = FlutterMethodChannel(
       name: "reading_sanctuary/reader_speech",
       binaryMessenger: messenger
@@ -67,6 +110,61 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     speechChannel.setMethodCallHandler { [weak self] call, result in
       self?.handleReaderSpeech(call, result: result)
     }
+  }
+
+  private func installWidgetCommandObserversIfNeeded() {
+    guard !widgetCommandObserverInstalled else { return }
+    widgetCommandObserverInstalled = true
+    NotificationCenter.default.addObserver(
+      forName: BooklynnWidgetGroup.audioCommandNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.notifyWidgetPlaybackAvailable()
+    }
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(),
+      Unmanaged.passUnretained(self).toOpaque(),
+      { _, _, _, _, _ in
+        DispatchQueue.main.async {
+          BooklynnIosBridge.shared.notifyWidgetPlaybackAvailable()
+        }
+      },
+      BooklynnWidgetGroup.darwinAudioCommandName,
+      nil,
+      .deliverImmediately
+    )
+  }
+
+  func notifyWidgetPlaybackAvailable() {
+    widgetPlaybackChannel?.invokeMethod("available", arguments: nil)
+  }
+
+  // MARK: - Widget Deep Link Routing
+
+  @discardableResult
+  func enqueueWidgetURL(_ url: URL) -> Bool {
+    guard !url.isFileURL else { return false }
+    let scheme = url.scheme?.lowercased()
+    guard scheme == "booklynn" || scheme == "readingsanctuary" else { return false }
+    guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+      return false
+    }
+    let routeParam = components.queryItems?.first(where: { $0.name == "route" })?.value
+    let resolvedRoute: String?
+    if let routeParam, routeParam.hasPrefix("/") {
+      resolvedRoute = routeParam
+    } else if url.host == "widget" {
+      resolvedRoute = "/home"
+    } else {
+      resolvedRoute = nil
+    }
+    guard let target = resolvedRoute else { return false }
+    pendingWidgetRoute = target
+    DispatchQueue.main.async { [weak self] in
+      self?.launcherWidgetsChannel?.invokeMethod("widgetRouteAvailable", arguments: nil)
+    }
+    return true
   }
 
   // MARK: - External File Handling (Files / AirDrop / Open In)
@@ -243,13 +341,23 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
 
   private func handleLauncherWidgets(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let defaults = UserDefaults.standard
+    let shared = widgetDefaults
     let args = call.arguments as? [String: Any]
+    let owner = currentAccountId()
 
     switch call.method {
     case "refreshAfterSignOut":
-      defaults.removeObject(forKey: "booklynn_widget_audio_status")
-      defaults.removeObject(forKey: "booklynn_listening_catalog")
-      defaults.removeObject(forKey: "booklynn_pdf_catalog")
+      for legacyKey in [
+        "booklynn_widget_audio_status",
+        "booklynn_listening_catalog",
+        "booklynn_pdf_catalog",
+        "booklynn_reading_check_ins",
+        "booklynn_widget_recordings",
+        "booklynn_latest_transcript",
+      ] {
+        defaults.removeObject(forKey: legacyKey)
+      }
+      clearSharedWidgetState()
       result(nil)
     case "takeExternalFile":
       if pendingExternalFiles.isEmpty {
@@ -258,9 +366,26 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         result(pendingExternalFiles.removeFirst())
       }
     case "getReadingCheckIns":
-      result(defaults.stringArray(forKey: "booklynn_reading_check_ins") ?? [])
+      guard let owner else {
+        result([])
+        return
+      }
+      let checkInsKey = scopedKey("booklynn_reading_check_ins", accountId: owner)
+      let saved = defaults.stringArray(forKey: checkInsKey)
+        ?? shared?.stringArray(forKey: "reading_check_in_dates")
+        ?? []
+      result(saved)
     case "markReadingCheckIn":
-      var dates = Set(defaults.stringArray(forKey: "booklynn_reading_check_ins") ?? [])
+      guard let owner else {
+        result([])
+        return
+      }
+      let checkInsKey = scopedKey("booklynn_reading_check_ins", accountId: owner)
+      var dates = Set(
+        defaults.stringArray(forKey: checkInsKey)
+          ?? shared?.stringArray(forKey: "reading_check_in_dates")
+          ?? []
+      )
       let formatter = DateFormatter()
       formatter.calendar = Calendar(identifier: .iso8601)
       formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -268,8 +393,38 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       formatter.dateFormat = "yyyy-MM-dd"
       dates.insert(formatter.string(from: Date()))
       let sorted = dates.sorted()
-      defaults.set(sorted, forKey: "booklynn_reading_check_ins")
+      defaults.set(sorted, forKey: checkInsKey)
+      shared?.set(sorted, forKey: "reading_check_in_dates")
+      shared?.set(true, forKey: "streak_checked_in_today")
+      shared?.set(true, forKey: "signed_in")
+      reloadWidgets(kinds: ["ReadingStreakWidget"])
       result(sorted)
+    case "syncStreak":
+      guard let owner else {
+        result(nil)
+        return
+      }
+      let checkInsKey = scopedKey("booklynn_reading_check_ins", accountId: owner)
+      var mergedDates = Set(defaults.stringArray(forKey: checkInsKey) ?? [])
+      if let incomingDates = args?["dates"] as? [String] {
+        for date in incomingDates where !date.isEmpty {
+          mergedDates.insert(date)
+        }
+      }
+      let sortedDates = mergedDates.sorted()
+      if !sortedDates.isEmpty {
+        defaults.set(sortedDates, forKey: checkInsKey)
+        shared?.set(sortedDates, forKey: "reading_check_in_dates")
+      }
+      if let streak = (args?["streak"] as? NSNumber)?.intValue {
+        shared?.set(max(0, streak), forKey: "reading_streak")
+      }
+      if let checkedToday = args?["checkedInToday"] as? Bool {
+        shared?.set(checkedToday, forKey: "streak_checked_in_today")
+      }
+      shared?.set(true, forKey: "signed_in")
+      reloadWidgets(kinds: ["ReadingStreakWidget"])
+      result(nil)
     case "audioMetadata":
       guard let path = args?["path"] as? String, !path.isEmpty else {
         result(nil)
@@ -277,23 +432,489 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       }
       extractAudioMetadata(path: path, result: result)
     case "updateCatalog":
-      defaults.set((args?["pdfs"] as? String) ?? "[]", forKey: "booklynn_pdf_catalog")
-      defaults.set((args?["listening"] as? String) ?? "[]", forKey: "booklynn_listening_catalog")
+      let pdfsJson = (args?["pdfs"] as? String) ?? "[]"
+      let listeningJson = (args?["listening"] as? String) ?? "[]"
+      let authToken = args?["authToken"] as? String
+      if let owner {
+        defaults.set(pdfsJson, forKey: scopedKey("booklynn_pdf_catalog", accountId: owner))
+        defaults.set(listeningJson, forKey: scopedKey("booklynn_listening_catalog", accountId: owner))
+      }
+      updateSharedCatalogs(pdfsJson: pdfsJson, listeningJson: listeningJson, authToken: authToken)
       result(nil)
     case "refreshPdf":
+      reloadWidgets(kinds: ["ReaderWidget"])
       result(nil)
     case "widgetRecordings":
-      result(defaults.string(forKey: "booklynn_widget_recordings") ?? "[]")
+      guard let owner else {
+        result("[]")
+        return
+      }
+      result(defaults.string(forKey: scopedKey("booklynn_widget_recordings", accountId: owner)) ?? "[]")
     case "latestTranscript":
-      let text = (args?["text"] as? String) ?? ""
-      defaults.set(String(text.suffix(1200)), forKey: "booklynn_latest_transcript")
+      guard let owner else {
+        result(nil)
+        return
+      }
+      let text = String(((args?["text"] as? String) ?? "").suffix(1200))
+      defaults.set(text, forKey: scopedKey("booklynn_latest_transcript", accountId: owner))
+      shared?.set(text, forKey: "latest_transcript")
+      shared?.set(true, forKey: "signed_in")
+      reloadWidgets(kinds: ["TranscriptWidget"])
+      result(nil)
+    case "cacheWidgetCover":
+      let source = (args?["source"] as? String) ?? ""
+      let authToken = args?["authToken"] as? String
+      if source.isEmpty {
+        result("")
+        return
+      }
+      widgetIOQueue.async { [weak self] in
+        let cached = self?.cacheCoverImage(source: source, authToken: authToken) ?? ""
+        DispatchQueue.main.async {
+          result(cached)
+        }
+      }
+    case "cacheReaderPages":
+      guard let fileId = args?["fileId"] as? String, !fileId.isEmpty else {
+        result(nil)
+        return
+      }
+      let currentPage = (args?["currentPage"] as? NSNumber)?.intValue ?? 1
+      let format = ((args?["format"] as? String) ?? "PDF").uppercased()
+      let localPath = args?["localFilePath"] as? String
+      let suppliedPages = args?["pages"] as? [String: String]
+      let suppliedTotal = (args?["totalPages"] as? NSNumber)?.intValue ?? 0
+
+      widgetIOQueue.async { [weak self] in
+        guard let self else {
+          DispatchQueue.main.async { result(nil) }
+          return
+        }
+        if let suppliedPages, !suppliedPages.isEmpty {
+          self.cacheSuppliedReaderPages(
+            fileId: fileId,
+            pages: suppliedPages,
+            totalPages: max(suppliedTotal, suppliedPages.count),
+            currentPage: currentPage
+          )
+        } else if format == "PDF", let localPath, !localPath.isEmpty {
+          self.cachePdfReaderPages(fileId: fileId, localPath: localPath, currentPage: currentPage)
+        }
+        DispatchQueue.main.async {
+          self.reloadWidgets(kinds: ["ReaderWidget"])
+          result(nil)
+        }
+      }
+    case "getWidgetReaderPosition":
+      guard let fileId = args?["fileId"] as? String, !fileId.isEmpty,
+            let shared else {
+        result(nil)
+        return
+      }
+      result(BooklynnReaderCache.savedWidgetPosition(defaults: shared, fileId: fileId))
+    case "reloadWidgets":
+      let kinds = args?["kinds"] as? [String]
+      reloadWidgets(kinds: kinds)
       result(nil)
     case "takeRoute":
+      if let route = pendingWidgetRoute {
+        pendingWidgetRoute = nil
+        result(route)
+        return
+      }
       let route = defaults.string(forKey: "booklynn_widget_route")
       defaults.removeObject(forKey: "booklynn_widget_route")
       result(route)
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // MARK: - booklynn/widget_playback
+
+  private func handleWidgetPlayback(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "take":
+      result(BooklynnWidgetGroup.takePlaybackCommands())
+    case "state":
+      guard let args = call.arguments as? [String: Any],
+            let json = args["json"] as? String,
+            let data = json.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        result(nil)
+        return
+      }
+      let authToken = args["authToken"] as? String
+      let route = (obj["route"] as? String) ?? ""
+      let title = (obj["title"] as? String) ?? ""
+      let subtitle = (obj["subtitle"] as? String) ?? ""
+      let cover = (obj["cover"] as? String) ?? ""
+      let playing = (obj["playing"] as? Bool) ?? false
+      let speed = (obj["speed"] as? String) ?? ""
+      let positionMs = (obj["positionMs"] as? NSNumber)?.intValue
+      let durationMs = (obj["durationMs"] as? NSNumber)?.intValue
+
+      widgetIOQueue.async { [weak self] in
+        guard let self, let shared = self.widgetDefaults else { return }
+        let cachedCover = cover.isEmpty ? "" : (self.cacheCoverImage(source: cover, authToken: authToken) ?? "")
+        shared.set(true, forKey: "signed_in")
+        if !route.isEmpty { shared.set(route, forKey: "now_playing_route") }
+        if !title.isEmpty { shared.set(title, forKey: "now_playing_title") }
+        shared.set(subtitle, forKey: "now_playing_subtitle")
+        if !subtitle.isEmpty { shared.set(subtitle, forKey: "now_playing_author") }
+        if cover.isEmpty || !cachedCover.isEmpty {
+          shared.set(cachedCover, forKey: "now_playing_cover")
+        }
+        shared.set(playing, forKey: "is_playing")
+        if !speed.isEmpty { shared.set(speed, forKey: "now_playing_speed") }
+        if let positionMs { shared.set(positionMs, forKey: "position_ms") }
+        if let durationMs { shared.set(durationMs, forKey: "duration_ms") }
+        DispatchQueue.main.async {
+          BooklynnWidgetGroup.reloadAudioWidgets()
+        }
+      }
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func clearSharedWidgetState() {
+    pendingWidgetRoute = nil
+    if let shared = widgetDefaults {
+      let keys = [
+        "now_playing_title",
+        "now_playing_author",
+        "now_playing_subtitle",
+        "now_playing_cover",
+        "now_playing_route",
+        "now_playing_speed",
+        "audiobook_id",
+        "is_playing",
+        "position_ms",
+        "duration_ms",
+        "listening_catalog",
+        "reader_browsing",
+        "reader_book_id",
+        "reader_file_id",
+        "reader_title",
+        "reader_format",
+        "reader_text",
+        "reader_page_image",
+        "reader_page",
+        "reader_total_pages",
+        "reader_progress",
+        "reader_font_size",
+        "reader_cover",
+        "reader_route",
+        "reader_catalog",
+        "widget_reader_positions",
+        "reading_streak",
+        "streak_checked_in_today",
+        "reading_check_in_dates",
+        "latest_transcript",
+        "widget_playback_commands",
+      ]
+      for key in keys {
+        shared.removeObject(forKey: key)
+      }
+      for i in 0..<3 {
+        shared.removeObject(forKey: "shelf_\(i)_id")
+        shared.removeObject(forKey: "shelf_\(i)_title")
+        shared.removeObject(forKey: "shelf_\(i)_cover")
+        shared.removeObject(forKey: "shelf_\(i)_route")
+      }
+      shared.set(false, forKey: "signed_in")
+      shared.synchronize()
+    }
+    if let container = BooklynnWidgetGroup.containerURL {
+      try? FileManager.default.removeItem(at: container.appendingPathComponent("widget_covers", isDirectory: true))
+      try? FileManager.default.removeItem(at: container.appendingPathComponent("widget_reader_pages", isDirectory: true))
+    }
+    reloadWidgets(kinds: nil)
+  }
+
+  private func updateSharedCatalogs(pdfsJson: String, listeningJson: String, authToken: String?) {
+    widgetIOQueue.async { [weak self] in
+      guard let self, let shared = self.widgetDefaults else { return }
+      shared.set(true, forKey: "signed_in")
+
+      if let listenData = listeningJson.data(using: .utf8),
+         let rawListen = try? JSONSerialization.jsonObject(with: listenData) as? [[String: Any]] {
+        var resolvedListen: [[String: Any]] = []
+        for (idx, item) in rawListen.prefix(8).enumerated() {
+          var updated = item
+          let rawCover = (item["cover"] as? String) ?? ""
+          let cachedCover = rawCover.isEmpty ? "" : (self.cacheCoverImage(source: rawCover, authToken: authToken) ?? "")
+          updated["cover"] = cachedCover
+          if (updated["id"] as? String)?.isEmpty != false {
+            updated["id"] = "shelf_\(idx)"
+          }
+          resolvedListen.append(updated)
+          if idx < 3 {
+            shared.set(updated["id"] as? String ?? "", forKey: "shelf_\(idx)_id")
+            shared.set(updated["title"] as? String ?? "", forKey: "shelf_\(idx)_title")
+            shared.set(cachedCover, forKey: "shelf_\(idx)_cover")
+            shared.set(updated["route"] as? String ?? "", forKey: "shelf_\(idx)_route")
+          }
+        }
+        if rawListen.count < 3 {
+          for idx in rawListen.count..<3 {
+            shared.removeObject(forKey: "shelf_\(idx)_id")
+            shared.removeObject(forKey: "shelf_\(idx)_title")
+            shared.removeObject(forKey: "shelf_\(idx)_cover")
+            shared.removeObject(forKey: "shelf_\(idx)_route")
+          }
+        }
+        if let encoded = try? JSONSerialization.data(withJSONObject: resolvedListen),
+           let str = String(data: encoded, encoding: .utf8) {
+          shared.set(str, forKey: "listening_catalog")
+        }
+      }
+
+      if let pdfData = pdfsJson.data(using: .utf8),
+         let rawPdfs = try? JSONSerialization.jsonObject(with: pdfData) as? [[String: Any]] {
+        var resolvedPdfs: [[String: Any]] = []
+        for item in rawPdfs.prefix(6) {
+          var updated = item
+          let rawCover = (item["cover"] as? String) ?? ""
+          let cachedCover = rawCover.isEmpty ? "" : (self.cacheCoverImage(source: rawCover, authToken: authToken) ?? "")
+          updated["cover"] = cachedCover
+          let fileId = (updated["fileId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (item["id"] as? String)
+            ?? ""
+          if !fileId.isEmpty {
+            updated["fileId"] = fileId
+            let format = ((updated["format"] as? String) ?? "PDF").uppercased()
+            let localPath = (updated["localPath"] as? String) ?? (updated["path"] as? String) ?? ""
+            let page = max(1, (updated["page"] as? NSNumber)?.intValue ?? 1)
+            if format == "PDF",
+               !localPath.isEmpty,
+               BooklynnReaderCache.loadPageText(fileId: fileId, page: page) == nil,
+               BooklynnReaderCache.loadPageImage(fileId: fileId, page: page) == nil {
+              self.cachePdfReaderPages(fileId: fileId, localPath: localPath, currentPage: page)
+            }
+            if let pageText = BooklynnReaderCache.loadPageText(fileId: fileId, page: page),
+               !pageText.isEmpty,
+               ((updated["text"] as? String) ?? "").isEmpty {
+              updated["text"] = String(pageText.prefix(400))
+            }
+            if let cachedTotal = BooklynnReaderCache.totalPages(fileId: fileId),
+               cachedTotal > 0,
+               ((updated["totalPages"] as? NSNumber)?.intValue ?? 0) == 0 {
+              updated["totalPages"] = cachedTotal
+            }
+          }
+          resolvedPdfs.append(updated)
+        }
+        if let encoded = try? JSONSerialization.data(withJSONObject: resolvedPdfs),
+           let str = String(data: encoded, encoding: .utf8) {
+          shared.set(str, forKey: "reader_catalog")
+        }
+      }
+
+      shared.synchronize()
+      DispatchQueue.main.async {
+        self.reloadWidgets(kinds: ["AudiobookShelfWidget", "AudiobookWideShelfWidget", "ReaderWidget"])
+      }
+    }
+  }
+
+  private func cacheCoverImage(source: String, authToken: String? = nil) -> String? {
+    guard !source.isEmpty, let container = BooklynnWidgetGroup.containerURL else { return nil }
+    if source.hasPrefix("widget_covers/") {
+      let existing = container.appendingPathComponent(source)
+      return FileManager.default.fileExists(atPath: existing.path) ? source : nil
+    }
+    let coversDir = container.appendingPathComponent("widget_covers", isDirectory: true)
+    try? FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
+
+    let digest = SHA256.hash(data: Data(source.utf8))
+    let hash = digest.map { String(format: "%02x", $0) }.joined().prefix(24)
+    let relativePath = "widget_covers/\(hash).jpg"
+    let destURL = container.appendingPathComponent(relativePath)
+    if FileManager.default.fileExists(atPath: destURL.path) {
+      return relativePath
+    }
+
+    var image: UIImage?
+    if source.hasPrefix("data:image/"), let comma = source.firstIndex(of: ",") {
+      let base64 = String(source[source.index(after: comma)...])
+      if let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) {
+        image = UIImage(data: data)
+      }
+    } else if source.hasPrefix("http://") || source.hasPrefix("https://"),
+              let url = URL(string: source) {
+      let semaphore = DispatchSemaphore(value: 0)
+      var downloaded: Data?
+      var request = URLRequest(url: url)
+      request.timeoutInterval = 8
+      if let authToken, !authToken.isEmpty {
+        request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+      }
+      URLSession.shared.dataTask(with: request) { data, _, _ in
+        if let data, data.count <= 5 * 1024 * 1024 {
+          downloaded = data
+        }
+        semaphore.signal()
+      }.resume()
+      _ = semaphore.wait(timeout: .now() + 8.5)
+      if let downloaded {
+        image = UIImage(data: downloaded)
+      }
+    } else {
+      let localPath = source.hasPrefix("file://") ? (URL(string: source)?.path ?? source) : source
+      if FileManager.default.fileExists(atPath: localPath) {
+        image = UIImage(contentsOfFile: localPath)
+      }
+    }
+
+    guard let sourceImage = image else { return nil }
+    let maxDimension: CGFloat = 240
+    let scale = min(1.0, maxDimension / max(sourceImage.size.width, sourceImage.size.height))
+    let targetSize = CGSize(
+      width: max(1, (sourceImage.size.width * scale).rounded()),
+      height: max(1, (sourceImage.size.height * scale).rounded())
+    )
+    let renderer = UIGraphicsImageRenderer(size: targetSize)
+    let resized = renderer.image { _ in
+      sourceImage.draw(in: CGRect(origin: .zero, size: targetSize))
+    }
+    guard let jpeg = resized.jpegData(compressionQuality: 0.82) else { return nil }
+    do {
+      try jpeg.write(to: destURL, options: .atomic)
+      return relativePath
+    } catch {
+      return nil
+    }
+  }
+
+  private func cacheSuppliedReaderPages(
+    fileId: String,
+    pages: [String: String],
+    totalPages: Int,
+    currentPage: Int
+  ) {
+    guard let destURL = BooklynnReaderCache.cacheFileURL(fileId: fileId) else { return }
+    let dir = destURL.deletingLastPathComponent()
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+    var mergedPages: [String: String] = [:]
+    var existingImages: [String: String] = [:]
+    if let data = try? Data(contentsOf: destURL),
+       let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       (existing["totalPages"] as? NSNumber)?.intValue == totalPages {
+      mergedPages = (existing["pages"] as? [String: String]) ?? [:]
+      existingImages = (existing["images"] as? [String: String]) ?? [:]
+    }
+    for (k, v) in pages where !v.isEmpty {
+      mergedPages[k] = String(v.prefix(1400))
+    }
+    let payload: [String: Any] = [
+      "totalPages": totalPages,
+      "pages": mergedPages,
+      "images": existingImages,
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: payload) {
+      try? data.write(to: destURL, options: .atomic)
+    }
+    if let shared = widgetDefaults,
+       shared.string(forKey: "reader_file_id") == fileId,
+       let pageText = mergedPages["\(max(1, currentPage))"],
+       !pageText.isEmpty {
+      shared.set(pageText, forKey: "reader_text")
+      shared.removeObject(forKey: "reader_page_image")
+    }
+  }
+
+  private func cachePdfReaderPages(fileId: String, localPath: String, currentPage: Int) {
+    let resolvedPath = localPath.hasPrefix("file://")
+      ? (URL(string: localPath)?.path ?? localPath)
+      : localPath
+    guard FileManager.default.fileExists(atPath: resolvedPath),
+          let doc = PDFDocument(url: URL(fileURLWithPath: resolvedPath)),
+          doc.pageCount > 0,
+          let destURL = BooklynnReaderCache.cacheFileURL(fileId: fileId),
+          let container = BooklynnWidgetGroup.containerURL else {
+      return
+    }
+    let dir = destURL.deletingLastPathComponent()
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+    let clampedCurrent = min(doc.pageCount, max(1, currentPage))
+    let startPage = max(1, clampedCurrent - 24)
+    let endPage = min(doc.pageCount, clampedCurrent + 24)
+
+    var pages: [String: String] = [:]
+    var images: [String: String] = [:]
+    if let data = try? Data(contentsOf: destURL),
+       let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       (existing["totalPages"] as? NSNumber)?.intValue == doc.pageCount {
+      pages = (existing["pages"] as? [String: String]) ?? [:]
+      images = (existing["images"] as? [String: String]) ?? [:]
+    }
+
+    let safePrefix = BooklynnReaderCache.safeKey(for: fileId)
+    for pageNum in startPage...endPage {
+      guard let page = doc.page(at: pageNum - 1) else { continue }
+      let rawText = page.string ?? ""
+      let cleaned = rawText
+        .replacingOccurrences(of: "[ \\t]*[\\r\\n]+[ \\t]*", with: " ", options: .regularExpression)
+        .replacingOccurrences(of: "[ \\t]{2,}", with: " ", options: .regularExpression)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      let hasReadableText = cleaned.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
+      if hasReadableText {
+        pages["\(pageNum)"] = String(cleaned.prefix(1400))
+      } else if abs(pageNum - clampedCurrent) <= 4 {
+        let relImage = "widget_reader_pages/\(safePrefix)_p\(pageNum).jpg"
+        let imgURL = container.appendingPathComponent(relImage)
+        if !FileManager.default.fileExists(atPath: imgURL.path) {
+          let bounds = page.bounds(for: .mediaBox)
+          let ratio = bounds.width > 0 ? (bounds.height / bounds.width) : 1.4
+          let targetW: CGFloat = 460
+          let targetH = max(120, min(800, (targetW * ratio).rounded()))
+          let thumb = page.thumbnail(of: CGSize(width: targetW, height: targetH), for: .mediaBox)
+          if let jpeg = thumb.jpegData(compressionQuality: 0.78) {
+            try? jpeg.write(to: imgURL, options: .atomic)
+          }
+        }
+        if FileManager.default.fileExists(atPath: imgURL.path) {
+          images["\(pageNum)"] = relImage
+        }
+      }
+    }
+
+    let payload: [String: Any] = [
+      "totalPages": doc.pageCount,
+      "pages": pages,
+      "images": images,
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: payload) {
+      try? data.write(to: destURL, options: .atomic)
+    }
+    if let shared = widgetDefaults,
+       shared.string(forKey: "reader_file_id") == fileId {
+      if let pageText = pages["\(clampedCurrent)"], !pageText.isEmpty {
+        shared.set(pageText, forKey: "reader_text")
+        shared.removeObject(forKey: "reader_page_image")
+      } else if let relImage = images["\(clampedCurrent)"] {
+        shared.set("", forKey: "reader_text")
+        shared.set(relImage, forKey: "reader_page_image")
+      }
+    }
+  }
+
+  private func reloadWidgets(kinds: [String]?) {
+    if #available(iOS 14.0, *) {
+      DispatchQueue.main.async {
+        if let kinds, !kinds.isEmpty {
+          for kind in kinds {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+          }
+        } else {
+          WidgetCenter.shared.reloadAllTimelines()
+        }
+      }
     }
   }
 

@@ -1,0 +1,577 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive_io.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:home_widget/home_widget.dart';
+import 'package:html/parser.dart' as html_parser;
+import 'package:xml/xml.dart';
+
+import '../network/api_config.dart';
+
+class IOSWidgetService {
+  static const String appGroupId = 'group.com.readingsanctuary.audiobooks';
+  static const MethodChannel _bridgeChannel =
+      MethodChannel('booklynn/launcher_widgets');
+
+  static const List<String> widgetKinds = [
+    'AudiobookCompactWidget',
+    'AudiobookExpandedWidget',
+    'AudiobookNowPlayingWidget',
+    'AudiobookShelfWidget',
+    'AudiobookWideShelfWidget',
+    'ReaderWidget',
+    'ReadingStreakWidget',
+    'TranscriptWidget',
+  ];
+
+  static bool get supported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  static bool _initialized = false;
+
+  static Future<void> initialize() async {
+    if (!supported || _initialized) return;
+    try {
+      await HomeWidget.setAppGroupId(appGroupId);
+      _initialized = true;
+    } catch (e) {
+      debugPrint('IOSWidgetService init notice: $e');
+    }
+  }
+
+  static String? resolveCoverUrl(String? rawUrl) {
+    if (rawUrl == null || rawUrl.isEmpty) return null;
+    if (rawUrl.startsWith('http://') ||
+        rawUrl.startsWith('https://') ||
+        rawUrl.startsWith('data:image/') ||
+        rawUrl.contains(';base64,') ||
+        rawUrl.startsWith('file://') ||
+        rawUrl.startsWith('widget_covers/')) {
+      return rawUrl;
+    }
+    if (rawUrl.startsWith('/api/')) {
+      final base = ApiConfig.baseUrl.replaceAll(RegExp(r'/$'), '');
+      final rootBase = base.replaceAll(RegExp(r'/api/v1$'), '');
+      return '$rootBase$rawUrl';
+    }
+    return rawUrl;
+  }
+
+  static Future<String> _cacheCover(
+    String? source, {
+    String? authToken,
+  }) async {
+    final resolved = resolveCoverUrl(source);
+    if (!supported || resolved == null || resolved.isEmpty) return '';
+    try {
+      final cached = await _bridgeChannel.invokeMethod<String>(
+        'cacheWidgetCover',
+        {
+          'source': resolved,
+          if (authToken != null && authToken.isNotEmpty) 'authToken': authToken,
+        },
+      );
+      return cached ?? '';
+    } on MissingPluginException {
+      return '';
+    } on PlatformException {
+      return '';
+    }
+  }
+
+  static Future<void> _reloadKinds(List<String> kinds) async {
+    for (final kind in kinds) {
+      await HomeWidget.updateWidget(iOSName: kind);
+    }
+  }
+
+  static Future<void> updateNowPlaying({
+    required String title,
+    required String author,
+    String? subtitle,
+    String? coverPath,
+    String? authToken,
+    required bool isPlaying,
+    required int positionMs,
+    required int durationMs,
+    required String audiobookId,
+    String? route,
+    double? speed,
+  }) async {
+    if (!supported) return;
+    try {
+      await initialize();
+      final cachedCover = await _cacheCover(coverPath, authToken: authToken);
+      await HomeWidget.saveWidgetData<bool>('signed_in', true);
+      await HomeWidget.saveWidgetData<String>('now_playing_title', title);
+      await HomeWidget.saveWidgetData<String>('now_playing_author', author);
+      await HomeWidget.saveWidgetData<String>(
+        'now_playing_subtitle',
+        (subtitle != null && subtitle.isNotEmpty) ? subtitle : author,
+      );
+      if (coverPath == null || coverPath.isEmpty || cachedCover.isNotEmpty) {
+        await HomeWidget.saveWidgetData<String>(
+          'now_playing_cover',
+          cachedCover,
+        );
+      }
+      await HomeWidget.saveWidgetData<bool>('is_playing', isPlaying);
+      await HomeWidget.saveWidgetData<int>('position_ms', positionMs);
+      await HomeWidget.saveWidgetData<int>('duration_ms', durationMs);
+      await HomeWidget.saveWidgetData<String>('audiobook_id', audiobookId);
+      if (route != null && route.isNotEmpty) {
+        await HomeWidget.saveWidgetData<String>('now_playing_route', route);
+      }
+      if (speed != null) {
+        await HomeWidget.saveWidgetData<String>(
+          'now_playing_speed',
+          '$speed×',
+        );
+      }
+      await _reloadKinds([
+        'AudiobookCompactWidget',
+        'AudiobookExpandedWidget',
+        'AudiobookNowPlayingWidget',
+        'AudiobookShelfWidget',
+        'AudiobookWideShelfWidget',
+      ]);
+    } catch (e) {
+      debugPrint('IOSWidgetService nowPlaying error: $e');
+    }
+  }
+
+  static Future<void> updateShelf({
+    required List<Map<String, String>> recentBooks,
+    String? authToken,
+  }) async {
+    if (!supported) return;
+    try {
+      await initialize();
+      await HomeWidget.saveWidgetData<bool>('signed_in', true);
+
+      final catalog = <Map<String, String>>[];
+      for (var i = 0; i < recentBooks.length && i < 8; i++) {
+        final book = recentBooks[i];
+        final cachedCover = await _cacheCover(
+          book['cover'],
+          authToken: authToken,
+        );
+        final id = book['id'] ?? 'shelf_$i';
+        final title = book['title'] ?? 'Audiobook';
+        final author = book['author'] ?? '';
+        final route =
+            book['route'] ?? '/audiobooks/${Uri.encodeComponent(id)}/player';
+        catalog.add({
+          'id': id,
+          'title': title,
+          'author': author,
+          'cover': cachedCover,
+          'route': route,
+        });
+      }
+
+      await HomeWidget.saveWidgetData<String>(
+        'listening_catalog',
+        jsonEncode(catalog),
+      );
+
+      for (var i = 0; i < 3; i++) {
+        final book = i < catalog.length ? catalog[i] : const <String, String>{};
+        await HomeWidget.saveWidgetData<String>(
+          'shelf_${i}_id',
+          book['id'] ?? '',
+        );
+        await HomeWidget.saveWidgetData<String>(
+          'shelf_${i}_title',
+          book['title'] ?? '',
+        );
+        await HomeWidget.saveWidgetData<String>(
+          'shelf_${i}_cover',
+          book['cover'] ?? '',
+        );
+        await HomeWidget.saveWidgetData<String>(
+          'shelf_${i}_route',
+          book['route'] ?? '',
+        );
+      }
+
+      await _reloadKinds([
+        'AudiobookShelfWidget',
+        'AudiobookWideShelfWidget',
+      ]);
+    } catch (e) {
+      debugPrint('IOSWidgetService shelf error: $e');
+    }
+  }
+
+  static Future<void> updateReader({
+    required String title,
+    required String text,
+    required int page,
+    String? bookId,
+    String? fileId,
+    String? format,
+    int? totalPages,
+    double? progressPercentage,
+    String? coverPath,
+    String? localFilePath,
+    String? authToken,
+    bool cachePages = true,
+  }) async {
+    if (!supported) return;
+    try {
+      await initialize();
+      final resolvedFormat = (format ?? 'PDF').toUpperCase();
+      await HomeWidget.saveWidgetData<bool>('signed_in', true);
+      await HomeWidget.saveWidgetData<bool>('reader_browsing', false);
+      await HomeWidget.saveWidgetData<String>('reader_title', title);
+      await HomeWidget.saveWidgetData<String>('reader_text', text);
+      await HomeWidget.saveWidgetData<int>('reader_page', page);
+      if (bookId != null) {
+        await HomeWidget.saveWidgetData<String>('reader_book_id', bookId);
+      }
+      if (fileId != null) {
+        await HomeWidget.saveWidgetData<String>('reader_file_id', fileId);
+      }
+      await HomeWidget.saveWidgetData<String>('reader_format', resolvedFormat);
+      if (totalPages != null) {
+        await HomeWidget.saveWidgetData<int>('reader_total_pages', totalPages);
+      }
+      if (progressPercentage != null) {
+        await HomeWidget.saveWidgetData<double>(
+          'reader_progress',
+          progressPercentage,
+        );
+      }
+      if (bookId != null && fileId != null) {
+        final route = Uri(
+          pathSegments: ['', 'reader', bookId, fileId],
+          queryParameters: {
+            'title': title,
+            'format': resolvedFormat,
+          },
+        ).toString();
+        await HomeWidget.saveWidgetData<String>('reader_route', route);
+      }
+      if (coverPath != null && coverPath.isNotEmpty) {
+        final cached = await _cacheCover(coverPath, authToken: authToken);
+        if (cached.isNotEmpty) {
+          await HomeWidget.saveWidgetData<String>('reader_cover', cached);
+        }
+      }
+
+      if (cachePages &&
+          localFilePath != null &&
+          localFilePath.isNotEmpty &&
+          fileId != null &&
+          fileId.isNotEmpty) {
+        if (resolvedFormat == 'PDF') {
+          try {
+            await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
+              'fileId': fileId,
+              'localFilePath': localFilePath,
+              'currentPage': page,
+              'format': 'PDF',
+            });
+          } on MissingPluginException {
+            // Ignore when running without native plugin.
+          } on PlatformException {
+            // Ignore page caching failures.
+          }
+        } else if (resolvedFormat == 'EPUB') {
+          try {
+            final epub = await compute(extractEpubWidgetPages, localFilePath);
+            if (epub != null && epub.pages.isNotEmpty) {
+              var resolvedPage = 1;
+              final normalizedAnchor = text
+                  .toLowerCase()
+                  .replaceAll(RegExp(r'\s+'), ' ')
+                  .trim();
+              if (normalizedAnchor.length >= 16) {
+                final prefix = normalizedAnchor.substring(
+                  0,
+                  normalizedAnchor.length.clamp(0, 32),
+                );
+                for (final entry in epub.pages.entries) {
+                  final candidate = entry.value
+                      .toLowerCase()
+                      .replaceAll(RegExp(r'\s+'), ' ');
+                  if (candidate.contains(prefix)) {
+                    resolvedPage = int.tryParse(entry.key) ?? 1;
+                    break;
+                  }
+                }
+              }
+              if (resolvedPage == 1 &&
+                  progressPercentage != null &&
+                  progressPercentage > 0) {
+                resolvedPage = ((progressPercentage / 100.0) *
+                            (epub.totalPages - 1))
+                        .round() +
+                    1;
+              } else if (resolvedPage == 1 && page > 1) {
+                resolvedPage = page;
+              }
+              final clampedPage = resolvedPage.clamp(1, epub.totalPages);
+              final pageText = epub.pages['$clampedPage'] ?? text;
+              if (pageText.isNotEmpty) {
+                await HomeWidget.saveWidgetData<String>('reader_text', pageText);
+              }
+              await HomeWidget.saveWidgetData<int>('reader_page', clampedPage);
+              await HomeWidget.saveWidgetData<int>(
+                'reader_total_pages',
+                epub.totalPages,
+              );
+              await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
+                'fileId': fileId,
+                'currentPage': clampedPage,
+                'totalPages': epub.totalPages,
+                'pages': epub.pages,
+                'format': 'EPUB',
+              });
+            }
+          } on MissingPluginException {
+            // Ignore when running without native plugin.
+          } on PlatformException {
+            // Ignore EPUB page caching failures.
+          }
+        }
+      }
+
+      await _reloadKinds(['ReaderWidget']);
+    } catch (e) {
+      debugPrint('IOSWidgetService reader error: $e');
+    }
+  }
+
+  static Future<Map<String, dynamic>?> getWidgetReaderPosition(
+    String fileId,
+  ) async {
+    if (!supported || fileId.isEmpty) return null;
+    try {
+      return await _bridgeChannel.invokeMapMethod<String, dynamic>(
+        'getWidgetReaderPosition',
+        {'fileId': fileId},
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<void> updateStreak({
+    required int streak,
+    bool checkedInToday = false,
+    List<String>? activeDates,
+  }) async {
+    if (!supported) return;
+    try {
+      await initialize();
+      try {
+        await _bridgeChannel.invokeMethod<void>('syncStreak', {
+          'streak': streak,
+          'checkedInToday': checkedInToday,
+          if (activeDates != null) 'dates': activeDates,
+        });
+        return;
+      } on MissingPluginException {
+        // Fallback below if native bridge is absent in test environments.
+      }
+      await HomeWidget.saveWidgetData<bool>('signed_in', true);
+      await HomeWidget.saveWidgetData<int>('reading_streak', streak);
+      await HomeWidget.saveWidgetData<bool>(
+        'streak_checked_in_today',
+        checkedInToday,
+      );
+      if (activeDates != null && activeDates.isNotEmpty) {
+        await HomeWidget.saveWidgetData<List<String>>(
+          'reading_check_in_dates',
+          activeDates,
+        );
+      }
+      await _reloadKinds(['ReadingStreakWidget']);
+    } catch (e) {
+      debugPrint('IOSWidgetService streak error: $e');
+    }
+  }
+
+  static Future<void> updateTranscript({
+    required String transcript,
+  }) async {
+    if (!supported) return;
+    try {
+      await initialize();
+      final trimmed = transcript.length > 1200
+          ? transcript.substring(transcript.length - 1200)
+          : transcript;
+      await HomeWidget.saveWidgetData<bool>('signed_in', true);
+      await HomeWidget.saveWidgetData<String>('latest_transcript', trimmed);
+      await _reloadKinds(['TranscriptWidget']);
+    } catch (e) {
+      debugPrint('IOSWidgetService transcript error: $e');
+    }
+  }
+
+  static Future<void> clearAll() async {
+    if (!supported) return;
+    try {
+      await initialize();
+      _initialized = false;
+      for (final key in [
+        'now_playing_title',
+        'now_playing_author',
+        'now_playing_subtitle',
+        'now_playing_cover',
+        'now_playing_route',
+        'now_playing_speed',
+        'audiobook_id',
+        'is_playing',
+        'position_ms',
+        'duration_ms',
+        'listening_catalog',
+        'reader_browsing',
+        'reader_book_id',
+        'reader_file_id',
+        'reader_title',
+        'reader_format',
+        'reader_text',
+        'reader_page_image',
+        'reader_page',
+        'reader_total_pages',
+        'reader_progress',
+        'reader_font_size',
+        'reader_cover',
+        'reader_route',
+        'reader_catalog',
+        'widget_reader_positions',
+        'reading_streak',
+        'streak_checked_in_today',
+        'reading_check_in_dates',
+        'latest_transcript',
+        'widget_playback_commands',
+        for (var i = 0; i < 3; i++) ...[
+          'shelf_${i}_id',
+          'shelf_${i}_title',
+          'shelf_${i}_cover',
+          'shelf_${i}_route',
+        ],
+      ]) {
+        await HomeWidget.saveWidgetData<dynamic>(key, null);
+      }
+      await HomeWidget.saveWidgetData<bool>('signed_in', false);
+      try {
+        await _bridgeChannel.invokeMethod<void>('refreshAfterSignOut');
+      } on MissingPluginException {
+        // Ignore in widget tests without native bridge.
+      } on PlatformException {
+        // Ignore bridge cleanup error.
+      }
+      await _reloadKinds(widgetKinds);
+    } catch (e) {
+      debugPrint('IOSWidgetService cleanup error: $e');
+    }
+  }
+}
+
+class EpubWidgetPageBundle {
+  const EpubWidgetPageBundle({
+    required this.totalPages,
+    required this.pages,
+  });
+
+  final int totalPages;
+  final Map<String, String> pages;
+}
+
+EpubWidgetPageBundle? extractEpubWidgetPages(String filePath) {
+  final file = File(filePath);
+  if (!file.existsSync()) return null;
+  final input = InputFileStream(filePath);
+  try {
+    final archive = ZipDecoder().decodeStream(input);
+    String readEntry(String path) {
+      final entry = archive.findFile(path);
+      if (entry == null || entry.size <= 0 || entry.size > 2 * 1024 * 1024) {
+        return '';
+      }
+      return utf8.decode(entry.content, allowMalformed: true);
+    }
+
+    final containerXml = readEntry('META-INF/container.xml');
+    if (containerXml.isEmpty) return null;
+    final container = XmlDocument.parse(containerXml);
+    final opfPath = container.descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == 'rootfile')
+        .firstOrNull
+        ?.getAttribute('full-path');
+    if (opfPath == null || opfPath.isEmpty) return null;
+
+    final opfXml = readEntry(opfPath);
+    if (opfXml.isEmpty) return null;
+    final opf = XmlDocument.parse(opfXml);
+
+    final manifest = <String, String>{};
+    for (final item in opf.descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == 'item')) {
+      final id = item.getAttribute('id');
+      final href = item.getAttribute('href');
+      if (id != null && href != null) manifest[id] = href;
+    }
+
+    final safeOpf = opfPath.replaceAll(' ', '%20');
+    final baseUri = Uri.parse(safeOpf.startsWith('/') ? safeOpf : '/$safeOpf');
+    final allPages = <String>[];
+    const maxPages = 160;
+
+    for (final itemref in opf.descendants
+        .whereType<XmlElement>()
+        .where((e) => e.name.local == 'itemref')) {
+      if (allPages.length >= maxPages) break;
+      if (itemref.getAttribute('linear') == 'no') continue;
+      final idref = itemref.getAttribute('idref');
+      final href = idref == null ? null : manifest[idref];
+      if (href == null || href.isEmpty) continue;
+
+      final resolved = Uri.decodeComponent(
+        baseUri.resolve(href.replaceAll(' ', '%20')).path,
+      ).replaceFirst(RegExp(r'^/+'), '');
+      final rawHtml = readEntry(resolved);
+      if (rawHtml.isEmpty) continue;
+
+      final doc = html_parser.parse(rawHtml);
+      final text = (doc.body?.text ?? doc.documentElement?.text ?? '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (text.isEmpty) continue;
+
+      var start = 0;
+      while (start < text.length && allPages.length < maxPages) {
+        var end = (start + 480).clamp(0, text.length);
+        if (end < text.length) {
+          final boundary = text.lastIndexOf(' ', end);
+          if (boundary > start + 260) end = boundary;
+        }
+        final chunk = text.substring(start, end).trim();
+        if (chunk.isNotEmpty) allPages.add(chunk);
+        start = end;
+      }
+    }
+
+    if (allPages.isEmpty) return null;
+    return EpubWidgetPageBundle(
+      totalPages: allPages.length,
+      pages: {
+        for (var i = 0; i < allPages.length; i++) '${i + 1}': allPages[i],
+      },
+    );
+  } catch (_) {
+    return null;
+  } finally {
+    input.closeSync();
+  }
+}

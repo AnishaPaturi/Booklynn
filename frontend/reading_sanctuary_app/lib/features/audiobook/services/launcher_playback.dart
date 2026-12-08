@@ -1,4 +1,6 @@
 import 'audiobook_artwork_uri.dart';
+import '../../../core/services/ios_widget_service.dart';
+import '../../reader/presentation/providers/reader_provider.dart';
 import '../../../shared/services/providers.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -29,16 +31,44 @@ Future<void> publishLauncherAudio({
   required String route,
   required String title,
   required String subtitle,
+  String? author,
+  String? audiobookId,
   String? cover,
+  String? authToken,
   required bool playing,
   required int position,
   required int duration,
   required double speed,
 }) async {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  if (kIsWeb ||
+      (defaultTargetPlatform != TargetPlatform.android &&
+          defaultTargetPlatform != TargetPlatform.iOS)) return;
   final revision = ++_launcherStateRevision;
   final art = await audiobookArtworkUri(cover);
   if (revision != _launcherStateRevision) return;
+  final resolvedCover =
+      art?.scheme == 'file' ? art!.toFilePath() : art?.toString() ?? cover ?? '';
+
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    final segments = Uri.tryParse(route)?.pathSegments ?? const <String>[];
+    final resolvedId = audiobookId ??
+        (segments.length >= 2 ? segments[1] : '');
+    await IOSWidgetService.updateNowPlaying(
+      title: title,
+      author: author ?? subtitle,
+      subtitle: subtitle,
+      coverPath: resolvedCover,
+      authToken: authToken,
+      isPlaying: playing,
+      positionMs: position,
+      durationMs: duration,
+      audiobookId: resolvedId,
+      route: route,
+      speed: speed,
+    );
+    return;
+  }
+
   try {
     await launcherPlaybackChannel.invokeMethod<void>('state', {
       'json': jsonEncode({
@@ -61,7 +91,9 @@ Future<void> publishLauncherAudio({
 }
 
 void installLauncherPlayback(ProviderContainer container) {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  if (kIsWeb ||
+      (defaultTargetPlatform != TargetPlatform.android &&
+          defaultTargetPlatform != TargetPlatform.iOS)) return;
 
   Future<void> handle(Map command) async {
     final uri = Uri.parse(command['route'] as String);
@@ -186,7 +218,10 @@ void installLauncherPlayback(ProviderContainer container) {
           state.chapters.elementAtOrNull(state.currentChapterIndex)?.title ??
               track.author ??
               '',
+      author: track.author,
+      audiobookId: track.bookId,
       cover: track.coverUrl,
+      authToken: container.read(authTokenProvider),
       playing: state.isPlaying,
       position: state.position.inMilliseconds,
       duration: state.duration.inMilliseconds,

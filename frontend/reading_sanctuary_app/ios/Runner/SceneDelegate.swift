@@ -7,8 +7,12 @@ class SceneDelegate: FlutterSceneDelegate {
     willConnectTo session: UISceneSession,
     options connectionOptions: UIScene.ConnectionOptions
   ) {
-    for context in connectionOptions.urlContexts where context.url.isFileURL {
-      BooklynnIosBridge.shared.enqueueExternalURL(context.url)
+    for context in connectionOptions.urlContexts {
+      if context.url.isFileURL {
+        BooklynnIosBridge.shared.enqueueExternalURL(context.url)
+      } else {
+        BooklynnIosBridge.shared.enqueueWidgetURL(context.url)
+      }
     }
     super.scene(scene, willConnectTo: session, options: connectionOptions)
   }
@@ -17,6 +21,9 @@ class SceneDelegate: FlutterSceneDelegate {
     var unhandled = Set<UIOpenURLContext>()
     for context in URLContexts {
       if context.url.isFileURL && BooklynnIosBridge.shared.enqueueExternalURL(context.url) {
+        continue
+      }
+      if BooklynnIosBridge.shared.enqueueWidgetURL(context.url) {
         continue
       }
       unhandled.insert(context)

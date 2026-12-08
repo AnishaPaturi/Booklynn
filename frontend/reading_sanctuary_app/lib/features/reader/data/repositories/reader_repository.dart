@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/services/ios_widget_service.dart';
 import '../models/reader_annotations.dart';
 import '../models/reader_position.dart';
 
@@ -112,6 +113,10 @@ class HttpReaderRepository implements ReaderRepository {
       final prefs = await AccountPreferences.getInstance();
       await prefs.setString(
           '$_localProgressPrefix$fileId', jsonEncode(position.toJson()));
+      await prefs.setString(
+        '$_localProgressPrefix${fileId}_ts',
+        DateTime.now().millisecondsSinceEpoch.toString(),
+      );
       if (!kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&
           (fileId.startsWith('/') || fileId.startsWith('content://')) &&
@@ -124,12 +129,45 @@ class HttpReaderRepository implements ReaderRepository {
     }
   }
 
+  Future<ReaderPosition?> _mergeIosWidgetPosition(
+    String fileId,
+    ReaderPosition? basePosition,
+    int localUpdatedAtMs,
+  ) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+      return basePosition;
+    }
+    final widgetPos = await IOSWidgetService.getWidgetReaderPosition(fileId);
+    if (widgetPos == null) return basePosition;
+    final page = (widgetPos['page'] as num?)?.toInt();
+    if (page == null || page < 1) return basePosition;
+    final updatedAtMs = (widgetPos['updatedAtMs'] as num?)?.toInt() ?? 0;
+    if (basePosition != null && localUpdatedAtMs > updatedAtMs) {
+      return basePosition;
+    }
+    final totalPages =
+        (widgetPos['totalPages'] as num?)?.toInt() ?? basePosition?.totalPages;
+    final format = (widgetPos['format'] as String? ?? 'PDF').toUpperCase();
+    final progress = (widgetPos['progress'] as num?)?.toDouble() ??
+        (totalPages != null && totalPages > 0
+            ? (page * 100.0 / totalPages).clamp(0.0, 100.0)
+            : basePosition?.progressPercentage ?? 0.0);
+    return ReaderPosition(
+      locationType: format == 'EPUB' ? 'EPUB_WIDGET_ANCHOR' : 'PDF_PAGE',
+      locationValue: format == 'EPUB' ? 'widget:${page - 1}' : 'page=$page',
+      pageNumber: page,
+      totalPages: totalPages,
+      progressPercentage: progress,
+    );
+  }
+
   @override
   Future<ReaderPosition?> getPosition({
     required String bookId,
     required String fileId,
   }) async {
     ReaderPosition? localPosition;
+    var localUpdatedAtMs = 0;
     try {
       final prefs = await AccountPreferences.getInstance();
       if ((fileId.startsWith('/') || fileId.startsWith('content://')))
@@ -139,9 +177,14 @@ class HttpReaderRepository implements ReaderRepository {
         localPosition =
             ReaderPosition.fromJson(jsonDecode(str) as Map<String, dynamic>);
       }
+      localUpdatedAtMs = int.tryParse(
+              prefs.getString('$_localProgressPrefix${fileId}_ts') ?? '') ??
+          0;
     } catch (_) {}
 
-    if (bookId.startsWith('local_')) return localPosition;
+    if (bookId.startsWith('local_')) {
+      return _mergeIosWidgetPosition(fileId, localPosition, localUpdatedAtMs);
+    }
 
     try {
       // 1. Try unified reading-progress endpoint
@@ -161,7 +204,7 @@ class HttpReaderRepository implements ReaderRepository {
               (data['progressPercentage'] as num?)?.toDouble() ?? 0.0,
         );
         await saveLocalPosition(bookId: bookId, fileId: fileId, position: rp);
-        return rp;
+        return await _mergeIosWidgetPosition(fileId, rp, localUpdatedAtMs);
       }
 
       // 2. Fallback to books/.../reading-position endpoint
@@ -173,13 +216,13 @@ class HttpReaderRepository implements ReaderRepository {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         final rp = ReaderPosition.fromJson(data);
         await saveLocalPosition(bookId: bookId, fileId: fileId, position: rp);
-        return rp;
+        return await _mergeIosWidgetPosition(fileId, rp, localUpdatedAtMs);
       }
     } catch (e) {
       debugPrint('Error fetching position: $e');
     }
 
-    return localPosition;
+    return _mergeIosWidgetPosition(fileId, localPosition, localUpdatedAtMs);
   }
 
   @override
