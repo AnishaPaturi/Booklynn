@@ -25,7 +25,7 @@ public class StorageProviderFactory {
     }
 
     public StorageService getActiveStorageService() {
-        return getStorageService(storageConfig.getResolvedProvider());
+        return localStorageService;
     }
 
     public StorageService getStorageService(StorageProvider provider) {
