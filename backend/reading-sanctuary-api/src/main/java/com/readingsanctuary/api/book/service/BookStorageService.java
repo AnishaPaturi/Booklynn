@@ -169,6 +169,7 @@ public class BookStorageService {
      * Cleans up pending files older than maxAgeMillis.
      */
     public void cleanExpiredPendingFiles(long maxAgeMillis) {
+        durable.cleanExpiredPending(maxAgeMillis);
         long cutoffTime = System.currentTimeMillis() - maxAgeMillis;
         try (Stream<Path> stream = Files.list(pendingDir)) {
             stream.filter(Files::isRegularFile).forEach(path -> {
