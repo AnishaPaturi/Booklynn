@@ -17,6 +17,8 @@ public class LocalStorageService implements StorageService {
 
     private static final Logger log = LoggerFactory.getLogger(LocalStorageService.class);
     private final Path storageRoot;
+    @org.springframework.beans.factory.annotation.Autowired
+    private DatabaseBookStorage durable;
 
     public LocalStorageService(
             @Value("${app.storage.local-root:./reading-sanctuary-storage}") String storageRoot) throws IOException {
@@ -36,10 +38,7 @@ public class LocalStorageService implements StorageService {
     public String upload(String objectKey, InputStream inputStream, long contentLength, String contentType) {
         Path destination = resolveSafePath(objectKey);
         try {
-            if (destination.getParent() != null) {
-                Files.createDirectories(destination.getParent());
-            }
-            Files.copy(inputStream, destination, StandardCopyOption.REPLACE_EXISTING);
+            durable.put(objectKey, inputStream);
             return objectKey;
         } catch (IOException e) {
             throw new RuntimeException("Failed to upload local file: " + objectKey, e);
@@ -49,11 +48,15 @@ public class LocalStorageService implements StorageService {
     @Override
     public InputStream download(String objectKey) {
         Path filePath = resolveSafePath(objectKey);
+        var stored = durable.find(objectKey);
+        if (stored != null) {
+            try { return stored.getInputStream(); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+        }
         if (!Files.exists(filePath) || !Files.isReadable(filePath)) {
             throw new RuntimeException("Local file not found or not readable: " + objectKey);
         }
         try {
-            return Files.newInputStream(filePath);
+            return durable.migrateLegacy(objectKey, new org.springframework.core.io.FileSystemResource(filePath)).getInputStream();
         } catch (IOException e) {
             throw new RuntimeException("Failed to open local file stream: " + objectKey, e);
         }
@@ -63,6 +66,7 @@ public class LocalStorageService implements StorageService {
     public void delete(String objectKey) {
         Path filePath = resolveSafePath(objectKey);
         try {
+            durable.delete(objectKey);
             Files.deleteIfExists(filePath);
         } catch (IOException e) {
             log.warn("Could not delete local file: {}", objectKey, e);
@@ -72,7 +76,7 @@ public class LocalStorageService implements StorageService {
     @Override
     public boolean exists(String objectKey) {
         Path filePath = resolveSafePath(objectKey);
-        return Files.exists(filePath);
+        return durable.find(objectKey) != null || Files.exists(filePath);
     }
 
     @Override
@@ -90,7 +94,8 @@ public class LocalStorageService implements StorageService {
     public long getObjectSize(String objectKey) {
         Path filePath = resolveSafePath(objectKey);
         try {
-            return Files.size(filePath);
+            var stored = durable.find(objectKey);
+            return stored != null ? stored.contentLength() : Files.size(filePath);
         } catch (IOException e) {
             return 0;
         }
