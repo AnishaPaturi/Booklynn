@@ -51,6 +51,10 @@ public class DatabaseBookStorage {
         if (changed == null || changed != 1) throw new IOException("Missing source object");
     }
 
+    public void cleanExpiredPending(long maxAgeMillis) {
+        jdbc.update("DELETE FROM book_binary_objects WHERE storage_key LIKE 'pending/%' AND created_at < ?", java.sql.Timestamp.from(java.time.Instant.now().minusMillis(maxAgeMillis)));
+    }
+
     public void delete(String key) {
         jdbc.update("DELETE FROM book_binary_objects WHERE storage_key = ?", key);
     }
