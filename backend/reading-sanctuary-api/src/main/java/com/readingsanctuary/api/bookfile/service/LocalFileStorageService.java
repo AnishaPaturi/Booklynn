@@ -20,6 +20,9 @@ public class LocalFileStorageService {
 
     private final Path storageRoot;
 
+    @Autowired
+    private com.readingsanctuary.api.storage.service.DatabaseBookStorage durable;
+
     @Autowired(required = false)
     private BookObjectStorage objects;
 
@@ -50,15 +53,7 @@ public class LocalFileStorageService {
         }
 
         try (InputStream inputStream = file.getInputStream()) {
-            Files.copy(inputStream, destination, StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        if (objects != null) {
-            try {
-                objects.put("assets/" + storageKey, destination);
-            } finally {
-                Files.deleteIfExists(destination);
-            }
+            durable.put(storageKey, inputStream);
         }
         return storageKey;
     }
@@ -72,12 +67,9 @@ public class LocalFileStorageService {
             throw new IOException("Invalid storage path");
         }
 
-        if (objects != null) {
-            objects.put("assets/" + storageKey, bytes);
-        } else {
-            Files.write(destination, bytes);
+        try (InputStream in = new java.io.ByteArrayInputStream(bytes)) {
+            durable.put(storageKey, in);
         }
-
         return storageKey;
     }
 
@@ -89,6 +81,8 @@ public class LocalFileStorageService {
             if (covers.isEmpty()) throw new IOException("Cover image not found");
             return new org.springframework.core.io.ByteArrayResource(covers.getFirst());
         }
+        Resource stored = durable.find(storageKey);
+        if (stored != null) return stored;
         Path filePath = storageRoot.resolve(storageKey).normalize();
 
         if (filePath.startsWith(storageRoot) && Files.exists(filePath) && Files.isReadable(filePath)) {
@@ -139,6 +133,7 @@ public class LocalFileStorageService {
             throw new IOException("Invalid storage path");
         }
 
+        durable.delete(storageKey);
         if (objects != null) objects.delete("assets/" + storageKey);
         Files.deleteIfExists(filePath);
     }
