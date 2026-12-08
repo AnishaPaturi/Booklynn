@@ -1335,20 +1335,48 @@ struct BooklynnWidgetView: View {
 
 // MARK: - Widget registration
 
-struct BooklynnWidget: Widget {
-  let type: BooklynnWidgetType
-
-  var body: some WidgetConfiguration {
-    StaticConfiguration(
-      kind: type.rawValue,
-      provider: BooklynnProvider()
-    ) { entry in
-      BooklynnWidgetView(entry: entry, type: type)
-    }
-    .configurationDisplayName(type.name)
-    .description(type.description)
-    .supportedFamilies(type.families)
+private func makeBooklynnWidgetConfiguration(type: BooklynnWidgetType) -> some WidgetConfiguration {
+  StaticConfiguration(
+    kind: type.rawValue,
+    provider: BooklynnProvider()
+  ) { entry in
+    BooklynnWidgetView(entry: entry, type: type)
   }
+  .configurationDisplayName(type.name)
+  .description(type.description)
+  .supportedFamilies(type.families)
+}
+
+struct AudiobookCompactWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .compact) }
+}
+
+struct AudiobookExpandedWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .expanded) }
+}
+
+struct AudiobookNowPlayingWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .nowPlaying) }
+}
+
+struct AudiobookShelfWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .shelf) }
+}
+
+struct AudiobookWideShelfWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .wideShelf) }
+}
+
+struct ReaderWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .reader) }
+}
+
+struct ReadingStreakWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .streak) }
+}
+
+struct TranscriptWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .transcript) }
 }
 
 // MARK: - All eight widgets
@@ -1356,13 +1384,13 @@ struct BooklynnWidget: Widget {
 @main
 struct BooklynnWidgetsBundle: WidgetBundle {
   var body: some Widget {
-    BooklynnWidget(type: .compact)
-    BooklynnWidget(type: .expanded)
-    BooklynnWidget(type: .nowPlaying)
-    BooklynnWidget(type: .shelf)
-    BooklynnWidget(type: .wideShelf)
-    BooklynnWidget(type: .reader)
-    BooklynnWidget(type: .streak)
-    BooklynnWidget(type: .transcript)
+    AudiobookCompactWidget()
+    AudiobookExpandedWidget()
+    AudiobookNowPlayingWidget()
+    AudiobookShelfWidget()
+    AudiobookWideShelfWidget()
+    ReaderWidget()
+    ReadingStreakWidget()
+    TranscriptWidget()
   }
 }
