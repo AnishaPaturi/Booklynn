@@ -131,14 +131,14 @@ public class BookStorageService {
         if (stored != null) return stored;
         if (objects != null) {
             Resource remote = objects.find(storageKey);
-            if (remote != null) return remote;
+            if (remote != null) return durable.migrateLegacy(storageKey, remote);
         }
         Resource resource = new UrlResource(filePath.toUri());
         if (!resource.exists() || !resource.isReadable()) {
             throw new IOException("File not found or not readable: " + storageKey);
         }
 
-        return resource;
+        return durable.migrateLegacy(storageKey, resource);
     }
 
     /**
