@@ -45,6 +45,15 @@ public class DatabaseBookStorage {
         }
     }
 
+    public Resource migrateLegacy(String key, Resource legacy) throws IOException {
+        Resource existing = find(key);
+        if (existing != null) return existing;
+        try (InputStream input = legacy.getInputStream()) {
+            put(key, input);
+        }
+        return find(key);
+    }
+
     public void move(String source, String target) throws IOException {
         Integer changed = tx.execute(status -> jdbc.update(
             "UPDATE book_binary_objects SET storage_key = ? WHERE storage_key = ?", target, source));
