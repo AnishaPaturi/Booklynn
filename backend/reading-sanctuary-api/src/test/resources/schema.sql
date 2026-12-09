@@ -1,0 +1,6 @@
+CREATE TYPE IF NOT EXISTS reading_status AS ENUM (
+    'TO_READ',
+    'CURRENTLY_READING',
+    'COMPLETED',
+    'DNF'
+);
