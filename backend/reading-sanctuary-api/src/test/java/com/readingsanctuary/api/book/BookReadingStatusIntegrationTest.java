@@ -42,6 +42,10 @@ class BookReadingStatusIntegrationTest {
         assertEquals(1, books.findCompletedBooksBetween(owner, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)).size());
         books.countCompletedBooksByGenre(owner, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31));
         books.countCompletedBooksByAuthor(owner, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31));
+        assertEquals(1, books.countCompletedBooksBetween(owner, null, null));
+        assertEquals(1, books.findCompletedBooksBetween(owner, null, null).size());
+        books.countCompletedBooksByGenre(owner, null, null);
+        books.countCompletedBooksByAuthor(owner, null, null);
         Book updated = books.findById(id).orElseThrow();
         updated.setReadingStatus(ReadingStatus.CURRENTLY_READING);
         books.saveAndFlush(updated);
