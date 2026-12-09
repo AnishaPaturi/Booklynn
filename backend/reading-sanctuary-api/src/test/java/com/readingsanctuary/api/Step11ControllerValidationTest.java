@@ -51,6 +51,9 @@ class Step11ControllerValidationTest {
     private LocalStorageService localStorageService;
 
     @Mock
+    private com.readingsanctuary.api.bookfile.repository.BookFileRepository bookFiles;
+
+    @Mock
     private DeviceService deviceService;
 
     @Mock
@@ -82,7 +85,7 @@ class Step11ControllerValidationTest {
             }
         };
 
-        storageMockMvc = MockMvcBuilders.standaloneSetup(new CloudStorageController(cloudStorageService, localStorageService))
+        storageMockMvc = MockMvcBuilders.standaloneSetup(new CloudStorageController(cloudStorageService, localStorageService, bookFiles))
                 .setCustomArgumentResolvers(jwtResolver)
                 .build();
 
