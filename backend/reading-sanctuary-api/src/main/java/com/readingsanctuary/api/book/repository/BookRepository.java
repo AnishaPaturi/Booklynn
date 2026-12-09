@@ -50,8 +50,8 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(DISTINCT b) FROM Book b " +
            "WHERE b.createdBy.id = :userId " +
            "AND b.readingStatus = com.readingsanctuary.api.book.enums.ReadingStatus.COMPLETED " +
-           "AND (:start IS NULL OR b.completedAt >= :start) " +
-           "AND (:end IS NULL OR b.completedAt <= :end)")
+           "AND (cast(:start as LocalDate) IS NULL OR b.completedAt >= :start) " +
+           "AND (cast(:end as LocalDate) IS NULL OR b.completedAt <= :end)")
     long countCompletedBooksBetween(
             @org.springframework.data.repository.query.Param("userId") UUID userId,
             @org.springframework.data.repository.query.Param("start") java.time.LocalDate start,
@@ -60,8 +60,8 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
     @org.springframework.data.jpa.repository.Query("SELECT b FROM Book b " +
            "WHERE b.createdBy.id = :userId " +
            "AND b.readingStatus = com.readingsanctuary.api.book.enums.ReadingStatus.COMPLETED " +
-           "AND (:start IS NULL OR b.completedAt >= :start) " +
-           "AND (:end IS NULL OR b.completedAt <= :end)")
+           "AND (cast(:start as LocalDate) IS NULL OR b.completedAt >= :start) " +
+           "AND (cast(:end as LocalDate) IS NULL OR b.completedAt <= :end)")
     List<Book> findCompletedBooksBetween(
             @org.springframework.data.repository.query.Param("userId") UUID userId,
             @org.springframework.data.repository.query.Param("start") java.time.LocalDate start,
@@ -71,8 +71,8 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
            "FROM Book b JOIN b.genres g " +
            "WHERE b.createdBy.id = :userId " +
            "AND b.readingStatus = com.readingsanctuary.api.book.enums.ReadingStatus.COMPLETED " +
-           "AND (:start IS NULL OR b.completedAt >= :start) " +
-           "AND (:end IS NULL OR b.completedAt <= :end) " +
+           "AND (cast(:start as LocalDate) IS NULL OR b.completedAt >= :start) " +
+           "AND (cast(:end as LocalDate) IS NULL OR b.completedAt <= :end) " +
            "GROUP BY g.name " +
            "ORDER BY COUNT(DISTINCT b.id) DESC")
     List<Object[]> countCompletedBooksByGenre(
@@ -84,8 +84,8 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
            "FROM Book b JOIN b.authors a " +
            "WHERE b.createdBy.id = :userId " +
            "AND b.readingStatus = com.readingsanctuary.api.book.enums.ReadingStatus.COMPLETED " +
-           "AND (:start IS NULL OR b.completedAt >= :start) " +
-           "AND (:end IS NULL OR b.completedAt <= :end) " +
+           "AND (cast(:start as LocalDate) IS NULL OR b.completedAt >= :start) " +
+           "AND (cast(:end as LocalDate) IS NULL OR b.completedAt <= :end) " +
            "GROUP BY a.name " +
            "ORDER BY COUNT(DISTINCT b.id) DESC")
     List<Object[]> countCompletedBooksByAuthor(
