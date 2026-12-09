@@ -189,7 +189,7 @@ public class BookService {
 
         return bookRepository.findAllByCreatedBy_IdAndReadingStatusNot(userId, ReadingStatus.DELETED)
                 .stream()
-                .map(this::mapToResponse)
+                .map(book -> mapToResponse(book, false))
                 .toList();
     }
 
@@ -205,7 +205,7 @@ public class BookService {
         );
         return bookRepository
                 .findAllByCreatedBy_IdAndReadingStatusNot(userId, ReadingStatus.DELETED, pageable)
-                .map(this::mapToResponse);
+                .map(book -> mapToResponse(book, false));
     }
 
     // Get deleted books belonging to the authenticated user
@@ -218,7 +218,7 @@ public class BookService {
                         ReadingStatus.DELETED
                 )
                 .stream()
-                .map(this::mapToResponse)
+                .map(book -> mapToResponse(book, false))
                 .toList();
     }
 
@@ -431,7 +431,11 @@ public class BookService {
 
     // Convert entity into response DTO
     private BookResponse mapToResponse(Book book) {
-        if ((book.getCoverStorageKey() == null || book.getCoverStorageKey().isBlank()) && bookCoverService != null) {
+        return mapToResponse(book, true);
+    }
+
+    private BookResponse mapToResponse(Book book, boolean recoverCover) {
+        if (recoverCover && (book.getCoverStorageKey() == null || book.getCoverStorageKey().isBlank()) && bookCoverService != null) {
             try {
                 bookCoverService.recoverCover(book);
             } catch (Exception ignored) {}
