@@ -15,6 +15,8 @@ import com.readingsanctuary.api.bookfile.entity.BookFile;
 @Repository
 public interface BookFileRepository extends JpaRepository<BookFile, UUID> {
 
+    Optional<BookFile> findByStorageKeyAndBook_CreatedBy_Id(String storageKey, UUID userId);
+
     List<BookFile> findAllByBook_Id(UUID bookId);
 
     Optional<BookFile> findByIdAndBook_Id(UUID fileId, UUID bookId);
