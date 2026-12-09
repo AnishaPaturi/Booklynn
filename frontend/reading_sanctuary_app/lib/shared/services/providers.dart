@@ -12,6 +12,7 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
   return HttpBookRepository(
     apiClient: ref.watch(apiClientProvider),
     localOnly: usesMobileLocalLibrary,
+    syncLocalImports: usesMobileLocalLibrary,
   );
 });
 
