@@ -9,6 +9,24 @@ jobs:
   validate:
     name: Run Automated Tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: reading_sanctuary_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: jdbc:postgresql://localhost:5432/reading_sanctuary_db
+      DATABASE_USERNAME: postgres
+      DB_PASSWORD: ci_test_password
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
