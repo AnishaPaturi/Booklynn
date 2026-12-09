@@ -140,7 +140,7 @@ class NotificationTriggerServiceTest {
         when(bookRepository.countCompletedBooksBetween(eq(userId), any(), any())).thenReturn(5L);
         when(bookRepository.countCompletedBooksByGenre(eq(userId), any(), any()))
                 .thenReturn(Collections.singletonList(new Object[]{"Dark Romance", 4L}));
-        triggerService.evaluateMonthlyReport(userId, ZoneOffset.UTC);
+        triggerService.evaluateMonthlyReport(userId, ZoneOffset.UTC, today);
         verify(notificationService).publish(
                 eq(userId), eq(NotificationCategory.REPORTS), eq("MONTHLY_REPORT"),
                 anyString(), contains("November"), contains("Dark Romance"), anyString(), anyString());
