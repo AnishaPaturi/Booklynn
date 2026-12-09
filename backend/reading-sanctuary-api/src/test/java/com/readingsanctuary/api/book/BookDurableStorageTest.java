@@ -20,7 +20,8 @@ class BookDurableStorageTest {
     void confirmsAndReadsAnUploadAfterTheLocalFilesystemIsReplaced() throws Exception {
         var first = new BookStorageService(temp.resolve("before").toString());
         ReflectionTestUtils.setField(first, "durable", durable);
-        byte[] content = {1, 2, 3};
+        byte[] content = new byte[2 * 1024 * 1024 + 17];
+        new java.util.Random(42).nextBytes(content);
         String pending = first.storePending(new MockMultipartFile("file", content), "pdf");
         String key = null;
         try {
@@ -28,6 +29,7 @@ class BookDurableStorageTest {
             ReflectionTestUtils.setField(replacement, "durable", durable);
             key = replacement.promoteToPermanent(pending);
             assertNull(durable.find(pending));
+            assertEquals(content.length, replacement.load(key).contentLength());
             try (var input = replacement.load(key).getInputStream()) {
                 assertArrayEquals(content, input.readAllBytes());
             }
