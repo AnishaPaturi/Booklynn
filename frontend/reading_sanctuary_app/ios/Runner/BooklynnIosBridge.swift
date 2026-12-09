@@ -554,8 +554,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       result(true)
     case "scanFolder":
       let folderId = (args?["folderId"] as? String) ?? ""
-      let supported = Set((args?["extensions"] as? [String]) ?? ["pdf", "epub", "docx", "txt", "mp3", "m4b", "m4a"])
-        .map { $0.lowercased().replacingOccurrences(of: ".", with: "") }
+      let rawExtensions = (args?["extensions"] as? [String]) ?? ["pdf", "epub", "docx", "txt", "mp3", "m4b", "m4a"]
+      let supported = Set(rawExtensions.map {
+        $0.lowercased().replacingOccurrences(of: ".", with: "")
+      })
       scanFolder(folderId: folderId, supportedExtensions: supported, result: result)
     case "readFileHeader":
       let uri = (args?["uri"] as? String) ?? ""
