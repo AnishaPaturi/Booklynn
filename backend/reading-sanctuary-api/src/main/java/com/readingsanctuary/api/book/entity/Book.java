@@ -12,8 +12,7 @@ import com.readingsanctuary.api.bookmetadata.author.entity.Author;
 import com.readingsanctuary.api.bookmetadata.genre.entity.Genre;
 import com.readingsanctuary.api.user.entity.User;
 
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.ColumnTransformer;
 
 import jakarta.persistence.*;
 
@@ -82,7 +81,7 @@ public class Book {
     private OffsetDateTime coverUpdatedAt;
 
     @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @ColumnTransformer(read = "cast(reading_status as varchar)", write = "cast(? as reading_status)")
     @Column(name = "reading_status", nullable = false, columnDefinition = "reading_status")
     private ReadingStatus readingStatus = ReadingStatus.TO_READ;
 
