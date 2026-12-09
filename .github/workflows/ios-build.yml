@@ -49,6 +49,22 @@ jobs:
         working-directory: frontend/reading_sanctuary_app
         run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app
 
+      - name: Package unsigned IPA for AltStore
+        working-directory: frontend/reading_sanctuary_app
+        run: |
+          mkdir -p build/ios/ipa/Payload
+          ditto build/ios/iphoneos/Runner.app build/ios/ipa/Payload/Runner.app
+          cd build/ios/ipa
+          ditto -c -k --keepParent Payload Booklynn.ipa
+          unzip -t Booklynn.ipa
+
+      - name: Upload AltStore IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: booklynn-altstore-ipa
+          path: frontend/reading_sanctuary_app/build/ios/ipa/Booklynn.ipa
+          retention-days: 14
+
       - name: Upload Unsigned Runner.app Artifact
         uses: actions/upload-artifact@v4
         with:
