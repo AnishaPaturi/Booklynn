@@ -4,6 +4,8 @@ import java.io.InputStream;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
+import com.readingsanctuary.api.bookfile.repository.BookFileRepository;
+import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
@@ -25,12 +27,14 @@ public class CloudStorageController {
 
     private final CloudStorageService cloudStorageService;
     private final LocalStorageService localStorageService;
+    private final BookFileRepository bookFiles;
 
     public CloudStorageController(
             CloudStorageService cloudStorageService,
-            LocalStorageService localStorageService) {
+            LocalStorageService localStorageService, BookFileRepository bookFiles) {
         this.cloudStorageService = cloudStorageService;
         this.localStorageService = localStorageService;
+        this.bookFiles = bookFiles;
     }
 
     @PostMapping("/upload-url")
@@ -81,7 +85,8 @@ public class CloudStorageController {
 
     // Local development direct streaming support
     @GetMapping("/local/download")
-    public ResponseEntity<Resource> localDownload(@RequestParam("key") String objectKey) {
+    public ResponseEntity<Resource> localDownload(@AuthenticationPrincipal Jwt jwt, @RequestParam("key") String objectKey) {
+        requireOwnedFile(jwt, objectKey, false);
         InputStream is = localStorageService.download(objectKey);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
@@ -90,9 +95,19 @@ public class CloudStorageController {
 
     @PostMapping("/local/upload")
     public ResponseEntity<Void> localUpload(
+            @AuthenticationPrincipal Jwt jwt,
             @RequestParam("key") String objectKey,
             @RequestParam("file") MultipartFile file) throws Exception {
+        requireOwnedFile(jwt, objectKey, true);
         localStorageService.upload(objectKey, file.getInputStream(), file.getSize(), file.getContentType());
         return ResponseEntity.ok().build();
+    }
+    private void requireOwnedFile(Jwt jwt, String key, boolean upload) {
+        if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        var file = bookFiles.findByStorageKeyAndBook_CreatedBy_Id(key, UUID.fromString(jwt.getSubject()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (upload && !"PENDING_UPLOAD".equals(file.getStorageStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "File is not pending upload");
+        }
     }
 }
