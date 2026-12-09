@@ -597,25 +597,27 @@ class PdfReaderViewState extends State<PdfReaderView> {
         }
         if (isMobile &&
             details.type == PdfViewerGeneralTapType.doubleTap &&
-            details.tapOn == PdfViewerPart.nonSelectedText) {
+            details.tapOn == PdfViewerPart.nonSelectedText &&
+            widget.onToggleTheme == null) {
           unawaited(_selectPdfPassage(details.documentPosition));
           return true;
         }
-        if (details.tapOn != PdfViewerPart.background) return false;
         final size = controller.viewSize;
         final corner = details.localPosition.dy >= 0 &&
             details.localPosition.dy < 48 &&
             details.localPosition.dx > size.width - 48;
+        if (details.type == PdfViewerGeneralTapType.doubleTap &&
+            !corner &&
+            details.tapOn != PdfViewerPart.selectedText &&
+            widget.onToggleTheme != null) {
+          widget.onToggleTheme!();
+          return true;
+        }
+        if (details.tapOn != PdfViewerPart.background) return false;
         if (details.type == PdfViewerGeneralTapType.tap &&
             corner &&
             widget.onBookmarkCorner != null) {
           widget.onBookmarkCorner!();
-          return true;
-        }
-        if (details.type == PdfViewerGeneralTapType.doubleTap &&
-            !corner &&
-            widget.onToggleTheme != null) {
-          widget.onToggleTheme!();
           return true;
         }
         if (details.type == PdfViewerGeneralTapType.tap && !corner) {

@@ -700,6 +700,15 @@ class _ToolsPopupButton extends StatelessWidget {
         if (onOverflowSelected != null) ...const [
           PopupMenuDivider(),
           PopupMenuItem(
+            value: 'theme',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.brightness_6_rounded, size: 20),
+              title: Text('Switch day/night'),
+            ),
+          ),
+          PopupMenuItem(
             value: 'fullscreen',
             child: ListTile(
               dense: true,
@@ -1043,5 +1052,6 @@ class _ClayStarPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ClayStarPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_ClayStarPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

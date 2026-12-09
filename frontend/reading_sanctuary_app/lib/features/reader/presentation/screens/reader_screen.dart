@@ -1439,6 +1439,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   Future<void> _handleOverflowAction(String action, ReaderDocument doc) async {
     switch (action) {
+      case 'theme':
+        _toggleEpubDayNight();
       case 'fullscreen':
         ref
             .read(bookReaderSettingsProvider(widget.bookId).notifier)
@@ -2332,9 +2334,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final provider = bookReaderSettingsProvider(widget.bookId);
     final effective = _effectiveSettings(ref.read(provider));
     ref.read(provider.notifier).setThemeMode(
-          effective.themeMode == ReaderThemeMode.light
-              ? ReaderThemeMode.nightContrast
-              : ReaderThemeMode.light,
+          effective.themeMode.isDark
+              ? ReaderThemeMode.light
+              : ReaderThemeMode.nightContrast,
         );
   }
 

@@ -779,157 +779,162 @@ class EpubReaderViewState extends State<EpubReaderView> {
       );
     }
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        EpubViewer(
-          key: ValueKey(attempt),
-          epubController: _controller,
-          epubSource: _source,
-          initialCfi:
-              _ignoreSavedPosition ? null : _layoutResumeCfi ?? _savedCfi,
-          useLocalServer: attempt.isEven,
+    return GestureDetector(
+      key: const Key('epub-reader-gesture'),
+      behavior: HitTestBehavior.translucent,
+      onDoubleTap: widget.onPageDoubleTap,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          EpubViewer(
+            key: ValueKey(attempt),
+            epubController: _controller,
+            epubSource: _source,
+            initialCfi:
+                _ignoreSavedPosition ? null : _layoutResumeCfi ?? _savedCfi,
+            useLocalServer: attempt.isEven,
 
-          displaySettings: EpubDisplaySettings(
-            fontSize: widget.settings.fontSize.round(),
-            flow: flow,
-            manager: EpubManager.continuous,
-            spread: _spreadFor(MediaQuery.orientationOf(context)),
+            displaySettings: EpubDisplaySettings(
+              fontSize: widget.settings.fontSize.round(),
+              flow: flow,
+              manager: EpubManager.continuous,
+              spread: _spreadFor(MediaQuery.orientationOf(context)),
 
-            // Snap must not disable vertical scrolling.
-            snap: flow == EpubFlow.paginated,
+              // Snap must not disable vertical scrolling.
+              snap: flow == EpubFlow.paginated,
 
-            // On Android the plugin installs a touchmove handler that cancels
-            // native scrolling unless this flag is set. Snap stays disabled
-            // in scroll mode, so no snap animation is installed there.
-            useSnapAnimationAndroid: flow == EpubFlow.scrolled,
+              // On Android the plugin installs a touchmove handler that cancels
+              // native scrolling unless this flag is set. Snap stays disabled
+              // in scroll mode, so no snap animation is installed there.
+              useSnapAnimationAndroid: flow == EpubFlow.scrolled,
 
-            theme: _getTheme(),
-          ),
+              theme: _getTheme(),
+            ),
 
-          // ---------------------------------------------------
-          // LOADING
-          // ---------------------------------------------------
+            // ---------------------------------------------------
+            // LOADING
+            // ---------------------------------------------------
 
-          onEpubLoaded: () {
-            if (_isDisposed || attempt != _attempt || _loadFailed) return;
-            _loadTimer?.cancel();
-            if (!_isEpubLoaded) setState(() => _isEpubLoaded = true);
+            onEpubLoaded: () {
+              if (_isDisposed || attempt != _attempt || _loadFailed) return;
+              _loadTimer?.cancel();
+              if (!_isEpubLoaded) setState(() => _isEpubLoaded = true);
 
-            debugPrint('EPUB successfully loaded.');
+              debugPrint('EPUB successfully loaded.');
 
-            _appliedSpread = null;
-            _applySpread();
-            unawaited(_controller.updateTheme(theme: _getTheme()));
-            _syncAnnotations();
-            unawaited(_installPageGestures().then((_) async {
-              if (widgetResume != null && mounted && attempt == _attempt) {
-                await restoreWidgetPosition(widgetResume);
+              _appliedSpread = null;
+              _applySpread();
+              unawaited(_controller.updateTheme(theme: _getTheme()));
+              _syncAnnotations();
+              unawaited(_installPageGestures().then((_) async {
+                if (widgetResume != null && mounted && attempt == _attempt) {
+                  await restoreWidgetPosition(widgetResume);
+                }
+              }));
+            },
+
+            onLoadError: (error) {
+              if (_isDisposed || attempt != _attempt) return;
+              _loadTimer?.cancel();
+              debugPrint('EPUB loading error: ${error.message}');
+              setState(() => _loadFailed = true);
+            },
+
+            onChaptersLoaded: (rawChapters) {
+              if (_isDisposed) return;
+              final chapters = rawChapters.map(_convertEpubChapter).toList();
+              widget.onChaptersLoaded?.call(chapters);
+            },
+
+            onLocationLoaded: _onLocationsLoaded,
+
+            // ---------------------------------------------------
+            // PAGE NAVIGATION / PROGRESS
+            // ---------------------------------------------------
+
+            onRelocated: (location) {
+              _emitPosition(location);
+            },
+
+            // ---------------------------------------------------
+            // TEXT SELECTION
+            // ---------------------------------------------------
+
+            // Mobile platforms need native selection handles and action mode to
+            // establish a range before the reader can receive its EPUB CFI.
+            suppressNativeContextMenu: kIsWeb ||
+                (defaultTargetPlatform != TargetPlatform.android &&
+                    defaultTargetPlatform != TargetPlatform.iOS),
+
+            selectionContextMenu: !kIsWeb &&
+                    (defaultTargetPlatform == TargetPlatform.android ||
+                        defaultTargetPlatform == TargetPlatform.iOS)
+                ? EpubContextMenu(
+                    hideDefaultSystemItems: true,
+                    items: [
+                      EpubContextMenuItem(
+                        id: 1,
+                        title: 'Annotate',
+                        action: () => _controller.webViewController
+                            ?.callMethod('checkSelectionAfterLongPress'),
+                      ),
+                    ],
+                  )
+                : null,
+
+            onTextSelected: (selection) {
+              final selectedText = selection.selectedText.trim();
+              final cfiRange = selection.selectionCfi;
+
+              if (selectedText.isEmpty || cfiRange.isEmpty) {
+                return;
               }
-            }));
-          },
 
-          onLoadError: (error) {
-            if (_isDisposed || attempt != _attempt) return;
-            _loadTimer?.cancel();
-            debugPrint('EPUB loading error: ${error.message}');
-            setState(() => _loadFailed = true);
-          },
+              widget.onTextSelected?.call(
+                selectedText,
+                cfiRange,
+                cfiRange,
+                null,
+              );
+            },
 
-          onChaptersLoaded: (rawChapters) {
-            if (_isDisposed) return;
-            final chapters = rawChapters.map(_convertEpubChapter).toList();
-            widget.onChaptersLoaded?.call(chapters);
-          },
+            // ---------------------------------------------------
+            // SELECTION LIFECYCLE
+            // ---------------------------------------------------
 
-          onLocationLoaded: _onLocationsLoaded,
+            onSelectionChanging: () {
+              debugPrint('EPUB selection is changing.');
+            },
 
-          // ---------------------------------------------------
-          // PAGE NAVIGATION / PROGRESS
-          // ---------------------------------------------------
+            onDeselection: () => widget.onTextSelected?.call('', '', '', null),
 
-          onRelocated: (location) {
-            _emitPosition(location);
-          },
+            // Clear selection when navigating to another page.
+            clearSelectionOnPageChange: flow == EpubFlow.paginated,
 
-          // ---------------------------------------------------
-          // TEXT SELECTION
-          // ---------------------------------------------------
+            // ---------------------------------------------------
+            // ANNOTATION CLICK
+            // ---------------------------------------------------
 
-          // Mobile platforms need native selection handles and action mode to
-          // establish a range before the reader can receive its EPUB CFI.
-          suppressNativeContextMenu: kIsWeb ||
-              (defaultTargetPlatform != TargetPlatform.android &&
-                  defaultTargetPlatform != TargetPlatform.iOS),
+            onAnnotationClicked: (cfi, rect) {
+              final match = widget.annotations.where(
+                (annotation) => annotation.epubCfi == cfi,
+              );
 
-          selectionContextMenu: !kIsWeb &&
-                  (defaultTargetPlatform == TargetPlatform.android ||
-                      defaultTargetPlatform == TargetPlatform.iOS)
-              ? EpubContextMenu(
-                      hideDefaultSystemItems: true,
-                      items: [
-                        EpubContextMenuItem(
-                          id: 1,
-                          title: 'Annotate',
-                          action: () => _controller.webViewController
-                              ?.callMethod('checkSelectionAfterLongPress'),
-                        ),
-                      ],
-                    )
-                  : null,
-
-          onTextSelected: (selection) {
-            final selectedText = selection.selectedText.trim();
-            final cfiRange = selection.selectionCfi;
-
-            if (selectedText.isEmpty || cfiRange.isEmpty) {
-              return;
-            }
-
-            widget.onTextSelected?.call(
-              selectedText,
-              cfiRange,
-              cfiRange,
-              null,
-            );
-          },
-
-          // ---------------------------------------------------
-          // SELECTION LIFECYCLE
-          // ---------------------------------------------------
-
-          onSelectionChanging: () {
-            debugPrint('EPUB selection is changing.');
-          },
-
-          onDeselection: () => widget.onTextSelected?.call('', '', '', null),
-
-          // Clear selection when navigating to another page.
-          clearSelectionOnPageChange: flow == EpubFlow.paginated,
-
-          // ---------------------------------------------------
-          // ANNOTATION CLICK
-          // ---------------------------------------------------
-
-          onAnnotationClicked: (cfi, rect) {
-            final match = widget.annotations.where(
-              (annotation) => annotation.epubCfi == cfi,
-            );
-
-            if (match.isNotEmpty) {
-              widget.onAnnotationTap?.call(match.first);
-            }
-          },
-        ),
-        if (!_isEpubLoaded)
-          ColoredBox(
-            color: widget.settings.themeMode.backgroundColor,
-            child: const Center(
-                child: CircularProgressIndicator(
-                    color: ClayColors.royalLilac,
-                    semanticsLabel: 'Opening EPUB')),
+              if (match.isNotEmpty) {
+                widget.onAnnotationTap?.call(match.first);
+              }
+            },
           ),
-      ],
+          if (!_isEpubLoaded)
+            ColoredBox(
+              color: widget.settings.themeMode.backgroundColor,
+              child: const Center(
+                  child: CircularProgressIndicator(
+                      color: ClayColors.royalLilac,
+                      semanticsLabel: 'Opening EPUB')),
+            ),
+        ],
+      ),
     );
   }
 }

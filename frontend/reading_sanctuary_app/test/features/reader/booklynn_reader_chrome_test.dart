@@ -223,6 +223,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Table of Contents'), findsOneWidget);
       expect(find.text('Search Document'), findsOneWidget);
+      expect(find.text('Switch day/night'), findsOneWidget);
       await tester.tap(find.text('Full screen'));
       await tester.pumpAndSettle();
       expect(overflowAction, 'fullscreen');
