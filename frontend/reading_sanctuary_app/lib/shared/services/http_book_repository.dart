@@ -85,7 +85,7 @@ class HttpBookRepository implements BookRepository {
     try {
       final response = await _apiClient.get(
         '/books',
-        timeout: const Duration(seconds: 5),
+        timeout: const Duration(seconds: 60),
       );
       if (response is List) {
         final rawItems = response.whereType<Map<String, dynamic>>().toList();
@@ -205,7 +205,8 @@ class HttpBookRepository implements BookRepository {
         }
         return await _mergeWithLocalBooks(serverBooks, refreshedLocals);
       }
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Library retrieval failed: ${error.runtimeType}');
       // Offline / guest fallback: continue to return cached + local books
     }
 
@@ -747,11 +748,11 @@ class HttpBookRepository implements BookRepository {
 
   Future<Book> _hydrateServerBook(Map<String, dynamic> item) async {
     final bookId = item['id']?.toString() ?? '';
-    ReadingStatus status = ReadingStatus.wantToRead;
-    double progress = 0.0;
+    ReadingStatus status = _mapReadingStatus(item['readingStatus']?.toString() ?? 'TO_READ');
+    double progress = status == ReadingStatus.completed ? 1.0 : 0.0;
     int totalPages =
         int.tryParse((item['totalPages'] ?? item['pages']).toString()) ?? 0;
-    int currentPage = 0;
+    int currentPage = int.tryParse(item['currentPage'].toString()) ?? 0;
     DateTime? dnfDate;
     String? dnfReason;
     String? dnfNotes;
@@ -842,7 +843,7 @@ class HttpBookRepository implements BookRepository {
       status: status,
       progress: progress > 0
           ? progress
-          : (currentPage > 0 ? (currentPage / totalPages) : 0.0),
+          : (currentPage > 0 && totalPages > 0 ? (currentPage / totalPages).clamp(0.0, 1.0) : 0.0),
       pages: totalPages,
       formats: {
         for (final file in files)
