@@ -1,0 +1,59 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/ios-widgets]
+    paths:
+      - 'frontend/reading_sanctuary_app/**'
+      - '.github/workflows/android-build.yml'
+
+jobs:
+  build-android:
+    name: Build Android Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+
+      - name: Prepare env asset
+        working-directory: frontend/reading_sanctuary_app
+        run: touch .env
+
+      - name: Install dependencies
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter pub get
+
+      - name: Run static analysis
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter tests
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter test
+
+      - name: Build release APK
+        working-directory: frontend/reading_sanctuary_app
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bfv4b.up.railway.app
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: booklynn-android-release
+          path: frontend/reading_sanctuary_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
