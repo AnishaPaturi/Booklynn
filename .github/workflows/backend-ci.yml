@@ -11,6 +11,24 @@ jobs:
     name: Backend Unit & Integration Tests
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: reading_sanctuary_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: jdbc:postgresql://localhost:5432/reading_sanctuary_db
+      DATABASE_USERNAME: postgres
+      DB_PASSWORD: ci_test_password
     steps:
       - name: Checkout Codebase
         uses: actions/checkout@v4
@@ -28,7 +46,9 @@ jobs:
 
       - name: Run Backend Tests
         working-directory: backend/reading-sanctuary-api
-        run: ./mvnw -B test
+        run: |
+          export READING_SANCTUARY_JWT_SECRET="$(openssl rand -base64 64 | tr -d '\n')"
+          ./mvnw -B test
 
       - name: Build Package
         working-directory: backend/reading-sanctuary-api
