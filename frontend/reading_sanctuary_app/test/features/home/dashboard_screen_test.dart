@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/features/audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,7 @@ void main() {
     return ProviderScope(
       overrides: [
         bookRepositoryProvider.overrideWithValue(sampleRepo),
+        catalogBooksProvider.overrideWith((ref) => ref.watch(booksProvider)),
       ],
       child: MaterialApp(
         home: MediaQuery(
@@ -156,6 +158,7 @@ void main() {
         overrides: [
           bookRepositoryProvider.overrideWithValue(
               MockBookRepository(MockBookRepository.sample())),
+          catalogBooksProvider.overrideWith((ref) => ref.watch(booksProvider)),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
