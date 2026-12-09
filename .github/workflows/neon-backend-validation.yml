@@ -23,7 +23,6 @@ jobs:
       DATABASE_URL: jdbc:postgresql://localhost:5432/reading_sanctuary_db
       DATABASE_USERNAME: postgres
       DB_PASSWORD: ci_test_password
-      READING_SANCTUARY_JWT_SECRET: ci-only-test-secret-at-least-32-characters
     defaults:
       run:
         working-directory: backend/reading-sanctuary-api
@@ -39,4 +38,6 @@ jobs:
           git grep -nE 'Files\.(write|copy|move|createTempFile)|S3Client|S3Presigner|StorageService|NAMED_ENUM' -- src/main || true
           ls src/main/resources/db/migration
       - name: Compile and test
-        run: mvn -B verify
+        run: |
+          export READING_SANCTUARY_JWT_SECRET="$(openssl rand -base64 64 | tr -d '\n')"
+          mvn -B verify
