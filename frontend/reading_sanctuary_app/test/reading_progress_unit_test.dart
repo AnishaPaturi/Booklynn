@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/features/audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -327,6 +328,7 @@ void main() {
         ProviderScope(
           overrides: [
             bookRepositoryProvider.overrideWithValue(MockBookRepository([testBook])),
+            catalogBooksProvider.overrideWithValue(AsyncData([testBook])),
             homeReadingProgressProvider.overrideWith((ref) async => [progress]),
             userDisplayNameProvider.overrideWithValue('Reader'),
             userAvatarAssetProvider.overrideWithValue('assets/images/dashboard/dash_avatar.png'),
