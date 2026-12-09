@@ -274,7 +274,7 @@ void main() {
       final notifier = ReaderSettingsNotifier();
       expect(notifier.state.themeMode, ReaderThemeMode.twilight);
 
-      notifier.updateTheme(ReaderThemeMode.dark);
+      notifier.setThemeMode(ReaderThemeMode.dark);
       expect(notifier.state.themeMode, ReaderThemeMode.dark);
 
       notifier.updateFontSize(24);
