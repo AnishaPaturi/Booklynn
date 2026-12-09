@@ -42,6 +42,7 @@ jobs:
         working-directory: backend/reading-sanctuary-api
         run: |
           chmod +x mvnw
+          export READING_SANCTUARY_JWT_SECRET="$(openssl rand -base64 64 | tr -d '\n')"
           ./mvnw -B test
 
       - name: Set up Flutter
