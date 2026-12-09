@@ -59,6 +59,10 @@ class FileChecksumService {
       if (!kIsWeb && file.pathOrUri.startsWith('content://')) {
         computed = await _computeAndroidSafSha256(file.pathOrUri);
       }
+      // iOS security-scoped folder file
+      else if (!kIsWeb && file.pathOrUri.startsWith('ios-folder://')) {
+        computed = await _computeIosFolderSha256(file.pathOrUri);
+      }
       // 2. Desktop native filesystem streaming
       else if (!kIsWeb && !file.pathOrUri.startsWith('web://')) {
         computed = await computeIoFileSha256(file.pathOrUri);
@@ -91,6 +95,22 @@ class FileChecksumService {
       return null;
     } catch (e) {
       debugPrint('Android SHA-256 error: $e');
+      return null;
+    }
+  }
+
+  Future<String?> _computeIosFolderSha256(String uri) async {
+    try {
+      final raw = await _channel.invokeMethod<String>(
+        'computeDocumentSha256',
+        {'uri': uri},
+      );
+      return raw;
+    } on PlatformException catch (error) {
+      debugPrint('Native iOS SHA-256 error: ${error.message}');
+      return null;
+    } catch (error) {
+      debugPrint('iOS folder SHA-256 error: $error');
       return null;
     }
   }

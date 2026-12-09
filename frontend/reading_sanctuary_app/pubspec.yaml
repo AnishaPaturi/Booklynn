@@ -7,6 +7,7 @@ environment:
   sdk: ">=3.3.0 <4.0.0"
 
 dependencies:
+  cupertino_icons: ^1.0.8
   audio_service: ^0.18.19
   audio_session: ^0.2.4
   docx_viewer: ^1.0.1

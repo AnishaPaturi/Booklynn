@@ -268,8 +268,7 @@ class _AppShellState extends ConsumerState<AppShell>
           'route': route,
           'page': progress?.currentPage ?? 1,
           'totalPages': progress?.totalPages ?? book.pages,
-          if (isIos)
-            'cover': (await widgetCover(book.effectiveCoverUrl)) ?? '',
+          if (isIos) 'cover': (await widgetCover(book.effectiveCoverUrl)) ?? '',
         });
       }
     }
@@ -383,7 +382,7 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void didUpdateWidget(covariant AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (usesAndroidLocalLibrary &&
+    if (usesMobileLocalLibrary &&
         oldWidget.location != widget.location &&
         widget.location == '/library') {
       WidgetsBinding.instance.addPostFrameCallback((_) => _reviewFolders());
@@ -421,7 +420,7 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(_publishWidgetCatalog());
       });
     }
-    if (usesAndroidLocalLibrary) {
+    if (usesMobileLocalLibrary) {
       WidgetsBinding.instance.addPostFrameCallback(
           (_) => _reviewFolders(useBackgroundSnapshot: true));
       _folderTimer = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -447,7 +446,7 @@ class _AppShellState extends ConsumerState<AppShell>
         ref.invalidate(booksProvider);
       ref.invalidate(deletedBooksProvider);
       ref.invalidate(audiobookLibraryProvider);
-      if (usesAndroidLocalLibrary) {
+      if (usesMobileLocalLibrary) {
         unawaited(_reviewFolders(useBackgroundSnapshot: true));
       }
       if (usesMobileLocalLibrary) {

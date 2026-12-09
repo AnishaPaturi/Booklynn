@@ -36,6 +36,7 @@ jobs:
       - name: Test Frontend
         working-directory: frontend/reading_sanctuary_app
         run: |
+          touch .env
           flutter pub get
           flutter test
 
@@ -98,6 +99,7 @@ jobs:
       - name: Build Web Release
         working-directory: frontend/reading_sanctuary_app
         run: |
+          touch .env
           flutter pub get
           flutter build web --release --dart-define=API_BASE_URL=${{ secrets.PROD_API_BASE_URL }}
 

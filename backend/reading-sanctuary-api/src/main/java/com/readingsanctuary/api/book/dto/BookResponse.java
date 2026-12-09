@@ -69,7 +69,11 @@ public record BookResponse(
 
     Long audioDurationSeconds,
 
-    String author
+    String author,
+
+    String historicalImportKey,
+
+    String originalCoverReferenceUrl
 
 ) {
     public BookResponse(
@@ -128,6 +132,8 @@ public record BookResponse(
                 startedAt,
                 completedAt,
                 false,
+                null,
+                null,
                 null,
                 null,
                 null,

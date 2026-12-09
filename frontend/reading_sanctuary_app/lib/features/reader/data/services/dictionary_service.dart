@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 class DictionaryLaunchResult {
@@ -48,17 +49,19 @@ class VocabularyEntry {
         'savedAt': savedAt.toIso8601String(),
       };
 
-  factory VocabularyEntry.fromJson(Map<String, dynamic> json) => VocabularyEntry(
+  factory VocabularyEntry.fromJson(Map<String, dynamic> json) =>
+      VocabularyEntry(
         word: json['word']?.toString() ?? '',
         definition: json['definition']?.toString(),
         bookTitle: json['bookTitle']?.toString(),
-        savedAt:
-            DateTime.tryParse(json['savedAt']?.toString() ?? '') ?? DateTime.now(),
+        savedAt: DateTime.tryParse(json['savedAt']?.toString() ?? '') ??
+            DateTime.now(),
       );
 }
 
 class DictionaryService {
-  static const MethodChannel _safChannel = MethodChannel('reading_sanctuary/saf');
+  static const MethodChannel _safChannel =
+      MethodChannel('reading_sanctuary/saf');
   static const String _vocabKey = 'sanctuary_saved_vocabulary_v1';
 
   final http.Client _httpClient;
@@ -70,7 +73,8 @@ class DictionaryService {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return '';
     final firstToken = trimmed.split(RegExp(r'\s+')).first;
-    return firstToken.replaceAll(RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true), '');
+    return firstToken.replaceAll(
+        RegExp(r'^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$', unicode: true), '');
   }
 
   Future<DictionaryLaunchResult> lookupInInstalledApp(String text) async {
@@ -79,7 +83,8 @@ class DictionaryService {
       return const DictionaryLaunchResult(launched: false);
     }
     try {
-      final raw = await _safChannel.invokeMethod('lookupDictionary', {'text': query});
+      final raw =
+          await _safChannel.invokeMethod('lookupDictionary', {'text': query});
       if (raw is Map) {
         return DictionaryLaunchResult(
           launched: raw['launched'] == true,
@@ -92,11 +97,35 @@ class DictionaryService {
 
   Future<DictionaryLaunchResult> translateInInstalledApp(String text) async {
     final query = text.trim();
-    if (query.isEmpty || kIsWeb || !Platform.isAndroid) {
+    if (query.isEmpty) {
+      return const DictionaryLaunchResult(launched: false);
+    }
+    if (kIsWeb || (!kIsWeb && Platform.isIOS)) {
+      final uri = Uri.https(
+        'translate.google.com',
+        '/',
+        {'sl': 'auto', 'text': query},
+      );
+      try {
+        final launched = await launchUrl(
+          uri,
+          mode: LaunchMode.externalApplication,
+          webOnlyWindowName: '_blank',
+        );
+        return DictionaryLaunchResult(
+          launched: launched,
+          appName: 'Google Translate',
+        );
+      } catch (_) {
+        return const DictionaryLaunchResult(launched: false);
+      }
+    }
+    if (!Platform.isAndroid) {
       return const DictionaryLaunchResult(launched: false);
     }
     try {
-      final raw = await _safChannel.invokeMethod('translateText', {'text': query});
+      final raw =
+          await _safChannel.invokeMethod('translateText', {'text': query});
       if (raw is Map) {
         return DictionaryLaunchResult(
           launched: raw['launched'] == true,

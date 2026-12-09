@@ -1,9 +1,20 @@
 {
   "framework": null,
   "installCommand": "true",
-  "buildCommand": "echo Booklynn is mobile-only",
-  "outputDirectory": "web-retired",
+  "buildCommand": "./build-vercel.sh",
+  "outputDirectory": "build/web",
   "headers": [
-    { "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    }
   ]
 }

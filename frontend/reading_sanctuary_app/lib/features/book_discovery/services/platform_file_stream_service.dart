@@ -35,7 +35,18 @@ class PlatformFileStreamService {
       );
     }
 
-    // 2. Desktop filesystem native streaming
+    // 2. iOS security-scoped folder file
+    if (!kIsWeb && file.pathOrUri.startsWith('ios-folder://')) {
+      return SelectedBookFile(
+        name: file.name,
+        extension: file.extension,
+        size: file.sizeBytes,
+        path: null,
+        readStream: streamIosFolderFile(file.pathOrUri, file.sizeBytes),
+      );
+    }
+
+    // 3. Desktop filesystem native streaming
     if (!kIsWeb && !file.pathOrUri.startsWith('web://')) {
       final stream = openDesktopFileStream(file.pathOrUri);
       return SelectedBookFile(
@@ -104,6 +115,50 @@ class PlatformFileStreamService {
           await _channel.invokeMethod('closeDocumentStream', {
             'sessionId': sessionId,
           });
+        } catch (_) {}
+      }
+    }
+  }
+
+  Stream<List<int>> streamIosFolderFile(
+    String uri,
+    int totalSizeBytes, {
+    int chunkSize = 512 * 1024,
+  }) async* {
+    String? sessionId;
+    try {
+      final sessionResult = await _channel.invokeMethod<dynamic>(
+        'openDocumentStream',
+        {'uri': uri},
+      );
+      sessionId = sessionResult?.toString();
+      if (sessionId == null || sessionId.isEmpty) return;
+
+      var totalRead = 0;
+      while (totalSizeBytes < 0 || totalRead < totalSizeBytes) {
+        final toRead = totalSizeBytes < 0
+            ? chunkSize
+            : (totalSizeBytes - totalRead).clamp(0, chunkSize);
+        final raw = await _channel.invokeMethod<dynamic>(
+          'readDocumentStreamChunk',
+          {'sessionId': sessionId, 'length': toRead},
+        );
+        if (raw == null || raw is! List || raw.isEmpty) break;
+        final bytes =
+            raw is Uint8List ? raw : Uint8List.fromList(List<int>.from(raw));
+        totalRead += bytes.length;
+        yield bytes;
+      }
+    } catch (error) {
+      if (totalSizeBytes < 0) rethrow;
+      debugPrint('Error streaming iOS folder file: $error');
+    } finally {
+      if (sessionId != null) {
+        try {
+          await _channel.invokeMethod<void>(
+            'closeDocumentStream',
+            {'sessionId': sessionId},
+          );
         } catch (_) {}
       }
     }

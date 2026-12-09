@@ -153,6 +153,12 @@ public class Book {
     @Column(name = "tropes", columnDefinition = "TEXT")
     private String tropes;
 
+    @Column(name = "historical_import_key", length = 64)
+    private String historicalImportKey;
+
+    @Column(name = "original_cover_reference_url", columnDefinition = "TEXT")
+    private String originalCoverReferenceUrl;
+
     // Required by JPA
     public Book() {
     }
@@ -470,5 +476,21 @@ public class Book {
 
     public void setTropes(String tropes) {
         this.tropes = tropes;
+    }
+
+    public String getHistoricalImportKey() {
+        return historicalImportKey;
+    }
+
+    public void setHistoricalImportKey(String historicalImportKey) {
+        this.historicalImportKey = historicalImportKey;
+    }
+
+    public String getOriginalCoverReferenceUrl() {
+        return originalCoverReferenceUrl;
+    }
+
+    public void setOriginalCoverReferenceUrl(String originalCoverReferenceUrl) {
+        this.originalCoverReferenceUrl = originalCoverReferenceUrl;
     }
 }

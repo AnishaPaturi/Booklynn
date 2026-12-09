@@ -1,7 +1,13 @@
 package com.readingsanctuary.api.bookmetadata.cover.service;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.List;
@@ -29,6 +35,8 @@ import com.readingsanctuary.api.book.service.BookStorageService;
 import com.readingsanctuary.api.bookfile.entity.BookFile;
 import com.readingsanctuary.api.bookfile.repository.BookFileRepository;
 import com.readingsanctuary.api.bookfile.service.LocalFileStorageService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class BookCoverService {
@@ -376,6 +384,108 @@ public class BookCoverService {
             }
         } catch (Throwable e) {
             log.warn("Cover backfill on startup skipped or encountered an issue: {}", e.getMessage());
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void backfillHistoricalImportedCoversOnStartup() {
+        try {
+            List<Book> imported = bookRepository.findAllByHistoricalImportKeyIsNotNull();
+            if (imported == null || imported.isEmpty()) {
+                return;
+            }
+
+            int recovered = 0;
+            for (Book book : imported) {
+                if (book.getCoverStorageKey() != null && !book.getCoverStorageKey().isBlank()) {
+                    continue;
+                }
+                try {
+                    if (downloadAndStoreHistoricalCover(book)) {
+                        recovered++;
+                    }
+                } catch (Exception ex) {
+                    log.warn("Could not backfill imported cover for {}: {}", book.getTitle(), ex.getMessage());
+                }
+            }
+            if (recovered > 0) {
+                log.info("Successfully stored {} historically imported cover(s) in the database.", recovered);
+            }
+        } catch (Throwable e) {
+            log.warn("Historical cover backfill skipped or encountered an issue: {}", e.getMessage());
+        }
+    }
+
+    @Transactional
+    protected boolean downloadAndStoreHistoricalCover(Book book) {
+        if (book == null || book.getTitle() == null || book.getTitle().isBlank()) {
+            return false;
+        }
+
+        try {
+            String author = book.getEditionAuthor();
+            String query = "https://openlibrary.org/search.json?title="
+                    + URLEncoder.encode(book.getTitle(), StandardCharsets.UTF_8)
+                    + (author == null || author.isBlank()
+                            ? ""
+                            : "&author=" + URLEncoder.encode(author, StandardCharsets.UTF_8))
+                    + "&limit=1";
+
+            HttpClient client = HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(4))
+                    .build();
+            HttpRequest searchRequest = HttpRequest.newBuilder()
+                    .uri(URI.create(query))
+                    .timeout(java.time.Duration.ofSeconds(6))
+                    .header("User-Agent", "Booklynn/1.0")
+                    .GET()
+                    .build();
+            HttpResponse<String> searchResponse =
+                    client.send(searchRequest, HttpResponse.BodyHandlers.ofString());
+            if (searchResponse.statusCode() != 200) {
+                return false;
+            }
+
+            JsonNode docs = new ObjectMapper().readTree(searchResponse.body()).get("docs");
+            if (docs == null || !docs.isArray() || docs.size() == 0) {
+                return false;
+            }
+            JsonNode coverIds = docs.get(0).get("cover_i");
+            if (coverIds == null || !coverIds.isIntegralNumber()) {
+                return false;
+            }
+
+            URI coverUri = URI.create(
+                    "https://covers.openlibrary.org/b/id/" + coverIds.asText() + "-L.jpg");
+            HttpRequest coverRequest = HttpRequest.newBuilder()
+                    .uri(coverUri)
+                    .timeout(java.time.Duration.ofSeconds(8))
+                    .header("User-Agent", "Booklynn/1.0")
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> coverResponse =
+                    client.send(coverRequest, HttpResponse.BodyHandlers.ofByteArray());
+            if (coverResponse.statusCode() != 200) {
+                return false;
+            }
+            byte[] bytes = coverResponse.body();
+            if (bytes == null || bytes.length == 0 || bytes.length > maxSize) {
+                return false;
+            }
+            if (!isValidImageBytes(bytes, "jpg")) {
+                return false;
+            }
+
+            String storageKey = storageService.storeCoverBytes(bytes, "jpg");
+            book.setCoverStorageKey(storageKey);
+            book.setCoverFileName("cover.jpg");
+            book.setCoverContentType("image/jpeg");
+            book.setCoverUpdatedAt(OffsetDateTime.now());
+            bookRepository.save(book);
+            return true;
+        } catch (Exception e) {
+            log.warn("Could not resolve cover from catalogue for {}: {}", book.getTitle(), e.getMessage());
+            return false;
         }
     }
 

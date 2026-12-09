@@ -18,6 +18,7 @@ class DocxReaderView extends StatefulWidget {
   final ReaderSettings settings;
   final void Function(ReaderPosition position) onPositionChanged;
   final VoidCallback? onToggleTheme;
+  final VoidCallback? onPageTap;
   final VoidCallback? onBookmarkCorner;
 
   const DocxReaderView({
@@ -29,6 +30,7 @@ class DocxReaderView extends StatefulWidget {
     required this.settings,
     required this.onPositionChanged,
     this.onToggleTheme,
+    this.onPageTap,
     this.onBookmarkCorner,
   });
 
@@ -200,7 +202,8 @@ class DocxReaderViewState extends State<DocxReaderView> {
             ),
           if (section.text.isNotEmpty)
             Padding(
-              padding: EdgeInsets.only(bottom: widget.settings.paragraphSpacing),
+              padding:
+                  EdgeInsets.only(bottom: widget.settings.paragraphSpacing),
               child: SelectableText(
                 widget.settings.paragraphIndent > 0
                     ? '    ${section.text}'
@@ -292,6 +295,7 @@ class DocxReaderViewState extends State<DocxReaderView> {
       textDirection: effectiveDirection,
       child: LayoutBuilder(
         builder: (context, constraints) => GestureDetector(
+          key: const Key('docx-reader-gesture'),
           behavior: HitTestBehavior.translucent,
           onDoubleTap: widget.onToggleTheme,
           onTapUp: (details) {
@@ -312,7 +316,7 @@ class DocxReaderViewState extends State<DocxReaderView> {
               case ReaderTouchFlipScheme.scheme3:
                 pageStep(forward: true);
               case ReaderTouchFlipScheme.disabled:
-                break;
+                widget.onPageTap?.call();
             }
           },
           child: Container(

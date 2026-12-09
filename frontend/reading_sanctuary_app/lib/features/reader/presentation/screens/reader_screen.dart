@@ -2214,10 +2214,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         ? currentPosition?.pageNumber ?? doc.initialPosition?.pageNumber ?? 1
         : null;
     final cfi = (currentPosition ?? doc.initialPosition)?.locationValue;
-    final chapter =
-        fileType == ReaderFileType.epub && isMobile && cfi != null
-            ? RegExp(r'^epubcfi\(/\d+/(\d+)').firstMatch(cfi)?.group(1)
-            : null;
+    final chapter = fileType == ReaderFileType.epub && isMobile && cfi != null
+        ? RegExp(r'^epubcfi\(/\d+/(\d+)').firstMatch(cfi)?.group(1)
+        : null;
     final spineStep = int.tryParse(chapter ?? '');
     context.pushNamed(
       'readAloud',
@@ -2359,6 +2358,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           key: _pdfKey,
           fileBytes: doc.fileBytes,
           localFilePath: doc.localFilePath,
+          onToggleTheme: _toggleEpubDayNight,
           onBookmarkCorner: _bookmarkReaderCorner,
           initialPosition: doc.initialPosition,
           settings: settings,
@@ -2413,6 +2413,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         return DocxReaderView(
           key: _docxKey,
           plainText: type == ReaderFileType.txt,
+          onToggleTheme: _toggleEpubDayNight,
+          onPageTap: _toggleReaderFullScreen,
           onBookmarkCorner: _bookmarkReaderCorner,
           onChaptersLoaded: (chapters) {
             if (mounted) setState(() => _chapters = chapters);

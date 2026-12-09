@@ -7,10 +7,11 @@ import NaturalLanguage
 import PDFKit
 import Speech
 import UIKit
+import UniformTypeIdentifiers
 import Vision
 import WidgetKit
 
-final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate {
   static let shared = BooklynnIosBridge()
 
   private var pendingExternalFiles: [[String: Any]] = []
@@ -49,6 +50,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
   private var originalBrightness: CGFloat?
   private var pendingImageResult: FlutterResult?
   private var pendingImageReturnBytes = false
+  private var pendingFolderPickerResult: FlutterResult?
   private var remoteCommandsConfigured = false
   private var speechMediaActive = false
 
@@ -298,6 +300,219 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
   }
 
+  // MARK: - iOS Folder Library
+
+  private func pickFolder(result: @escaping FlutterResult) {
+    if pendingFolderPickerResult != nil {
+      result(FlutterError(code: "FOLDER_PICKER_BUSY", message: "A folder picker is already open.", details: nil))
+      return
+    }
+    pendingFolderPickerResult = result
+    let picker: UIDocumentPickerViewController
+    if #available(iOS 14.0, *) {
+      picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+    } else {
+      picker = UIDocumentPickerViewController(documentTypes: ["public.folder"], in: .open)
+    }
+    picker.delegate = self
+    picker.allowsMultipleSelection = false
+    DispatchQueue.main.async {
+      guard let presenter = Self.topViewController() else {
+        self.pendingFolderPickerResult = nil
+        result(FlutterError(code: "FOLDER_PICKER", message: "No screen is available to pick a folder.", details: nil))
+        return
+      }
+      presenter.present(picker, animated: true)
+    }
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard let result = pendingFolderPickerResult else { return }
+    pendingFolderPickerResult = nil
+    guard let url = urls.first else {
+      result(nil)
+      return
+    }
+    let accessing = url.startAccessingSecurityScopedResource()
+    defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+    do {
+      let bookmark = try url.bookmarkData(
+        options: .minimalBookmark,
+        includingResourceValuesForKeys: nil,
+        relativeTo: nil
+      )
+      let folderId = UUID().uuidString
+      UserDefaults.standard.set(bookmark, forKey: "booklynn_ios_folder_\(folderId)")
+      let name = url.lastPathComponent.isEmpty ? "Books" : url.lastPathComponent
+      result([
+        "id": folderId,
+        "name": name,
+        "pathOrUri": "ios-folder://\(folderId)",
+        "folderType": "custom",
+        "status": "active",
+      ])
+    } catch {
+      result(FlutterError(code: "FOLDER_PICKER", message: error.localizedDescription, details: nil))
+    }
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    pendingFolderPickerResult?(nil)
+    pendingFolderPickerResult = nil
+  }
+
+  private func resolveFolderBookmark(folderId: String) -> URL? {
+    guard !folderId.isEmpty,
+          let bookmark = UserDefaults.standard.data(forKey: "booklynn_ios_folder_\(folderId)") else {
+      return nil
+    }
+    var stale = false
+    guard let url = try? URL(
+      resolvingBookmarkData: bookmark,
+      options: [],
+      relativeTo: nil,
+      bookmarkDataIsStale: &stale
+    ), !stale else {
+      return nil
+    }
+    return url
+  }
+
+  private func resolveIosFolderFile(uri: String) -> (url: URL, bookmarkId: String, accessing: Bool)? {
+    guard let components = URLComponents(string: uri),
+          let folderId = components.host,
+          let root = resolveFolderBookmark(folderId: folderId) else {
+      return nil
+    }
+    let relative = components.percentEncodedPath
+      .removingPercentEncoding?
+      .trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
+    guard !relative.isEmpty else { return nil }
+    var url = root
+    for component in relative.split(separator: "/") {
+      url.appendPathComponent(String(component), isDirectory: false)
+    }
+    let accessing = root.startAccessingSecurityScopedResource()
+    return (url, folderId, accessing)
+  }
+
+  private func scanFolder(folderId: String, supportedExtensions: Set<String>, result: @escaping FlutterResult) {
+    guard let root = resolveFolderBookmark(folderId: folderId) else {
+      result([])
+      return
+    }
+    let accessing = root.startAccessingSecurityScopedResource()
+    defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+    guard let enumerator = FileManager.default.enumerator(
+      at: root,
+      includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey],
+      options: [.skipsHiddenFiles]
+    ) else {
+      result([])
+      return
+    }
+    var files: [[String: Any]] = []
+    for case let url as URL in enumerator {
+      guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]),
+            values.isDirectory != true else {
+        continue
+      }
+      let ext = url.pathExtension.lowercased()
+      guard supportedExtensions.contains(ext) else { continue }
+      let rootPath = root.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      let fullPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      let relative = fullPath.hasPrefix(rootPath)
+        ? String(fullPath.dropFirst(rootPath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        : url.lastPathComponent
+      let encoded = relative.split(separator: "/").map {
+        String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0)
+      }.joined(separator: "/")
+      let modified = values.contentModificationDate ?? Date(timeIntervalSince1970: 0)
+      files.append([
+        "id": UUID().uuidString,
+        "name": url.lastPathComponent,
+        "pathOrUri": "ios-folder://\(folderId)/\(encoded)",
+        "extension": ext,
+        "sizeBytes": values.fileSize ?? 0,
+        "lastModifiedMs": Int64(modified.timeIntervalSince1970 * 1000),
+        "parentFolderIdentifier": "ios-folder://\(folderId)",
+        "hasReliableMetadata": true,
+      ])
+    }
+    result(files)
+  }
+
+  private func readIosFolderFile(uri: String, maxBytes: Int, result: @escaping FlutterResult) {
+    guard let resolved = resolveIosFolderFile(uri: uri) else {
+      result(nil)
+      return
+    }
+    defer { if resolved.accessing { resolveFolderBookmark(folderId: resolved.bookmarkId)?.stopAccessingSecurityScopedResource() } }
+    guard let handle = try? FileHandle(forReadingFrom: resolved.url) else {
+      result(nil)
+      return
+    }
+    defer { handle.closeFile() }
+    let data = handle.readData(ofLength: max(0, maxBytes))
+    result(FlutterStandardTypedData(bytes: data))
+  }
+
+  private var iosFolderStreamSessions: [String: (handle: FileHandle, root: URL, accessing: Bool)] = [:]
+
+  private func openIosFolderStream(uri: String, result: @escaping FlutterResult) {
+    guard let resolved = resolveIosFolderFile(uri: uri),
+          let handle = try? FileHandle(forReadingFrom: resolved.url) else {
+      result(nil)
+      return
+    }
+    let sessionId = UUID().uuidString
+    let root = resolveFolderBookmark(folderId: resolved.bookmarkId)
+    iosFolderStreamSessions[sessionId] = (handle, root ?? resolved.url, resolved.accessing)
+    result(sessionId)
+  }
+
+  private func readIosFolderStreamChunk(sessionId: String, length: Int, result: @escaping FlutterResult) {
+    guard let session = iosFolderStreamSessions[sessionId] else {
+      result(FlutterStandardTypedData(bytes: Data()))
+      return
+    }
+    let data = session.handle.readData(ofLength: max(0, length))
+    result(FlutterStandardTypedData(bytes: data))
+  }
+
+  private func closeIosFolderStream(sessionId: String, result: @escaping FlutterResult) {
+    guard let session = iosFolderStreamSessions.removeValue(forKey: sessionId) else {
+      result(nil)
+      return
+    }
+    session.handle.closeFile()
+    if session.accessing {
+      session.root.stopAccessingSecurityScopedResource()
+    }
+    result(nil)
+  }
+
+  private func computeIosFolderSha256(uri: String, result: @escaping FlutterResult) {
+    guard let resolved = resolveIosFolderFile(uri: uri),
+          let handle = try? FileHandle(forReadingFrom: resolved.url) else {
+      result(nil)
+      return
+    }
+    defer {
+      handle.closeFile()
+      if resolved.accessing {
+        resolveFolderBookmark(folderId: resolved.bookmarkId)?.stopAccessingSecurityScopedResource()
+      }
+    }
+    var digest = SHA256()
+    while true {
+      let chunk = handle.readData(ofLength: 1024 * 1024)
+      if chunk.isEmpty { break }
+      digest.update(data: chunk)
+    }
+    result(digest.finalize().map { String(format: "%02x", $0) }.joined())
+  }
+
   // MARK: - reading_sanctuary/saf
 
   private func handleSaf(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -328,6 +543,37 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       result(false)
     case "releasePersistableUriPermission":
       result(true)
+    case "pickFolder":
+      pickFolder(result: result)
+    case "verifyFolder":
+      let folderId = (args?["folderId"] as? String) ?? ""
+      result(resolveFolderBookmark(folderId: folderId) != nil)
+    case "releaseFolder":
+      let folderId = (args?["folderId"] as? String) ?? ""
+      UserDefaults.standard.removeObject(forKey: "booklynn_ios_folder_\(folderId)")
+      result(true)
+    case "scanFolder":
+      let folderId = (args?["folderId"] as? String) ?? ""
+      let supported = Set((args?["extensions"] as? [String]) ?? ["pdf", "epub", "docx", "txt", "mp3", "m4b", "m4a"])
+        .map { $0.lowercased().replacingOccurrences(of: ".", with: "") }
+      scanFolder(folderId: folderId, supportedExtensions: supported, result: result)
+    case "readFileHeader":
+      let uri = (args?["uri"] as? String) ?? ""
+      let maxBytes = (args?["length"] as? NSNumber)?.intValue ?? 12
+      readIosFolderFile(uri: uri, maxBytes: maxBytes, result: result)
+    case "openDocumentStream":
+      let uri = (args?["uri"] as? String) ?? ""
+      openIosFolderStream(uri: uri, result: result)
+    case "readDocumentStreamChunk":
+      let sessionId = (args?["sessionId"] as? String) ?? ""
+      let length = (args?["length"] as? NSNumber)?.intValue ?? 65536
+      readIosFolderStreamChunk(sessionId: sessionId, length: length, result: result)
+    case "closeDocumentStream":
+      let sessionId = (args?["sessionId"] as? String) ?? ""
+      closeIosFolderStream(sessionId: sessionId, result: result)
+    case "computeDocumentSha256":
+      let uri = (args?["uri"] as? String) ?? ""
+      computeIosFolderSha256(uri: uri, result: result)
     case "startFolderImportService":
       result(false)
     case "stopFolderImportService":

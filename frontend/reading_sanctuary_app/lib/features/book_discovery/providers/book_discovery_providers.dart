@@ -48,8 +48,8 @@ final duplicateDetectionServiceProvider =
   final checksumService = ref.watch(fileChecksumServiceProvider);
   final scanner = ref.watch(folderManagerServiceProvider).scanner;
   return DuplicateDetectionService(
-    apiClient: usesAndroidLocalLibrary ? null : apiClient,
-    localLibrary: usesAndroidLocalLibrary
+    apiClient: usesMobileLocalLibrary ? null : apiClient,
+    localLibrary: usesMobileLocalLibrary
         ? () async => {
               for (final book
                   in await LocalDeviceBooksService().getAllStoredLocalBooks())
@@ -128,7 +128,7 @@ final folderImportJobProvider = Provider<
     if (!folders.isInitialized) await folders.initialize();
     if (!active || ref.read(batchImportProvider).isImporting) return;
     if (!folders.folders.any((folder) => folder.isAccessible)) return;
-    if (usesAndroidLocalLibrary) {
+    if (usesMobileLocalLibrary) {
       await importFolderBooks(ref,
           canImport: () => active,
           onProgress: (message) {
@@ -170,7 +170,7 @@ final folderImportJobProvider = Provider<
   }
 
   return ({bool useBackgroundSnapshot = false}) {
-    if (!active || (usesAndroidLocalLibrary && owner == null)) {
+    if (!active || (usesMobileLocalLibrary && owner == null)) {
       return Future.value();
     }
     if (running != null && !useBackgroundSnapshot) rescanRequested = true;

@@ -7,6 +7,7 @@ import '../models/scan_folder.dart';
 import 'folder_manager_service.dart';
 import 'platform/android_book_scanner.dart';
 import 'platform/desktop_book_scanner.dart';
+import 'platform/ios_book_scanner.dart';
 import 'platform/platform_book_scanner.dart';
 import 'platform/web_book_scanner.dart';
 
@@ -72,6 +73,8 @@ class BookScannerService extends ChangeNotifier {
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return AndroidBookScanner();
+      case TargetPlatform.iOS:
+        return IosBookScanner();
       case TargetPlatform.windows:
       case TargetPlatform.macOS:
       case TargetPlatform.linux:

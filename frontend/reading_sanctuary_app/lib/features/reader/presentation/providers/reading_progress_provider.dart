@@ -11,9 +11,10 @@ final readingProgressApiProvider = Provider<ReadingProgressApi>((ref) {
   return ReadingProgressApi(apiClient: apiClient);
 });
 
-final readingProgressRepositoryProvider = Provider<ReadingProgressRepository>((ref) {
+final readingProgressRepositoryProvider =
+    Provider<ReadingProgressRepository>((ref) {
   final api = ref.watch(readingProgressApiProvider);
-  return DefaultReadingProgressRepository(api: api, localOnly: true);
+  return DefaultReadingProgressRepository(api: api, localOnly: false);
 });
 
 class ReadingProgressState {
@@ -211,8 +212,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     state = state.copyWith(
       chapterHref: chapterHref ?? state.chapterHref,
       epubCfi: cfi ?? state.epubCfi,
-      progressPercentage:
-          progressPercentage ?? state.progressPercentage,
+      progressPercentage: progressPercentage ?? state.progressPercentage,
       currentPage: pageNumber ?? state.currentPage,
       totalPages: totalPages ?? state.totalPages,
       format: 'EPUB',
@@ -250,11 +250,13 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
 
     // Local persistence is independent of the widget lifecycle.
     unawaited(
-      _repository.saveProgress(
+      _repository
+          .saveProgress(
         bookFileId,
         snapshot,
         syncRemote: false,
-      ).catchError((Object error) {
+      )
+          .catchError((Object error) {
         debugPrint('Local reading progress save failed: $error');
         return snapshot;
       }),
@@ -359,11 +361,13 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
       final snapshot = state.toReadingProgress();
 
       unawaited(
-        _repository.saveProgress(
+        _repository
+            .saveProgress(
           bookFileId,
           snapshot,
           syncRemote: true,
-        ).then<void>((_) {
+        )
+            .then<void>((_) {
           // No state updates here.
         }).catchError((Object error) {
           debugPrint('Final reading progress save failed: $error');
@@ -397,8 +401,8 @@ class ReadingProgressParams {
 }
 
 final readingProgressNotifierProvider = StateNotifierProvider.autoDispose
-    .family<ReadingProgressNotifier, ReadingProgressState, ReadingProgressParams>(
-        (ref, params) {
+    .family<ReadingProgressNotifier, ReadingProgressState,
+        ReadingProgressParams>((ref, params) {
   final repo = ref.watch(readingProgressRepositoryProvider);
   return ReadingProgressNotifier(
     repository: repo,

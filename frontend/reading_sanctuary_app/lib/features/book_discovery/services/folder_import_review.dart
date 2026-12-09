@@ -1,4 +1,3 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
@@ -29,7 +28,7 @@ Future<void> importFolderBooks(
   bool useBackgroundSnapshot = false,
   required void Function(String? message) onProgress,
 }) async {
-  if (!usesAndroidLocalLibrary || !canImport()) return;
+  if (!usesMobileLocalLibrary || !canImport()) return;
   final scanner = ref.read(bookScannerServiceProvider);
   if (scanner.isScanning) return;
   final platformScanner = ref.read(folderManagerServiceProvider).scanner;

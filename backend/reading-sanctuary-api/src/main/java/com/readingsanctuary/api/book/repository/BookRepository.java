@@ -43,6 +43,8 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
 
     List<Book> findAllByCoverStorageKeyIsNull();
 
+    List<Book> findAllByHistoricalImportKeyIsNotNull();
+
     long countByCreatedBy_Id(UUID userId);
 
     long countByCreatedBy_IdAndReadingStatus(UUID userId, ReadingStatus readingStatus);
