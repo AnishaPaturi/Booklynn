@@ -209,6 +209,7 @@ void main() {
       expect(find.text('Heir of Fire'), findsOneWidget);
       expect(find.text('Chapter 1'), findsOneWidget);
       expect(find.text('EPUB · 10 / 2121'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
       await tester.tap(find.byTooltip('Exit Reader'));
       await tester.tap(find.byTooltip('Previous'));

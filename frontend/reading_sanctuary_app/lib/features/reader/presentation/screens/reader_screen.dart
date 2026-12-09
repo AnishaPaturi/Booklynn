@@ -2044,8 +2044,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                       bottom: 0,
                       child: PointerInterceptor(
                         intercepting: fileType == ReaderFileType.epub,
-                        child:
-                            _buildFullScreenFooter(settings, currentPosition),
+                        child: _buildFullScreenFooter(
+                          settings,
+                          currentPosition,
+                          fileType,
+                        ),
                       ),
                     ),
                   if (_isSearchOpen)
@@ -2081,6 +2084,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   Widget _buildFullScreenFooter(
     ReaderSettings settings,
     ReaderPosition? position,
+    ReaderFileType fileType,
   ) {
     final foreground = settings.themeMode.textColor;
     final page = position?.pageNumber;
@@ -2110,6 +2114,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (_showOrientationTray) _buildOrientationTray(foreground),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: ((position?.progressPercentage ?? 0.0) / 100.0)
+                              .clamp(0.0, 1.0),
+                          minHeight: 5,
+                          backgroundColor: foreground.withValues(alpha: 0.18),
+                          color: ClayColors.royalLilac,
+                        ),
+                      ),
+                    ),
                     Row(
                       children: [
                         TextButton(
@@ -2119,10 +2136,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                           child: const Text('History'),
                         ),
                         Expanded(
-                          child: Text(
-                            progress,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: foreground),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _openProgressScrubber(
+                              fileType,
+                              settings,
+                              position,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Text(
+                                progress,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: foreground),
+                              ),
+                            ),
                           ),
                         ),
                         if (_supportsOrientationPicker)

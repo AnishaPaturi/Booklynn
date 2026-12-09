@@ -406,25 +406,23 @@ class BooklynnReaderFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showLine = indicator == ReaderPageIndicator.line;
     final showText = indicator != ReaderPageIndicator.disabled;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showLine)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                value: (progressPercentage / 100.0).clamp(0.0, 1.0),
-                minHeight: 4,
-                backgroundColor: const Color(0xFFE3DAF6),
-                color: ClayColors.royalLilac,
-              ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: (progressPercentage / 100.0).clamp(0.0, 1.0),
+              minHeight: 5,
+              backgroundColor: const Color(0xFFE3DAF6),
+              color: ClayColors.royalLilac,
             ),
           ),
+        ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
