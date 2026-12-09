@@ -358,7 +358,10 @@ public class NotificationTriggerService {
     }
 
     public void evaluateMonthlyReport(UUID userId, ZoneId zone) {
-        LocalDate today = LocalDate.now(zone);
+        evaluateMonthlyReport(userId, zone, LocalDate.now(zone));
+    }
+
+    public void evaluateMonthlyReport(UUID userId, ZoneId zone, LocalDate today) {
         if (today.getDayOfMonth() > 7) return;
         LocalDate prevMonthStart = today.minusMonths(1).withDayOfMonth(1);
         LocalDate prevMonthEnd = prevMonthStart.withDayOfMonth(prevMonthStart.lengthOfMonth());
