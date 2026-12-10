@@ -192,6 +192,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       streak: response.currentStreakDays,
       checkedInToday: response.isTodayComplete,
       activeDates: response.activeDatesThisYear,
+      frozenDates: response.frozenDays,
     );
   }
 
@@ -204,7 +205,9 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       });
       final res = await http.get(uri, headers: _headers());
       if (res.statusCode == 200) {
-        return StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        final parsed = StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        unawaited(_syncIosStreak(parsed));
+        return parsed;
       }
     } catch (_) {}
     return null;
@@ -219,26 +222,32 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       ...remote.activeDatesThisYear,
     }.toList()
       ..sort();
-    final useRemote =
-        remote.currentStreakDays > local.currentStreakDays ||
-            remote.longestStreakDays > local.longestStreakDays;
+    final currentStreakDays =
+        remote.currentStreakDays > local.currentStreakDays
+            ? remote.currentStreakDays
+            : local.currentStreakDays;
     return StreakResponse(
-      currentStreakDays: useRemote
-          ? remote.currentStreakDays
-          : local.currentStreakDays,
+      currentStreakDays: currentStreakDays,
       longestStreakDays: remote.longestStreakDays > local.longestStreakDays
           ? remote.longestStreakDays
           : local.longestStreakDays,
-      lastActiveDate: local.lastActiveDate ?? remote.lastActiveDate,
+      lastActiveDate: remote.lastActiveDate ?? local.lastActiveDate,
       activeDatesThisYear: mergedDates,
       totalActiveDaysThisYear: mergedDates.length,
       isTodayComplete: local.isTodayComplete || remote.isTodayComplete,
+      freezesAvailable: remote.freezesAvailable,
+      freezesUsed: remote.freezesUsed,
+      frozenDays: remote.frozenDays,
       momentumDaysActiveLast7:
           remote.momentumDaysActiveLast7 > local.momentumDaysActiveLast7
               ? remote.momentumDaysActiveLast7
               : local.momentumDaysActiveLast7,
-      momentumStatus: local.momentumStatus,
-      weeklyActivity: local.weeklyActivity,
+      momentumStatus: remote.momentumDaysActiveLast7 >= local.momentumDaysActiveLast7
+          ? remote.momentumStatus
+          : local.momentumStatus,
+      weeklyActivity: remote.weeklyActivity.isNotEmpty
+          ? remote.weeklyActivity
+          : local.weeklyActivity,
     );
   }
 
@@ -300,7 +309,9 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       });
       final res = await http.post(uri, headers: _headers());
       if (res.statusCode == 200) {
-        return StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        final parsed = StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        unawaited(_syncIosStreak(parsed));
+        return parsed;
       }
     } catch (_) {}
     return getStreaks(timezone: timezone);

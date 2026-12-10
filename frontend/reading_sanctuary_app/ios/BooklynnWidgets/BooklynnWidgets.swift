@@ -79,6 +79,8 @@ struct ReaderCatalogBook: Identifiable {
   let format: String
   let cover: String
   let route: String
+  let page: Int
+  let totalPages: Int
 }
 
 struct BooklynnEntry: TimelineEntry {
@@ -158,47 +160,81 @@ struct BooklynnEntry: TimelineEntry {
     if let rawReaderCatalog = d?.string(forKey: "reader_catalog"),
        let data = rawReaderCatalog.data(using: .utf8),
        let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-      for item in items.prefix(6) {
+      for item in items.prefix(12) {
         let fileId = (item["fileId"] as? String) ?? ""
         let title = (item["title"] as? String) ?? ""
         if fileId.isEmpty || title.isEmpty { continue }
+        let savedPos = d.flatMap { BooklynnReaderCache.savedWidgetPosition(defaults: $0, fileId: fileId) }
+        let catalogUpdatedAt = (item["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
+        let savedUpdatedAt = (savedPos?["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
+        let itemPage = max(0, (item["page"] as? NSNumber)?.intValue ?? 0)
+        let savedPage = max(0, (savedPos?["page"] as? NSNumber)?.intValue ?? 0)
+        let effectivePage = (savedPage > 0 && savedUpdatedAt >= catalogUpdatedAt) ? savedPage : itemPage
+        let itemTotal = max(0, (item["totalPages"] as? NSNumber)?.intValue ?? 0)
+        let savedTotal = max(0, (savedPos?["totalPages"] as? NSNumber)?.intValue ?? 0)
         readerCatalog.append(ReaderCatalogBook(
           bookId: (item["bookId"] as? String) ?? "",
           fileId: fileId,
           title: title,
           format: (item["format"] as? String) ?? "PDF",
           cover: (item["cover"] as? String) ?? "",
-          route: (item["route"] as? String) ?? ""
+          route: (item["route"] as? String) ?? "",
+          page: effectivePage,
+          totalPages: max(itemTotal, savedTotal)
         ))
       }
     }
 
     let checkInDates = Set(d?.stringArray(forKey: "reading_check_in_dates") ?? [])
+    let frozenDates = Set(d?.stringArray(forKey: "reading_frozen_dates") ?? [])
     let (computedStreak, computedToday) = computeStreak(
       dates: checkInDates,
+      frozenDates: frozenDates,
       fallbackStreak: d?.integer(forKey: "reading_streak") ?? 0,
-      fallbackToday: d?.bool(forKey: "streak_checked_in_today") ?? false
+      fallbackToday: d?.bool(forKey: "streak_checked_in_today") ?? false,
+      syncedDate: d?.string(forKey: "streak_synced_date") ?? ""
     )
 
     let readerFileId = d?.string(forKey: "reader_file_id") ?? ""
-    let readerPage = max(0, d?.integer(forKey: "reader_page") ?? 0)
+    var readerPage = max(0, d?.integer(forKey: "reader_page") ?? 0)
+    var readerTotalPages = d?.integer(forKey: "reader_total_pages") ?? 0
     let savedFont = d?.double(forKey: "reader_font_size") ?? 0
     let fontSize = savedFont > 0 ? savedFont : 13.5
     var rawReaderText = d?.string(forKey: "reader_text") ?? ""
     var readerPageImage = d?.string(forKey: "reader_page_image") ?? ""
-    if !readerFileId.isEmpty && readerPage > 0 {
-      if rawReaderText.isEmpty,
-         let cachedText = BooklynnReaderCache.loadPageText(fileId: readerFileId, page: readerPage) {
-        rawReaderText = cachedText
+    if !readerFileId.isEmpty {
+      if let d,
+         let savedPos = BooklynnReaderCache.savedWidgetPosition(defaults: d, fileId: readerFileId),
+         let savedPage = (savedPos["page"] as? NSNumber)?.intValue,
+         savedPage > readerPage {
+        readerPage = savedPage
+        if let savedTotal = (savedPos["totalPages"] as? NSNumber)?.intValue, savedTotal > 0 {
+          readerTotalPages = savedTotal
+        }
+        rawReaderText = ""
+        readerPageImage = ""
       }
-      if readerPageImage.isEmpty,
-         let cachedImage = BooklynnReaderCache.loadPageImage(fileId: readerFileId, page: readerPage) {
-        readerPageImage = cachedImage
+      if readerPage > 0 {
+        if rawReaderText.isEmpty,
+           let cachedText = BooklynnReaderCache.loadPageText(fileId: readerFileId, page: readerPage) {
+          rawReaderText = cachedText
+        }
+        if readerPageImage.isEmpty,
+           let cachedImage = BooklynnReaderCache.loadPageImage(fileId: readerFileId, page: readerPage) {
+          readerPageImage = cachedImage
+        }
       }
     }
     let readerTitle = d?.string(forKey: "reader_title") ?? ""
     let hasSelectedBook = !readerFileId.isEmpty || !readerTitle.isEmpty
-    let readerBrowsing = (d?.object(forKey: "reader_browsing") as? Bool) ?? !hasSelectedBook
+    let selectedStillActive = readerCatalog.isEmpty ||
+      readerCatalog.contains(where: { $0.fileId == readerFileId })
+    let readerBrowsing: Bool = {
+      if !hasSelectedBook || (!readerFileId.isEmpty && !selectedStillActive) {
+        return true
+      }
+      return (d?.object(forKey: "reader_browsing") as? Bool) ?? false
+    }()
 
     let nowPlayingTitle = d?.string(forKey: "now_playing_title") ?? ""
     let nowPlayingAuthor = d?.string(forKey: "now_playing_author") ?? ""
@@ -235,7 +271,7 @@ struct BooklynnEntry: TimelineEntry {
       readerText: rawReaderText,
       readerPageImage: readerPageImage,
       readerPage: readerPage,
-      readerTotalPages: d?.integer(forKey: "reader_total_pages") ?? 0,
+      readerTotalPages: readerTotalPages,
       readerFontSize: fontSize,
       readerRoute: d?.string(forKey: "reader_route") ?? "/library",
       readerCatalog: readerCatalog,
@@ -248,34 +284,57 @@ struct BooklynnEntry: TimelineEntry {
 
   private static func computeStreak(
     dates: Set<String>,
+    frozenDates: Set<String>,
     fallbackStreak: Int,
-    fallbackToday: Bool
+    fallbackToday: Bool,
+    syncedDate: String
   ) -> (Int, Bool) {
-    if dates.isEmpty {
-      return (max(0, fallbackStreak), fallbackToday)
-    }
+    let clampedFallback = max(0, fallbackStreak)
     let formatter = DateFormatter()
     formatter.calendar = Calendar(identifier: .iso8601)
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.timeZone = TimeZone.current
     formatter.dateFormat = "yyyy-MM-dd"
 
-    var cursor = Date()
-    let todayKey = formatter.string(from: cursor)
-    let checkedToday = dates.contains(todayKey)
-    if !checkedToday {
-      cursor = Calendar.current.date(byAdding: .day, value: -1, to: cursor) ?? cursor
+    let now = Date()
+    let todayKey = formatter.string(from: now)
+    let yesterdayDate = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now
+    let yesterdayKey = formatter.string(from: yesterdayDate)
+    let syncedToday = syncedDate == todayKey
+    let syncedFresh = syncedDate.isEmpty || syncedToday || syncedDate == yesterdayKey
+
+    let checkedToday = dates.contains(todayKey) || ((syncedDate.isEmpty || syncedToday) && fallbackToday)
+
+    if dates.isEmpty {
+      if syncedFresh {
+        return (clampedFallback, checkedToday)
+      }
+      return (0, false)
+    }
+
+    var cursor = now
+    if !dates.contains(todayKey) && !frozenDates.contains(todayKey) {
+      cursor = yesterdayDate
     }
     var count = 0
-    while dates.contains(formatter.string(from: cursor)) {
-      count += 1
+    while true {
+      let key = formatter.string(from: cursor)
+      if dates.contains(key) {
+        count += 1
+      } else if !frozenDates.contains(key) {
+        break
+      }
       guard let prev = Calendar.current.date(byAdding: .day, value: -1, to: cursor) else { break }
       cursor = prev
     }
+
     if count == 0 {
-      return (0, false)
+      if syncedFresh && clampedFallback > 0 {
+        return (clampedFallback, checkedToday)
+      }
+      return (0, checkedToday)
     }
-    return (max(count, fallbackStreak), checkedToday)
+    return (syncedFresh ? max(count, clampedFallback) : count, checkedToday)
   }
 }
 
@@ -786,18 +845,44 @@ struct BooklynnWidgetView: View {
 
           BooklynnProgressBar(value: entry.progress)
 
-          HStack {
-            Image(systemName: entry.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-              .foregroundColor(WidgetConfig.purpleMid)
-            Text(entry.isPlaying ? "Playing" : "Paused")
-              .foregroundColor(WidgetConfig.inkSecondary)
-            Spacer()
-            if entry.duration > 0 {
+          HStack(spacing: 6) {
+            audioActionButton(
+              route: entry.route,
+              command: "rewind",
+              title: "−15s",
+              bookTitle: entry.title,
+              bookAuthor: entry.subtitle,
+              primary: false
+            )
+            audioActionButton(
+              route: entry.route,
+              command: "toggle",
+              title: entry.isPlaying ? "Pause" : "Play",
+              bookTitle: entry.title,
+              bookAuthor: entry.subtitle,
+              primary: true,
+              fullWidth: true
+            )
+            audioActionButton(
+              route: entry.route,
+              command: "forward",
+              title: "+30s",
+              bookTitle: entry.title,
+              bookAuthor: entry.subtitle,
+              primary: false
+            )
+          }
+
+          if entry.duration > 0 {
+            HStack {
+              Text(entry.isPlaying ? "Playing" : "Paused")
+                .foregroundColor(WidgetConfig.inkSecondary)
+              Spacer()
               Text("\(formatTime(entry.position)) / \(formatTime(entry.duration))")
                 .foregroundColor(WidgetConfig.inkSecondary)
             }
+            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
           }
-          .font(.system(size: 11, weight: .semibold, design: .rounded))
         }
       }
       .frame(maxHeight: .infinity)
@@ -981,11 +1066,13 @@ struct BooklynnWidgetView: View {
 
         if entry.readerBrowsing {
           if entry.readerCatalog.isEmpty {
-            readerEmptyWell(text: "Your PDF and EPUB books will appear here after import.")
+            readerEmptyWell(text: "Books in Currently Reading will appear here.")
           } else {
-            let maxBooks = family == .systemLarge ? 4 : 2
+            let maxBooks = family == .systemLarge ? 6 : 3
             let books = Array(entry.readerCatalog.prefix(maxBooks))
-            let columnsCount = 2
+            let columnsCount = family == .systemLarge
+              ? (books.count > 4 ? 3 : 2)
+              : (books.count >= 3 ? 3 : 2)
             let rows = stride(from: 0, to: books.count, by: columnsCount).map {
               Array(books[$0..<min($0 + columnsCount, books.count)])
             }
@@ -993,10 +1080,12 @@ struct BooklynnWidgetView: View {
               ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 8) {
                   ForEach(row) { book in
-                    readerBookCard(book)
+                    readerBookCard(book, compactGrid: columnsCount == 3)
                   }
-                  if row.count == 1 {
-                    Spacer().frame(maxWidth: .infinity)
+                  if row.count < columnsCount {
+                    ForEach(0..<(columnsCount - row.count), id: \.self) { _ in
+                      Spacer().frame(maxWidth: .infinity)
+                    }
                   }
                 }
               }
@@ -1047,21 +1136,32 @@ struct BooklynnWidgetView: View {
   }
 
   @ViewBuilder
-  private func readerBookCard(_ book: ReaderCatalogBook) -> some View {
-    let card = VStack(spacing: 6) {
+  private func readerBookCard(_ book: ReaderCatalogBook, compactGrid: Bool = false) -> some View {
+    let coverSize = CGSize(
+      width: compactGrid ? 42 : 56,
+      height: family == .systemLarge ? (compactGrid ? 58 : 72) : (compactGrid ? 42 : 46)
+    )
+    let subtitle = book.page > 0
+      ? (book.totalPages > 0 ? "\(book.format) · \(book.page)/\(book.totalPages)" : "\(book.format) · p.\(book.page)")
+      : book.format
+    let card = VStack(spacing: compactGrid ? 4 : 6) {
       BooklynnCoverView(
         coverPath: book.cover,
         fallbackIcon: "book.closed.fill",
-        size: CGSize(width: 56, height: family == .systemLarge ? 72 : 46),
+        size: coverSize,
         cornerRadius: 8
       )
-      Text("\(book.title) · \(book.format)")
-        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+      Text(book.title)
+        .font(.system(size: compactGrid ? 10 : 10.5, weight: .bold, design: .rounded))
         .foregroundColor(WidgetConfig.inkPrimary)
-        .lineLimit(2)
+        .lineLimit(1)
         .multilineTextAlignment(.center)
+      Text(subtitle)
+        .font(.system(size: 9, weight: .semibold, design: .rounded))
+        .foregroundColor(WidgetConfig.inkMuted)
+        .lineLimit(1)
     }
-    .padding(8)
+    .padding(compactGrid ? 6 : 8)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(
       RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -1222,7 +1322,7 @@ struct BooklynnWidgetView: View {
         Spacer(minLength: 0)
       }
 
-      Link(destination: WidgetConfig.routeURL("/voice-recorder")) {
+      Link(destination: WidgetConfig.routeURL(entry.signedIn ? "/voice-recorder?dictate=1" : "/voice-recorder")) {
         ClayPurplePillStyle(
           title: entry.signedIn ? "Start dictation" : "Sign in to dictate",
           fontSize: 13.5,

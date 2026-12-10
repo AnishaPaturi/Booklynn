@@ -343,6 +343,7 @@ class AudiobookPlaybackService {
     _settings = _settings.copyWith(playbackSpeed: speed);
     await _localDatasource.saveSettings(_settings);
     _saveProgress();
+    _updateWidget();
   }
 
   Future<void> setSilenceSkipping(bool enabled) async {

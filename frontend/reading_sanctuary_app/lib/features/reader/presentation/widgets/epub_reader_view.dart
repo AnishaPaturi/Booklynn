@@ -74,6 +74,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
   bool _isDisposed = false;
 
   double _lastProgress = 0.0;
+  double? _pendingWidgetProgress;
   String? _currentCfi;
   String? _layoutResumeCfi;
   CustomFontEntry? _customFont;
@@ -495,6 +496,18 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
     debugPrint('EPUB locations generated successfully.');
 
+    final pendingWidgetProgress = _pendingWidgetProgress;
+    if (pendingWidgetProgress != null && pendingWidgetProgress > 0) {
+      _pendingWidgetProgress = null;
+      _restoringWidgetPosition = true;
+      try {
+        await toProgressPercentage(pendingWidgetProgress);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      } finally {
+        _restoringWidgetPosition = false;
+      }
+    }
+
     try {
       final location = await _controller.getCurrentLocation();
 
@@ -757,7 +770,12 @@ class EpubReaderViewState extends State<EpubReaderView> {
             widget.initialPosition?.locationType == 'EPUB_WIDGET_ANCHOR'
         ? widget.initialPosition
         : null;
-    if (!_isEpubLoaded && widgetResume != null) _restoringWidgetPosition = true;
+    if (!_isEpubLoaded && widgetResume != null) {
+      _restoringWidgetPosition = true;
+      if (widgetResume.spineIndex == null && widgetResume.progressPercentage > 0) {
+        _pendingWidgetProgress = widgetResume.progressPercentage;
+      }
+    }
     if (_loadFailed) {
       return Center(
         child: Padding(

@@ -186,8 +186,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           ...readerRoutes,
           GoRoute(
             path: '/voice-recorder',
-            pageBuilder: (context, state) =>
-                _page(state, const VoiceRecorderScreen()),
+            pageBuilder: (context, state) {
+              final q = state.uri.queryParameters;
+              final autoStart = q['dictate'] == '1' || q['dictate'] == 'true';
+              return _page(
+                state,
+                VoiceRecorderScreen(
+                  autoStartDictation: autoStart,
+                  dictateKey: autoStart ? (q['ts'] ?? q['dictate']) : null,
+                ),
+              );
+            },
           ),
           GoRoute(
             path: '/read-aloud/:bookId',

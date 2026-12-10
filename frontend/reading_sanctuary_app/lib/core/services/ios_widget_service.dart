@@ -206,6 +206,49 @@ class IOSWidgetService {
     }
   }
 
+  static final Map<String, EpubWidgetPageBundle> _epubBundleCache = {};
+
+  static Future<EpubWidgetPageBundle?> _getOrExtractEpubBundle(
+    String localFilePath,
+  ) async {
+    final cached = _epubBundleCache[localFilePath];
+    if (cached != null) return cached;
+    final extracted = await compute(extractEpubWidgetPages, localFilePath);
+    if (extracted != null && extracted.pages.isNotEmpty) {
+      if (_epubBundleCache.length >= 16) {
+        _epubBundleCache.remove(_epubBundleCache.keys.first);
+      }
+      _epubBundleCache[localFilePath] = extracted;
+    }
+    return extracted;
+  }
+
+  static Future<void> ensureEpubWidgetPagesCached({
+    required String fileId,
+    required String localFilePath,
+    int currentPage = 1,
+  }) async {
+    if (!supported || fileId.isEmpty || localFilePath.isEmpty) return;
+    try {
+      await initialize();
+      final epub = await _getOrExtractEpubBundle(localFilePath);
+      if (epub == null || epub.pages.isEmpty) return;
+      final clampedPage = currentPage.clamp(1, epub.totalPages);
+      await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
+        'fileId': fileId,
+        'currentPage': clampedPage,
+        'totalPages': epub.totalPages,
+        'pages': epub.pages,
+        'spineIndices': epub.spineIndices,
+        'format': 'EPUB',
+      });
+    } on MissingPluginException {
+      // Ignore when running without native plugin.
+    } on PlatformException {
+      // Ignore EPUB pre-caching failures.
+    }
+  }
+
   static Future<void> updateReader({
     required String title,
     required String text,
@@ -224,11 +267,81 @@ class IOSWidgetService {
     try {
       await initialize();
       final resolvedFormat = (format ?? 'PDF').toUpperCase();
+      var resolvedPage = page < 1 ? 1 : page;
+      var resolvedTotalPages = totalPages;
+      var resolvedText = text;
+      var resolvedProgress = progressPercentage;
+      EpubWidgetPageBundle? epubBundle;
+
+      if (resolvedFormat == 'EPUB' &&
+          localFilePath != null &&
+          localFilePath.isNotEmpty) {
+        try {
+          epubBundle = await _getOrExtractEpubBundle(localFilePath);
+          if (epubBundle != null && epubBundle.pages.isNotEmpty) {
+            var matchedPage = 1;
+            final normalizedAnchor = text
+                .toLowerCase()
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            if (normalizedAnchor.length >= 16) {
+              final prefix = normalizedAnchor.substring(
+                0,
+                normalizedAnchor.length.clamp(0, 32),
+              );
+              for (final entry in epubBundle.pages.entries) {
+                final candidate = entry.value
+                    .toLowerCase()
+                    .replaceAll(RegExp(r'\s+'), ' ');
+                if (candidate.contains(prefix)) {
+                  matchedPage = int.tryParse(entry.key) ?? 1;
+                  break;
+                }
+              }
+            }
+            if (matchedPage == 1 &&
+                progressPercentage != null &&
+                progressPercentage > 0) {
+              matchedPage = ((progressPercentage / 100.0) *
+                          (epubBundle.totalPages - 1))
+                      .round() +
+                  1;
+            } else if (matchedPage == 1 && resolvedPage > 1) {
+              matchedPage = resolvedPage;
+            }
+            resolvedPage = matchedPage.clamp(1, epubBundle.totalPages);
+            resolvedTotalPages = epubBundle.totalPages;
+            resolvedProgress ??= epubBundle.totalPages > 0
+                ? (resolvedPage * 100.0 / epubBundle.totalPages).clamp(0.0, 100.0)
+                : 0.0;
+            final pageText = epubBundle.pages['$resolvedPage'];
+            if (pageText != null && pageText.isNotEmpty) {
+              resolvedText = pageText;
+            }
+          }
+        } catch (_) {}
+      }
+
+      String? route;
+      if (bookId != null && fileId != null) {
+        route = Uri(
+          pathSegments: ['', 'reader', bookId, fileId],
+          queryParameters: {
+            'title': title,
+            'format': resolvedFormat,
+          },
+        ).toString();
+      }
+      String cachedCover = '';
+      if (coverPath != null && coverPath.isNotEmpty) {
+        cachedCover = await _cacheCover(coverPath, authToken: authToken);
+      }
+
       await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<bool>('reader_browsing', false);
       await HomeWidget.saveWidgetData<String>('reader_title', title);
-      await HomeWidget.saveWidgetData<String>('reader_text', text);
-      await HomeWidget.saveWidgetData<int>('reader_page', page);
+      await HomeWidget.saveWidgetData<String>('reader_text', resolvedText);
+      await HomeWidget.saveWidgetData<int>('reader_page', resolvedPage);
       if (bookId != null) {
         await HomeWidget.saveWidgetData<String>('reader_book_id', bookId);
       }
@@ -236,29 +349,43 @@ class IOSWidgetService {
         await HomeWidget.saveWidgetData<String>('reader_file_id', fileId);
       }
       await HomeWidget.saveWidgetData<String>('reader_format', resolvedFormat);
-      if (totalPages != null) {
-        await HomeWidget.saveWidgetData<int>('reader_total_pages', totalPages);
-      }
-      if (progressPercentage != null) {
-        await HomeWidget.saveWidgetData<double>(
-          'reader_progress',
-          progressPercentage,
+      if (resolvedTotalPages != null) {
+        await HomeWidget.saveWidgetData<int>(
+          'reader_total_pages',
+          resolvedTotalPages,
         );
       }
-      if (bookId != null && fileId != null) {
-        final route = Uri(
-          pathSegments: ['', 'reader', bookId, fileId],
-          queryParameters: {
-            'title': title,
-            'format': resolvedFormat,
-          },
-        ).toString();
+      if (resolvedProgress != null) {
+        await HomeWidget.saveWidgetData<double>(
+          'reader_progress',
+          resolvedProgress,
+        );
+      }
+      if (route != null) {
         await HomeWidget.saveWidgetData<String>('reader_route', route);
       }
-      if (coverPath != null && coverPath.isNotEmpty) {
-        final cached = await _cacheCover(coverPath, authToken: authToken);
-        if (cached.isNotEmpty) {
-          await HomeWidget.saveWidgetData<String>('reader_cover', cached);
+      if (cachedCover.isNotEmpty) {
+        await HomeWidget.saveWidgetData<String>('reader_cover', cachedCover);
+      }
+
+      if (fileId != null && fileId.isNotEmpty) {
+        try {
+          await _bridgeChannel.invokeMethod<void>('syncReaderPosition', {
+            if (bookId != null) 'bookId': bookId,
+            'fileId': fileId,
+            'title': title,
+            'format': resolvedFormat,
+            'page': resolvedPage,
+            if (resolvedTotalPages != null) 'totalPages': resolvedTotalPages,
+            if (resolvedProgress != null) 'progress': resolvedProgress,
+            'text': resolvedText,
+            if (route != null) 'route': route,
+            'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+          });
+        } on MissingPluginException {
+          // Ignore when running without native bridge.
+        } on PlatformException {
+          // Ignore native position sync failures.
         }
       }
 
@@ -272,66 +399,28 @@ class IOSWidgetService {
             await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
               'fileId': fileId,
               'localFilePath': localFilePath,
-              'currentPage': page,
+              'currentPage': resolvedPage,
               'format': 'PDF',
+              'syncPosition': true,
             });
           } on MissingPluginException {
             // Ignore when running without native plugin.
           } on PlatformException {
             // Ignore page caching failures.
           }
-        } else if (resolvedFormat == 'EPUB') {
+        } else if (resolvedFormat == 'EPUB' &&
+            epubBundle != null &&
+            epubBundle.pages.isNotEmpty) {
           try {
-            final epub = await compute(extractEpubWidgetPages, localFilePath);
-            if (epub != null && epub.pages.isNotEmpty) {
-              var resolvedPage = 1;
-              final normalizedAnchor = text
-                  .toLowerCase()
-                  .replaceAll(RegExp(r'\s+'), ' ')
-                  .trim();
-              if (normalizedAnchor.length >= 16) {
-                final prefix = normalizedAnchor.substring(
-                  0,
-                  normalizedAnchor.length.clamp(0, 32),
-                );
-                for (final entry in epub.pages.entries) {
-                  final candidate = entry.value
-                      .toLowerCase()
-                      .replaceAll(RegExp(r'\s+'), ' ');
-                  if (candidate.contains(prefix)) {
-                    resolvedPage = int.tryParse(entry.key) ?? 1;
-                    break;
-                  }
-                }
-              }
-              if (resolvedPage == 1 &&
-                  progressPercentage != null &&
-                  progressPercentage > 0) {
-                resolvedPage = ((progressPercentage / 100.0) *
-                            (epub.totalPages - 1))
-                        .round() +
-                    1;
-              } else if (resolvedPage == 1 && page > 1) {
-                resolvedPage = page;
-              }
-              final clampedPage = resolvedPage.clamp(1, epub.totalPages);
-              final pageText = epub.pages['$clampedPage'] ?? text;
-              if (pageText.isNotEmpty) {
-                await HomeWidget.saveWidgetData<String>('reader_text', pageText);
-              }
-              await HomeWidget.saveWidgetData<int>('reader_page', clampedPage);
-              await HomeWidget.saveWidgetData<int>(
-                'reader_total_pages',
-                epub.totalPages,
-              );
-              await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
-                'fileId': fileId,
-                'currentPage': clampedPage,
-                'totalPages': epub.totalPages,
-                'pages': epub.pages,
-                'format': 'EPUB',
-              });
-            }
+            await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
+              'fileId': fileId,
+              'currentPage': resolvedPage,
+              'totalPages': epubBundle.totalPages,
+              'pages': epubBundle.pages,
+              'spineIndices': epubBundle.spineIndices,
+              'format': 'EPUB',
+              'syncPosition': true,
+            });
           } on MissingPluginException {
             // Ignore when running without native plugin.
           } on PlatformException {
@@ -362,34 +451,76 @@ class IOSWidgetService {
     }
   }
 
+  static Future<Map<String, Map<String, dynamic>>>
+      getAllWidgetReaderPositions() async {
+    if (!supported) return const {};
+    try {
+      final raw = await _bridgeChannel.invokeMapMethod<String, dynamic>(
+        'getWidgetReaderPositions',
+      );
+      if (raw == null || raw.isEmpty) return const {};
+      final result = <String, Map<String, dynamic>>{};
+      for (final entry in raw.entries) {
+        if (entry.value is Map) {
+          result[entry.key] =
+              Map<String, dynamic>.from(entry.value as Map);
+        }
+      }
+      return result;
+    } on MissingPluginException {
+      return const {};
+    } on PlatformException {
+      return const {};
+    }
+  }
+
   static Future<void> updateStreak({
     required int streak,
     bool checkedInToday = false,
     List<String>? activeDates,
+    List<String>? frozenDates,
+    String? accountId,
   }) async {
     if (!supported) return;
     try {
       await initialize();
+      final now = DateTime.now();
+      final syncedDate = '${now.year.toString().padLeft(4, '0')}-'
+          '${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}';
       try {
         await _bridgeChannel.invokeMethod<void>('syncStreak', {
           'streak': streak,
           'checkedInToday': checkedInToday,
+          'syncedDate': syncedDate,
           if (activeDates != null) 'dates': activeDates,
+          if (frozenDates != null) 'frozenDates': frozenDates,
+          if (accountId != null && accountId.isNotEmpty) 'accountId': accountId,
         });
         return;
       } on MissingPluginException {
         // Fallback below if native bridge is absent in test environments.
       }
       await HomeWidget.saveWidgetData<bool>('signed_in', true);
-      await HomeWidget.saveWidgetData<int>('reading_streak', streak);
+      await HomeWidget.saveWidgetData<int>(
+        'reading_streak',
+        streak < 0 ? 0 : streak,
+      );
       await HomeWidget.saveWidgetData<bool>(
         'streak_checked_in_today',
         checkedInToday,
       );
+      await HomeWidget.saveWidgetData<String>('streak_synced_date', syncedDate);
       if (activeDates != null && activeDates.isNotEmpty) {
         await HomeWidget.saveWidgetData<List<String>>(
           'reading_check_in_dates',
           activeDates,
+        );
+      }
+      if (frozenDates != null) {
+        await HomeWidget.saveWidgetData<List<String>>(
+          'reading_frozen_dates',
+          frozenDates,
         );
       }
       await _reloadKinds(['ReadingStreakWidget']);
@@ -449,7 +580,9 @@ class IOSWidgetService {
         'widget_reader_positions',
         'reading_streak',
         'streak_checked_in_today',
+        'streak_synced_date',
         'reading_check_in_dates',
+        'reading_frozen_dates',
         'latest_transcript',
         'widget_playback_commands',
         for (var i = 0; i < 3; i++) ...[
@@ -480,10 +613,12 @@ class EpubWidgetPageBundle {
   const EpubWidgetPageBundle({
     required this.totalPages,
     required this.pages,
+    this.spineIndices = const {},
   });
 
   final int totalPages;
   final Map<String, String> pages;
+  final Map<String, int> spineIndices;
 }
 
 EpubWidgetPageBundle? extractEpubWidgetPages(String filePath) {
@@ -526,13 +661,16 @@ EpubWidgetPageBundle? extractEpubWidgetPages(String filePath) {
     final safeOpf = opfPath.replaceAll(' ', '%20');
     final baseUri = Uri.parse(safeOpf.startsWith('/') ? safeOpf : '/$safeOpf');
     final allPages = <String>[];
+    final allSpines = <int>[];
     const maxPages = 160;
+    var spineIndex = -1;
 
     for (final itemref in opf.descendants
         .whereType<XmlElement>()
         .where((e) => e.name.local == 'itemref')) {
       if (allPages.length >= maxPages) break;
       if (itemref.getAttribute('linear') == 'no') continue;
+      spineIndex++;
       final idref = itemref.getAttribute('idref');
       final href = idref == null ? null : manifest[idref];
       if (href == null || href.isEmpty) continue;
@@ -557,7 +695,10 @@ EpubWidgetPageBundle? extractEpubWidgetPages(String filePath) {
           if (boundary > start + 260) end = boundary;
         }
         final chunk = text.substring(start, end).trim();
-        if (chunk.isNotEmpty) allPages.add(chunk);
+        if (chunk.isNotEmpty) {
+          allPages.add(chunk);
+          allSpines.add(spineIndex);
+        }
         start = end;
       }
     }
@@ -567,6 +708,9 @@ EpubWidgetPageBundle? extractEpubWidgetPages(String filePath) {
       totalPages: allPages.length,
       pages: {
         for (var i = 0; i < allPages.length; i++) '${i + 1}': allPages[i],
+      },
+      spineIndices: {
+        for (var i = 0; i < allSpines.length; i++) '${i + 1}': allSpines[i],
       },
     );
   } catch (_) {

@@ -124,14 +124,18 @@ final class BooklynnVoiceRecorderIos {
 
     let inputNode = currentSession.engine.inputNode
     let inputFormat = inputNode.outputFormat(forBus: 0)
-    guard let targetFormat = AVAudioFormat(
+    guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
+          let targetFormat = AVAudioFormat(
       commonFormat: .pcmFormatInt16,
       sampleRate: 16000,
       channels: 1,
       interleaved: true
     ) else {
       handle.closeFile()
+      currentSession.fileHandle = nil
       session = nil
+      try? FileManager.default.removeItem(at: fileURL)
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
       result(FlutterError(code: "MIC", message: "Audio format unavailable.", details: nil))
       return
     }

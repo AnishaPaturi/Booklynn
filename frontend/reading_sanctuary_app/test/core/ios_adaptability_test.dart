@@ -1,9 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:reading_sanctuary_app/core/services/ios_widget_service.dart';
+import 'package:reading_sanctuary_app/features/analytics/data/repositories/analytics_repository.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:reading_sanctuary_app/features/reader/data/services/reader_file_service.dart';
 import 'package:reading_sanctuary_app/features/reader/data/services/reader_platform_service.dart';
@@ -143,6 +149,11 @@ void main() {
       if (call.method == 'getWidgetReaderPosition') {
         return {'page': 4, 'totalPages': 20, 'format': 'PDF'};
       }
+      if (call.method == 'getWidgetReaderPositions') {
+        return {
+          'f1': {'page': 4, 'totalPages': 20, 'format': 'PDF'},
+        };
+      }
       return null;
     });
     addTearDown(() {
@@ -192,19 +203,34 @@ void main() {
     expect(savedData['reader_title'], 'The Odyssey');
     expect(savedData['reader_format'], 'EPUB');
     expect(savedData['reader_route'], contains('/reader/b1/f1'));
+    expect(
+      bridgeCalls.where((c) => c.method == 'syncReaderPosition'),
+      isNotEmpty,
+    );
 
     final widgetPos = await IOSWidgetService.getWidgetReaderPosition('f1');
     expect(widgetPos?['page'], 4);
+
+    final allWidgetPositions =
+        await IOSWidgetService.getAllWidgetReaderPositions();
+    expect(allWidgetPositions['f1']?['page'], 4);
 
     await IOSWidgetService.updateStreak(
       streak: 5,
       checkedInToday: true,
       activeDates: ['2026-12-08'],
+      frozenDates: ['2026-12-09'],
+      accountId: 'user-1',
     );
-    expect(
-      bridgeCalls.where((c) => c.method == 'syncStreak'),
-      isNotEmpty,
-    );
+    final syncStreakCall =
+        bridgeCalls.lastWhere((c) => c.method == 'syncStreak');
+    final syncArgs = Map<String, dynamic>.from(syncStreakCall.arguments as Map);
+    expect(syncArgs['streak'], 5);
+    expect(syncArgs['checkedInToday'], isTrue);
+    expect(syncArgs['dates'], ['2026-12-08']);
+    expect(syncArgs['frozenDates'], ['2026-12-09']);
+    expect(syncArgs['accountId'], 'user-1');
+    expect(syncArgs['syncedDate'], matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
 
     await IOSWidgetService.updateTranscript(transcript: 'Note one.');
     expect(savedData['latest_transcript'], 'Note one.');
@@ -214,6 +240,111 @@ void main() {
     expect(
       bridgeCalls.where((c) => c.method == 'refreshAfterSignOut'),
       isNotEmpty,
+    );
+  });
+
+  test('IOSWidgetService.updateStreak falls back to HomeWidget when bridge is absent',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const homeWidgetChannel = MethodChannel('home_widget');
+    const bridgeChannel = MethodChannel('booklynn/launcher_widgets');
+
+    final savedData = <String, dynamic>{};
+    final updatedKinds = <String>[];
+
+    messenger.setMockMethodCallHandler(homeWidgetChannel, (call) async {
+      final args = call.arguments as Map?;
+      if (call.method == 'setAppGroupId') return true;
+      if (call.method == 'saveWidgetData') {
+        savedData[args!['id'] as String] = args['data'];
+        return true;
+      }
+      if (call.method == 'updateWidget') {
+        updatedKinds.add((args!['ios'] ?? args['name']) as String);
+        return true;
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(bridgeChannel, null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(homeWidgetChannel, null);
+    });
+
+    await IOSWidgetService.updateStreak(
+      streak: 3,
+      checkedInToday: true,
+      activeDates: ['2026-12-08', '2026-12-09', '2026-12-10'],
+      frozenDates: const [],
+    );
+
+    expect(savedData['signed_in'], isTrue);
+    expect(savedData['reading_streak'], 3);
+    expect(savedData['streak_checked_in_today'], isTrue);
+    expect(savedData['streak_synced_date'],
+        matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
+    expect(savedData['reading_check_in_dates'],
+        ['2026-12-08', '2026-12-09', '2026-12-10']);
+    expect(updatedKinds, contains('ReadingStreakWidget'));
+  });
+
+  test('HttpAnalyticsRepository syncs merged remote streak count to iOS widget',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const homeWidgetChannel = MethodChannel('home_widget');
+    const bridgeChannel = MethodChannel('booklynn/launcher_widgets');
+
+    final syncCalls = <Map<String, dynamic>>[];
+    final today = DateTime.now().toIso8601String().split('T').first;
+
+    messenger.setMockMethodCallHandler(homeWidgetChannel, (call) async => true);
+    messenger.setMockMethodCallHandler(bridgeChannel, (call) async {
+      if (call.method == 'getReadingCheckIns') {
+        return [today];
+      }
+      if (call.method == 'syncStreak') {
+        syncCalls.add(Map<String, dynamic>.from(call.arguments as Map));
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(homeWidgetChannel, null);
+      messenger.setMockMethodCallHandler(bridgeChannel, null);
+    });
+
+    final mockClient = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'currentStreak': 3,
+          'longestStreak': 5,
+          'activeDays': ['2026-12-08', '2026-12-10'],
+          'isTodayComplete': true,
+          'frozenDays': ['2026-12-09'],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+
+    await http.runWithClient(
+      () async {
+        final repo = HttpAnalyticsRepository(
+          baseUrl: 'https://example.test/api/v1',
+          tokenProvider: () => 'jwt-token',
+        );
+        final streak = await repo.getStreaks();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(streak.currentStreakDays, 3);
+        expect(syncCalls, isNotEmpty);
+        expect(syncCalls.last['streak'], 3);
+        expect(syncCalls.last['checkedInToday'], isTrue);
+        expect(syncCalls.last['frozenDates'], ['2026-12-09']);
+      },
+      () => mockClient,
     );
   });
 }
