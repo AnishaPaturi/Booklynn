@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'dart:convert';
 
@@ -163,5 +164,65 @@ void main() {
     await tester.tap(find.byTooltip('Share transcript'));
     await tester.pumpAndSettle();
     expect(sharedText, 'Edited transcript.');
+  });
+
+  testWidgets(
+      'autoStartDictation from widget starts dictation, saves in app, and syncs widget transcript',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final recorderCalls = <String>[];
+    String? syncedWidgetTranscript;
+
+    const recorder = MethodChannel('booklynn/voice_recorder');
+    const widgets = MethodChannel('booklynn/launcher_widgets');
+    const permissions =
+        MethodChannel('flutter.baseflow.com/permissions/methods');
+
+    messenger.setMockMethodCallHandler(permissions, (call) async => {7: 1});
+    messenger.setMockMethodCallHandler(widgets, (call) async {
+      if (call.method == 'widgetRecordings') return '[]';
+      if (call.method == 'latestTranscript') {
+        syncedWidgetTranscript = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(recorder, (call) async {
+      recorderCalls.add(call.method);
+      if (call.method == 'stop') {
+        return {'path': '/tmp/widget_dictation.wav', 'text': 'hello booklynn'};
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(permissions, null);
+      messenger.setMockMethodCallHandler(widgets, null);
+      messenger.setMockMethodCallHandler(recorder, null);
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: VoiceRecorderScreen(
+          autoStartDictation: true,
+          dictateKey: '1',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(recorderCalls, ['start']);
+    expect(find.text('Live transcript'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Stop and save'));
+    await tester.pumpAndSettle();
+
+    expect(recorderCalls, ['start', 'stop']);
+    expect(find.text('Hello booklynn.'), findsOneWidget);
+    expect(syncedWidgetTranscript, 'Hello booklynn.');
+    final rows = (await SharedPreferences.getInstance())
+        .getStringList('booklynn_voice_recordings_v1')!;
+    expect(jsonDecode(rows.single)['path'], '/tmp/widget_dictation.wav');
+    expect(jsonDecode(rows.single)['text'], 'Hello booklynn.');
   });
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import '../../../../core/account_preferences.dart';
+import '../../../../core/services/ios_widget_service.dart';
 import '../../../../shared/models/book.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../audiobook/data/models/audio_position.dart';
@@ -42,6 +44,44 @@ final homeReadingProgressProvider =
       } catch (_) {
         // Ignore old or damaged records for this attachment.
       }
+    }
+  }
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    final widgetPositions =
+        await IOSWidgetService.getAllWidgetReaderPositions();
+    for (final entry in widgetPositions.entries) {
+      final fileId = entry.key;
+      final widgetPos = entry.value;
+      final page = (widgetPos['page'] as num?)?.toInt();
+      if (page == null || page < 1) continue;
+      final widgetUpdatedMs = (widgetPos['updatedAtMs'] as num?)?.toInt() ?? 0;
+      final existing = progress[fileId];
+      final existingUpdatedMs = existing?.updatedAt?.millisecondsSinceEpoch ?? 0;
+      if (existing != null && existingUpdatedMs > widgetUpdatedMs) continue;
+      final totalPages =
+          (widgetPos['totalPages'] as num?)?.toInt() ?? existing?.totalPages;
+      final percentage = (widgetPos['progress'] as num?)?.toDouble() ??
+          (totalPages != null && totalPages > 0
+              ? (page * 100.0 / totalPages).clamp(0.0, 100.0).toDouble()
+              : existing?.progressPercentage ?? 0.0);
+      final format =
+          (widgetPos['format'] as String? ?? existing?.format ?? 'PDF')
+              .toUpperCase();
+      progress[fileId] = ReadingProgress(
+        bookFileId: fileId,
+        format: format,
+        currentPage: page,
+        totalPages: totalPages,
+        chapterHref: existing?.chapterHref,
+        epubCfi: existing?.epubCfi,
+        progressPercentage: percentage,
+        lastOpenedAt: widgetUpdatedMs > 0
+            ? DateTime.fromMillisecondsSinceEpoch(widgetUpdatedMs)
+            : DateTime.now(),
+        updatedAt: widgetUpdatedMs > 0
+            ? DateTime.fromMillisecondsSinceEpoch(widgetUpdatedMs)
+            : DateTime.now(),
+      );
     }
   }
   return progress.values.toList();

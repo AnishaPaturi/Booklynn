@@ -10,7 +10,14 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 
 class VoiceRecorderScreen extends StatefulWidget {
-  const VoiceRecorderScreen({super.key});
+  const VoiceRecorderScreen({
+    super.key,
+    this.autoStartDictation = false,
+    this.dictateKey,
+  });
+
+  final bool autoStartDictation;
+  final String? dictateKey;
 
   @override
   State<VoiceRecorderScreen> createState() => _VoiceRecorderScreenState();
@@ -28,6 +35,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   bool _active = false;
   bool _paused = false;
   bool _busy = false;
+  String? _handledDictateKey;
 
   bool get _supported =>
       !kIsWeb &&
@@ -38,6 +46,14 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   void initState() {
     super.initState();
     _load();
+    if (_supported && widget.autoStartDictation) {
+      _handledDictateKey = widget.dictateKey ?? '__initial__';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_active && !_busy) {
+          unawaited(_start());
+        }
+      });
+    }
     if (!_supported) return;
     _channel.setMethodCallHandler((call) async {
       if (!mounted) return;
@@ -51,6 +67,25 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         await _stop();
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant VoiceRecorderScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final incomingKey = widget.dictateKey;
+    if (_supported &&
+        widget.autoStartDictation &&
+        incomingKey != null &&
+        incomingKey != _handledDictateKey) {
+      _handledDictateKey = incomingKey;
+      if (!_active && !_busy) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_active && !_busy) {
+            unawaited(_start());
+          }
+        });
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -81,14 +116,27 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       }
     }
     if (!mounted) return;
-    setState(() {
-      for (final row in rows) {
-        try {
-          _recordings.add(Map<String, String>.from(jsonDecode(row) as Map));
-        } on FormatException {
-          continue;
-        }
+    final loaded = <Map<String, String>>[];
+    final seenPaths = <String?>{};
+    for (final item in _recordings) {
+      if (seenPaths.add(item['path'])) {
+        loaded.add(item);
       }
+    }
+    for (final row in rows) {
+      try {
+        final decoded = Map<String, String>.from(jsonDecode(row) as Map);
+        if (seenPaths.add(decoded['path'])) {
+          loaded.add(decoded);
+        }
+      } on FormatException {
+        continue;
+      }
+    }
+    setState(() {
+      _recordings
+        ..clear()
+        ..addAll(loaded);
     });
     final latest = _recordings
         .map((r) => (r['text'] ?? '').trim())

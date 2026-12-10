@@ -9,6 +9,8 @@ enum BooklynnWidgetGroup {
   static let appGroupId = "group.com.readingsanctuary.audiobooks"
   static let audioCommandNotification = Notification.Name("BooklynnWidgetAudioCommand")
   static let darwinAudioCommandName = "com.booklynn.app.widget.audioCommand" as CFString
+  static let readerPositionNotification = Notification.Name("BooklynnWidgetReaderPosition")
+  static let darwinReaderPositionName = "com.booklynn.app.widget.readerPosition" as CFString
   private static let commandLock = NSLock()
 
   static var defaults: UserDefaults? {
@@ -155,6 +157,15 @@ struct BooklynnAudioControlIntent: AudioPlaybackIntent {
         }
         defaults.set(true, forKey: "is_playing")
       }
+    } else if command == "rewind" || command == "forward" {
+      let currentPos = max(0, defaults.integer(forKey: "position_ms"))
+      let duration = max(0, defaults.integer(forKey: "duration_ms"))
+      let delta = command == "forward" ? 30_000 : -15_000
+      var nextPos = max(0, currentPos + delta)
+      if duration > 0 {
+        nextPos = min(duration, nextPos)
+      }
+      defaults.set(nextPos, forKey: "position_ms")
     }
 
     defaults.synchronize()
@@ -239,10 +250,19 @@ struct BooklynnReaderSelectBookIntent: AppIntent {
       route = "/library"
     }
     let cover = (match["cover"] as? String) ?? ""
+    let catalogPage = max(1, (match["page"] as? Int) ?? 1)
+    let catalogUpdatedAtMs = (match["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
     let savedWidgetPos = BooklynnReaderCache.savedWidgetPosition(defaults: defaults, fileId: fileId)
-    let page = max(1, savedWidgetPos?["page"] as? Int ?? (match["page"] as? Int) ?? 1)
+    let savedPage = (savedWidgetPos?["page"] as? NSNumber)?.intValue ?? 0
+    let savedUpdatedAtMs = (savedWidgetPos?["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
+    let page = (savedPage >= 1 && savedUpdatedAtMs >= catalogUpdatedAtMs)
+      ? savedPage
+      : catalogPage
     let cachedTotal = BooklynnReaderCache.totalPages(fileId: fileId) ?? 0
     let totalPages = max(cachedTotal, (match["totalPages"] as? Int) ?? 0)
+    let progress = totalPages > 0
+      ? min(100.0, max(0.0, Double(page) * 100.0 / Double(totalPages)))
+      : ((savedWidgetPos?["progress"] as? NSNumber)?.doubleValue ?? 0.0)
     let snippet = (match["text"] as? String) ?? ""
 
     defaults.set(false, forKey: "reader_browsing")
@@ -254,6 +274,7 @@ struct BooklynnReaderSelectBookIntent: AppIntent {
     defaults.set(cover, forKey: "reader_cover")
     defaults.set(page, forKey: "reader_page")
     defaults.set(totalPages, forKey: "reader_total_pages")
+    defaults.set(progress, forKey: "reader_progress")
 
     if let pageText = BooklynnReaderCache.loadPageText(fileId: fileId, page: page), !pageText.isEmpty {
       defaults.set(pageText, forKey: "reader_text")
@@ -326,12 +347,23 @@ struct BooklynnReaderTurnIntent: AppIntent {
     }
 
     let format = (defaults.string(forKey: "reader_format") ?? "PDF").uppercased()
+    let progress = totalPages > 0
+      ? min(100.0, max(0.0, Double(targetPage) * 100.0 / Double(totalPages)))
+      : 0.0
+    defaults.set(progress, forKey: "reader_progress")
+    let spineIndex = BooklynnReaderCache.loadSpineIndex(fileId: fileId, page: targetPage)
+    let anchor = cachedText.flatMap { text -> String? in
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      return trimmed.isEmpty ? nil : String(trimmed.prefix(110))
+    }
     BooklynnReaderCache.saveWidgetPosition(
       defaults: defaults,
       fileId: fileId,
       page: targetPage,
       totalPages: totalPages,
-      format: format
+      format: format,
+      spineIndex: spineIndex,
+      textAnchor: anchor
     )
     BooklynnReaderCache.updateCatalogEntry(
       defaults: defaults,
@@ -342,6 +374,14 @@ struct BooklynnReaderTurnIntent: AppIntent {
     )
 
     defaults.synchronize()
+    NotificationCenter.default.post(name: BooklynnWidgetGroup.readerPositionNotification, object: nil)
+    CFNotificationCenterPostNotification(
+      CFNotificationCenterGetDarwinNotifyCenter(),
+      CFNotificationName(BooklynnWidgetGroup.darwinReaderPositionName),
+      nil,
+      nil,
+      true
+    )
     BooklynnWidgetGroup.reloadReaderWidget()
     return .result()
   }
@@ -422,6 +462,14 @@ enum BooklynnReaderCache {
     return images["\(page)"]
   }
 
+  static func loadSpineIndex(fileId: String, page: Int) -> Int? {
+    guard let obj = loadCacheObject(fileId: fileId),
+          let spines = obj["spineIndices"] as? [String: NSNumber] else {
+      return nil
+    }
+    return spines["\(page)"]?.intValue
+  }
+
   static func hasAdjacentPages(fileId: String, page: Int) -> Bool {
     guard let obj = loadCacheObject(fileId: fileId) else {
       return false
@@ -433,13 +481,17 @@ enum BooklynnReaderCache {
     return hasNext || hasPrev
   }
 
-  static func savedWidgetPosition(defaults: UserDefaults, fileId: String) -> [String: Any]? {
+  static func allWidgetPositions(defaults: UserDefaults) -> [String: [String: Any]] {
     guard let raw = defaults.string(forKey: "widget_reader_positions"),
           let data = raw.data(using: .utf8),
           let all = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else {
-      return nil
+      return [:]
     }
-    return all[fileId]
+    return all
+  }
+
+  static func savedWidgetPosition(defaults: UserDefaults, fileId: String) -> [String: Any]? {
+    allWidgetPositions(defaults: defaults)[fileId]
   }
 
   static func saveWidgetPosition(
@@ -447,24 +499,29 @@ enum BooklynnReaderCache {
     fileId: String,
     page: Int,
     totalPages: Int,
-    format: String
+    format: String,
+    spineIndex: Int? = nil,
+    textAnchor: String? = nil,
+    updatedAtMs: Int64? = nil
   ) {
-    var all: [String: [String: Any]] = [:]
-    if let raw = defaults.string(forKey: "widget_reader_positions"),
-       let data = raw.data(using: .utf8),
-       let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] {
-      all = decoded
-    }
+    var all = allWidgetPositions(defaults: defaults)
     let progress = totalPages > 0
       ? min(100.0, max(0.0, Double(page) * 100.0 / Double(totalPages)))
       : 0.0
-    all[fileId] = [
+    var entry: [String: Any] = [
       "page": page,
       "totalPages": totalPages,
       "progress": progress,
       "format": format,
-      "updatedAtMs": Int64(Date().timeIntervalSince1970 * 1000.0),
+      "updatedAtMs": updatedAtMs ?? Int64(Date().timeIntervalSince1970 * 1000.0),
     ]
+    if let spineIndex {
+      entry["spineIndex"] = spineIndex
+    }
+    if let textAnchor, !textAnchor.isEmpty {
+      entry["textAnchor"] = textAnchor
+    }
+    all[fileId] = entry
     if let data = try? JSONSerialization.data(withJSONObject: all),
        let str = String(data: data, encoding: .utf8) {
       defaults.set(str, forKey: "widget_reader_positions")
@@ -476,7 +533,8 @@ enum BooklynnReaderCache {
     fileId: String,
     page: Int,
     totalPages: Int,
-    text: String?
+    text: String?,
+    updatedAtMs: Int64? = nil
   ) {
     guard let raw = defaults.string(forKey: "reader_catalog"),
           let data = raw.data(using: .utf8),
@@ -491,6 +549,9 @@ enum BooklynnReaderCache {
       }
       if let text, !text.isEmpty {
         items[idx]["text"] = String(text.prefix(400))
+      }
+      if let updatedAtMs {
+        items[idx]["updatedAtMs"] = updatedAtMs
       }
       changed = true
     }

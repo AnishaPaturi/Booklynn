@@ -13,6 +13,9 @@ on:
       - '.github/workflows/ios-build.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ios:
     name: Build iOS App (No Codesign)
@@ -61,18 +64,49 @@ jobs:
         working-directory: frontend/reading_sanctuary_app
         run: flutter build ios --release --no-codesign
 
-      - name: Package unsigned diagnostic IPA
+      - name: Determine Next IPA Version
+        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
+        id: version
+        run: |
+          latest_num=$(git ls-remote --tags origin 'refs/tags/ios-v*' \
+            | awk '{print $2}' \
+            | sed -n 's#^refs/tags/ios-v\([0-9][0-9]*\)$#\1#p' \
+            | sort -nr | head -n 1)
+          next_ver=$(( ${latest_num:-0} + 1 ))
+          echo "number=${next_ver}" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=${next_ver}.ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Package Versioned Unsigned IPA
         if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
         working-directory: frontend/reading_sanctuary_app/build/ios/iphoneos
         run: |
           mkdir -p Payload
+          rm -rf Payload/Runner.app
           cp -R Runner.app Payload/
-          ditto -c -k --keepParent Payload Booklynn-unsigned.ipa
+          ditto -c -k --keepParent Payload "${{ steps.version.outputs.ipa_name }}"
 
-      - name: Upload Unsigned Diagnostic IPA
+      - name: Upload Unsigned IPA Artifact
         if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: booklynn-ios-unsigned
-          path: frontend/reading_sanctuary_app/build/ios/iphoneos/Booklynn-unsigned.ipa
+          name: booklynn-ios-v${{ steps.version.outputs.number }}
+          path: frontend/reading_sanctuary_app/build/ios/iphoneos/${{ steps.version.outputs.ipa_name }}
+          if-no-files-found: error
           retention-days: 14
+
+      - name: Publish Direct IPA Download to GitHub Releases
+        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' && github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-v${{ steps.version.outputs.number }}"
+          IPA_PATH="frontend/reading_sanctuary_app/build/ios/iphoneos/${{ steps.version.outputs.ipa_name }}"
+          gh release create "$TAG" "$IPA_PATH" \
+            --target "$GITHUB_SHA" \
+            --title "Booklynn iOS v${{ steps.version.outputs.number }}" \
+            --notes "Unsigned iOS IPA (${{ steps.version.outputs.ipa_name }}) built from commit ${GITHUB_SHA}."
+          {
+            echo "### Download Booklynn iOS IPA"
+            echo "- **Direct `.ipa` download:** https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${{ steps.version.outputs.ipa_name }}"
+            echo "- **Latest release page:** https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          } >> "$GITHUB_STEP_SUMMARY"

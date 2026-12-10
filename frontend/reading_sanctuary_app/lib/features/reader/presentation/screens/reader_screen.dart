@@ -373,6 +373,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         await repo.getPosition(bookId: widget.bookId, fileId: widget.fileId);
     if (!mounted || position == null) return;
     final current = ref.read(readerCurrentPositionProvider);
+    final changed = position.pageNumber != current?.pageNumber ||
+        position.locationValue != current?.locationValue;
     if (position.locationType == 'PDF_PAGE' &&
         position.pageNumber != null &&
         position.pageNumber != current?.pageNumber) {
@@ -386,6 +388,28 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       } else {
         await _epubKey.currentState?.restoreWidgetPosition(position);
       }
+    }
+    if (changed && mounted) {
+      ref.read(readerCurrentPositionProvider.notifier).state = position;
+      if (position.locationType == 'PDF_PAGE' &&
+          position.pageNumber != null &&
+          position.totalPages != null) {
+        final params = ReadingProgressParams(
+          bookFileId: widget.fileId,
+          format: 'PDF',
+        );
+        ref
+            .read(readingProgressNotifierProvider(params).notifier)
+            .updatePdfPage(
+              page: position.pageNumber!,
+              totalPages: position.totalPages!,
+            );
+        _scheduleBookProgressUpdate(position.progressPercentage / 100.0);
+      } else if (position.progressPercentage > 0) {
+        _scheduleBookProgressUpdate(position.progressPercentage / 100.0);
+      }
+      ref.invalidate(homeReadingProgressProvider);
+      ref.invalidate(booksProvider);
     }
   }
 
@@ -726,7 +750,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       snippet = snippet.substring(0, 1200);
     }
     final shouldCachePages = _lastIosCachedPage == null ||
-        (isPdf && (page - _lastIosCachedPage!).abs() >= 12);
+        (page - _lastIosCachedPage!).abs() >= 10;
     if (shouldCachePages && (doc?.localFilePath?.isNotEmpty ?? false)) {
       _lastIosCachedPage = page;
     }
@@ -1786,6 +1810,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             _bookProgressDebounce?.cancel();
             if (mounted) {
               _flushBookProgress();
+              unawaited(_flushIosWidgetSync());
             }
             if (!_sessionClosed) {
               _sessionClosed = true;

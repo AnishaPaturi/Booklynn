@@ -162,6 +162,27 @@ void installLauncherPlayback(ProviderContainer container) {
             }));
           }
       }
+      final updated = container.read(audiobookProvider);
+      final track = updated.currentTrack;
+      if (track != null && updated.errorMessage == null) {
+        unawaited(publishLauncherAudio(
+          route: libraryAudioRoute(track),
+          title: track.fileName,
+          subtitle: updated.chapters
+                  .elementAtOrNull(updated.currentChapterIndex)
+                  ?.title ??
+              track.author ??
+              '',
+          author: track.author,
+          audiobookId: track.bookId,
+          cover: track.coverUrl,
+          authToken: container.read(authTokenProvider),
+          playing: updated.isPlaying,
+          position: updated.position.inMilliseconds,
+          duration: updated.duration.inMilliseconds,
+          speed: updated.playbackSpeed,
+        ));
+      }
     }
   }
 
