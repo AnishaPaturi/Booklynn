@@ -21,7 +21,6 @@ class AuthApiService {
 
   Future<AuthUser> login(
       {required String email, required String password}) async {
-    await _apiClient.waitForHostedAuth();
     return _login(email: email, password: password);
   }
 
@@ -37,7 +36,6 @@ class AuthApiService {
   }
 
   Future<AuthUser> loginWithGoogle({required String idToken}) async {
-    await _apiClient.waitForHostedAuth();
     final response =
         await _apiClient.post('/auth/google', body: {'idToken': idToken});
     if (response is Map<String, dynamic>) return AuthUser.fromJson(response);
@@ -51,7 +49,6 @@ class AuthApiService {
     String? username,
     String? gender,
   }) async {
-    await _apiClient.waitForHostedAuth();
     final trimmedEmail = email.trim();
     final trimmedPassword = password.trim();
     final response = await _apiClient.post('/users/register', body: {

@@ -63,7 +63,7 @@ jobs:
     name: Build & Deploy Backend Container
     needs: validate
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_AWS_DEPLOY == 'true' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -97,7 +97,7 @@ jobs:
     name: Build & Deploy Flutter Web
     needs: validate
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: ${{ github.ref == 'refs/heads/main' && vars.ENABLE_AWS_DEPLOY == 'true' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
