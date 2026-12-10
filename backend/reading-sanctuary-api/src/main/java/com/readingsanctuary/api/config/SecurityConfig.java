@@ -22,13 +22,19 @@ public class SecurityConfig {
     @Value("${app.mobile-only:false}")
     private boolean mobileOnly;
 
+    @Value("${app.book-uploads.enabled:true}")
+    private boolean bookUploadsEnabled;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.cors(Customizer.withDefaults()).csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> {
                 if (mobileOnly) {
-                    auth.requestMatchers("/api/v1/sync/**", "/api/v1/books/upload",
+                    auth.requestMatchers("/api/v1/sync/**").denyAll();
+                }
+                if (mobileOnly || !bookUploadsEnabled) {
+                    auth.requestMatchers("/api/v1/books/upload",
                             "/api/v1/books/upload-chunks/**", "/api/v1/books/confirm").denyAll();
                 }
                 auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()

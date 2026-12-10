@@ -4,11 +4,14 @@
 ## Booklynn account and sync release settings
 
 - Android and iOS release builds use the same default API from the Flutter
-  client. Set the web host's `API_BASE_URL` to the same public HTTPS API.
+  client, as does Vercel. Set Vercel's `BOOKLYNN_API_BASE_URL` only when
+  intentionally building against a different HTTPS API. This supersedes the
+  old Vercel `API_BASE_URL` setting that pointed the web build at Render.
 - On the API, set `APP_CORS_ALLOWED_ORIGINS` to the exact allowed HTTPS web
   origins, comma-separated, without paths or trailing slashes. Leave
-  `APP_MOBILE_ONLY` off for browser access and authenticated book uploads
-  and sync. An empty production allowlist denies browser requests.
+  `APP_MOBILE_ONLY` off for browser access and account sync. An empty
+  production allowlist denies browser requests. Production uploads require
+  `BOOK_UPLOADS_ENABLED=true` after durable storage is verified.
 - Configure durable storage before enabling public book uploads. Use the
   existing private `BOOK_OBJECT_STORAGE_*` configuration, or mount persistent
   storage and point `APP_STORAGE_LOCAL_ROOT` at it. Confirm existing attachments

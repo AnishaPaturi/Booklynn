@@ -11,14 +11,15 @@ abstract final class ApiConfig {
       return '$sanitized/api/v1';
     }
 
-    if (kIsWeb) return 'http://localhost:8080/api/v1';
     if (kReleaseMode &&
-        (defaultTargetPlatform == TargetPlatform.android ||
+        (kIsWeb ||
+            defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS)) {
       return 'https://accomplished-clarity-production-b8bf7f4b.up.railway.app/api/v1';
     }
-    if (defaultTargetPlatform == TargetPlatform.android)
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return 'http://10.0.2.2:8080/api/v1';
+    }
     return 'http://localhost:8080/api/v1';
   }
 
