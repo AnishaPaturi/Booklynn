@@ -111,6 +111,7 @@ void main() {
                 .single;
         expect(annual.periodType, GoalPeriod.YEARLY);
         expect(annual.targetValue, 24);
+        expect(annual.active, isTrue);
 
         await container.read(authNotifierProvider.notifier).logout();
         await tester.pumpWidget(const SizedBox.shrink());
@@ -209,7 +210,7 @@ class _OnboardingBackend {
         goal = {
           'id': 'onboarding-goal',
           ...body(),
-          'active': true,
+          'isActive': true,
           'createdAt': DateTime.now().toIso8601String()
         };
         return reply(goal!, 201);

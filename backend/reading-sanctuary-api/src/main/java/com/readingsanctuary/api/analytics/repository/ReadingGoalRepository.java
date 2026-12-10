@@ -24,8 +24,9 @@ public interface ReadingGoalRepository extends JpaRepository<ReadingGoal, UUID> 
     @Query("SELECT g FROM ReadingGoal g " +
            "WHERE g.user.id = :userId AND g.isActive = true " +
            "AND g.goalType = :goalType AND g.periodType = :periodType " +
-           "AND (:id IS NULL OR g.id != :id) " +
-           "AND ((:endDate IS NULL OR g.startDate <= :endDate) AND (g.endDate IS NULL OR g.endDate >= :startDate))")
+           "AND g.id IS DISTINCT FROM :id " +
+           "AND g.startDate <= COALESCE(:endDate, g.startDate) " +
+           "AND (g.endDate IS NULL OR g.endDate >= :startDate)")
     List<ReadingGoal> findOverlappingActiveGoals(
             @Param("userId") UUID userId,
             @Param("goalType") GoalType goalType,
