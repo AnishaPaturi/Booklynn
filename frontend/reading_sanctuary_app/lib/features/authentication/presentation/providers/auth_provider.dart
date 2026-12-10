@@ -226,30 +226,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } catch (e) {
       if (!mounted || _tokenNotifier.state != token) return;
 
-      if (e is UnauthorizedException) {
-        await _sessionStorage.clearSession();
-
-        if (!mounted || _tokenNotifier.state != token) return;
-
-        _tokenNotifier.state = null;
-        _restoreFuture = Future.value(false);
-        _sessionExpiredNotifier?.state = true;
-        state = const AuthState();
-        _sessionRestoredNotifier?.state = true;
-        if (!kIsWeb &&
-            (defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS)) {
-          try {
-            await const MethodChannel('booklynn/launcher_widgets')
-                .invokeMethod<void>('refreshAfterSignOut');
-          } on MissingPluginException {
-            // No launcher bridge in this environment.
-          } on PlatformException {
-            // Ignore bridge cleanup error.
-          }
-        }
-      }
+      if (e is UnauthorizedException) await expireSession(token);
     }
+  }
+
+  Future<void> expireSession(String rejectedToken) async {
+    if (!mounted || _tokenNotifier.state != rejectedToken) return;
+    // Sign-in fetches /users/me before publishing its new user.
+    if (state.user?.token != rejectedToken) return;
+    await logout(expired: true);
   }
 
   Future<bool> login({required String email, required String password}) async {
@@ -442,11 +427,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     await logout();
   }
 
-  Future<void> logout() async {
+  Future<void> logout({bool expired = false}) async {
     if (!mounted) return;
     _tokenNotifier.state = null;
     _restoreFuture = Future.value(false);
-    _sessionExpiredNotifier?.state = false;
+    _sessionExpiredNotifier?.state = expired;
     state = const AuthState();
     _sessionRestoredNotifier?.state = true;
 
@@ -530,12 +515,12 @@ final authSessionRestoredProvider = StateProvider<bool>((ref) => false);
 final authSessionExpiredProvider = StateProvider<bool>((ref) => false);
 
 
-final authApiServiceProvider = Provider<AuthApiService>((ref) {
+final Provider<AuthApiService> authApiServiceProvider = Provider((ref) {
   return AuthApiService(apiClient: ref.watch(apiClientProvider));
 });
 
-final authNotifierProvider =
-    StateNotifierProvider<AuthNotifier, AuthState>((ref) {
+final StateNotifierProvider<AuthNotifier, AuthState> authNotifierProvider =
+    StateNotifierProvider((ref) {
   return AuthNotifier(
     apiService: ref.watch(authApiServiceProvider),
 

@@ -40,6 +40,7 @@ import '../features/dnf/screens/dnf_cinematic_screen.dart';
 import '../features/profile/presentation/screens/profile_screen.dart';
 import '../features/reader/presentation/routes/reader_routes.dart';
 import '../features/settings/presentation/screens/settings_screen.dart';
+import '../core/sync/presentation/screens/sync_settings_screen.dart';
 import '../features/shell/app_shell.dart';
 import '../features/splash/splash_screen.dart';
 import '../features/text_to_speech/presentation/screens/voice_recorder_screen.dart';
@@ -344,6 +345,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: '/profile',
               pageBuilder: (c, s) => _page(s, const ProfileScreen())),
+          GoRoute(
+              path: '/sync/settings',
+              pageBuilder: (c, s) => _page(s, const SyncSettingsScreen())),
           GoRoute(
               path: '/settings',
               pageBuilder: (c, s) => _page(s, const SettingsScreen())),

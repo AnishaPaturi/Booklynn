@@ -306,6 +306,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               setup: true,
             ),
           ),
+        if (ref.watch(authNotifierProvider).isAuthenticated)
+          ClayTile(
+            title: 'Storage & Sync',
+            subtitle: 'Sync your library and reading progress',
+            color: ClayColors.lavender,
+            icon: Icons.sync_rounded,
+            onTap: () => context.push('/sync/settings'),
+          ),
         const SizedBox(height: 16),
         Text(
           'Preferences',

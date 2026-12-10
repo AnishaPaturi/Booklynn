@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/authentication/presentation/providers/auth_provider.dart';
 
 import '../../features/reader/presentation/providers/reader_provider.dart';
 import 'api_client.dart';
@@ -12,8 +16,10 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     tokenProvider: () => tokenController.state,
 
     onUnauthorized: () {
-      // Clear the current token when the backend rejects it.
-      tokenController.state = null;
+      final rejectedToken = tokenController.state;
+      if (rejectedToken != null) {
+        unawaited(ref.read(authNotifierProvider.notifier).expireSession(rejectedToken));
+      }
     },
 
     baseUrl: ApiConfig.baseUrl,

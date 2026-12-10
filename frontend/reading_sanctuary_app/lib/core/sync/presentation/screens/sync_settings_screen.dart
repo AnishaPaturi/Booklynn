@@ -72,14 +72,17 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
       if (repository is HttpBookRepository && repository.syncLocalImports) {
         result = await repository.syncLocalLibrary();
       }
-      await engine.syncNow();
+      final synced = await engine.syncNow();
       if (!mounted) return;
       ref.invalidate(booksProvider);
       await _loadDevices();
-      if (mounted && result != null) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(result)));
-      }
+      if (!mounted) return;
+      final syncMessage = synced
+          ? 'Account sync complete.'
+          : engine.lastErrorMessage ?? 'Account sync could not finish.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text([if (result != null) result, syncMessage].join('\n'))),
+      );
     } finally {
       if (mounted) setState(() => _syncingLibrary = false);
     }

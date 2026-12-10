@@ -1,20 +1,28 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/account_preferences.dart';
 import '../../../../core/network/network_providers.dart';
+import '../../../authentication/presentation/providers/auth_provider.dart';
+import 'reader_provider.dart' show authTokenProvider;
 import '../../data/reading_progress_api.dart';
 import '../../data/reading_progress_repository.dart';
 import '../../domain/reading_progress.dart';
 
 final readingProgressApiProvider = Provider<ReadingProgressApi>((ref) {
   final apiClient = ref.watch(apiClientProvider);
-  return ReadingProgressApi(apiClient: apiClient);
+  ref.watch(authTokenProvider);
+  return ReadingProgressApi(apiClient: apiClient.boundToCurrentSession());
 });
 
 final readingProgressRepositoryProvider =
     Provider<ReadingProgressRepository>((ref) {
+  final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final api = ref.watch(readingProgressApiProvider);
-  return DefaultReadingProgressRepository(api: api, localOnly: false);
+  return DefaultReadingProgressRepository(
+    api: api,
+    preferences: () => AccountPreferences.forAccount(owner),
+  );
 });
 
 class ReadingProgressState {

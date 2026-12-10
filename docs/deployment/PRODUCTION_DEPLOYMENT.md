@@ -1,5 +1,33 @@
 # Reading Sanctuary — Production Deployment Guide
 
+
+## Booklynn account and sync release settings
+
+- Android and iOS release builds use the same default API from the Flutter
+  client. Set the web host's `API_BASE_URL` to the same public HTTPS API.
+- On the API, set `APP_CORS_ALLOWED_ORIGINS` to the exact allowed HTTPS web
+  origins, comma-separated, without paths or trailing slashes. Leave
+  `APP_MOBILE_ONLY` off for browser access and authenticated book uploads
+  and sync. An empty production allowlist denies browser requests.
+- Configure durable storage before enabling public book uploads. Use the
+  existing private `BOOK_OBJECT_STORAGE_*` configuration, or mount persistent
+  storage and point `APP_STORAGE_LOCAL_ROOT` at it. Confirm existing attachments
+  remain readable after a restart or redeploy. Railway's service filesystem
+  without a volume is ephemeral.
+- For Google login, use the same server OAuth audience in the API
+  (`GOOGLE_CLIENT_ID`), web host (`GOOGLE_WEB_CLIENT_ID`), and mobile builds
+  (`BOOKLYNN_GOOGLE_SERVER_CLIENT_ID` GitHub variable). Register the exact
+  browser origin in Google OAuth. Set `BOOKLYNN_GOOGLE_IOS_CLIENT_ID` for the
+  iOS bundle; the iOS workflow adds its reversed URL scheme. The Android
+  OAuth client must match the release app ID and signing certificate.
+- Verify on a signed Android build, a signed iOS build, and the deployed
+  browser origin. Sign in as account A and upload a test ebook and audiobook.
+  Open them on the other clients and verify library contents and position
+  after restarting the clients. Switch to account B in the same browser,
+  verify that no account A content or cached state appears, then switch back
+  and verify account A's state is restored.
+
+
 ## 1. Production Architecture Overview
 
 The production deployment of Reading Sanctuary on AWS utilizes managed serverless and container infrastructure:

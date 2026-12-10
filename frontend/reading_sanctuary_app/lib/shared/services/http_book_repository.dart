@@ -1,4 +1,5 @@
 import '../../features/audiobook/data/models/audio_position.dart';
+import '../../features/reader/data/reading_progress_repository.dart';
 import '../../features/audiobook/data/repositories/audiobook_repository.dart';
 import '../../features/book_discovery/models/discovered_file.dart';
 import '../../features/book_discovery/services/file_checksum_service.dart';
@@ -23,7 +24,8 @@ import '../models/book.dart';
 import 'book_repository.dart';
 
 class HttpBookRepository implements BookRepository {
-  late final _accountStore = AccountPreferences.getInstance();
+  late final _accountStore = _preferences();
+  final Future<AccountPreferences> Function() _preferences;
   final ApiClient _apiClient;
   final bool localOnly;
   final bool syncLocalImports;
@@ -59,7 +61,9 @@ class HttpBookRepository implements BookRepository {
     this.legacyAudioBooks,
     this.deletedLegacyAudioBooks,
     LocalDeviceBooksService? localDeviceBooksService,
+    Future<AccountPreferences> Function()? preferences,
   })  : _apiClient = apiClient,
+        _preferences = preferences ?? AccountPreferences.getInstance,
         _localDeviceBooksService =
             localDeviceBooksService ?? LocalDeviceBooksService();
 
@@ -541,21 +545,20 @@ class HttpBookRepository implements BookRepository {
                   file['fileFormat']?.toString().toLowerCase() ==
                       attachment.format.extensionName);
           if (linkedId != null && !linkedFormatIsMissing) {
-            if (attachment.format.isAudio) {
-              try {
-                await _syncAudioPosition(
-                    client, prefs, links[attachment.id]!, attachment);
-              } catch (_) {
-                failure ??= '${book.title}: Could not sync listening position.';
-              }
+            try {
+              await _linkFileProgress(client, prefs, linkedId, attachment,
+                  files: listedFiles);
+            } catch (_) {
+              failure ??= '${book.title}: Could not sync file progress.';
             }
             continue;
           }
           try {
-            final isDocumentUri = attachment.id.startsWith('content://');
+            final isDocumentUri = attachment.id.startsWith('content://') ||
+                attachment.id.startsWith('ios-folder://');
             final localFile = File(attachment.id);
             if (!isDocumentUri && !await localFile.exists()) {
-              failure ??= '${book.title}: Android can no longer read the file.';
+              failure ??= '${book.title}: Booklynn can no longer read the file.';
               continue;
             }
             final source = DiscoveredFile(
@@ -666,9 +669,7 @@ class HttpBookRepository implements BookRepository {
                 });
               }
             }
-            if (attachment.format.isAudio) {
-              await _syncAudioPosition(client, prefs, remoteBookId, attachment);
-            }
+            await _linkFileProgress(client, prefs, remoteBookId, attachment);
           } on ApiException catch (error) {
             final message = isDnsLookupFailure(error)
                 ? 'The phone could not find the Booklynn server. Check your internet connection and retry.'
@@ -703,6 +704,24 @@ class HttpBookRepository implements BookRepository {
     return uploaded == 0
         ? 'No new library files to sync.'
         : 'Synced $uploaded file(s).';
+  }
+
+  Future<void> _linkFileProgress(ApiClient client, AccountPreferences prefs,
+      String remoteId, BookFile attachment, {List? files}) async {
+    if (attachment.format.isAudio) {
+      await _syncAudioPosition(client, prefs, remoteId, attachment);
+      return;
+    }
+    final key = cloudProgressFileKey(attachment.id);
+    final response = files ?? await client.get('/books/$remoteId/files');
+    if (response is! List) return;
+    final candidates = response.whereType<Map<String, dynamic>>()
+        .map(BookFile.fromJson)
+        .where((file) => file.format == attachment.format).toList();
+    final exact = candidates.where((file) => file.fileName == attachment.fileName).toList();
+    final match = exact.length == 1 ? exact.single :
+        candidates.length == 1 ? candidates.single : null;
+    if (match != null && match.id.isNotEmpty) await prefs.setString(key, match.id);
   }
 
   Future<void> _syncAudioPosition(ApiClient client, AccountPreferences prefs,

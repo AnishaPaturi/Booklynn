@@ -29,9 +29,18 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Create empty local env asset (no credentials)
+      - name: Configure public OAuth client IDs
         working-directory: frontend/reading_sanctuary_app
-        run: touch .env
+        env:
+          GOOGLE_IOS_CLIENT_ID: ${{ vars.BOOKLYNN_GOOGLE_IOS_CLIENT_ID }}
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.BOOKLYNN_GOOGLE_SERVER_CLIENT_ID }}
+        run: |
+          printf 'GOOGLE_IOS_CLIENT_ID=%s\nGOOGLE_SERVER_CLIENT_ID=%s\n' \
+            "$GOOGLE_IOS_CLIENT_ID" "$GOOGLE_SERVER_CLIENT_ID" > .env
+          if [[ -n "$GOOGLE_IOS_CLIENT_ID" ]]; then
+            client_prefix="${GOOGLE_IOS_CLIENT_ID%.apps.googleusercontent.com}"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:2 string com.googleusercontent.apps.$client_prefix" ios/Runner/Info.plist
+          fi
 
       - name: Install Dependencies
         working-directory: frontend/reading_sanctuary_app
@@ -50,7 +59,7 @@ jobs:
         if: ${{ !cancelled() && (success() || steps.flutter_tests.outcome == 'failure') }}
         id: ios_compile
         working-directory: frontend/reading_sanctuary_app
-        run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app
+        run: flutter build ios --release --no-codesign
 
       - name: Package unsigned diagnostic IPA
         if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}

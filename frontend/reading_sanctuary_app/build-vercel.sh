@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${API_BASE_URL:?Set API_BASE_URL to the Render HTTPS URL}"
+: "${API_BASE_URL:?Set API_BASE_URL to the Booklynn API HTTPS URL}"
 if [[ ! "$API_BASE_URL" =~ ^https://[^[:space:]]+$ ]]; then
   echo "API_BASE_URL must be a public HTTPS URL." >&2
   exit 1

@@ -1,6 +1,11 @@
 name: Android Build
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/reading_sanctuary_app/**'
+      - '.github/workflows/android-build.yml'
   workflow_dispatch:
   push:
     branches: [main, feature/ios-widgets]
@@ -32,7 +37,9 @@ jobs:
 
       - name: Prepare env asset
         working-directory: frontend/reading_sanctuary_app
-        run: touch .env
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.BOOKLYNN_GOOGLE_SERVER_CLIENT_ID }}
+        run: printf 'GOOGLE_SERVER_CLIENT_ID=%s\n' "$GOOGLE_SERVER_CLIENT_ID" > .env
 
       - name: Install dependencies
         working-directory: frontend/reading_sanctuary_app
@@ -48,7 +55,7 @@ jobs:
 
       - name: Build release APK
         working-directory: frontend/reading_sanctuary_app
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bfv4b.up.railway.app
+        run: flutter build apk --release
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
