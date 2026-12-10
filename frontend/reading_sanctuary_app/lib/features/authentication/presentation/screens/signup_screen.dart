@@ -12,14 +12,23 @@ import '../widgets/social_login_row.dart';
 class SignUpScreen extends ConsumerStatefulWidget {
   final String? redirectTo;
 
-  const SignUpScreen({super.key, this.redirectTo});
+  final String initialUsername;
+  final Future<void> Function()? onAuthenticated;
+
+  const SignUpScreen({
+    super.key,
+    this.redirectTo,
+    this.initialUsername = '',
+    this.onAuthenticated,
+  });
   @override
   ConsumerState<SignUpScreen> createState() => _SignUpScreenState();
 }
 
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameController = TextEditingController();
+  late final _usernameController =
+      TextEditingController(text: widget.initialUsername);
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -61,7 +70,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         ref.read(authNotifierProvider.notifier).setGender(genderKey);
         ref.read(userGenderProvider.notifier).state = genderKey;
       }
-      context.go(_postAuthDestination);
+      await _finish();
     } else {
       _showAuthError(ref.read(authNotifierProvider).error ?? 'Sign up failed');
     }
@@ -71,10 +80,19 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     final success = await ref.read(authNotifierProvider.notifier).loginWithSocial(provider);
     if (!mounted) return;
     if (success) {
-      context.go(_postAuthDestination);
+      await _finish();
     } else {
       final error = ref.read(authNotifierProvider).error;
       if (error != null && error.isNotEmpty) _showAuthError(error);
+    }
+  }
+
+  Future<void> _finish() async {
+    final onAuthenticated = widget.onAuthenticated;
+    if (onAuthenticated != null) {
+      await onAuthenticated();
+    } else if (mounted) {
+      context.go(_postAuthDestination);
     }
   }
 
@@ -89,9 +107,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
-    return AuthScaffold(
-      headerAsset: 'assets/images/auth/signup_header.png',
-      child: Form(key: _formKey, child: Column(mainAxisSize: MainAxisSize.min,
+    final form = Form(key: _formKey, child: Column(mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ClayTextField(controller: _usernameController, hintText: 'Username',
           icon: Icons.person_rounded, textInputAction: TextInputAction.next,
@@ -147,7 +163,11 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             child: Text('Login', style: GoogleFonts.inter(
               color: AuthPalette.textLink, fontSize: 14, fontWeight: FontWeight.w700))),
         ])),
-      ])),
+      ]));
+    if (widget.onAuthenticated != null) return form;
+    return AuthScaffold(
+      headerAsset: 'assets/images/auth/signup_header.png',
+      child: form,
     );
   }
 

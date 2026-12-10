@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
 import '../../../library/widgets/book_preview_sheet.dart';
+import '../../../onboarding/saved_reading_nook.dart';
 import '../../data/models/bookshelf_model.dart';
 import '../providers/bookshelf_provider.dart';
 import '../../utils/bookshelf_layouts.dart';
@@ -172,7 +173,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
             backgroundColor: primaryColor,
             leading: IconButton(
               icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20, color: Colors.white),
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => context.canPop() ? context.pop() : context.go('/bookshelves'),
             ),
             actions: [
               IconButton(
@@ -275,6 +276,13 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
           ),
 
           // Shelf Toolbar (Search, Sort, Layout Switcher)
+          SliverToBoxAdapter(
+            child: SavedReadingNook(
+              shelfId: widget.shelfId,
+              bookCount: shelfBooks.length,
+              featuredTitle: shelfBooks.firstOrNull?.title ?? '',
+            ),
+          ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
