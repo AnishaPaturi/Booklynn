@@ -281,12 +281,13 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     );
 
     try {
-      await ref.read(booksProvider.notifier).addBook(newBook);
+      final bookId = await ref.read(booksProvider.notifier).addBookAndGetId(newBook);
+      if (!mounted) return;
 
       if (widget.targetShelfId != null && widget.targetShelfId!.isNotEmpty) {
         await ref.read(bookshelfListNotifierProvider.notifier).addBookToShelf(
               widget.targetShelfId!,
-              newBook.id,
+              bookId,
             );
       }
 
@@ -299,6 +300,12 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           ),
         );
         context.pop();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Booklynn could not save this book. Please try again.')),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSavingManual = false);

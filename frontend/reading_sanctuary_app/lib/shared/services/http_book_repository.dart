@@ -27,6 +27,8 @@ class HttpBookRepository implements BookRepository {
   final ApiClient _apiClient;
   final bool localOnly;
   final bool syncLocalImports;
+  final bool cloudMetadata;
+  List<Book> _sessionBooks = const [];
   final LocalDeviceBooksService _localDeviceBooksService;
   final Future<List<Book>> Function()? legacyAudioBooks;
   final Future<List<Book>> Function()? deletedLegacyAudioBooks;
@@ -56,6 +58,7 @@ class HttpBookRepository implements BookRepository {
     required ApiClient apiClient,
     this.localOnly = false,
     this.syncLocalImports = false,
+    this.cloudMetadata = false,
     this.legacyAudioBooks,
     this.deletedLegacyAudioBooks,
     LocalDeviceBooksService? localDeviceBooksService,
@@ -552,10 +555,11 @@ class HttpBookRepository implements BookRepository {
             continue;
           }
           try {
-            final isDocumentUri = attachment.id.startsWith('content://');
+            final isDocumentUri = attachment.id.startsWith('content://') ||
+                attachment.id.startsWith('ios-folder://');
             final localFile = File(attachment.id);
             if (!isDocumentUri && !await localFile.exists()) {
-              failure ??= '${book.title}: Android can no longer read the file.';
+              failure ??= '${book.title}: Booklynn can no longer read the file.';
               continue;
             }
             final source = DiscoveredFile(
@@ -1364,8 +1368,48 @@ class HttpBookRepository implements BookRepository {
     });
   }
 
+  Future<String> createCloudBook(Book book) async {
+    final token = _apiClient.tokenProvider();
+    if (token == null || token.isEmpty) {
+      throw const UnauthorizedException('Sign in before adding a book.');
+    }
+    final response = await _apiClient.post('/books', body: {
+      'title': book.title.trim(),
+      'description': book.description.trim(),
+      'language': book.genre,
+      'publisher': book.publisher ?? book.author,
+      'isbn': book.isbn,
+      'readingStatus': _statusToBackend(book.status),
+      'currentPage': book.currentPage,
+      if (book.pages > 0) 'totalPages': book.pages,
+      if (book.startDate != null)
+        'startedAt': book.startDate!.toIso8601String().split('T').first,
+      if (book.completionDate != null)
+        'completedAt': book.completionDate!.toIso8601String().split('T').first,
+    });
+    final id = response is Map ? response['id']?.toString() : null;
+    if (id == null || id.isEmpty) {
+      throw const ServerException('Booklynn did not confirm the saved book.');
+    }
+    if (book.coverImageUrl != null && _apiClient.tokenProvider() == token) {
+      final transport = http.Client();
+      try {
+        await _uploadEmbeddedCover(transport, id, book, token);
+      } catch (error) {
+        debugPrint('The book was saved. Cover upload failed: ${error.runtimeType}');
+      } finally {
+        transport.close();
+      }
+    }
+    return id;
+  }
+
   @override
   Future<void> addBook(Book book) async {
+    if (cloudMetadata) {
+      await createCloudBook(book);
+      return;
+    }
     if (localOnly) {
       await _localDeviceBooksService.saveLocalBook(
         book.copyWith(
@@ -1663,6 +1707,7 @@ class HttpBookRepository implements BookRepository {
   }
 
   Future<List<Book>> _loadFromCache() async {
+    if (cloudMetadata) return _sessionBooks;
     try {
       final prefs =
           await _accountStore.timeout(const Duration(milliseconds: 500));
@@ -1687,6 +1732,10 @@ class HttpBookRepository implements BookRepository {
   }
 
   Future<void> _saveToCache(List<Book> books) async {
+    if (cloudMetadata) {
+      _sessionBooks = List.unmodifiable(books);
+      return;
+    }
     try {
       final prefs =
           await _accountStore.timeout(const Duration(milliseconds: 100));

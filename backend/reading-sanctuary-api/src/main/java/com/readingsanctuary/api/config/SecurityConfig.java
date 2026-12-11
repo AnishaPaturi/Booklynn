@@ -10,6 +10,10 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -22,12 +26,28 @@ public class SecurityConfig {
     @Value("${app.mobile-only:false}")
     private boolean mobileOnly;
 
+    @Value("${app.ios-book-uploads.enabled:false}")
+    private boolean iosBookUploadsEnabled;
+
+    @Value("${app.book-objects.enabled:false}")
+    private boolean bookObjectsEnabled;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.cors(Customizer.withDefaults()).csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> {
                 if (mobileOnly) {
+                    if (iosBookUploadsEnabled && bookObjectsEnabled) {
+                        var paths = PathPatternRequestMatcher.withDefaults();
+                        var uploadPaths = new OrRequestMatcher(
+                                paths.matcher("/api/v1/books/upload"),
+                                paths.matcher("/api/v1/books/upload-chunks"),
+                                paths.matcher("/api/v1/books/upload-chunks/**"),
+                                paths.matcher("/api/v1/books/confirm"));
+                        var iosClient = new RequestHeaderRequestMatcher("X-Booklynn-Client", "ios");
+                        auth.requestMatchers(new AndRequestMatcher(iosClient, uploadPaths)).authenticated();
+                    }
                     auth.requestMatchers("/api/v1/sync/**", "/api/v1/books/upload",
                             "/api/v1/books/upload-chunks/**", "/api/v1/books/confirm").denyAll();
                 }

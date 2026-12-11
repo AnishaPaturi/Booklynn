@@ -1,3 +1,4 @@
+import '../../../../core/network/api_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -59,6 +60,7 @@ class OfflineDownloadButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ApiConfig.iosCloudLibrary) return const SizedBox.shrink();
     final task = ref.watch(fileDownloadTaskProvider(fileId));
     final manager = ref.read(downloadManagerProvider);
 
