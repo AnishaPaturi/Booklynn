@@ -53,7 +53,12 @@ jobs:
         if: ${{ !cancelled() && (success() || steps.flutter_tests.outcome == 'failure') }}
         id: ios_compile
         working-directory: frontend/reading_sanctuary_app
-        run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app
+        env:
+          IOS_CLOUD_LIBRARY: ${{ github.head_ref == 'codex/ios-neon-storage' }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app \
+            --dart-define=BOOKLYNN_IOS_CLOUD_LIBRARY="$IOS_CLOUD_LIBRARY"
 
       - name: Determine Next IPA Version
         if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
