@@ -767,9 +767,10 @@
     collection = collection || {};
     var mode = collection.mode;
     var books = collection.books || [];
-    var focus = mode === 'studio';
-    var home = mode === 'home';
-    var display = mode === 'favorites' || mode === 'discover';
+    var listening = mode === 'listening';
+    var focus = mode === 'studio' || listening;
+    var home = mode === 'home' || listening;
+    var display = mode === 'favorites' || mode === 'discover' || mode === 'audioLibrary';
     var archive = mode === 'archive';
     scene.background = new THREE.Color(isDark ? 0x211833 : archive ? 0xe9dfd6 : 0xeee4f4);
     var color = archive ? 0x62473d : display ? 0x715177 : 0x87604b;
@@ -845,7 +846,7 @@
     lookTarget.copy(lookCurrent);
     dragYaw = targetDragYaw = 0;
     dragPitch = targetDragPitch = 0;
-    sceneState = { type: 'collection', groups: groups, selected: focus && groups.length ? 0 : -1,
+    sceneState = { type: 'collection', groups: groups, selected: focus && groups.length ? 0 : -1, listening: listening, playing: false,
       pitch: 0, yaw: 0, roll: 0, scale: 1.0 };
   }
 
@@ -897,6 +898,10 @@
 
       if (sceneState.type === 'collection') {
         updateCollection(alpha);
+        if (sceneState.listening && accentLight) {
+          var glow = sceneState.playing && !reducedMotion ? 2.6 + Math.sin(t * 2.1) * 0.25 : 1.6;
+          accentLight.intensity += (glow - accentLight.intensity) * alpha;
+        }
       } else if (sceneState.type === 'splash') {
         var intro = reducedMotion ? 1.0 : Math.min(1.0, t / 1.15);
         var eased = 1 - Math.pow(1 - intro, 3);
@@ -1052,6 +1057,9 @@
         root.userData.front.needsUpdate = true;
       };
       image.src = imageData;
+    },
+    setCollectionPlaying: function (playing) {
+      if (sceneState.type === 'collection') sceneState.playing = playing === true;
     },
     scaleBook: function (factor) {
       if (sceneState.type !== 'collection' || sceneState.selected < 0 || !Number.isFinite(factor)) return;
