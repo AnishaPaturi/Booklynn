@@ -149,6 +149,8 @@ void main() {
     final rows = (await SharedPreferences.getInstance())
         .getStringList('booklynn_voice_recordings_v1')!;
     expect(jsonDecode(rows.single)['text'], "I definitely can't.");
+    expect(int.parse(jsonDecode(rows.single)['durationMs'] as String),
+        isNonNegative);
     await tester.tap(find.byTooltip('Edit transcript'));
     await tester.pumpAndSettle();
     final field = tester.widget<TextField>(find.byType(TextField));
@@ -168,8 +170,7 @@ void main() {
 
   testWidgets(
       'autoStartDictation from widget starts dictation, saves in app, and syncs widget transcript',
-      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-      (tester) async {
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS), (tester) async {
     SharedPreferences.setMockInitialValues({});
     final messenger = tester.binding.defaultBinaryMessenger;
     final recorderCalls = <String>[];

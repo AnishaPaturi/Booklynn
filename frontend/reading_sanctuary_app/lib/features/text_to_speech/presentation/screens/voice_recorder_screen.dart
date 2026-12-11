@@ -450,11 +450,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
           if (!mounted || _recordings.length <= priorCount) return;
         }
         if (router != null) {
-          if (router.canPop()) {
-            router.pop();
-          } else {
-            router.go('/home');
-          }
+          router.go('/home');
         } else if (mounted) {
           Navigator.of(context).pop();
         }
