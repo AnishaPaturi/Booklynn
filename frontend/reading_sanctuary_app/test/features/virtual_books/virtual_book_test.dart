@@ -21,6 +21,20 @@ void main() {
     expect(matchesLibrarySearch(book, 'unrelated book'), isFalse);
   });
 
+  test(
+      'explicit unfavorite survives serialization without changing reading data',
+      () {
+    final completed =
+        book.copyWith(status: ReadingStatus.completed, progress: 1, rating: 5);
+    final unfavorited =
+        Book.fromJson(completed.copyWith(favorite: false).toJson());
+    expect(completed.isFavorite, isTrue);
+    expect(unfavorited.isFavorite, isFalse);
+    expect(unfavorited.status, ReadingStatus.completed);
+    expect(unfavorited.progress, 1);
+    expect(unfavorited.rating, 5);
+  });
+
   test('unknown and invalid dimensions are estimated and bounded', () {
     final short =
         BookDimensions.resolve(pages: 120, binding: BookBinding.paperback);

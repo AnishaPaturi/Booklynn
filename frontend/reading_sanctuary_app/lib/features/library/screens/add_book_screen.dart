@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/network_providers.dart';
 import '../../../core/widgets/clay_components.dart';
 import '../../../shared/models/book.dart';
@@ -322,6 +323,17 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                           ),
                     title: Text(item['title'] as String),
                     subtitle: facts.isEmpty ? null : Text(facts.join(' · ')),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.open_in_new),
+                      tooltip: 'View edition on Open Library',
+                      onPressed: () {
+                        final id = item['editionId'] as String?;
+                        if (id == null ||
+                            !RegExp(r'^OL[0-9]{1,16}M$').hasMatch(id)) return;
+                        launchUrl(Uri.https('openlibrary.org', '/books/$id'),
+                            mode: LaunchMode.externalApplication);
+                      },
+                    ),
                     onTap: () => Navigator.pop(context, item),
                   );
                 },

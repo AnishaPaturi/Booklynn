@@ -132,9 +132,9 @@ public class BookService {
         }
         book.setPublicationDate(request.publicationDate());
         book.setIsbn(request.isbn());
-        if (request.catalogueEditionId() != null && request.catalogueEditionId().matches("[a-zA-Z0-9_-]{1,80}")) {
+        if (BookEditionDiscoveryService.isOpenLibraryEdition(request.catalogueEditionId())) {
             book.setCatalogueEditionId(request.catalogueEditionId());
-            book.setOriginalCoverReferenceUrl(BookEditionDiscoveryService.allowedCover(request.originalCoverReferenceUrl()));
+            book.setOriginalCoverReferenceUrl(BookEditionDiscoveryService.coverForEdition(request.catalogueEditionId()));
         }
         if (request.rating() != null) {
             book.setRating(request.rating());

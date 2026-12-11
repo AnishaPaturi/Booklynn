@@ -29,7 +29,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class BookEditionDiscoveryService {
-    private static final String VOLUMES = "https://www.googleapis.com/books/v1/volumes";
+    private static final String EDITIONS = "https://openlibrary.org/search/editions.json";
+    private static final String FIELDS =
+            "key,title,author_name,isbn,publisher,publish_date,language,number_of_pages_median,subject";
     private static final int MAX_CACHE_ENTRIES = 256;
     private static final Duration REQUEST_INTERVAL = Duration.ofSeconds(1);
     private static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
@@ -37,11 +39,11 @@ public class BookEditionDiscoveryService {
     private final ObjectMapper mapper = new ObjectMapper();
     private final LinkedHashMap<Query, Cached> cache = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<Query, CompletableFuture<List<Edition>>> inFlight = new LinkedHashMap<>();
-    private final String apiKey;
+    private final String userAgent;
     private Instant nextRequest = Instant.EPOCH;
 
-    public BookEditionDiscoveryService(@Value("${app.book-discovery.google-books-key:}") String apiKey) {
-        this.apiKey = apiKey.strip();
+    public BookEditionDiscoveryService(@Value("${app.book-discovery.contact:}") String contact) {
+        this.userAgent = contact.isBlank() ? "Booklynn/1.0" : "Booklynn/1.0 (" + contact.strip() + ")";
     }
 
     public List<Edition> find(String title, String author) {
@@ -83,10 +85,12 @@ public class BookEditionDiscoveryService {
         }
 
         try {
-            String terms = "intitle:" + quoted(cleanTitle) + " inauthor:" + quoted(cleanAuthor);
-            URI uri = URI.create(VOLUMES + "?maxResults=12&printType=books&q=" + encode(terms)
-                    + (apiKey.isEmpty() ? "" : "&key=" + encode(apiKey)));
-            HttpRequest upstream = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(7)).GET().build();
+            String terms = "title:" + quoted(cleanTitle) + " author:" + quoted(cleanAuthor);
+            URI uri = URI.create(EDITIONS + "?limit=20&fields=" + encode(FIELDS) + "&q=" + encode(terms));
+            HttpRequest upstream = HttpRequest.newBuilder(uri)
+                    .header("User-Agent", userAgent)
+                    .header("Accept", "application/json")
+                    .timeout(Duration.ofSeconds(7)).GET().build();
             HttpResponse<java.io.InputStream> response = http.send(upstream, HttpResponse.BodyHandlers.ofInputStream());
             List<Edition> results;
             try (var body = response.body()) {
@@ -131,13 +135,12 @@ public class BookEditionDiscoveryService {
 
     static List<Edition> parseEditions(JsonNode response, Query query) {
         Map<String, Ranked> byEdition = new LinkedHashMap<>();
-        for (JsonNode item : response.path("items")) {
-            JsonNode info = item.path("volumeInfo");
-            String editionId = item.path("id").asText("");
-            String title = info.path("title").asText("");
+        for (JsonNode item : response.path("docs")) {
+            String editionId = item.path("key").asText("").replaceFirst("^/books/", "");
+            String title = item.path("title").asText("");
             List<String> authors = new ArrayList<>();
-            info.path("authors").forEach(node -> authors.add(node.asText()));
-            if (editionId.isBlank() || title.isBlank()) {
+            item.path("author_name").forEach(node -> authors.add(node.asText()));
+            if (!isOpenLibraryEdition(editionId) || title.isBlank() || title.length() > 500) {
                 continue;
             }
             int titleScore = score(normalize(title), query.title());
@@ -146,14 +149,13 @@ public class BookEditionDiscoveryService {
                 continue;
             }
 
-            String isbn10 = isbn(info, "ISBN_10", "[0-9]{9}[0-9X]");
-            String isbn13 = isbn(info, "ISBN_13", "[0-9]{13}");
-            int pages = info.path("pageCount").asInt(0);
+            String isbn10 = isbn(item.path("isbn"), "[0-9]{9}[0-9X]");
+            String isbn13 = isbn(item.path("isbn"), "[0-9]{13}");
+            int pages = item.path("number_of_pages_median").asInt(0);
             Edition edition = new Edition(editionId, title, List.copyOf(authors),
-                    info.path("publisher").asText(null), info.path("publishedDate").asText(null),
-                    info.path("language").asText(null), pages > 0 ? pages : null,
-                    isbn10, isbn13, info.path("categories").path(0).asText(null),
-                    info.path("description").asText(null), googleCover(info.path("imageLinks")));
+                    first(item, "publisher"), first(item, "publish_date"), first(item, "language"),
+                    pages > 0 ? pages : null, isbn10, isbn13, first(item, "subject"), null,
+                    coverForEdition(editionId));
             String key = isbn13 != null ? isbn13 : isbn10 != null ? isbn10 : editionId;
             Ranked candidate = new Ranked(edition, titleScore * 3 + authorScore * 2
                     + (isbn10 != null || isbn13 != null ? 1 : 0));
@@ -165,36 +167,22 @@ public class BookEditionDiscoveryService {
                 .toList();
     }
 
-    private static String googleCover(JsonNode images) {
-        for (String size : List.of("extraLarge", "large", "medium", "small", "thumbnail")) {
-            String allowed = allowedCover(images.path(size).asText(null));
-            if (allowed != null) return allowed;
-        }
-        return null;
+    static boolean isOpenLibraryEdition(String editionId) {
+        return editionId != null && editionId.matches("OL[0-9]{1,16}M");
     }
 
-    static String allowedCover(String value) {
-        if (value == null) return null;
-        String url = value.replaceFirst("^http:", "https:");
-        try {
-            URI uri = URI.create(url);
-            if ("https".equals(uri.getScheme()) && "books.google.com".equals(uri.getHost())
-                    && uri.getRawUserInfo() == null && uri.getPort() == -1
-                    && "/books/content".equals(uri.getRawPath())) {
-                return url;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // Catalogue artwork is optional.
-        }
-        return null;
+    static String coverForEdition(String editionId) {
+        return "https://covers.openlibrary.org/b/olid/" + editionId + "-L.jpg?default=false";
     }
 
-    private static String isbn(JsonNode info, String type, String pattern) {
-        for (JsonNode identifier : info.path("industryIdentifiers")) {
-            String value = identifier.path("identifier").asText("");
-            if (type.equals(identifier.path("type").asText()) && value.matches(pattern)) {
-                return value;
-            }
+    private static String first(JsonNode item, String field) {
+        return item.path(field).path(0).asText(null);
+    }
+
+    private static String isbn(JsonNode isbns, String pattern) {
+        for (JsonNode identifier : isbns) {
+            String value = identifier.asText("").toUpperCase(Locale.ROOT);
+            if (value.matches(pattern)) return value;
         }
         return null;
     }

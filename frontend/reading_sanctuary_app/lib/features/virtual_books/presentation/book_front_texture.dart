@@ -27,10 +27,10 @@ final bookFrontTextureProvider =
       final ownCover = uri.origin == api.origin &&
           RegExp(r'^/api/v1/books/[^/]+/cover$').hasMatch(uri.path);
       final editionCover = uri.scheme == 'https' &&
-          uri.host == 'books.google.com' &&
+          uri.host == 'covers.openlibrary.org' &&
           !uri.hasPort &&
           uri.userInfo.isEmpty &&
-          uri.path == '/books/content';
+          RegExp(r'^/b/olid/OL[0-9]{1,16}M-L\.jpg$').hasMatch(uri.path);
       if (!ownCover && !editionCover) return null;
       final client = http.Client();
       ref.onDispose(client.close);

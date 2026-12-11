@@ -1431,8 +1431,6 @@ class HttpBookRepository implements BookRepository {
       'isbn': book.isbn,
       if (book.catalogueEditionId != null)
         'catalogueEditionId': book.catalogueEditionId,
-      if (book.originalCoverReferenceUrl != null)
-        'originalCoverReferenceUrl': book.originalCoverReferenceUrl,
       'readingStatus': _statusToBackend(book.status),
       'currentPage': book.currentPage,
       if (book.pages > 0) 'totalPages': book.pages,
@@ -1492,8 +1490,6 @@ class HttpBookRepository implements BookRepository {
       if (book.isbn != null) 'isbn': book.isbn,
       if (book.catalogueEditionId != null)
         'catalogueEditionId': book.catalogueEditionId,
-      if (book.originalCoverReferenceUrl != null)
-        'originalCoverReferenceUrl': book.originalCoverReferenceUrl,
       'readingStatus': _statusToBackend(book.status),
       'currentPage': book.currentPage,
       if (book.pages > 0) 'totalPages': book.pages,

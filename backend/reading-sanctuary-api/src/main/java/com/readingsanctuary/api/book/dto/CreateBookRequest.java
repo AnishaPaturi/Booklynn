@@ -59,9 +59,7 @@ public record CreateBookRequest(
 
     @Size(max = 255) String author,
 
-    @Size(max = 80) String catalogueEditionId,
-
-    @Size(max = 2048) String originalCoverReferenceUrl
+    @Size(max = 80) String catalogueEditionId
 
 ) {
     public CreateBookRequest(
@@ -73,6 +71,6 @@ public record CreateBookRequest(
         String isbn
     ) {
         this(title, description, language, publisher, publicationDate, isbn,
-             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }
