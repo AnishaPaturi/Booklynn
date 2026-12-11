@@ -95,8 +95,8 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
     );
 
     try {
-      if (usesMobileLocalLibrary) {
-        final service = _ref.read(bookUploadServiceProvider);
+      final service = _ref.read(bookUploadServiceProvider);
+      if (service is LocalBookImportService) {
         final metadata =
             await service.uploadBook(SelectedBookFile.fromPlatformFile(file));
         try {
@@ -115,8 +115,7 @@ class BookImportNotifier extends StateNotifier<BookImportState> {
               importedBook: book);
           return book;
         } finally {
-          if (service is LocalBookImportService)
-            await service.discard(metadata.uploadId!);
+          await service.discard(metadata.uploadId!);
         }
       }
       final token = _ref.read(authTokenProvider) ??

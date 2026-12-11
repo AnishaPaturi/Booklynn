@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.readingsanctuary.api.bookfile.service.DatabaseFileStorage;
 import com.readingsanctuary.api.storage.service.BookObjectStorage;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -27,6 +28,9 @@ public class BookStorageService {
 
     @Autowired(required = false)
     private BookObjectStorage objects;
+
+    @Autowired(required = false)
+    private DatabaseFileStorage databaseFiles;
 
     public BookStorageService(
             @Value("${app.storage.local-root:./reading-sanctuary-storage}") String storageRoot) throws IOException {
@@ -59,6 +63,13 @@ public class BookStorageService {
         if (objects != null) {
             try {
                 objects.put(key, destination);
+            } catch (IOException ex) {
+                Files.deleteIfExists(destination);
+                throw ex;
+            }
+        } else if (databaseFiles != null && databaseFiles.isAvailable()) {
+            try {
+                databaseFiles.put(key, destination);
             } catch (IOException ex) {
                 Files.deleteIfExists(destination);
                 throw ex;
@@ -103,6 +114,15 @@ public class BookStorageService {
                 objects.put(permanentKey, source);
             }
             Files.deleteIfExists(source);
+        } else if (databaseFiles != null && databaseFiles.isAvailable()) {
+            if (databaseFiles.exists(pendingKey)) {
+                databaseFiles.move(pendingKey, permanentKey);
+            } else if (Files.exists(source)) {
+                databaseFiles.put(permanentKey, source);
+            } else {
+                throw new IOException("Pending file not found: " + pendingKey);
+            }
+            Files.deleteIfExists(source);
         } else {
             Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
@@ -122,6 +142,10 @@ public class BookStorageService {
         if (objects != null) {
             Resource remote = objects.find(storageKey);
             if (remote != null) return remote;
+        }
+        if (databaseFiles != null && databaseFiles.isAvailable()) {
+            Resource dbResource = databaseFiles.find(storageKey);
+            if (dbResource != null) return dbResource;
         }
         Resource resource = new UrlResource(filePath.toUri());
         if (!resource.exists() || !resource.isReadable()) {
@@ -151,6 +175,9 @@ public class BookStorageService {
             throw new IOException("Invalid book storage key");
         }
         if (objects != null) objects.delete(storageKey);
+        if (databaseFiles != null && databaseFiles.isAvailable()) {
+            databaseFiles.delete(storageKey);
+        }
         Files.deleteIfExists(path);
     }
 

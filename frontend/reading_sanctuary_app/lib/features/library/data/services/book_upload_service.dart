@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import '../../../../core/network/dns_retry.dart';
 import 'package:http/http.dart' as http;
 import '../../../../core/network/api_client.dart';
@@ -47,33 +49,45 @@ class BookUploadService {
     }
     request.headers['Accept'] = 'application/json';
 
-    http.MultipartFile multipartFile;
-    if (file.hasStream) {
-      // Use stream for large files to avoid loading hundreds of megabytes into memory
-      multipartFile = http.MultipartFile(
-        'file',
-        file.readStream!,
-        file.size,
-        filename: file.name,
-      );
-    } else if (file.hasBytes) {
-      multipartFile = http.MultipartFile.fromBytes(
-        'file',
-        file.bytes!,
-        filename: file.name,
-      );
-    } else if (file.hasPath) {
+    late final http.MultipartFile multipartFile;
+    if (!kIsWeb && file.hasPath && File(file.path!).existsSync()) {
+      final localFile = File(file.path!);
+      if (file.size > _chunkedThreshold) {
+        return _uploadInChunks(file, localFile.openRead(), onProgress);
+      }
       multipartFile = await http.MultipartFile.fromPath(
         'file',
         file.path!,
         filename: file.name,
       );
     } else {
-      throw Exception('Selected file has no readable data, path, or stream.');
-    }
+      if (file.hasStream) {
+        // Use stream for large files to avoid loading hundreds of megabytes into memory
+        multipartFile = http.MultipartFile(
+          'file',
+          file.readStream!,
+          file.size,
+          filename: file.name,
+        );
+      } else if (file.hasBytes) {
+        multipartFile = http.MultipartFile.fromBytes(
+          'file',
+          file.bytes!,
+          filename: file.name,
+        );
+      } else if (file.hasPath) {
+        multipartFile = await http.MultipartFile.fromPath(
+          'file',
+          file.path!,
+          filename: file.name,
+        );
+      } else {
+        throw Exception('Selected file has no readable data, path, or stream.');
+      }
 
-    if (file.size > _chunkedThreshold) {
-      return _uploadInChunks(file, multipartFile.finalize(), onProgress);
+      if (file.size > _chunkedThreshold) {
+        return _uploadInChunks(file, multipartFile.finalize(), onProgress);
+      }
     }
     request.files.add(multipartFile);
 
@@ -215,7 +229,7 @@ class BookUploadService {
       if (used > 0) await send(Uint8List.sublistView(buffer, 0, used));
       if (sent != file.size) {
         throw const BadRequestException(
-            'Android could not read the entire book file.');
+            'Could not read the entire book file.');
       }
       if (_apiClient.tokenProvider() != token) {
         throw const UnauthorizedException(

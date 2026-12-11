@@ -249,7 +249,13 @@ final combinedAudiobooksProvider = Provider<List<Audiobook>>((ref) {
                 0) *
             1000,
         totalTracks: 1,
-        status: AudiobookStatus.notStarted,
+        status: switch (entry.value.status) {
+          ReadingStatus.currentlyReading => AudiobookStatus.current,
+          ReadingStatus.completed => AudiobookStatus.completed,
+          _ => entry.value.progress > 0
+              ? AudiobookStatus.current
+              : AudiobookStatus.notStarted,
+        },
         dateAdded: entry.value.addedAt,
       ),
   ];

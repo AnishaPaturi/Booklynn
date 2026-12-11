@@ -146,7 +146,7 @@ class ReaderFileService {
           url,
           headers: headers,
         )
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(minutes: 3));
 
     // 4. Successful download.
     if (response.statusCode == 200) {

@@ -85,7 +85,7 @@ class HttpBookRepository implements BookRepository {
     try {
       final response = await _apiClient.get(
         '/books',
-        timeout: const Duration(seconds: 5),
+        timeout: const Duration(seconds: 20),
       );
       if (response is List) {
         final rawItems = response.whereType<Map<String, dynamic>>().toList();
@@ -769,13 +769,13 @@ class HttpBookRepository implements BookRepository {
     }
 
     final readingFuture = _apiClient
-        .get('/books/$bookId/reading', timeout: const Duration(seconds: 2))
+        .get('/books/$bookId/reading', timeout: const Duration(seconds: 10))
         .then<dynamic>((v) => v)
         .catchError((_) => null);
 
     final filesFuture = (files.isEmpty && bookId.isNotEmpty)
         ? _apiClient
-            .get('/books/$bookId/files', timeout: const Duration(seconds: 10))
+            .get('/books/$bookId/files', timeout: const Duration(seconds: 15))
             .then<dynamic>((v) => v)
             .catchError((_) => null)
         : Future<dynamic>.value(null);
@@ -1366,42 +1366,56 @@ class HttpBookRepository implements BookRepository {
 
   @override
   Future<void> addBook(Book book) async {
+    await addBookAndReturn(book);
+  }
+
+  Future<Book> addBookAndReturn(Book book) async {
     if (localOnly) {
-      await _localDeviceBooksService.saveLocalBook(
-        book.copyWith(
-            id: book.id.startsWith('local_') ? book.id : 'local_${book.id}'),
-      );
-      return;
+      final localBook = book.copyWith(
+          id: book.id.startsWith('local_') ? book.id : 'local_${book.id}');
+      await _localDeviceBooksService.saveLocalBook(localBook);
+      return localBook;
     }
+
+    final res = await _apiClient.post('/books', body: {
+      'title': book.title.trim(),
+      'description': book.description.trim(),
+      'language': book.genre,
+      'publisher': book.author,
+      'readingStatus': _statusToBackend(book.status),
+      'currentPage': book.currentPage,
+      if (book.pages > 0) 'totalPages': book.pages,
+      if (book.startDate != null)
+        'startedAt': book.startDate!.toIso8601String().split('T').first,
+      if (book.completionDate != null)
+        'completedAt': book.completionDate!.toIso8601String().split('T').first,
+    });
+
+    if (res is! Map<String, dynamic> || res['id'] == null) {
+      throw const ServerException('Server did not return a book record.');
+    }
+
+    final serverId = res['id'].toString();
+    await _apiClient.patch('/books/$serverId/reading', body: {
+      'status': _statusToBackend(book.status),
+      'currentPage': book.currentPage,
+      if (book.pages > 0) 'totalPages': book.pages,
+      if (book.startDate != null)
+        'startedAt': book.startDate!.toIso8601String().split('T').first,
+      if (book.status == ReadingStatus.completed &&
+          book.completionDate != null)
+        'completedAt':
+            book.completionDate!.toIso8601String().split('T').first,
+    });
+
+    final createdBook = book.copyWith(id: serverId);
     final books = await _loadFromCache();
     final updated = [
-      book.copyWith(status: book.status, addedAt: DateTime.now()),
-      ...books.where((b) => b.id != book.id),
+      createdBook.copyWith(addedAt: DateTime.now()),
+      ...books.where((b) => b.id != createdBook.id && b.id != book.id),
     ];
     await _saveToCache(updated);
-
-    try {
-      final res = await _apiClient.post('/books', body: {
-        'title': book.title.trim(),
-        'description': book.description.trim(),
-        'language': book.genre,
-        'publisher': book.author,
-      });
-
-      if (res is Map<String, dynamic> && res['id'] != null) {
-        final serverId = res['id'].toString();
-        await _apiClient.patch('/books/$serverId/reading', body: {
-          'status': _statusToBackend(book.status),
-          'currentPage': book.currentPage,
-          if (book.pages > 0) 'totalPages': book.pages,
-          if (book.startDate != null)
-            'startedAt': book.startDate!.toIso8601String().split('T').first,
-          if (book.completionDate != null)
-            'completedAt':
-                book.completionDate!.toIso8601String().split('T').first,
-        });
-      }
-    } catch (_) {}
+    return createdBook;
   }
 
   @override

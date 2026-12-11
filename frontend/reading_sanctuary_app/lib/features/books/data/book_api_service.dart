@@ -44,15 +44,15 @@ class BookApiService {
         throw Exception('Unable to read selected file.');
       }
     } else {
-      if (file.readStream != null) {
+      if (file.path != null && file.path!.isNotEmpty) {
+        multipartFile = await MultipartFile.fromFile(
+          file.path!,
+          filename: file.name,
+        );
+      } else if (file.readStream != null) {
         multipartFile = MultipartFile.fromStream(
           () => file.readStream!,
           file.size,
-          filename: file.name,
-        );
-      } else if (file.path != null && file.path!.isNotEmpty) {
-        multipartFile = await MultipartFile.fromFile(
-          file.path!,
           filename: file.name,
         );
       } else if (file.bytes != null) {

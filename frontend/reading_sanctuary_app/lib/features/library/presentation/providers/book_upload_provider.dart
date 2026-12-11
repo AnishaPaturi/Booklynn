@@ -67,8 +67,11 @@ final bookFilePickerServiceProvider = Provider<BookFilePickerService>((ref) {
 });
 
 final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
-  ref.watch(authNotifierProvider.select((state) => state.user?.id));
-  if (usesMobileLocalLibrary) return LocalBookImportService();
+  final isAuthenticated =
+      ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
+  if (!isAuthenticated && usesMobileLocalLibrary) {
+    return LocalBookImportService();
+  }
   final apiClient = ref.watch(apiClientProvider);
   return BookUploadService(apiClient: apiClient);
 });

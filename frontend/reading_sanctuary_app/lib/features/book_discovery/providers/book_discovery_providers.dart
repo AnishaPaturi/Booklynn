@@ -47,9 +47,11 @@ final duplicateDetectionServiceProvider =
   final apiClient = ref.watch(apiClientProvider);
   final checksumService = ref.watch(fileChecksumServiceProvider);
   final scanner = ref.watch(folderManagerServiceProvider).scanner;
+  final isAuthenticated =
+      ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
   return DuplicateDetectionService(
-    apiClient: usesMobileLocalLibrary ? null : apiClient,
-    localLibrary: usesMobileLocalLibrary
+    apiClient: !isAuthenticated && usesMobileLocalLibrary ? null : apiClient,
+    localLibrary: !isAuthenticated && usesMobileLocalLibrary
         ? () async => {
               for (final book
                   in await LocalDeviceBooksService().getAllStoredLocalBooks())
@@ -128,7 +130,7 @@ final folderImportJobProvider = Provider<
     if (!folders.isInitialized) await folders.initialize();
     if (!active || ref.read(batchImportProvider).isImporting) return;
     if (!folders.folders.any((folder) => folder.isAccessible)) return;
-    if (usesMobileLocalLibrary) {
+    if (ref.read(bookUploadServiceProvider) is LocalBookImportService) {
       await importFolderBooks(ref,
           canImport: () => active,
           onProgress: (message) {

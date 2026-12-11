@@ -191,7 +191,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     uploadNotifier.updateMetadata(editedMetadata);
 
     String? existingBookId;
-    if (usesMobileLocalLibrary) {
+    if (ref.read(bookUploadServiceProvider) is LocalBookImportService) {
       final books = await ref.read(booksProvider.future);
       if (!mounted) return;
       final matches = books
@@ -260,8 +260,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     final pages = int.tryParse(_pagesController.text.trim()) ?? 250;
     final description = _descController.text.trim();
 
+    final isLocalMode =
+        ref.read(bookUploadServiceProvider) is LocalBookImportService;
     final newBook = Book(
-      id: '${usesMobileLocalLibrary ? "local_" : ""}book-${DateTime.now().microsecondsSinceEpoch}',
+      id: '${isLocalMode ? "local_" : ""}book-${DateTime.now().microsecondsSinceEpoch}',
       startDate: _manualStart,
       completionDate: _status == ReadingStatus.completed ? _manualFinish : null,
       coverImageUrl: _manualCover,
@@ -281,12 +283,13 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     );
 
     try {
-      await ref.read(booksProvider.notifier).addBook(newBook);
+      final savedBook = await ref.read(booksProvider.notifier).addBook(newBook);
+      final targetBookId = savedBook?.id ?? newBook.id;
 
       if (widget.targetShelfId != null && widget.targetShelfId!.isNotEmpty) {
         await ref.read(bookshelfListNotifierProvider.notifier).addBookToShelf(
               widget.targetShelfId!,
-              newBook.id,
+              targetBookId,
             );
       }
 
@@ -411,7 +414,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               const SizedBox(height: 20),
 
               Text(
-                usesMobileLocalLibrary
+                ref.watch(bookUploadServiceProvider) is LocalBookImportService
                     ? 'Import your book'
                     : 'Upload your book',
                 style: GoogleFonts.inter(
@@ -635,7 +638,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               Text(
                 isExtracting
                     ? 'Analyzing Book Metadata...'
-                    : (usesMobileLocalLibrary
+                    : (ref.watch(bookUploadServiceProvider)
+                            is LocalBookImportService
                         ? 'Saving book to this device…'
                         : 'Uploading Book...'),
                 style: GoogleFonts.inter(

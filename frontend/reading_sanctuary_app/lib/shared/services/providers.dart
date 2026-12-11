@@ -8,10 +8,11 @@ import 'book_repository.dart';
 import 'http_book_repository.dart';
 
 final bookRepositoryProvider = Provider<BookRepository>((ref) {
-  ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  final isAuthenticated =
+      ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
   return HttpBookRepository(
     apiClient: ref.watch(apiClientProvider),
-    localOnly: usesMobileLocalLibrary,
+    localOnly: !isAuthenticated,
     syncLocalImports: usesMobileLocalLibrary,
   );
 });
@@ -51,10 +52,17 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
     state = AsyncData(await repo.getBooks());
   }
 
-  Future<void> addBook(Book book) async {
+  Future<Book?> addBook(Book book) async {
     final repo = ref.read(bookRepositoryProvider);
-    await repo.addBook(book);
+    final Book created;
+    if (repo is HttpBookRepository) {
+      created = await repo.addBookAndReturn(book);
+    } else {
+      await repo.addBook(book);
+      created = book;
+    }
     state = AsyncData(await repo.getBooks());
+    return created;
   }
 
   Future<void> setProgress(String id, double progress) async {

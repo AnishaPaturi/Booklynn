@@ -11,6 +11,7 @@ class BookFilePickerService {
     'txt',
     'mp3',
     'm4b',
+    'm4a',
   ];
 
   Future<SelectedBookFile?> pickBookFile() async {
@@ -33,7 +34,7 @@ class BookFilePickerService {
 
       if (extension == null || !supportedExtensions.contains(extension)) {
         throw Exception(
-          'Unsupported format. Please select PDF, EPUB, DOCX, TXT, MP3 or M4B.',
+          'Unsupported format. Please select PDF, EPUB, DOCX, TXT, MP3, M4B, or M4A.',
         );
       }
 

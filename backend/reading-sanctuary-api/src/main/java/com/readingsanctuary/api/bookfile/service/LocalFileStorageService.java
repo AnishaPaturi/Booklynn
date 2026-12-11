@@ -24,6 +24,9 @@ public class LocalFileStorageService {
     private BookObjectStorage objects;
 
     @Autowired(required = false)
+    private DatabaseFileStorage databaseFiles;
+
+    @Autowired(required = false)
     private org.springframework.jdbc.core.JdbcTemplate database;
 
     public String storeCoverBytes(byte[] bytes, String extension) throws IOException {
@@ -59,6 +62,12 @@ public class LocalFileStorageService {
             } finally {
                 Files.deleteIfExists(destination);
             }
+        } else if (databaseFiles != null && databaseFiles.isAvailable()) {
+            try {
+                databaseFiles.put("assets/" + storageKey, destination);
+            } finally {
+                Files.deleteIfExists(destination);
+            }
         }
         return storageKey;
     }
@@ -74,6 +83,8 @@ public class LocalFileStorageService {
 
         if (objects != null) {
             objects.put("assets/" + storageKey, bytes);
+        } else if (databaseFiles != null && databaseFiles.isAvailable()) {
+            databaseFiles.put("assets/" + storageKey, bytes);
         } else {
             Files.write(destination, bytes);
         }
@@ -98,6 +109,13 @@ public class LocalFileStorageService {
         if (objects != null && filePath.startsWith(storageRoot)) {
             Resource remote = objects.find("assets/" + storageKey);
             if (remote != null) return remote;
+        }
+
+        if (databaseFiles != null && databaseFiles.isAvailable() && filePath.startsWith(storageRoot)) {
+            for (String candidate : new String[]{storageKey, "assets/" + storageKey, "books/" + storageKey}) {
+                Resource dbResource = databaseFiles.find(candidate);
+                if (dbResource != null) return dbResource;
+            }
         }
 
         // Check under books/
@@ -140,6 +158,11 @@ public class LocalFileStorageService {
         }
 
         if (objects != null) objects.delete("assets/" + storageKey);
+        if (databaseFiles != null && databaseFiles.isAvailable()) {
+            databaseFiles.delete(storageKey);
+            databaseFiles.delete("assets/" + storageKey);
+            databaseFiles.delete("books/" + storageKey);
+        }
         Files.deleteIfExists(filePath);
     }
 }
