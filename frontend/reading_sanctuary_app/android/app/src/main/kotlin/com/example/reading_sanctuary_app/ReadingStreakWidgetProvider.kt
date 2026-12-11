@@ -11,9 +11,24 @@ import java.util.Locale
 class ReadingStreakWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val KEY = "reading_check_in_dates"
+        private const val FROZEN_KEY = "reading_frozen_dates"
 
         fun dates(context: Context): Set<String> =
             BooklynnWidgetData.preferences(context).getStringSet(KEY, emptySet()).orEmpty()
+
+        fun frozenDates(context: Context): Set<String> =
+            BooklynnWidgetData.preferences(context).getStringSet(FROZEN_KEY, emptySet()).orEmpty()
+
+        fun syncDates(context: Context, remoteDates: Collection<String>, remoteFrozen: Collection<String>) {
+            if (!BooklynnWidgetData.signedIn(context)) return
+            val merged = dates(context) + remoteDates.filter { it.isNotBlank() }
+            val mergedFrozen = remoteFrozen.filter { it.isNotBlank() }.toSet()
+            BooklynnWidgetData.preferences(context).edit()
+                .putStringSet(KEY, merged)
+                .putStringSet(FROZEN_KEY, mergedFrozen)
+                .apply()
+            BooklynnWidgetData.refresh(context, ReadingStreakWidgetProvider::class.java)
+        }
 
         fun checkIn(context: Context) {
             if (!BooklynnWidgetData.signedIn(context)) return
@@ -27,13 +42,20 @@ class ReadingStreakWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val activeDays = dates(context)
+        val frozenDays = frozenDates(context)
         val day = Calendar.getInstance()
         val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val checkedIn = format.format(day.time) in activeDays
-        if (!checkedIn) day.add(Calendar.DAY_OF_YEAR, -1)
+        val todayStr = format.format(day.time)
+        val checkedIn = todayStr in activeDays
+        if (!checkedIn && todayStr !in frozenDays) day.add(Calendar.DAY_OF_YEAR, -1)
         var streak = 0
-        while (format.format(day.time) in activeDays) {
-            streak++
+        while (true) {
+            val key = format.format(day.time)
+            if (key in activeDays) {
+                streak++
+            } else if (key !in frozenDays) {
+                break
+            }
             day.add(Calendar.DAY_OF_YEAR, -1)
         }
         ids.forEach { id ->

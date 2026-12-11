@@ -14,7 +14,8 @@ class GenreItem {
   factory GenreItem.fromJson(Map<String, dynamic> json) {
     return GenreItem(
       genre: json['genre']?.toString() ?? 'Uncategorized',
-      bookCount: (json['bookCount'] as num?)?.toInt() ?? 0,
+      bookCount:
+          ((json['bookCount'] ?? json['booksCompleted']) as num?)?.toInt() ?? 0,
       percentage: (json['percentage'] as num?)?.toDouble() ?? 0.0,
       readingMinutes: (json['readingMinutes'] as num?)?.toInt() ?? 0,
     );
@@ -31,12 +32,17 @@ class GenreAnalyticsResponse {
   });
 
   factory GenreAnalyticsResponse.fromJson(Map<String, dynamic> json) {
-    final list = json['topGenres'] as List<dynamic>? ?? [];
+    final rawList =
+        (json['topGenres'] ?? json['genres']) as List<dynamic>? ?? [];
+    final items = rawList
+        .whereType<Map<String, dynamic>>()
+        .map(GenreItem.fromJson)
+        .toList();
     return GenreAnalyticsResponse(
-      totalCategorizedBooks: (json['totalCategorizedBooks'] as num?)?.toInt() ?? 0,
-      topGenres: list
-          .map((item) => GenreItem.fromJson(item as Map<String, dynamic>))
-          .toList(),
+      totalCategorizedBooks:
+          (json['totalCategorizedBooks'] as num?)?.toInt() ??
+              items.fold<int>(0, (sum, g) => sum + g.bookCount),
+      topGenres: items,
     );
   }
 }

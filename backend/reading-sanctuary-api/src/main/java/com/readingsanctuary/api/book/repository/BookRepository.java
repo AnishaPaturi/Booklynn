@@ -49,6 +49,11 @@ public interface BookRepository extends JpaRepository<Book, UUID> {
 
     long countByCreatedBy_IdAndReadingStatus(UUID userId, ReadingStatus readingStatus);
 
+    long countByCreatedBy_IdAndReadingStatusNot(UUID userId, ReadingStatus readingStatus);
+
+    List<Book> findAllByCreatedBy_IdAndReadingStatusAndCompletedAtIsNull(
+            UUID userId, ReadingStatus readingStatus);
+
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(DISTINCT b) FROM Book b " +
            "WHERE b.createdBy.id = :userId " +
            "AND b.readingStatus = com.readingsanctuary.api.book.enums.ReadingStatus.COMPLETED " +

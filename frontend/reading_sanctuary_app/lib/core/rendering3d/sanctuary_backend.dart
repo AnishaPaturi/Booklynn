@@ -18,6 +18,14 @@ enum SanctuarySceneId {
   hybridReader,
   readAloud,
   journalDesk,
+  analyticsMuseum,
+  goalsGallery,
+  yearlyWrapUp,
+  calendarSculpture,
+  activityObservatory,
+  dailyClock,
+  weeklyTowers,
+  annualHeatmap,
 }
 
 typedef SanctuaryEngineEventCallback = void Function(

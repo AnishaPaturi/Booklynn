@@ -84,10 +84,12 @@ public class AnalyticsController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) Integer year,
             @RequestParam(required = false) LocalDate from,
-            @RequestParam(required = false) LocalDate to) {
+            @RequestParam(required = false) LocalDate to,
+            @RequestParam(required = false) String timezone) {
 
         UUID userId = UUID.fromString(jwt.getSubject());
-        return ResponseEntity.ok(analyticsService.getReadingPace(userId, year, from, to));
+        ZoneId zone = resolveZoneId(timezone);
+        return ResponseEntity.ok(analyticsService.getReadingPace(userId, year, from, to, zone));
     }
 
     @GetMapping("/books-completed")

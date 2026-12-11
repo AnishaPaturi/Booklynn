@@ -877,6 +877,7 @@
       reducedMotion = !!opts.reducedMotion;
       var mod = window.Booklynn3DBookshelfModule;
       var readMod = window.Booklynn3DReadingModule;
+      var analyticsMod = window.Booklynn3DAnalyticsModule;
       var sceneData = opts.sceneData || {};
       sceneData.isDark = !!opts.isDark;
       if (name === 'splash') {
@@ -899,6 +900,8 @@
         sceneState = readMod.buildReadAloudScene(getModuleHelpers(), sceneData);
       } else if (readMod && name === 'journalDesk') {
         sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), sceneData);
+      } else if (analyticsMod && typeof analyticsMod.buildScene === 'function' && analyticsMod.supports(name)) {
+        sceneState = analyticsMod.buildScene(name, getModuleHelpers(), sceneData);
       }
       isPaused = false;
       clock.start();
@@ -913,6 +916,7 @@
         setupLights(!!payload.isDark);
         var mod = window.Booklynn3DBookshelfModule;
         var readMod = window.Booklynn3DReadingModule;
+        var analyticsMod = window.Booklynn3DAnalyticsModule;
         if (mod && activeSceneName === 'bookshelfGallery') {
           sceneState = mod.buildGalleryScene(getModuleHelpers(), payload);
         } else if (mod && activeSceneName === 'bookshelfDetail') {
@@ -927,6 +931,8 @@
           sceneState = readMod.buildReadAloudScene(getModuleHelpers(), payload);
         } else if (readMod && activeSceneName === 'journalDesk') {
           sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), payload);
+        } else if (analyticsMod && typeof analyticsMod.buildScene === 'function' && analyticsMod.supports(activeSceneName)) {
+          sceneState = analyticsMod.buildScene(activeSceneName, getModuleHelpers(), payload);
         }
         return true;
       }
@@ -997,6 +1003,8 @@
             accentLight.intensity = sceneState.warmLamp ? 2.6 : 1.0;
           }
           notifyHost('pick', { type: 'lamp', warm: sceneState.warmLamp });
+        } else if (data.pickPayload) {
+          notifyHost('pick', data.pickPayload);
         }
       }
     },

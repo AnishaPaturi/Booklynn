@@ -197,6 +197,12 @@ class MainActivity : AudioServiceActivity() {
                     ReadingStreakWidgetProvider.checkIn(this)
                     result.success(ReadingStreakWidgetProvider.dates(this).toList())
                 }
+                "syncStreak" -> {
+                    val dates = call.argument<List<String>>("dates").orEmpty()
+                    val frozen = call.argument<List<String>>("frozenDates").orEmpty()
+                    ReadingStreakWidgetProvider.syncDates(this, dates, frozen)
+                    result.success(null)
+                }
                 "audioMetadata" -> {
                     val path = call.argument<String>("path")
                     if (path.isNullOrBlank()) {

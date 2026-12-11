@@ -8,6 +8,8 @@ import java.time.ZoneOffset;
 import java.time.format.TextStyle;
 import java.util.*;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,9 +17,12 @@ import com.readingsanctuary.api.analytics.dto.*;
 import com.readingsanctuary.api.analytics.entity.ReadingActivitySession;
 import com.readingsanctuary.api.analytics.enums.ActivityType;
 import com.readingsanctuary.api.analytics.repository.ReadingActivitySessionRepository;
+import com.readingsanctuary.api.audiobook.repository.AudiobookListeningSessionRepository;
 import com.readingsanctuary.api.book.entity.Book;
 import com.readingsanctuary.api.book.enums.ReadingStatus;
 import com.readingsanctuary.api.book.repository.BookRepository;
+import com.readingsanctuary.api.bookhistory.entity.BookReadingHistory;
+import com.readingsanctuary.api.bookhistory.repository.BookReadingHistoryRepository;
 
 @Service
 @Transactional(readOnly = true)
@@ -26,6 +31,15 @@ public class AnalyticsService {
     private final BookRepository bookRepository;
     private final ReadingActivitySessionRepository sessionRepository;
     private final ReadingStreakService streakService;
+
+    @Autowired(required = false)
+    private JdbcClient jdbcClient;
+
+    @Autowired(required = false)
+    private BookReadingHistoryRepository historyRepository;
+
+    @Autowired(required = false)
+    private AudiobookListeningSessionRepository audiobookSessionRepository;
 
     public AnalyticsService(
             BookRepository bookRepository,
@@ -39,11 +53,14 @@ public class AnalyticsService {
     public AnalyticsOverviewResponse getOverview(UUID userId, LocalDate from, LocalDate to, ZoneId zoneId) {
         ZoneId zone = (zoneId != null) ? zoneId : ZoneOffset.UTC;
 
-        long totalBooks = bookRepository.countByCreatedBy_Id(userId);
+        long activeTotal = bookRepository.countByCreatedBy_IdAndReadingStatusNot(userId, ReadingStatus.DELETED);
         long completed = bookRepository.countByCreatedBy_IdAndReadingStatus(userId, ReadingStatus.COMPLETED);
         long currentlyReading = bookRepository.countByCreatedBy_IdAndReadingStatus(userId, ReadingStatus.CURRENTLY_READING);
         long toRead = bookRepository.countByCreatedBy_IdAndReadingStatus(userId, ReadingStatus.TO_READ);
         long dnf = bookRepository.countByCreatedBy_IdAndReadingStatus(userId, ReadingStatus.DNF);
+        long totalBooks = (activeTotal > 0 || (completed + currentlyReading + toRead + dnf) == 0)
+                ? activeTotal
+                : bookRepository.countByCreatedBy_Id(userId);
 
         OffsetDateTime startOffset = (from != null)
                 ? from.atStartOfDay(zone).toOffsetDateTime()
@@ -53,20 +70,58 @@ public class AnalyticsService {
                 : LocalDate.of(2099, 12, 31).atStartOfDay(zone).toOffsetDateTime();
 
         List<Object[]> durationRows = sessionRepository.sumDurationByActivityType(userId, startOffset, endOffset);
-        long readingMinutes = 0;
-        long audiobookMinutes = 0;
-        long ttsMinutes = 0;
+        long readingSeconds = 0;
+        long audiobookSeconds = 0;
+        long ttsSeconds = 0;
         for (Object[] row : durationRows) {
             ActivityType type = (ActivityType) row[0];
-            long mins = ((Number) row[1]).longValue() / 60;
+            long secs = ((Number) row[1]).longValue();
             switch (type) {
-                case READING -> readingMinutes += mins;
-                case AUDIOBOOK -> audiobookMinutes += mins;
-                case TTS -> ttsMinutes += mins;
+                case READING -> readingSeconds += secs;
+                case AUDIOBOOK -> audiobookSeconds += secs;
+                case TTS -> ttsSeconds += secs;
             }
         }
 
         long pagesAdvanced = sessionRepository.sumPagesAdvanced(userId, startOffset, endOffset);
+
+        if (jdbcClient != null || audiobookSessionRepository != null) {
+            LocalDate startDate = from != null ? from : LocalDate.of(2000, 1, 1);
+            LocalDate endDate = to != null ? to : LocalDate.now(zone);
+            if (jdbcClient != null) {
+                var suppRows = ActivityReconciliationSupport.fetchSupplementaryDailyTotals(
+                        jdbcClient, userId, startDate, endDate);
+                long suppReadingSec = 0;
+                long suppListeningSec = 0;
+                long suppPages = 0;
+                for (var r : suppRows) {
+                    suppReadingSec += r.readingSeconds();
+                    suppListeningSec += r.listeningSeconds();
+                    suppPages += r.pagesRead() + r.epubLocations();
+                }
+                readingSeconds = Math.max(readingSeconds, suppReadingSec);
+                long v8Listening = audiobookSeconds + ttsSeconds;
+                if (suppListeningSec > v8Listening) {
+                    audiobookSeconds += (suppListeningSec - v8Listening);
+                }
+                pagesAdvanced = Math.max(pagesAdvanced, suppPages);
+            }
+            if (audiobookSessionRepository != null) {
+                long directAudioSec = 0;
+                for (var s : audiobookSessionRepository.findByUserIdOrderByStartedAtDesc(userId)) {
+                    if (s.getStartedAt() == null) continue;
+                    LocalDate day = s.getStartedAt().atZoneSameInstant(zone).toLocalDate();
+                    if (!day.isBefore(startDate) && !day.isAfter(endDate)) {
+                        directAudioSec += Math.max(0L, s.getActualListeningMs() / 1000L);
+                    }
+                }
+                audiobookSeconds = Math.max(audiobookSeconds, directAudioSec);
+            }
+        }
+
+        long readingMinutes = readingSeconds / 60;
+        long audiobookMinutes = audiobookSeconds / 60;
+        long ttsMinutes = ttsSeconds / 60;
 
         StreakResponse streaks = streakService.calculateStreaks(userId, zone);
 
@@ -112,23 +167,29 @@ public class AnalyticsService {
             }
         }
 
-        OffsetDateTime startOffset = startDate.atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime startOffset = startDate.minusDays(1).atStartOfDay(zone).toOffsetDateTime();
         OffsetDateTime endOffset = endDate.plusDays(1).atStartOfDay(zone).toOffsetDateTime().minusNanos(1);
 
         List<ReadingActivitySession> sessions =
                 sessionRepository.findAllByUser_IdAndStartedAtBetweenOrderByStartedAtAsc(userId, startOffset, endOffset);
 
-        // Group by calendar date
+        // Group by local calendar date with cross-midnight attribution
         Map<LocalDate, long[]> dateAggregates = new HashMap<>(); // [readingSec, audioSec, ttsSec, pages]
         for (ReadingActivitySession s : sessions) {
-            LocalDate d = s.getStartedAt().atZoneSameInstant(zone).toLocalDate();
-            long[] agg = dateAggregates.computeIfAbsent(d, k -> new long[4]);
-            switch (s.getActivityType()) {
-                case READING -> agg[0] += s.getDurationSeconds();
-                case AUDIOBOOK -> agg[1] += s.getDurationSeconds();
-                case TTS -> agg[2] += s.getDurationSeconds();
-            }
-            agg[3] += s.getPagesAdvanced();
+            ActivityReconciliationSupport.allocateSessionAcrossLocalDays(s, zone, dateAggregates);
+        }
+        if (jdbcClient != null) {
+            var suppRows = ActivityReconciliationSupport.fetchSupplementaryDailyTotals(
+                    jdbcClient, userId, startDate, endDate);
+            ActivityReconciliationSupport.mergeSupplementaryDays(dateAggregates, suppRows);
+        }
+        if (audiobookSessionRepository != null) {
+            ActivityReconciliationSupport.mergeAudiobookSessions(
+                    dateAggregates,
+                    audiobookSessionRepository.findByUserIdOrderByStartedAtDesc(userId),
+                    zone,
+                    startDate,
+                    endDate);
         }
 
         List<DailyActivityResponse> dailyList = new ArrayList<>();
@@ -138,8 +199,9 @@ public class AnalyticsService {
             long readingMin = (agg != null) ? agg[0] / 60 : 0;
             long audioMin = (agg != null) ? agg[1] / 60 : 0;
             long ttsMin = (agg != null) ? agg[2] / 60 : 0;
+            long totalSec = (agg != null) ? (agg[0] + agg[1] + agg[2]) : 0;
             int pages = (agg != null) ? (int) agg[3] : 0;
-            boolean active = (readingMin + audioMin + ttsMin) >= ReadingStreakService.MINIMUM_ACTIVE_MINUTES;
+            boolean active = totalSec >= ReadingStreakService.MINIMUM_ACTIVE_MINUTES * 60L || pages >= 1;
 
             dailyList.add(new DailyActivityResponse(cur, readingMin, audioMin, ttsMin, pages, active));
             cur = cur.plusDays(1);
@@ -149,32 +211,53 @@ public class AnalyticsService {
     }
 
     public ReadingPaceResponse getReadingPace(UUID userId, Integer year, LocalDate from, LocalDate to) {
+        return getReadingPace(userId, year, from, to, ZoneOffset.UTC);
+    }
+
+    public ReadingPaceResponse getReadingPace(UUID userId, Integer year, LocalDate from, LocalDate to, ZoneId zoneId) {
+        ZoneId zone = (zoneId != null) ? zoneId : ZoneOffset.UTC;
         LocalDate start = (from != null)
                 ? from
-                : (year != null ? LocalDate.of(year, 1, 1) : LocalDate.now().withDayOfYear(1));
+                : (year != null ? LocalDate.of(year, 1, 1) : LocalDate.now(zone).withDayOfYear(1));
         LocalDate end = (to != null)
                 ? to
-                : (year != null ? LocalDate.of(year, 12, 31) : LocalDate.now());
+                : (year != null ? LocalDate.of(year, 12, 31) : LocalDate.now(zone));
 
-        OffsetDateTime startOffset = start.atStartOfDay().atOffset(ZoneOffset.UTC);
-        OffsetDateTime endOffset = end.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC).minusNanos(1);
+        OffsetDateTime startOffset = start.atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime endOffset = end.plusDays(1).atStartOfDay(zone).toOffsetDateTime().minusNanos(1);
 
         List<ReadingActivitySession> sessions =
                 sessionRepository.findAllByUser_IdAndStartedAtBetweenOrderByStartedAtAsc(userId, startOffset, endOffset);
 
-        Set<LocalDate> activeDays = new HashSet<>();
-        long totalReadingSeconds = 0;
-        long totalPages = 0;
-
+        Map<LocalDate, long[]> dayBuckets = new HashMap<>();
         for (ReadingActivitySession s : sessions) {
             if (s.getActivityType() == ActivityType.READING) {
-                totalReadingSeconds += s.getDurationSeconds();
-                totalPages += s.getPagesAdvanced();
-                activeDays.add(s.getStartedAt().toLocalDate());
+                ActivityReconciliationSupport.allocateSessionAcrossLocalDays(s, zone, dayBuckets);
+            }
+        }
+        if (jdbcClient != null) {
+            var supp = ActivityReconciliationSupport.fetchSupplementaryDailyTotals(jdbcClient, userId, start, end);
+            for (var r : supp) {
+                long[] agg = dayBuckets.computeIfAbsent(r.date(), k -> new long[4]);
+                agg[0] = Math.max(agg[0], r.readingSeconds());
+                agg[3] = Math.max(agg[3], r.pagesRead() + r.epubLocations());
             }
         }
 
-        int activeDaysCount = activeDays.size();
+        int activeDaysCount = 0;
+        long totalReadingSeconds = 0;
+        long totalPages = 0;
+        for (var entry : dayBuckets.entrySet()) {
+            LocalDate d = entry.getKey();
+            if (d.isBefore(start) || d.isAfter(end)) continue;
+            long[] agg = entry.getValue();
+            if (agg[0] > 0 || agg[3] > 0) {
+                activeDaysCount++;
+                totalReadingSeconds += agg[0];
+                totalPages += agg[3];
+            }
+        }
+
         long totalReadingMinutes = totalReadingSeconds / 60;
         double pagesPerDay = activeDaysCount > 0 ? (double) totalPages / activeDaysCount : 0.0;
         double minutesPerDay = activeDaysCount > 0 ? (double) totalReadingMinutes / activeDaysCount : 0.0;
@@ -194,10 +277,32 @@ public class AnalyticsService {
 
         List<Book> completedBooks = bookRepository.findCompletedBooksBetween(userId, startOfYear, endOfYear);
         Map<Integer, Integer> monthCounts = new HashMap<>();
+        Set<String> seenCompletions = new HashSet<>();
+        int totalCompleted = 0;
         for (Book b : completedBooks) {
             if (b.getCompletedAt() != null) {
-                int m = b.getCompletedAt().getMonthValue();
-                monthCounts.put(m, monthCounts.getOrDefault(m, 0) + 1);
+                String key = (b.getId() != null ? b.getId().toString() : b.getTitle()) + ":" + b.getCompletedAt();
+                if (seenCompletions.add(key)) {
+                    int m = b.getCompletedAt().getMonthValue();
+                    monthCounts.put(m, monthCounts.getOrDefault(m, 0) + 1);
+                    totalCompleted++;
+                }
+            }
+        }
+        if (historyRepository != null) {
+            OffsetDateTime histStart = startOfYear.atStartOfDay().atOffset(ZoneOffset.UTC);
+            OffsetDateTime histEnd = endOfYear.plusDays(1).atStartOfDay().atOffset(ZoneOffset.UTC).minusNanos(1);
+            for (BookReadingHistory h : historyRepository.findCompletedHistoryBetween(
+                    userId, histStart, histEnd, ReadingStatus.DELETED)) {
+                Book b = h.getBook();
+                if (b == null || h.getChangedAt() == null) continue;
+                LocalDate histDate = h.getChangedAt().toLocalDate();
+                String key = (b.getId() != null ? b.getId().toString() : b.getTitle()) + ":" + histDate;
+                if (seenCompletions.add(key)) {
+                    int m = histDate.getMonthValue();
+                    monthCounts.put(m, monthCounts.getOrDefault(m, 0) + 1);
+                    totalCompleted++;
+                }
             }
         }
 
@@ -208,7 +313,7 @@ public class AnalyticsService {
                     m, name, monthCounts.getOrDefault(m, 0)));
         }
 
-        return new BooksCompletedResponse(year, completedBooks.size(), breakdown);
+        return new BooksCompletedResponse(year, totalCompleted, breakdown);
     }
 
     public GenreAnalyticsResponse getGenres(UUID userId, Integer year) {

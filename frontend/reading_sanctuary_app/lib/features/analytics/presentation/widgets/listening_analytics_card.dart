@@ -31,20 +31,26 @@ class ListeningAnalyticsCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.headphones_rounded, color: Color(0xFF67B5EC), size: 22),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Listening Analytics (Audio & TTS)',
-                    style: GoogleFonts.inter(
-                      color: ClayColors.textDark,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(Icons.headphones_rounded, color: Color(0xFF67B5EC), size: 22),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Listening Analytics (Audio & TTS)',
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          color: ClayColors.textDark,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(

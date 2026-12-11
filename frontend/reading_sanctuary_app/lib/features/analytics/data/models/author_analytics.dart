@@ -12,10 +12,16 @@ class AuthorItem {
   });
 
   factory AuthorItem.fromJson(Map<String, dynamic> json) {
+    final completed =
+        ((json['completedCount'] ?? json['booksCompleted']) as num?)?.toInt() ??
+            0;
+    final count =
+        ((json['bookCount'] ?? json['booksCompleted']) as num?)?.toInt() ??
+            completed;
     return AuthorItem(
       author: json['author']?.toString() ?? 'Unknown',
-      bookCount: (json['bookCount'] as num?)?.toInt() ?? 0,
-      completedCount: (json['completedCount'] as num?)?.toInt() ?? 0,
+      bookCount: count,
+      completedCount: completed,
       readingMinutes: (json['readingMinutes'] as num?)?.toInt() ?? 0,
     );
   }
@@ -31,12 +37,16 @@ class AuthorAnalyticsResponse {
   });
 
   factory AuthorAnalyticsResponse.fromJson(Map<String, dynamic> json) {
-    final list = json['topAuthors'] as List<dynamic>? ?? [];
+    final rawList =
+        (json['topAuthors'] ?? json['authors']) as List<dynamic>? ?? [];
+    final items = rawList
+        .whereType<Map<String, dynamic>>()
+        .map(AuthorItem.fromJson)
+        .toList();
     return AuthorAnalyticsResponse(
-      totalAuthors: (json['totalAuthors'] as num?)?.toInt() ?? 0,
-      topAuthors: list
-          .map((item) => AuthorItem.fromJson(item as Map<String, dynamic>))
-          .toList(),
+      totalAuthors:
+          (json['totalAuthors'] as num?)?.toInt() ?? items.length,
+      topAuthors: items,
     );
   }
 }
