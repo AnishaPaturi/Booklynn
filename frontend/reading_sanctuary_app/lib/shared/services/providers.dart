@@ -2,6 +2,7 @@ import '../../core/sync/providers/sync_providers.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/library/data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/network/api_config.dart';
 import '../../core/network/network_providers.dart';
 import '../models/book.dart';
 import 'book_repository.dart';
@@ -14,6 +15,7 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
     apiClient: ref.watch(apiClientProvider),
     localOnly: !isAuthenticated,
     syncLocalImports: usesMobileLocalLibrary,
+    cloudMetadata: ApiConfig.iosCloudLibrary,
   );
 });
 
@@ -55,7 +57,10 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
   Future<Book?> addBook(Book book) async {
     final repo = ref.read(bookRepositoryProvider);
     final Book created;
-    if (repo is HttpBookRepository) {
+    if (repo is HttpBookRepository && repo.cloudMetadata) {
+      final id = await repo.createCloudBook(book);
+      created = book.copyWith(id: id);
+    } else if (repo is HttpBookRepository) {
       created = await repo.addBookAndReturn(book);
     } else {
       await repo.addBook(book);
@@ -63,6 +68,11 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
     }
     state = AsyncData(await repo.getBooks());
     return created;
+  }
+
+  Future<String> addBookAndGetId(Book book) async {
+    final created = await addBook(book);
+    return created?.id ?? book.id;
   }
 
   Future<void> setProgress(String id, double progress) async {

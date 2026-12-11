@@ -26,6 +26,7 @@ class ApiClient {
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      if (ApiConfig.iosCloudLibrary) ApiConfig.iosClientHeader: 'ios',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
     if (extraHeaders != null) {

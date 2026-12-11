@@ -2,7 +2,7 @@ name: iOS Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/ios-neon-storage]
     paths:
       - 'frontend/reading_sanctuary_app/**'
       - '.github/workflows/ios-build.yml'
@@ -53,7 +53,12 @@ jobs:
         if: ${{ !cancelled() && (success() || steps.flutter_tests.outcome == 'failure') }}
         id: ios_compile
         working-directory: frontend/reading_sanctuary_app
-        run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app
+        env:
+          IOS_CLOUD_LIBRARY: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/ios-neon-storage' || github.head_ref == 'codex/ios-neon-storage' }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app \
+            --dart-define=BOOKLYNN_IOS_CLOUD_LIBRARY="$IOS_CLOUD_LIBRARY"
 
       - name: Determine Next IPA Version
         if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
@@ -86,7 +91,7 @@ jobs:
           retention-days: 14
 
       - name: Publish Direct IPA Download to GitHub Releases
-        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

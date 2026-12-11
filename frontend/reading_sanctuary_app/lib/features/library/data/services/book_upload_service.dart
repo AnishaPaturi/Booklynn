@@ -48,6 +48,9 @@ class BookUploadService {
       request.headers['Authorization'] = 'Bearer $token';
     }
     request.headers['Accept'] = 'application/json';
+    if (ApiConfig.iosCloudLibrary) {
+      request.headers[ApiConfig.iosClientHeader] = 'ios';
+    }
 
     late final http.MultipartFile multipartFile;
     if (!kIsWeb && file.hasPath && File(file.path!).existsSync()) {
@@ -184,6 +187,9 @@ class BookUploadService {
           Uri.parse('${_apiClient.baseUrl}$endpoint'),
         );
         if (token != null) request.headers['Authorization'] = 'Bearer $token';
+        if (ApiConfig.iosCloudLibrary) {
+          request.headers[ApiConfig.iosClientHeader] = 'ios';
+        }
         request.fields['offset'] = sent.toString();
         request.files.add(
             http.MultipartFile.fromBytes('file', bytes, filename: 'chunk'));

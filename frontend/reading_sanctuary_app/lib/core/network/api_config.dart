@@ -1,6 +1,13 @@
 import 'package:flutter/foundation.dart';
 
 abstract final class ApiConfig {
+  static bool get iosCloudLibrary =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.iOS &&
+      const bool.fromEnvironment('BOOKLYNN_IOS_CLOUD_LIBRARY');
+
+  static const iosClientHeader = 'X-Booklynn-Client';
+
   static const String _envBaseUrl =
       String.fromEnvironment('API_BASE_URL', defaultValue: '');
 

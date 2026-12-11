@@ -107,7 +107,7 @@ public class LocalFileStorageService {
         }
 
         if (objects != null && filePath.startsWith(storageRoot)) {
-            Resource remote = objects.find("assets/" + storageKey);
+            Resource remote = objects.find(objectKey(storageKey));
             if (remote != null) return remote;
         }
 
@@ -145,6 +145,11 @@ public class LocalFileStorageService {
         throw new IOException("File not found or not readable: " + storageKey);
     }
 
+    private static String objectKey(String storageKey) {
+        return storageKey.startsWith("books/") || storageKey.startsWith("pending/")
+                ? storageKey : "assets/" + storageKey;
+    }
+
     public void delete(String storageKey) throws IOException {
         if (storageKey.startsWith("db-cover-") && database != null) {
             database.update("DELETE FROM book_cover_assets WHERE storage_key = ?", storageKey);
@@ -157,7 +162,7 @@ public class LocalFileStorageService {
             throw new IOException("Invalid storage path");
         }
 
-        if (objects != null) objects.delete("assets/" + storageKey);
+        if (objects != null) objects.delete(objectKey(storageKey));
         if (databaseFiles != null && databaseFiles.isAvailable()) {
             databaseFiles.delete(storageKey);
             databaseFiles.delete("assets/" + storageKey);

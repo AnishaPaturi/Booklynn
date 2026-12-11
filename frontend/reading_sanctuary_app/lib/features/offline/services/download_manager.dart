@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../core/network/api_config.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -313,6 +314,9 @@ class DownloadManager extends ChangeNotifier {
     String? directDownloadUrl,
     String? expectedChecksum,
   }) async {
+    if (ApiConfig.iosCloudLibrary) {
+      throw StateError('Offline downloads are unavailable for the iOS cloud library.');
+    }
     _cancelledMap[fileId] = false;
     _pausedMap[fileId] = false;
 

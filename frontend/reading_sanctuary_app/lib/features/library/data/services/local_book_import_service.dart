@@ -12,6 +12,7 @@ import 'package:xml/xml.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../core/network/api_config.dart';
 import '../../../../shared/models/book.dart';
 import '../../../audiobook/services/audiobook_metadata_service.dart';
 import '../../../book_discovery/services/local_device_books_service.dart';
@@ -20,7 +21,9 @@ import '../models/reconcile_response.dart';
 import '../models/selected_book_file.dart';
 import 'book_upload_service.dart';
 
-bool get usesMobileLocalLibrary => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+bool get usesMobileLocalLibrary =>
+    !kIsWeb && (Platform.isAndroid ||
+        (Platform.isIOS && !ApiConfig.iosCloudLibrary));
 
 bool get usesAndroidLocalLibrary => !kIsWeb && Platform.isAndroid;
 

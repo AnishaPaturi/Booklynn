@@ -27,10 +27,6 @@ public class SecurityConfig {
         http.cors(Customizer.withDefaults()).csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> {
-                if (mobileOnly) {
-                    auth.requestMatchers("/api/v1/sync/**", "/api/v1/books/upload",
-                            "/api/v1/books/upload-chunks/**", "/api/v1/books/confirm").denyAll();
-                }
                 auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users/register",
                     "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/recover").permitAll()
