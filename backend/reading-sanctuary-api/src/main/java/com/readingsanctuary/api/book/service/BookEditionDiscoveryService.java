@@ -91,18 +91,12 @@ public class BookEditionDiscoveryService {
                     .header("User-Agent", userAgent)
                     .header("Accept", "application/json")
                     .timeout(Duration.ofSeconds(7)).GET().build();
-            HttpResponse<java.io.InputStream> response = http.send(upstream, HttpResponse.BodyHandlers.ofInputStream());
-            List<Edition> results;
-            try (var body = response.body()) {
-                if (response.statusCode() != 200) {
-                    throw new IOException("Catalogue returned an unsuccessful response");
-                }
-                byte[] bytes = body.readNBytes(512 * 1024 + 1);
-                if (bytes.length > 512 * 1024) {
-                    throw new IOException("Catalogue response exceeded the size limit");
-                }
-                results = parseEditions(mapper.readTree(bytes), query);
+            HttpResponse<byte[]> response = http.send(upstream, info ->
+                    HttpResponse.BodySubscribers.limiting(HttpResponse.BodySubscribers.ofByteArray(), 512 * 1024));
+            if (response.statusCode() != 200) {
+                throw new IOException("Catalogue returned an unsuccessful response");
             }
+            List<Edition> results = parseEditions(mapper.readTree(response.body()), query);
             synchronized (cache) {
                 Duration lifetime = results.isEmpty() ? Duration.ofMinutes(3) : Duration.ofHours(3);
                 cache.put(query, new Cached(results, Instant.now().plus(lifetime)));
