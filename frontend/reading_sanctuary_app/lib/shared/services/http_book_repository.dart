@@ -1448,6 +1448,7 @@ class HttpBookRepository implements BookRepository {
       'description': book.description.trim(),
       'language': book.genre,
       'publisher': book.author,
+      if (book.isbn != null) 'isbn': book.isbn,
       'readingStatus': _statusToBackend(book.status),
       'currentPage': book.currentPage,
       if (book.pages > 0) 'totalPages': book.pages,
@@ -1468,10 +1469,8 @@ class HttpBookRepository implements BookRepository {
       if (book.pages > 0) 'totalPages': book.pages,
       if (book.startDate != null)
         'startedAt': book.startDate!.toIso8601String().split('T').first,
-      if (book.status == ReadingStatus.completed &&
-          book.completionDate != null)
-        'completedAt':
-            book.completionDate!.toIso8601String().split('T').first,
+      if (book.status == ReadingStatus.completed && book.completionDate != null)
+        'completedAt': book.completionDate!.toIso8601String().split('T').first,
     });
 
     final createdBook = book.copyWith(id: serverId);
