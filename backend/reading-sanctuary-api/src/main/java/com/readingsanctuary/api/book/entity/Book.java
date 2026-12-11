@@ -158,6 +158,20 @@ public class Book {
     @Column(name = "original_cover_reference_url", columnDefinition = "TEXT")
     private String originalCoverReferenceUrl;
 
+    @Column(name = "catalogue_edition_id", length = 80)
+    private String catalogueEditionId;
+
+    @Column(name = "is_favorite")
+    private Boolean favorite;
+
+    public String getCatalogueEditionId() { return catalogueEditionId; }
+
+    public void setCatalogueEditionId(String id) { catalogueEditionId = id; }
+
+    public Boolean getFavorite() { return favorite; }
+
+    public void setFavorite(Boolean value) { favorite = value; }
+
     // Required by JPA
     public Book() {
     }

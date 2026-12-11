@@ -47,6 +47,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   bool _manualMode = false;
   bool _isSavingManual = false;
   bool _lookingUpEditions = false;
+  Map<String, dynamic>? _selectedEdition;
   String? _savedManualBookId;
   DateTime? _manualStart;
   DateTime? _manualFinish;
@@ -331,8 +332,14 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       );
       if (!mounted || edition == null) return;
       setState(() {
+        _selectedEdition = edition;
+        final editionTitle = edition['title'];
+        if (editionTitle is String) _titleController.text = editionTitle;
+        final authors = (edition['authors'] as List?)?.whereType<String>();
+        if (authors?.isNotEmpty == true)
+          _authorController.text = authors!.first;
         final isbn = edition['isbn13'] ?? edition['isbn10'];
-        if (isbn is String) _isbnController.text = isbn;
+        _isbnController.text = isbn is String ? isbn : '';
         final pages = edition['pages'];
         if (_pagesController.text.isEmpty && pages is int) {
           _pagesController.text = pages.toString();
@@ -363,7 +370,28 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     final author = _authorController.text.trim();
     final pages = int.tryParse(_pagesController.text.trim()) ?? 0;
     final isbn = _isbnController.text.trim();
+    final edition = _selectedEdition;
+    final editionIsbn = edition?['isbn13'] ?? edition?['isbn10'];
+    final authors = edition?['authors'];
+    final editionMatchesAuthor = authors is List &&
+        authors
+            .whereType<String>()
+            .any((name) => name.trim().toLowerCase() == author.toLowerCase());
+    final editionMatchesTitle =
+        (edition?['title'] as String?)?.trim().toLowerCase() ==
+            title.toLowerCase();
+    final editionMatchesIsbn =
+        (editionIsbn == null && isbn.isEmpty) || isbn == editionIsbn;
+    final selected =
+        editionMatchesAuthor && editionMatchesTitle && editionMatchesIsbn
+            ? edition
+            : null;
     final description = _descController.text.trim();
+    final date = selected?['publicationDate'] as String?;
+    final publicationDate =
+        date != null && RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$').hasMatch(date)
+            ? DateTime.tryParse(date)
+            : null;
 
     final isLocalMode =
         ref.read(bookUploadServiceProvider) is LocalBookImportService;
@@ -374,6 +402,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       coverImageUrl: _manualCover,
       title: title,
       isbn: isbn.isEmpty ? null : isbn,
+      publisher: selected?['publisher'] as String?,
+      publicationDate: publicationDate,
+      catalogueEditionId: selected?['editionId'] as String?,
+      originalCoverReferenceUrl: selected?['coverUrl'] as String?,
       author: author,
       genre: _selectedGenre,
       description: description,
@@ -413,7 +445,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           );
           if (!mounted || keepBoth != true) return;
         }
-        _savedManualBookId = await ref.read(booksProvider.notifier).addBookAndGetId(newBook);
+        _savedManualBookId =
+            await ref.read(booksProvider.notifier).addBookAndGetId(newBook);
       }
       if (!mounted) return;
       final targetBookId = _savedManualBookId!;
@@ -1367,8 +1400,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                         final value = v?.trim() ?? '';
                         if (value.isEmpty) return null;
                         final num = int.tryParse(value);
-                        if (num == null || num <= 0)
+                        if (num == null || num <= 0) {
                           return 'Enter a positive number';
+                        }
                         return null;
                       },
                     ),

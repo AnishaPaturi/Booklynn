@@ -167,17 +167,24 @@ public class BookEditionDiscoveryService {
 
     private static String googleCover(JsonNode images) {
         for (String size : List.of("extraLarge", "large", "medium", "small", "thumbnail")) {
-            String url = images.path(size).asText("").replaceFirst("^http:", "https:");
-            try {
-                URI uri = URI.create(url);
-                if ("https".equals(uri.getScheme()) && "books.google.com".equals(uri.getHost())
-                        && uri.getRawUserInfo() == null && uri.getPort() == -1
-                        && "/books/content".equals(uri.getRawPath())) {
-                    return url;
-                }
-            } catch (IllegalArgumentException ignored) {
-                // Missing or malformed artwork is optional.
+            String allowed = allowedCover(images.path(size).asText(null));
+            if (allowed != null) return allowed;
+        }
+        return null;
+    }
+
+    static String allowedCover(String value) {
+        if (value == null) return null;
+        String url = value.replaceFirst("^http:", "https:");
+        try {
+            URI uri = URI.create(url);
+            if ("https".equals(uri.getScheme()) && "books.google.com".equals(uri.getHost())
+                    && uri.getRawUserInfo() == null && uri.getPort() == -1
+                    && "/books/content".equals(uri.getRawPath())) {
+                return url;
             }
+        } catch (IllegalArgumentException ignored) {
+            // Catalogue artwork is optional.
         }
         return null;
     }

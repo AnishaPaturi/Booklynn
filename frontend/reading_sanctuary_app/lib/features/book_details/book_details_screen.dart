@@ -13,7 +13,6 @@ import '../../shared/services/http_book_repository.dart';
 import '../../shared/utils/book_file_navigation.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../audiobook/presentation/providers/audiobook_providers.dart';
-import '../audiobook/presentation/widgets/clay_audio_player_view.dart';
 import '../bookshelf/presentation/widgets/book_delete_dialog.dart';
 import '../dnf/screens/dnf_cinematic_screen.dart';
 import 'widgets/edit_book_metadata_sheet.dart';
@@ -27,7 +26,7 @@ class BookDetailsScreen extends ConsumerStatefulWidget {
 
 class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
   int? _selectedFormat;
-  bool? _isFavoriteOverride;
+  bool _savingFavorite = false;
 
   void _showEnlargedCover(BuildContext context, Book book) {
     showDialog(
@@ -156,6 +155,25 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Some book files could not be removed.')));
+    }
+  }
+
+  Future<void> _setFavorite(Book book) async {
+    if (_savingFavorite) return;
+    setState(() => _savingFavorite = true);
+    try {
+      await ref
+          .read(booksProvider.notifier)
+          .setFavorite(book, !book.isFavorite);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Couldn’t update favorites. Try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingFavorite = false);
     }
   }
 
@@ -320,7 +338,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 ? selection
                 : preferredFormat;
 
-            final isFav = _isFavoriteOverride ?? ((b.rating ?? 0) >= 4.0);
+            final isFav = b.isFavorite;
 
             final selectedDocument = format >= 0 ? formats[format].$4 : null;
 
@@ -519,7 +537,9 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           icon: isFav
                                               ? Icons.favorite_rounded
                                               : Icons.favorite_border_rounded,
-                                          tooltip: 'Favorite',
+                                          tooltip: isFav
+                                              ? 'Remove favorite'
+                                              : 'Add favorite',
                                           colors: const [
                                             Color(0xFFF6F2FE),
                                             Color(0xFFE3DBF7),
@@ -528,8 +548,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                               ? ClayColors.coral
                                               : const Color(0xFF2E1E52),
                                           shadowColor: const Color(0x28533B94),
-                                          onTap: () => setState(() =>
-                                              _isFavoriteOverride = !isFav),
+                                          onTap: () => _setFavorite(b),
                                         ),
                                       ],
                                     ),
@@ -2150,33 +2169,6 @@ class _ClayWhiteActionPill extends StatelessWidget {
           side: BorderSide.none,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           shape: const StadiumBorder(),
-        ),
-      ),
-    );
-  }
-}
-
-class _DetailsConfettiDash extends StatelessWidget {
-  final Color color;
-  final double angle;
-  final double length;
-
-  const _DetailsConfettiDash({
-    required this.color,
-    required this.angle,
-    required this.length,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: angle,
-      child: Container(
-        width: 3.5,
-        height: length,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(999),
         ),
       ),
     );

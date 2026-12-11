@@ -55,7 +55,13 @@ public record CreateBookRequest(
 
     LocalDate completedAt,
 
-    @jakarta.validation.constraints.Positive Long audioDurationSeconds
+    @jakarta.validation.constraints.Positive Long audioDurationSeconds,
+
+    @Size(max = 255) String author,
+
+    @Size(max = 80) String catalogueEditionId,
+
+    @Size(max = 2048) String originalCoverReferenceUrl
 
 ) {
     public CreateBookRequest(
@@ -67,6 +73,6 @@ public record CreateBookRequest(
         String isbn
     ) {
         this(title, description, language, publisher, publicationDate, isbn,
-             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+             null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

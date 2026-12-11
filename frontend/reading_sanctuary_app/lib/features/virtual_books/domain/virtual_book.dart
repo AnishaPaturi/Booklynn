@@ -45,7 +45,7 @@ final class BookDimensions {
   final bool estimated;
 }
 
-enum ArtworkOrigin { editionVerified, existingCover, generated }
+enum ArtworkOrigin { catalogueProvided, existingCover, generated }
 
 /// Existing database covers have no guaranteed association with an edition.
 final class VirtualBookArtwork {
@@ -70,7 +70,10 @@ final class VirtualBook {
   });
 
   factory VirtualBook.fromBook(Book book) {
-    final cover = book.effectiveCoverUrl;
+    final ownCover = book.effectiveCoverUrl;
+    final catalogueCover =
+        book.catalogueEditionId == null ? null : book.originalCoverReferenceUrl;
+    final cover = ownCover ?? catalogueCover;
     return VirtualBook(
       id: book.id,
       title: book.title,
@@ -82,7 +85,9 @@ final class VirtualBook {
       front: VirtualBookArtwork(
         origin: cover == null
             ? ArtworkOrigin.generated
-            : ArtworkOrigin.existingCover,
+            : ownCover == null
+                ? ArtworkOrigin.catalogueProvided
+                : ArtworkOrigin.existingCover,
         reference: cover,
       ),
       coverPalette:

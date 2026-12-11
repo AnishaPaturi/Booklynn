@@ -958,7 +958,9 @@ public class BookUploadService {
                 book.getAudioDurationSeconds(),
                 book.getEditionAuthor(),
                 book.getHistoricalImportKey(),
-                book.getOriginalCoverReferenceUrl()
+                book.getOriginalCoverReferenceUrl(),
+                book.getCatalogueEditionId(),
+                book.getFavorite()
         );
     }
 
