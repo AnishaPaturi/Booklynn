@@ -15,6 +15,9 @@ enum SanctuarySceneId {
   bookshelfDetail,
   readingDesk,
   dnfCinematic,
+  hybridReader,
+  readAloud,
+  journalDesk,
 }
 
 typedef SanctuaryEngineEventCallback = void Function(

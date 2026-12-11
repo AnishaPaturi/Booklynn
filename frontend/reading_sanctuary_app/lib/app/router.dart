@@ -28,6 +28,7 @@ import '../features/discover/presentation/discover_screen.dart';
 import '../features/favorites/presentation/screens/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/journal/presentation/journal_screen.dart';
+import '../features/journal/presentation/new_journal_entry_screen.dart';
 import '../features/reading/reading_screen.dart';
 import '../features/library/library_screen.dart';
 import '../features/library/screens/add_book_screen.dart';
@@ -417,8 +418,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               pageBuilder: (c, s) => _page(s, const JournalScreen())),
           GoRoute(
               path: '/journal/new',
-              pageBuilder: (c, s) =>
-                  _page(s, const JournalScreen(openNew: true))),
+              pageBuilder: (c, s) => _page(
+                    s,
+                    NewJournalEntryScreen(
+                      entryId: s.uri.queryParameters['entryId'],
+                      initialBookId: s.uri.queryParameters['bookId'],
+                      initialBookTitle: s.uri.queryParameters['bookTitle'],
+                    ),
+                  )),
           GoRoute(
             path: '/book/:id',
             pageBuilder: (c, s) =>

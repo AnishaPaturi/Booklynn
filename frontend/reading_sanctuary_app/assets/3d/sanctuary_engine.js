@@ -793,7 +793,15 @@
       }
     }
 
-    renderer.render(scene, camera);
+    var shouldRender = true;
+    if (sceneState.supportsIdleSleep && typeof sceneState.isActiveMotion === 'function') {
+      var camSettling = camCurrentPos.distanceToSquared(camTargetPos) > 1e-6 ||
+        Math.abs(targetDragYaw) > 1e-4 || Math.abs(targetDragPitch) > 1e-4;
+      shouldRender = sceneState.isActiveMotion() || camSettling || (sceneState.elapsed || 0) < 0.15;
+    }
+    if (shouldRender) {
+      renderer.render(scene, camera);
+    }
   }
 
   function resizeRenderer() {
@@ -868,6 +876,7 @@
       activeSceneName = name;
       reducedMotion = !!opts.reducedMotion;
       var mod = window.Booklynn3DBookshelfModule;
+      var readMod = window.Booklynn3DReadingModule;
       var sceneData = opts.sceneData || {};
       sceneData.isDark = !!opts.isDark;
       if (name === 'splash') {
@@ -884,6 +893,12 @@
         sceneState = mod.buildReadingDeskScene(getModuleHelpers(), sceneData);
       } else if (mod && name === 'dnfCinematic') {
         sceneState = mod.buildDnfCinematicScene(getModuleHelpers(), sceneData);
+      } else if (readMod && name === 'hybridReader') {
+        sceneState = readMod.buildHybridReaderScene(getModuleHelpers(), sceneData);
+      } else if (readMod && name === 'readAloud') {
+        sceneState = readMod.buildReadAloudScene(getModuleHelpers(), sceneData);
+      } else if (readMod && name === 'journalDesk') {
+        sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), sceneData);
       }
       isPaused = false;
       clock.start();
@@ -897,6 +912,7 @@
         clearCurrentScene();
         setupLights(!!payload.isDark);
         var mod = window.Booklynn3DBookshelfModule;
+        var readMod = window.Booklynn3DReadingModule;
         if (mod && activeSceneName === 'bookshelfGallery') {
           sceneState = mod.buildGalleryScene(getModuleHelpers(), payload);
         } else if (mod && activeSceneName === 'bookshelfDetail') {
@@ -905,6 +921,12 @@
           sceneState = mod.buildReadingDeskScene(getModuleHelpers(), payload);
         } else if (mod && activeSceneName === 'dnfCinematic') {
           sceneState = mod.buildDnfCinematicScene(getModuleHelpers(), payload);
+        } else if (readMod && activeSceneName === 'hybridReader') {
+          sceneState = readMod.buildHybridReaderScene(getModuleHelpers(), payload);
+        } else if (readMod && activeSceneName === 'readAloud') {
+          sceneState = readMod.buildReadAloudScene(getModuleHelpers(), payload);
+        } else if (readMod && activeSceneName === 'journalDesk') {
+          sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), payload);
         }
         return true;
       }
@@ -961,6 +983,13 @@
             shelfId: data.shelfId || null,
             index: typeof data.index === 'number' ? data.index : 0,
             name: data.name || null
+          });
+        } else if (data.pickType === 'notebook') {
+          notifyHost('pick', {
+            type: 'notebook',
+            notebookKey: data.notebookKey || null,
+            index: typeof data.index === 'number' ? data.index : 0,
+            title: data.title || null
           });
         } else if (data.pickType === 'lamp' && sceneState.type === 'landing') {
           sceneState.warmLamp = !sceneState.warmLamp;

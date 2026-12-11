@@ -296,6 +296,11 @@
   }
 
   window.Booklynn3DBookshelfModule = {
+    textures: {
+      makeBookSpineTexture: makeBookSpineTexture,
+      makeCoverFaceTexture: makeCoverFaceTexture,
+      makeEdgeTexture: makeEdgeTexture
+    },
     buildGalleryScene: function (helpers, data) {
       var isDark = !!data.isDark;
       var shelves = Array.isArray(data.shelves) ? data.shelves : [];
