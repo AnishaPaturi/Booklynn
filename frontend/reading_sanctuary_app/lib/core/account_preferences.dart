@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../features/authentication/data/services/session_storage.dart';
 
 /// The account is captured when a store opens so pending writes cannot be
 /// redirected into a different account's keys.
@@ -15,7 +16,7 @@ class AccountPreferences {
   final SharedPreferences _prefs;
   final String _prefix;
 
-  static bool get isScoped => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+  static bool get isScoped => kIsWeb || Platform.isAndroid || Platform.isIOS;
 
   static String? _accountId(SharedPreferences prefs) {
     if (prefs.getBool('booklynn_secure_session') != true &&
@@ -34,7 +35,15 @@ class AccountPreferences {
 
   static Future<AccountPreferences> getInstance() async {
     final prefs = await SharedPreferences.getInstance();
-    return AccountPreferences(prefs, _accountId(prefs), scoped: isScoped);
+    final owner = kIsWeb
+        ? (await getAuthSessionStorage().loadSession())?.user.id
+        : _accountId(prefs);
+    return AccountPreferences(prefs, owner, scoped: isScoped);
+  }
+
+  static Future<AccountPreferences> forAccount(String? owner) async {
+    return AccountPreferences(await SharedPreferences.getInstance(), owner,
+        scoped: isScoped);
   }
 
   static Future<Directory> documentsDirectory() async {
@@ -44,7 +53,9 @@ class AccountPreferences {
     return isScoped ? Directory('${root.path}/booklynn-accounts/$owner') : root;
   }
 
-  String? getString(String key) => _prefs.getString('$_prefix$key');
+  String storageKey(String key) => '$_prefix$key';
+
+  String? getString(String key) => _prefs.getString(storageKey(key));
   bool? getBool(String key) => _prefs.getBool('$_prefix$key');
   double? getDouble(String key) => _prefs.getDouble('$_prefix$key');
   List<String>? getStringList(String key) =>

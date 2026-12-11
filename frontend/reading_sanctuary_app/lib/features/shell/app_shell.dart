@@ -761,6 +761,12 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(authNotifierProvider.select((state) => state.isAuthenticated))) {
+      ref.listen(syncEngineProvider.select((engine) => engine.libraryRevision),
+          (previous, current) {
+        if (previous != null && current > previous) ref.invalidate(booksProvider);
+      });
+    }
     if (usesMobileLocalLibrary) {
       ref.listen(
         booksProvider,

@@ -1,4 +1,7 @@
+import '../../core/account_preferences.dart';
 import '../../core/sync/providers/sync_providers.dart';
+import '../../features/book_discovery/services/local_device_books_service.dart';
+import '../../features/reader/presentation/providers/reader_provider.dart' show authTokenProvider;
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/library/data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,8 +14,13 @@ import 'http_book_repository.dart';
 final bookRepositoryProvider = Provider<BookRepository>((ref) {
   final isAuthenticated =
       ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
+  final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  ref.watch(authTokenProvider);
+  Future<AccountPreferences> preferences() => AccountPreferences.forAccount(owner);
   return HttpBookRepository(
-    apiClient: ref.watch(apiClientProvider),
+    apiClient: ref.watch(apiClientProvider).boundToCurrentSession(),
+    preferences: preferences,
+    localDeviceBooksService: LocalDeviceBooksService(preferences: preferences),
     localOnly: !isAuthenticated,
     syncLocalImports: usesMobileLocalLibrary,
     cloudMetadata: ApiConfig.iosCloudLibrary,

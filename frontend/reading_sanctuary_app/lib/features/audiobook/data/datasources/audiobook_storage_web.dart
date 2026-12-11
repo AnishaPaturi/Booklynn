@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import '../../../../core/account_preferences.dart';
 import 'audiobook_storage_interface.dart';
 
 @JS('window.indexedDB')
@@ -51,6 +52,7 @@ class IndexedDbAudiobookStorageBackend implements AudiobookStorageBackend {
   static const int _dbVersion = 1;
   static const String _storeName = 'stores';
 
+  final Future<AccountPreferences> _accountStore = AccountPreferences.getInstance();
   _IDBDatabase? _db;
   Future<void>? _opening;
 
@@ -152,10 +154,11 @@ class IndexedDbAudiobookStorageBackend implements AudiobookStorageBackend {
       throw const AudiobookStorageException('IndexedDB database handle is unavailable.');
     }
 
+    final scopedKey = (await _accountStore).storageKey(key);
     final completer = Completer<String?>();
     final tx = db.transaction(_storeName, 'readonly');
     final store = tx.objectStore(_storeName);
-    final req = store.getItem(key.toJS);
+    final req = store.getItem(scopedKey.toJS);
 
     req.onsuccess = ((JSAny? _) {
       if (completer.isCompleted) return;
@@ -195,10 +198,11 @@ class IndexedDbAudiobookStorageBackend implements AudiobookStorageBackend {
       throw const AudiobookStorageException('IndexedDB database handle is unavailable.');
     }
 
+    final scopedKey = (await _accountStore).storageKey(key);
     final completer = Completer<void>();
     final tx = db.transaction(_storeName, 'readwrite');
     final store = tx.objectStore(_storeName);
-    final req = store.putItem(value.toJS, key.toJS);
+    final req = store.putItem(value.toJS, scopedKey.toJS);
 
     tx.oncomplete = ((JSAny? _) {
       if (!completer.isCompleted) {

@@ -17,7 +17,6 @@ import '../features/audiobook/presentation/pages/audiobook_history_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_settings_page.dart';
 import '../features/authentication/presentation/providers/auth_provider.dart';
 import '../features/authentication/presentation/screens/login_screen.dart';
-import '../features/authentication/presentation/screens/signup_screen.dart';
 import '../features/calendar/presentation/screens/reading_calendar_screen.dart';
 import '../features/bookshelf/presentation/screens/bookshelves_screen.dart';
 import '../features/bookshelf/presentation/screens/bookshelf_detail_screen.dart';
@@ -35,20 +34,20 @@ import '../features/help/presentation/screens/help_screen.dart';
 import '../features/search/presentation/screens/search_screen.dart';
 import '../features/tracker/presentation/screens/reading_tracker_screen.dart';
 import '../shared/models/book.dart';
-import '../features/landing/presentation/screens/landing_screen.dart';
 import '../features/dnf/screens/dnf_cinematic_screen.dart';
 import '../features/profile/presentation/screens/profile_screen.dart';
 import '../features/reader/presentation/routes/reader_routes.dart';
 import '../features/settings/presentation/screens/settings_screen.dart';
+import '../core/sync/presentation/screens/sync_settings_screen.dart';
 import '../features/shell/app_shell.dart';
-import '../features/splash/splash_screen.dart';
+import '../features/onboarding/onboarding_screen.dart';
 import '../features/text_to_speech/presentation/screens/voice_recorder_screen.dart';
 import '../shared/services/providers.dart';
 
 Page<void> _page(GoRouterState s, Widget w) =>
     NoTransitionPage(key: s.pageKey, child: w);
 
-const _publicAuthPaths = {'/', '/landing', '/login', '/signup'};
+const _publicAuthPaths = {'/', '/landing', '/login', '/signup', '/onboarding'};
 
 bool _isProtectedPath(String path) {
   if (_publicAuthPaths.contains(path)) return false;
@@ -105,6 +104,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isAuthenticated = ref.read(authNotifierProvider).isAuthenticated;
       final path = state.uri.path;
 
+      if (path == '/') return isAuthenticated ? '/home' : '/onboarding';
+
       if (!isAuthenticated && _isProtectedPath(path)) {
         final expired = ref.read(authSessionExpiredProvider);
         final redirectParam = Uri.encodeComponent(state.uri.toString());
@@ -121,8 +122,19 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/', builder: (_, __) => const SplashScreen()),
-      GoRoute(path: '/landing', builder: (_, __) => const LandingScreen()),
+      GoRoute(
+        path: '/',
+        builder: (_, __) => const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        ),
+      ),
+      GoRoute(path: '/landing', redirect: (_, __) => '/onboarding'),
+      GoRoute(
+        path: '/onboarding',
+        builder: (_, s) => OnboardingScreen(
+          redirectTo: _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+        ),
+      ),
       GoRoute(
         path: '/login',
         builder: (_, s) => LoginScreen(
@@ -133,10 +145,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/signup',
-        builder: (_, s) => SignUpScreen(
-          redirectTo:
-              _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
-        ),
+        redirect: (_, s) => s.uri.replace(path: '/onboarding').toString(),
       ),
       ShellRoute(
         builder: (context, state, child) => Consumer(
@@ -353,6 +362,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
               path: '/profile',
               pageBuilder: (c, s) => _page(s, const ProfileScreen())),
+          GoRoute(
+              path: '/sync/settings',
+              pageBuilder: (c, s) => _page(s, const SyncSettingsScreen())),
           GoRoute(
               path: '/settings',
               pageBuilder: (c, s) => _page(s, const SettingsScreen())),

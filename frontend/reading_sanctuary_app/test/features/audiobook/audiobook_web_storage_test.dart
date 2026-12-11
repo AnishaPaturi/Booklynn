@@ -2,6 +2,8 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reading_sanctuary_app/features/authentication/data/models/auth_user.dart';
+import 'package:reading_sanctuary_app/features/authentication/data/services/session_storage.dart';
 import 'package:reading_sanctuary_app/features/audiobook/data/datasources/audiobook_local_datasource.dart';
 import 'package:reading_sanctuary_app/features/audiobook/data/models/audio_settings.dart';
 import 'package:reading_sanctuary_app/features/audiobook/data/models/audio_track.dart';
@@ -12,6 +14,42 @@ import 'package:reading_sanctuary_app/features/audiobook/data/models/playback_pr
 
 void main() {
   group('Flutter Web IndexedDB AudiobookLocalDatasource', () {
+    test('a second account cannot read the first account audiobook', () async {
+      final session = getAuthSessionStorage();
+      addTearDown(session.clearSession);
+      const first = AuthUser(id: 'web-test-owner-a', email: 'a@example.com');
+      const second = AuthUser(id: 'web-test-owner-b', email: 'b@example.com');
+
+      await session.saveSession(token: 'token-a', user: first);
+      final firstLibrary = AudiobookLocalDatasource();
+      await firstLibrary.init();
+      const id = 'account-isolation-book';
+      await firstLibrary.saveAudiobook(
+        Audiobook(
+          id: id,
+          title: 'Private audiobook',
+          author: 'Author',
+          totalDurationMs: 1000,
+          totalTracks: 1,
+          status: AudiobookStatus.notStarted,
+          dateAdded: DateTime.utc(2026, 12, 10),
+        ),
+        const [],
+      );
+      addTearDown(() => firstLibrary.deleteAudiobook(id));
+
+      await session.clearSession();
+      await session.saveSession(token: 'token-b', user: second);
+      final secondLibrary = AudiobookLocalDatasource();
+      await secondLibrary.init();
+      expect(secondLibrary.getAudiobook(id), isNull);
+
+      await session.saveSession(token: 'token-a', user: first);
+      final reopened = AudiobookLocalDatasource();
+      await reopened.init();
+      expect(reopened.getAudiobook(id)?.title, 'Private audiobook');
+    });
+
     test('persists audiobooks, tracks, progress, bookmarks, sessions, and settings in IndexedDB', () async {
       final ds1 = AudiobookLocalDatasource();
       await ds1.init();

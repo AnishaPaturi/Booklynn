@@ -442,7 +442,8 @@ class BooklynnNotificationsController
     }
   }
 
-  Future<void> updatePreferences(NotificationPreferences updated) async {
+  Future<void> updatePreferences(NotificationPreferences updated,
+      {bool requestPermission = true}) async {
     final preferences = updated.copyWith(timezone: _localTimezone());
     _preferencesRevision++;
     _preferencesPending = isAuthenticated;
@@ -451,7 +452,7 @@ class BooklynnNotificationsController
     if (_disposed) return;
     await _pushPrefsToNative(preferences);
     if (_disposed) return;
-    if (isAndroidNotifications &&
+    if (requestPermission && isAndroidNotifications &&
         preferences.enabledLocalKeys.isNotEmpty &&
         !state.systemAllowed) {
       try {

@@ -8,7 +8,9 @@ import '../../../features/offline/domain/models/download_task.dart';
 class LocalStorageDb {
   final String? customDirectoryPath;
   Directory? _baseDir;
-  bool _initialized = false;
+  Future<void>? _initialization;
+  late final Future<AccountPreferences> _accountStore = _preferences();
+  final Future<AccountPreferences> Function() _preferences;
 
   final List<SyncChangeItem> _outbox = [];
   final List<SyncConflictItem> _conflicts = [];
@@ -16,14 +18,15 @@ class LocalStorageDb {
   final Map<String, dynamic> _metadata = {};
   final Map<String, Map<String, dynamic>> _offlineEntities = {};
 
-  LocalStorageDb({this.customDirectoryPath});
+  LocalStorageDb({this.customDirectoryPath, Future<AccountPreferences> Function()? preferences})
+      : _preferences = preferences ?? AccountPreferences.getInstance;
 
-  Future<void> init() async {
-    if (_initialized) return;
+  Future<void> init() => _initialization ??= _load();
+
+  Future<void> _load() async {
 
     if (kIsWeb) {
       await _loadStateWeb();
-      _initialized = true;
       return;
     }
 
@@ -43,7 +46,6 @@ class LocalStorageDb {
       debugPrint('LocalStorageDb fallback to in-memory state: $e');
     }
 
-    _initialized = true;
   }
 
   File _getFile(String filename) {
@@ -53,7 +55,7 @@ class LocalStorageDb {
 
   Future<void> _loadStateWeb() async {
     try {
-      final prefs = await AccountPreferences.getInstance();
+      final prefs = await _accountStore;
 
       final metaStr = prefs.getString('sanctuary_metadata');
       if (metaStr != null && metaStr.isNotEmpty) {
@@ -128,7 +130,7 @@ class LocalStorageDb {
   Future<void> _saveMetadata() async {
     try {
       if (kIsWeb) {
-        final prefs = await AccountPreferences.getInstance();
+        final prefs = await _accountStore;
         await prefs.setString('sanctuary_metadata', jsonEncode(_metadata));
         return;
       }
@@ -143,7 +145,7 @@ class LocalStorageDb {
   Future<void> _saveOutbox() async {
     try {
       if (kIsWeb) {
-        final prefs = await AccountPreferences.getInstance();
+        final prefs = await _accountStore;
         final data = _outbox.map((e) => e.toJson()).toList();
         await prefs.setString('sanctuary_outbox', jsonEncode(data));
         return;
@@ -160,7 +162,7 @@ class LocalStorageDb {
   Future<void> _saveConflicts() async {
     try {
       if (kIsWeb) {
-        final prefs = await AccountPreferences.getInstance();
+        final prefs = await _accountStore;
         final data = _conflicts.map((e) => e.toJson()).toList();
         await prefs.setString('sanctuary_conflicts', jsonEncode(data));
         return;
@@ -177,7 +179,7 @@ class LocalStorageDb {
   Future<void> _saveDownloads() async {
     try {
       if (kIsWeb) {
-        final prefs = await AccountPreferences.getInstance();
+        final prefs = await _accountStore;
         final data = _downloads.map((k, v) => MapEntry(k, v.toJson()));
         await prefs.setString('sanctuary_downloads', jsonEncode(data));
         return;

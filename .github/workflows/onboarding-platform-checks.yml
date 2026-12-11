@@ -1,0 +1,99 @@
+name: Onboarding Platform Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/reading_sanctuary_app/**'
+      - '.github/workflows/onboarding-platform-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onboarding-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  onboarding:
+    name: Onboarding on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Android
+            runner: ubuntu-latest
+          - platform: iOS
+            runner: macos-latest
+          - platform: Web
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend/reading_sanctuary_app
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'Android'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+
+      - name: Prepare the fixture build
+        run: |
+          touch .env
+          flutter pub get
+
+      - name: Enable Android emulator acceleration
+        if: matrix.platform == 'Android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-booklynn-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the Android journey
+        if: matrix.platform == 'Android'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          working-directory: frontend/reading_sanctuary_app
+          script: flutter test integration_test/onboarding_journey_test.dart -d "$ANDROID_SERIAL"
+
+      - name: Run the iOS journey
+        if: matrix.platform == 'iOS'
+        run: |
+          device="$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries | sort_by(.key) | reverse | .[].value[] | select(.name | startswith("iPhone"))][0].udid // empty')"
+          test -n "$device"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          flutter test integration_test/onboarding_journey_test.dart -d "$device"
+
+      - name: Run the browser journey
+        if: matrix.platform == 'Web'
+        run: |
+          chromedriver --port=4444 > "$RUNNER_TEMP/booklynn-chromedriver.log" 2>&1 &
+          driver=$!
+          trap 'kill "$driver" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fsS http://127.0.0.1:4444/status > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4444/status > /dev/null
+          flutter drive --driver=test_driver/integration_test.dart \
+            --target=integration_test/onboarding_journey_test.dart -d web-server

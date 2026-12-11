@@ -10,7 +10,11 @@ import '../models/classified_book.dart';
 /// Persists in-place references to books stored in original device folders or SD cards
 /// without copying or duplicating the physical book files.
 class LocalDeviceBooksService {
-  late final _accountStore = AccountPreferences.getInstance();
+  LocalDeviceBooksService({Future<AccountPreferences> Function()? preferences})
+      : _preferences = preferences ?? AccountPreferences.getInstance;
+
+  final Future<AccountPreferences> Function() _preferences;
+  late final _accountStore = _preferences();
   static const String _storageKey = 'sanctuary_local_device_books_v1';
   static const String _checksumKey = 'sanctuary_local_device_checksums_v1';
 

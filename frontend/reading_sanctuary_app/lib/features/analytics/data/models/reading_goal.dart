@@ -116,7 +116,7 @@ class ReadingGoalResponse {
       periodType: GoalPeriod.fromString(json['periodType']?.toString() ?? 'MONTHLY'),
       startDate: json['startDate'] != null ? DateTime.parse(json['startDate'].toString()) : DateTime.now(),
       endDate: json['endDate'] != null ? DateTime.parse(json['endDate'].toString()) : DateTime.now(),
-      active: json['active'] as bool? ?? true,
+      active: (json['active'] ?? json['isActive']) as bool? ?? true,
       createdAt: json['createdAt'] != null ? DateTime.parse(json['createdAt'].toString()) : DateTime.now(),
     );
   }

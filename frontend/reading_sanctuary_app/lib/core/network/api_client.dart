@@ -21,6 +21,16 @@ class ApiClient {
   })  : _client = client ?? http.Client(),
         baseUrl = baseUrl ?? ApiConfig.baseUrl;
 
+  ApiClient boundToCurrentSession() {
+    final token = tokenProvider();
+    return ApiClient(
+      client: _client,
+      baseUrl: baseUrl,
+      tokenProvider: () => tokenProvider() == token ? token : null,
+      onUnauthorized: onUnauthorized,
+    );
+  }
+
   Map<String, String> _buildHeaders({Map<String, String>? extraHeaders}) {
     final token = tokenProvider();
     final headers = <String, String>{
@@ -46,7 +56,7 @@ class ApiClient {
     return uri;
   }
 
-  Never _handleErrorResponse(http.Response response) {
+  Never _handleErrorResponse(http.Response response, Map<String, String> headers) {
     String message = 'Request failed with status ${response.statusCode}';
     String? errorCode;
     dynamic details;
@@ -71,7 +81,10 @@ class ApiClient {
       case 400:
         throw BadRequestException(message, errorCode: errorCode, details: details);
       case 401:
-        onUnauthorized?.call();
+        final token = tokenProvider();
+        if (token != null && headers['Authorization'] == 'Bearer $token') {
+          onUnauthorized?.call();
+        }
         throw UnauthorizedException(message);
       case 403:
         throw ForbiddenException(message);
@@ -115,7 +128,7 @@ class ApiClient {
         if (response.body.isEmpty) return null;
         return jsonDecode(response.body);
       }
-      _handleErrorResponse(response);
+      _handleErrorResponse(response, requestHeaders);
     } on SocketException catch (e) {
       throw NetworkException('Network connection error: ${e.message}');
     } on TimeoutException {
@@ -135,15 +148,16 @@ class ApiClient {
     try {
       final uri = _buildUri(endpoint, queryParameters);
       final payload = body != null ? (body is String ? body : jsonEncode(body)) : null;
+      final requestHeaders = _buildHeaders(extraHeaders: headers);
       final response = await _client
-          .post(uri, headers: _buildHeaders(extraHeaders: headers), body: payload)
+          .post(uri, headers: requestHeaders, body: payload)
           .timeout(timeout ?? ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         if (response.body.isEmpty) return null;
         return jsonDecode(response.body);
       }
-      _handleErrorResponse(response);
+      _handleErrorResponse(response, requestHeaders);
     } on SocketException catch (e) {
       throw NetworkException('Network connection error: ${e.message}');
     } on TimeoutException {
@@ -163,15 +177,16 @@ class ApiClient {
     try {
       final uri = _buildUri(endpoint, queryParameters);
       final payload = body != null ? (body is String ? body : jsonEncode(body)) : null;
+      final requestHeaders = _buildHeaders(extraHeaders: headers);
       final response = await _client
-          .put(uri, headers: _buildHeaders(extraHeaders: headers), body: payload)
+          .put(uri, headers: requestHeaders, body: payload)
           .timeout(timeout ?? ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         if (response.body.isEmpty) return null;
         return jsonDecode(response.body);
       }
-      _handleErrorResponse(response);
+      _handleErrorResponse(response, requestHeaders);
     } on SocketException catch (e) {
       throw NetworkException('Network connection error: ${e.message}');
     } on TimeoutException {
@@ -191,15 +206,16 @@ class ApiClient {
     try {
       final uri = _buildUri(endpoint, queryParameters);
       final payload = body != null ? (body is String ? body : jsonEncode(body)) : null;
+      final requestHeaders = _buildHeaders(extraHeaders: headers);
       final response = await _client
-          .patch(uri, headers: _buildHeaders(extraHeaders: headers), body: payload)
+          .patch(uri, headers: requestHeaders, body: payload)
           .timeout(timeout ?? ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         if (response.body.isEmpty) return null;
         return jsonDecode(response.body);
       }
-      _handleErrorResponse(response);
+      _handleErrorResponse(response, requestHeaders);
     } on SocketException catch (e) {
       throw NetworkException('Network connection error: ${e.message}');
     } on TimeoutException {
@@ -217,15 +233,16 @@ class ApiClient {
   }) async {
     try {
       final uri = _buildUri(endpoint, queryParameters);
+      final requestHeaders = _buildHeaders(extraHeaders: headers);
       final response = await _client
-          .delete(uri, headers: _buildHeaders(extraHeaders: headers))
+          .delete(uri, headers: requestHeaders)
           .timeout(timeout ?? ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         if (response.body.isEmpty) return null;
         return jsonDecode(response.body);
       }
-      _handleErrorResponse(response);
+      _handleErrorResponse(response, requestHeaders);
     } on SocketException catch (e) {
       throw NetworkException('Network connection error: ${e.message}');
     } on TimeoutException {

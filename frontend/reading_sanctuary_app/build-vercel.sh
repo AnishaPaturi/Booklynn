@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${API_BASE_URL:?Set API_BASE_URL to the Railway HTTPS URL}"
-if [[ ! "$API_BASE_URL" =~ ^https://[^[:space:]]+$ ]]; then
-  echo "API_BASE_URL must be a public HTTPS URL." >&2
-  exit 1
+# Release builds share the Flutter production default with Android and iOS.
+# Use a dedicated override for Vercel previews or alternate deployments.
+api_args=()
+if [[ -n "${BOOKLYNN_API_BASE_URL:-}" ]]; then
+  if [[ ! "$BOOKLYNN_API_BASE_URL" =~ ^https://[^[:space:]]+$ ]]; then
+    echo "BOOKLYNN_API_BASE_URL must be a public HTTPS URL." >&2
+    exit 1
+  fi
+  api_args+=(--dart-define="API_BASE_URL=$BOOKLYNN_API_BASE_URL")
 fi
 if [[ -e .env ]]; then
   echo "Build from a clean checkout so the local .env is never bundled." >&2
@@ -25,4 +30,4 @@ printf 'GOOGLE_WEB_CLIENT_ID=%s\nGOOGLE_SERVER_CLIENT_ID=%s\n' \
 trap 'rm -f .env' EXIT
 
 flutter pub get
-flutter build web --release --no-wasm-dry-run --dart-define="API_BASE_URL=$API_BASE_URL"
+flutter build web --release --no-wasm-dry-run "${api_args[@]}"

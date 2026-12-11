@@ -61,7 +61,7 @@ class SyncEngine extends ChangeNotifier {
     } else {
       _status = SyncStatus.synced;
     }
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   String generateChangeId() {
@@ -137,6 +137,8 @@ class SyncEngine extends ChangeNotifier {
     _safeNotifyListeners();
 
     try {
+      await localDb.init();
+      if (_isDisposed) return false;
       final token = syncApi.tokenProvider();
       if (token == null || token.isEmpty) {
         // In offline or guest state
