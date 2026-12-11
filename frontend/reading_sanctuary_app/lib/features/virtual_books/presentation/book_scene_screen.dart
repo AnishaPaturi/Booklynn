@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/rendering3d/rendering3d.dart';
 import '../../../shared/models/book.dart';
 import '../../../shared/services/providers.dart';
+import '../../../shared/utils/book_file_navigation.dart';
 import '../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../../book_discovery/providers/book_discovery_providers.dart';
 import '../../discover/discover_logic.dart';
@@ -22,7 +23,9 @@ enum BookScene {
   deviceBooks,
   favorites,
   studio,
-  archive
+  archive,
+  audioLibrary,
+  listening,
 }
 
 class BookSceneScreen extends ConsumerStatefulWidget {
@@ -49,7 +52,7 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
   bool _rendererFailed = false;
   int _page = 0;
   String? _selected;
-  _CollectionController? _controller;
+  BookCollectionController? _controller;
 
   BookScene get scene => widget.scene;
 
@@ -91,6 +94,15 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
               0,
             ),
         ];
+      case BookScene.listening:
+        return const [];
+      case BookScene.audioLibrary:
+        return ref.watch(filteredAudiobooksProvider).map((book) => _draftBook(
+              book.id,
+              book.title,
+              book.author,
+              0,
+            ));
       case BookScene.studio:
         final upload = ref.watch(bookUploadProvider);
         final draft = upload.metadata;
@@ -136,7 +148,7 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
     final page = count == 0 ? 0 : _page.clamp(0, (count - 1) ~/ _pageSize);
     final visible = books?.skip(page * _pageSize).take(_pageSize).toList() ??
         <VirtualBook>[];
-    final controller = _CollectionController(scene, visible, (id) {
+    final controller = BookCollectionController(scene, visible, (id) {
       if (mounted) setState(() => _selected = id);
     });
     final activeController = _controller;
@@ -192,7 +204,7 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
 
   Widget _immersive(
     BuildContext context,
-    _CollectionController controller,
+    BookCollectionController controller,
     List<VirtualBook> visible,
     VirtualBook? selected,
     int page,
@@ -373,6 +385,15 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
   }
 
   void _openDetails(BuildContext context, VirtualBook book) {
+    if (scene == BookScene.audioLibrary) {
+      final attached = ref.read(attachedLibraryAudioProvider)[book.id];
+      if (attached != null) {
+        unawaited(openBookAudio(context, attached));
+        return;
+      }
+      context.push('/audiobooks/${Uri.encodeComponent(book.id)}');
+      return;
+    }
     final audiobook = ref.read(standaloneLibraryAudiobooksProvider)[book.id];
     final path = audiobook == null
         ? '/book/${Uri.encodeComponent(book.id)}'
@@ -381,6 +402,8 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
   }
 
   String get _title => switch (scene) {
+        BookScene.audioLibrary => 'Audiobook library',
+        BookScene.listening => 'Listening room',
         BookScene.home => 'Reading sanctuary',
         BookScene.library => 'Library',
         BookScene.discover => 'Discover',
@@ -391,6 +414,7 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
       };
 
   String get _controlsLabel => switch (scene) {
+        BookScene.audioLibrary => 'Browse and import',
         BookScene.home => 'Dashboard',
         BookScene.studio => 'Import options',
         BookScene.deviceBooks => 'Scan and import',
@@ -399,14 +423,15 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
       };
 }
 
-class _CollectionController extends SanctuarySceneController {
-  _CollectionController(this.scene, this.books, this.onSelection);
+class BookCollectionController extends SanctuarySceneController {
+  BookCollectionController(this.scene, this.books, this.onSelection);
 
   final BookScene scene;
   final List<VirtualBook> books;
   final ValueChanged<String?> onSelection;
   SanctuaryCollectionHandle? _handle;
   bool _ready = false;
+  bool _playing = false;
   Map<String, String> _textures = const {};
   final Map<String, String> _sentTextures = {};
 
@@ -466,6 +491,14 @@ class _CollectionController extends SanctuarySceneController {
     _ready = true;
     _sentTextures.clear();
     setTextures(_textures);
+    setPlaying(_playing);
+  }
+
+  void setPlaying(bool playing) {
+    _playing = playing;
+    final handle = _handle;
+    if (_ready && handle != null)
+      unawaited(handle.setCollectionPlaying(playing));
   }
 
   void setTextures(Map<String, String> textures) {

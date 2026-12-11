@@ -1,3 +1,4 @@
+import 'listening_scene.dart';
 import 'audiobook_cover.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -212,13 +213,19 @@ class ClayAudioPlayerView extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          // 3D Book Cover
                           Expanded(
-                            child: Center(
-                              child: Clay3DBookCover(
-                                coverPath: coverPath,
-                                title: title,
-                                author: author,
+                            child: ListeningScene(
+                              key: ValueKey((title, author, coverPath)),
+                              coverReference: coverPath,
+                              title: title,
+                              author: author,
+                              playing: isPlaying && !isLoading,
+                              fallback: Center(
+                                child: Clay3DBookCover(
+                                  coverPath: coverPath,
+                                  title: title,
+                                  author: author,
+                                ),
                               ),
                             ),
                           ),

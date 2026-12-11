@@ -45,6 +45,7 @@ abstract class SanctuaryEngineHandle {
 /// Optional data bridge for library scenes. Entry scene handles need no changes.
 abstract interface class SanctuaryCollectionHandle {
   void configureCollection(Map<String, dynamic> data);
+  Future<void> setCollectionPlaying(bool playing);
   Future<void> configureInspection(String action);
   Future<void> scaleInspection(double factor);
   Future<void> setBookFrontTexture(String bookId, String pngDataUrl);
@@ -117,6 +118,10 @@ class _ThreeJsWebViewHandle
   @override
   Future<void> setBookFrontTexture(String bookId, String pngDataUrl) => _eval(
       'window.Booklynn3D && window.Booklynn3D.setBookFront(${jsonEncode(bookId)}, ${jsonEncode(pngDataUrl)});');
+
+  @override
+  Future<void> setCollectionPlaying(bool playing) => _eval(
+      'window.Booklynn3D && window.Booklynn3D.setCollectionPlaying($playing);');
 
   void attach(InAppWebViewController controller) {
     _controller = controller;

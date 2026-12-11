@@ -331,7 +331,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                       nativeScreen: LibraryScreen()))),
           GoRoute(
               path: '/audiobooks',
-              pageBuilder: (c, s) => _page(s, const AudiobookLibraryPage())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.audioLibrary,
+                      nativeScreen: AudiobookLibraryPage()))),
           GoRoute(
               path: '/audiobooks/read-aloud',
               pageBuilder: (c, s) => _page(s, const NarrationSourcesScreen())),
