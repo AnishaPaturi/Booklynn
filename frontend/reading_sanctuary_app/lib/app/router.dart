@@ -1,3 +1,4 @@
+import '../features/virtual_books/presentation/book_scene_screen.dart';
 import '../features/notifications/booklynn_notifications.dart';
 import '../features/reading_activity/reading_activity_screen.dart';
 import 'package:flutter/material.dart';
@@ -162,13 +163,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/landing',
         builder: (_, s) => LandingScreen(
-          redirectTo: _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+          redirectTo:
+              _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
         ),
       ),
       GoRoute(
         path: '/onboarding',
         builder: (_, s) => OnboardingScreen(
-          redirectTo: _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+          redirectTo:
+              _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
         ),
       ),
       GoRoute(
@@ -306,16 +309,26 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
               path: '/home',
-              pageBuilder: (c, s) => _page(s, const HomeScreen())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.home, nativeScreen: HomeScreen()))),
           GoRoute(
               path: '/dashboard',
-              pageBuilder: (c, s) => _page(s, const HomeScreen())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.home, nativeScreen: HomeScreen()))),
           GoRoute(
               path: '/calendar',
               pageBuilder: (c, s) => _page(s, const ReadingCalendarScreen())),
           GoRoute(
               path: '/library',
-              pageBuilder: (c, s) => _page(s, const LibraryScreen())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.library,
+                      nativeScreen: LibraryScreen()))),
           GoRoute(
               path: '/audiobooks',
               pageBuilder: (c, s) => _page(s, const AudiobookLibraryPage())),
@@ -350,20 +363,32 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/library/deleted',
-            pageBuilder: (c, s) => _page(s, const DeletedBooksScreen()),
+            pageBuilder: (c, s) => _page(
+                s,
+                const BookSceneScreen(
+                    scene: BookScene.archive,
+                    nativeScreen: DeletedBooksScreen())),
           ),
           GoRoute(
             path: '/library/discover',
-            pageBuilder: (c, s) => _page(s, const DiscoverBooksScreen()),
+            pageBuilder: (c, s) => _page(
+                s,
+                const BookSceneScreen(
+                    scene: BookScene.deviceBooks,
+                    nativeScreen: DiscoverBooksScreen())),
           ),
           GoRoute(
             path: '/library/add',
             pageBuilder: (c, s) => _page(
               s,
-              AddBookScreen(
-                targetShelfId: s.uri.queryParameters['shelfId'],
-                autoPick: s.uri.queryParameters['autoPick'] == 'true',
-                isManual: false,
+              BookSceneScreen(
+                scene: BookScene.studio,
+                shelfId: s.uri.queryParameters['shelfId'],
+                startInControls: s.uri.queryParameters['autoPick'] == 'true',
+                nativeScreen: AddBookScreen(
+                  targetShelfId: s.uri.queryParameters['shelfId'],
+                  autoPick: s.uri.queryParameters['autoPick'] == 'true',
+                ),
               ),
             ),
           ),
@@ -382,19 +407,31 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/add-book',
             pageBuilder: (c, s) => _page(
               s,
-              AddBookScreen(
-                targetShelfId: s.uri.queryParameters['shelfId'],
-                autoPick: s.uri.queryParameters['autoPick'] == 'true',
-                isManual: false,
+              BookSceneScreen(
+                scene: BookScene.studio,
+                shelfId: s.uri.queryParameters['shelfId'],
+                startInControls: s.uri.queryParameters['autoPick'] == 'true',
+                nativeScreen: AddBookScreen(
+                  targetShelfId: s.uri.queryParameters['shelfId'],
+                  autoPick: s.uri.queryParameters['autoPick'] == 'true',
+                ),
               ),
             ),
           ),
           GoRoute(
               path: '/favorites',
-              pageBuilder: (c, s) => _page(s, const FavoritesScreen())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.favorites,
+                      nativeScreen: FavoritesScreen()))),
           GoRoute(
               path: '/discover',
-              pageBuilder: (c, s) => _page(s, const DiscoverScreen())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.discover,
+                      nativeScreen: DiscoverScreen()))),
           GoRoute(
               path: '/reading',
               pageBuilder: (c, s) => _page(s, const ReadingScreen())),

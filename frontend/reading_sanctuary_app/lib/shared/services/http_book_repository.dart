@@ -561,7 +561,8 @@ class HttpBookRepository implements BookRepository {
                 attachment.id.startsWith('ios-folder://');
             final localFile = File(attachment.id);
             if (!isDocumentUri && !await localFile.exists()) {
-              failure ??= '${book.title}: Booklynn can no longer read the file.';
+              failure ??=
+                  '${book.title}: Booklynn can no longer read the file.';
               continue;
             }
             final source = DiscoveredFile(
@@ -710,7 +711,8 @@ class HttpBookRepository implements BookRepository {
   }
 
   Future<void> _linkFileProgress(ApiClient client, AccountPreferences prefs,
-      String remoteId, BookFile attachment, {List? files}) async {
+      String remoteId, BookFile attachment,
+      {List? files}) async {
     if (attachment.format.isAudio) {
       await _syncAudioPosition(client, prefs, remoteId, attachment);
       return;
@@ -718,13 +720,21 @@ class HttpBookRepository implements BookRepository {
     final key = cloudProgressFileKey(attachment.id);
     final response = files ?? await client.get('/books/$remoteId/files');
     if (response is! List) return;
-    final candidates = response.whereType<Map<String, dynamic>>()
+    final candidates = response
+        .whereType<Map<String, dynamic>>()
         .map(BookFile.fromJson)
-        .where((file) => file.format == attachment.format).toList();
-    final exact = candidates.where((file) => file.fileName == attachment.fileName).toList();
-    final match = exact.length == 1 ? exact.single :
-        candidates.length == 1 ? candidates.single : null;
-    if (match != null && match.id.isNotEmpty) await prefs.setString(key, match.id);
+        .where((file) => file.format == attachment.format)
+        .toList();
+    final exact = candidates
+        .where((file) => file.fileName == attachment.fileName)
+        .toList();
+    final match = exact.length == 1
+        ? exact.single
+        : candidates.length == 1
+            ? candidates.single
+            : null;
+    if (match != null && match.id.isNotEmpty)
+      await prefs.setString(key, match.id);
   }
 
   Future<void> _syncAudioPosition(ApiClient client, AccountPreferences prefs,
@@ -925,6 +935,11 @@ class HttpBookRepository implements BookRepository {
           : null,
       publisher: item['publisher']?.toString(),
       isbn: item['isbn']?.toString(),
+      publicationDate:
+          DateTime.tryParse(item['publicationDate']?.toString() ?? ''),
+      catalogueEditionId: item['catalogueEditionId']?.toString(),
+      originalCoverReferenceUrl: item['originalCoverReferenceUrl']?.toString(),
+      favorite: item['favorite'] as bool?,
       tropes: item['tropes'] is List
           ? (item['tropes'] as List).map((t) => t.toString()).toList()
           : (item['tropes'] is String && (item['tropes'] as String).isNotEmpty
@@ -1153,6 +1168,16 @@ class HttpBookRepository implements BookRepository {
     return false;
   }
 
+  Future<void> setFavorite(String id, bool favorite) async {
+    if (id.startsWith('local_')) {
+      final saved = await _saveLocalProgress(
+          (book) => book.copyWith(favorite: favorite), id);
+      if (saved) return;
+    }
+    await _apiClient.patch('/books/${Uri.encodeComponent(id)}/favorite',
+        body: {'favorite': favorite});
+  }
+
   @override
   Future<void> updateProgress(String id, double progress) async {
     final p = progress.clamp(0.0, 1.0).toDouble();
@@ -1364,6 +1389,9 @@ class HttpBookRepository implements BookRepository {
       'description': book.description,
       'language': book.genre,
       'publisher': book.publisher ?? book.author,
+      if (book.publicationDate != null)
+        'publicationDate':
+            book.publicationDate!.toIso8601String().split('T').first,
       'isbn': book.isbn,
       'rating': book.rating,
       'ratingOutOf100': book.ratingOutOf100,
@@ -1396,7 +1424,13 @@ class HttpBookRepository implements BookRepository {
       'description': book.description.trim(),
       'language': book.genre,
       'publisher': book.publisher ?? book.author,
+      if (book.publisher != null) 'author': book.author,
+      if (book.publicationDate != null)
+        'publicationDate':
+            book.publicationDate!.toIso8601String().split('T').first,
       'isbn': book.isbn,
+      if (book.catalogueEditionId != null)
+        'catalogueEditionId': book.catalogueEditionId,
       'readingStatus': _statusToBackend(book.status),
       'currentPage': book.currentPage,
       if (book.pages > 0) 'totalPages': book.pages,
@@ -1414,7 +1448,8 @@ class HttpBookRepository implements BookRepository {
       try {
         await _uploadEmbeddedCover(transport, id, book, token);
       } catch (error) {
-        debugPrint('The book was saved. Cover upload failed: ${error.runtimeType}');
+        debugPrint(
+            'The book was saved. Cover upload failed: ${error.runtimeType}');
       } finally {
         transport.close();
       }
@@ -1447,7 +1482,14 @@ class HttpBookRepository implements BookRepository {
       'title': book.title.trim(),
       'description': book.description.trim(),
       'language': book.genre,
-      'publisher': book.author,
+      'publisher': book.publisher ?? book.author,
+      if (book.publisher != null) 'author': book.author,
+      if (book.publicationDate != null)
+        'publicationDate':
+            book.publicationDate!.toIso8601String().split('T').first,
+      if (book.isbn != null) 'isbn': book.isbn,
+      if (book.catalogueEditionId != null)
+        'catalogueEditionId': book.catalogueEditionId,
       'readingStatus': _statusToBackend(book.status),
       'currentPage': book.currentPage,
       if (book.pages > 0) 'totalPages': book.pages,
@@ -1468,10 +1510,8 @@ class HttpBookRepository implements BookRepository {
       if (book.pages > 0) 'totalPages': book.pages,
       if (book.startDate != null)
         'startedAt': book.startDate!.toIso8601String().split('T').first,
-      if (book.status == ReadingStatus.completed &&
-          book.completionDate != null)
-        'completedAt':
-            book.completionDate!.toIso8601String().split('T').first,
+      if (book.status == ReadingStatus.completed && book.completionDate != null)
+        'completedAt': book.completionDate!.toIso8601String().split('T').first,
     });
 
     final createdBook = book.copyWith(id: serverId);

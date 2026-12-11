@@ -2,7 +2,7 @@ name: iOS Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/booklynn-phase-2]
     paths:
       - 'frontend/reading_sanctuary_app/**'
       - '.github/workflows/ios-build.yml'
@@ -100,7 +100,7 @@ jobs:
           retention-days: 14
 
       - name: Publish Direct IPA Download to GitHub Releases
-        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.event_name != 'pull_request' && github.ref != 'refs/heads/codex/booklynn-phase-2' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

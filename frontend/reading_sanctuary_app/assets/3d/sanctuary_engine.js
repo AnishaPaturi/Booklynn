@@ -706,6 +706,163 @@
     }
   }
 
+  function collectionArtwork(book, side) {
+    var canvas = document.createElement('canvas');
+    canvas.width = side === 'spine' ? 128 : 384;
+    canvas.height = 576;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = book.color || '#4a356d';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#e9d6a6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+    ctx.fillStyle = '#fff4dc';
+    ctx.textBaseline = 'middle';
+    if (side === 'spine') {
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 32px Georgia';
+      ctx.fillText(book.title || '', 0, -13, 510);
+      ctx.font = '21px Georgia';
+      ctx.fillText(book.author || '', 0, 24, 450);
+    } else {
+      ctx.font = 'bold 39px Georgia';
+      drawBookLines(ctx, book.title, 52, 122, 280, 49, 5);
+      ctx.font = '24px Georgia';
+      drawBookLines(ctx, book.author, 52, 382, 280, 32, 2);
+      if (side === 'back' && book.description) {
+        ctx.font = '20px Georgia';
+        drawBookLines(ctx, book.description, 52, 251, 280, 25, 4);
+      }
+    }
+    var tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return trackTex(tex);
+  }
+
+  function drawBookLines(ctx, text, x, y, width, lineHeight, maxLines) {
+    var words = String(text || '').trim().split(/\s+/);
+    var lines = [];
+    var line = '';
+    words.forEach(function (word) {
+      var next = line ? line + ' ' + word : word;
+      if (line && ctx.measureText(next).width > width) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    });
+    if (line) lines.push(line);
+    lines.slice(0, maxLines).forEach(function (value, index) {
+      if (index === maxLines - 1 && lines.length > maxLines) value += '…';
+      ctx.fillText(value, x, y + index * lineHeight, width);
+    });
+  }
+
+  function buildCollectionScene(isDark, collection) {
+    collection = collection || {};
+    var mode = collection.mode;
+    var books = collection.books || [];
+    var focus = mode === 'studio';
+    var home = mode === 'home';
+    var display = mode === 'favorites' || mode === 'discover';
+    var archive = mode === 'archive';
+    scene.background = new THREE.Color(isDark ? 0x211833 : archive ? 0xe9dfd6 : 0xeee4f4);
+    var color = archive ? 0x62473d : display ? 0x715177 : 0x87604b;
+    var wood = trackMat(new THREE.MeshStandardMaterial({ color: color, roughness: 0.84 }));
+    var wall = trackMat(new THREE.MeshStandardMaterial({
+      color: isDark ? 0x3a294c : 0xb9a1c5, roughness: 0.95
+    }));
+    var paper = trackMat(new THREE.MeshStandardMaterial({ map: makePageEdgeTexture(), roughness: 0.91 }));
+    function box(w, h, d, x, y, z, mat) {
+      var mesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      return mesh;
+    }
+    box(4.7, 0.13, 3.6, 0, -1.14, 0.12, wood);
+    box(4.7, 3.15, 0.14, 0, 0.37, -1.08, wall);
+    var rows = !home && !focus && books.length > 4 ? 2 : 1;
+    for (var row = 0; row < rows; row++) {
+      box(3.8, 0.12, 0.78, 0, -0.76 + row * 1.06, -0.17, wood);
+    }
+    if (!focus) {
+      [-1.9, 1.9].forEach(function (x) { box(0.11, 2.35, 0.83, x, 0.17, -0.22, wood); });
+    }
+    if (home) {
+      box(1.18, 0.10, 0.71, 1.10, -0.22, 0.73, wood);
+      box(0.08, 0.85, 0.08, 1.60, -0.67, 0.94, wood);
+      box(0.08, 0.85, 0.08, 0.61, -0.67, 0.94, wood);
+      var lampMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8a56d, metalness: 0.35, roughness: 0.5 }));
+      box(0.05, 0.62, 0.05, 1.50, 0.11, 0.77, lampMat);
+      var shade = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.23, 0.22, 24)), lampMat);
+      shade.position.set(1.50, 0.45, 0.77);
+      scene.add(shade);
+      accentLight.position.set(1.5, 0.32, 1.01);
+    }
+    var groups = books.map(function (book, index) {
+      var root = new THREE.Group();
+      var base = trackMat(new THREE.MeshStandardMaterial({ color: book.color, roughness: 0.79 }));
+      var front = trackMat(new THREE.MeshStandardMaterial({ map: collectionArtwork(book, 'front'), roughness: 0.72 }));
+      var back = trackMat(new THREE.MeshStandardMaterial({ map: collectionArtwork(book, 'back'), roughness: 0.80 }));
+      var spine = trackMat(new THREE.MeshStandardMaterial({ map: collectionArtwork(book, 'spine'), roughness: 0.75 }));
+      book.parts.forEach(function (part) {
+        var min = part.min, max = part.max, k = 0.0039;
+        var materials = part.part === 'pages' ? paper : [base, base, base, base, base, base];
+        if (part.part === 'frontCover') materials[4] = front;
+        if (part.part === 'backCover') materials[5] = back;
+        if (part.part === 'spine') materials[1] = spine;
+        var piece = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(
+          (max[0] - min[0]) * k, (max[1] - min[1]) * k, (max[2] - min[2]) * k
+        )), materials);
+        piece.position.set((min[0] + max[0]) * k / 2,
+          (min[1] + max[1]) * k / 2, (min[2] + max[2]) * k / 2);
+        piece.castShadow = true;
+        piece.receiveShadow = true;
+        piece.userData = { pickType: 'collectionBook', index: index, id: book.id };
+        interactiveObjects.push(piece);
+        root.add(piece);
+      });
+      var x = focus ? 0 : ((index % 4) - (Math.min(4, books.length) - 1) / 2) * 0.83;
+      var shelf = index < 4 ? (rows > 1 ? 0.3 : -0.76) : -0.76;
+      root.position.set(home && index === 0 ? 0.91 : x,
+        (home && index === 0 ? -0.17 : shelf + 0.06) + book.height * 0.0039 / 2,
+        home && index === 0 ? 0.72 : -0.08);
+      root.rotation.y = focus ? -0.40 : display ? -0.27 : -1.04;
+      root.userData = { id: book.id, front: front, position: root.position.clone(), rotation: root.rotation.y };
+      scene.add(root);
+      return root;
+    });
+    camCurrentPos.set(0.15, 0.42, Math.max(4.8, 4.5 / camera.aspect));
+    camTargetPos.copy(camCurrentPos);
+    lookCurrent.set(0, -0.12, 0);
+    lookTarget.copy(lookCurrent);
+    dragYaw = targetDragYaw = 0;
+    dragPitch = targetDragPitch = 0;
+    sceneState = { type: 'collection', groups: groups, selected: focus && groups.length ? 0 : -1,
+      pitch: 0, yaw: 0, roll: 0, scale: 1.0 };
+  }
+
+  function updateCollection(alpha) {
+    sceneState.groups.forEach(function (root, index) {
+      var focused = index === sceneState.selected;
+      var origin = root.userData.position;
+      root.position.x += ((focused ? 0 : origin.x) - root.position.x) * alpha;
+      root.position.y += ((focused ? -0.02 : origin.y) - root.position.y) * alpha;
+      root.position.z += ((focused ? camCurrentPos.z - 3.0 : origin.z) - root.position.z) * alpha;
+      root.rotation.x += ((focused ? sceneState.pitch : 0) - root.rotation.x) * alpha;
+      root.rotation.y += ((focused ? sceneState.yaw : root.userData.rotation) - root.rotation.y) * alpha;
+      root.rotation.z += ((focused ? sceneState.roll : 0) - root.rotation.z) * alpha;
+      root.scale.setScalar(root.scale.x + ((focused ? sceneState.scale : 1) - root.scale.x) * alpha);
+    });
+  }
+
   function animateLoop() {
     if (isPaused || !renderer || !scene || !camera) return;
     rafId = requestAnimationFrame(animateLoop);
@@ -738,7 +895,9 @@
       sceneState.elapsed = (sceneState.elapsed || 0) + dt;
       var t = reducedMotion ? 0 : sceneState.elapsed;
 
-      if (sceneState.type === 'splash') {
+      if (sceneState.type === 'collection') {
+        updateCollection(alpha);
+      } else if (sceneState.type === 'splash') {
         var intro = reducedMotion ? 1.0 : Math.min(1.0, t / 1.15);
         var eased = 1 - Math.pow(1 - intro, 3);
         sceneState.book.root.position.set(-0.20 * eased, 0.04 + Math.sin(t * 1.4) * 0.04, 0);
@@ -853,6 +1012,8 @@
         buildLandingScene(!!opts.isDark);
       } else if (name === 'onboarding') {
         buildOnboardingScene(!!opts.isDark, opts.step || 0);
+      } else if (name === 'collection') {
+        buildCollectionScene(!!opts.isDark, opts.collection);
       }
       isPaused = false;
       clock.start();
@@ -863,7 +1024,56 @@
     setStep: function (step) {
       setOnboardingStep(step);
     },
+    setBookFront: function (bookId, imageData) {
+      if (sceneState.type !== 'collection' || !/^data:image\/png;base64,/.test(imageData)) return;
+      var currentScene = sceneState;
+      var root = currentScene.groups.find(function (item) { return item.userData.id === bookId; });
+      if (!root) return;
+      var image = new Image();
+      image.onload = function () {
+        if (sceneState !== currentScene || !renderer) return;
+        var canvas = document.createElement('canvas');
+        canvas.width = 384;
+        canvas.height = 576;
+        var context = canvas.getContext('2d');
+        context.fillStyle = '#352944';
+        context.fillRect(0, 0, 384, 576);
+        var scale = Math.min(384 / image.width, 576 / image.height);
+        var w = image.width * scale, h = image.height * scale;
+        context.drawImage(image, (384 - w) / 2, (576 - h) / 2, w, h);
+        var texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        var previous = root.userData.front.map;
+        if (previous) {
+          previous.dispose();
+          trackedTextures = trackedTextures.filter(function (item) { return item !== previous; });
+        }
+        root.userData.front.map = trackTex(texture);
+        root.userData.front.needsUpdate = true;
+      };
+      image.src = imageData;
+    },
+    scaleBook: function (factor) {
+      if (sceneState.type !== 'collection' || sceneState.selected < 0 || !Number.isFinite(factor)) return;
+      sceneState.scale = Math.max(0.7, Math.min(1.7, sceneState.scale * factor));
+    },
+    inspect: function (action) {
+      if (sceneState.type !== 'collection') return;
+      if (action === 'zoomIn') sceneState.scale = Math.min(1.7, sceneState.scale + 0.2);
+      if (action === 'zoomOut') sceneState.scale = Math.max(0.7, sceneState.scale - 0.2);
+      if (action === 'roll') sceneState.roll += Math.PI / 2;
+      if (action === 'reset') {
+        sceneState.pitch = sceneState.yaw = sceneState.roll = 0;
+        sceneState.scale = 1;
+      }
+    },
     drag: function (dx, dy) {
+      if (sceneState.type === 'collection' && sceneState.selected >= 0) {
+        sceneState.yaw += dx * 0.013;
+        sceneState.pitch += dy * 0.013;
+        return;
+      }
+
       targetDragYaw = Math.max(-0.32, Math.min(0.32, targetDragYaw - dx * 0.0042));
       targetDragPitch = Math.max(-0.18, Math.min(0.18, targetDragPitch - dy * 0.0042));
     },
@@ -875,7 +1085,11 @@
       var hits = raycaster.intersectObjects(interactiveObjects, false);
       if (hits.length > 0) {
         var data = hits[0].object.userData || {};
-        if (data.pickType === 'book' && sceneState.type === 'landing') {
+        if (data.pickType === 'collectionBook' && sceneState.type === 'collection') {
+          sceneState.selected = sceneState.selected === data.index ? -1 : data.index;
+          window.Booklynn3D.inspect('reset');
+          notifyHost('pick', { type: 'collectionBook', id: sceneState.selected < 0 ? null : data.id });
+        } else if (data.pickType === 'book' && sceneState.type === 'landing') {
           sceneState.selectedIndex = (sceneState.selectedIndex === data.index) ? -1 : data.index;
           notifyHost('pick', {
             type: 'book',

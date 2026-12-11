@@ -56,6 +56,9 @@ abstract class SanctuarySceneController {
     unawaited(context.engine.sendDrag(delta.dx, delta.dy));
   }
 
+  void onScale(SanctuarySceneContext context, double factor) {}
+  void onReset(SanctuarySceneContext context) {}
+
   void onPickEvent(
     SanctuarySceneContext context,
     Map<String, dynamic> payload,
@@ -75,6 +78,7 @@ class SanctuaryViewport extends StatefulWidget {
     this.preferredQuality = RenderQualityTier.balanced,
     this.active = true,
     this.enablePicking = false,
+    this.enableInspectionGestures = false,
     this.onStatusChanged,
   });
 
@@ -84,6 +88,7 @@ class SanctuaryViewport extends StatefulWidget {
   final RenderQualityTier preferredQuality;
   final bool active;
   final bool enablePicking;
+  final bool enableInspectionGestures;
   final ValueChanged<SanctuaryRenderStatus>? onStatusChanged;
 
   @override
@@ -106,6 +111,7 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
   bool _isDisposed = false;
   bool _appPaused = false;
   bool _engineLoadSent = false;
+  double _inspectionScale = 1;
 
   @override
   void initState() {
@@ -379,12 +385,42 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
       builder: (context, constraints) {
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onPanUpdate: (details) {
-            final ctx = _sceneContext;
-            if (ctx != null && _status == SanctuaryRenderStatus.ready) {
-              widget.controller.onDrag(ctx, details.delta);
-            }
-          },
+          onPanUpdate: widget.enableInspectionGestures
+              ? null
+              : (details) {
+                  final ctx = _sceneContext;
+                  if (ctx != null && _status == SanctuaryRenderStatus.ready) {
+                    widget.controller.onDrag(ctx, details.delta);
+                  }
+                },
+          onScaleStart: widget.enableInspectionGestures
+              ? (_) => _inspectionScale = 1
+              : null,
+          onScaleUpdate: widget.enableInspectionGestures
+              ? (details) {
+                  final ctx = _sceneContext;
+                  if (ctx == null || _status != SanctuaryRenderStatus.ready)
+                    return;
+                  if (details.pointerCount > 1) {
+                    final factor = details.scale / _inspectionScale;
+                    if (factor.isFinite && factor > 0) {
+                      widget.controller.onScale(ctx, factor);
+                    }
+                    _inspectionScale = details.scale;
+                  } else {
+                    _inspectionScale = 1;
+                    widget.controller.onDrag(ctx, details.focalPointDelta);
+                  }
+                }
+              : null,
+          onDoubleTap: widget.enableInspectionGestures
+              ? () {
+                  final ctx = _sceneContext;
+                  if (ctx != null && _status == SanctuaryRenderStatus.ready) {
+                    widget.controller.onReset(ctx);
+                  }
+                }
+              : null,
           onTapUp: widget.enablePicking
               ? (details) => _handleTapUp(details, constraints)
               : null,

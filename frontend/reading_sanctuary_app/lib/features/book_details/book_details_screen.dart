@@ -13,7 +13,6 @@ import '../../shared/services/http_book_repository.dart';
 import '../../shared/utils/book_file_navigation.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../audiobook/presentation/providers/audiobook_providers.dart';
-import '../audiobook/presentation/widgets/clay_audio_player_view.dart';
 import '../bookshelf/presentation/widgets/book_delete_dialog.dart';
 import '../dnf/screens/dnf_cinematic_screen.dart';
 import 'widgets/edit_book_metadata_sheet.dart';
@@ -27,7 +26,7 @@ class BookDetailsScreen extends ConsumerStatefulWidget {
 
 class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
   int? _selectedFormat;
-  bool? _isFavoriteOverride;
+  bool _savingFavorite = false;
 
   void _showEnlargedCover(BuildContext context, Book book) {
     showDialog(
@@ -156,6 +155,25 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Some book files could not be removed.')));
+    }
+  }
+
+  Future<void> _setFavorite(Book book) async {
+    if (_savingFavorite) return;
+    setState(() => _savingFavorite = true);
+    try {
+      await ref
+          .read(booksProvider.notifier)
+          .setFavorite(book, !book.isFavorite);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Couldn’t update favorites. Try again.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingFavorite = false);
     }
   }
 
@@ -320,7 +338,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 ? selection
                 : preferredFormat;
 
-            final isFav = _isFavoriteOverride ?? ((b.rating ?? 0) >= 4.0);
+            final isFav = b.isFavorite;
 
             final selectedDocument = format >= 0 ? formats[format].$4 : null;
 
@@ -457,29 +475,13 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                     .toSet()
                 : const <String>{};
 
+            final detailsTheme = Theme.of(context);
+            final colors = detailsTheme.colorScheme;
             return Scaffold(
-              backgroundColor: const Color(0xFFECE7FA),
-              body: Container(
-                width: double.infinity,
-                height: double.infinity,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xFFEEEAFD),
-                      Color(0xFFF3F0FD),
-                      Color(0xFFE9E3F9),
-                    ],
-                  ),
-                ),
+              backgroundColor: colors.surface,
+              body: SizedBox.expand(
                 child: Stack(
                   children: [
-                    const Positioned.fill(
-                      child: IgnorePointer(
-                        child: _BookDetailsBackdropSparkles(),
-                      ),
-                    ),
                     SafeArea(
                       child: Column(
                         children: [
@@ -535,7 +537,9 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           icon: isFav
                                               ? Icons.favorite_rounded
                                               : Icons.favorite_border_rounded,
-                                          tooltip: 'Favorite',
+                                          tooltip: isFav
+                                              ? 'Remove favorite'
+                                              : 'Add favorite',
                                           colors: const [
                                             Color(0xFFF6F2FE),
                                             Color(0xFFE3DBF7),
@@ -544,8 +548,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                               ? ClayColors.coral
                                               : const Color(0xFF2E1E52),
                                           shadowColor: const Color(0x28533B94),
-                                          onTap: () => setState(() =>
-                                              _isFavoriteOverride = !isFav),
+                                          onTap: () => _setFavorite(b),
                                         ),
                                       ],
                                     ),
@@ -634,24 +637,22 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                   children: [
                                                     Text(
                                                       b.title,
-                                                      style: GoogleFonts.nunito(
-                                                        fontSize: 21,
+                                                      style: detailsTheme
+                                                          .textTheme
+                                                          .headlineSmall
+                                                          ?.copyWith(
                                                         fontWeight:
-                                                            FontWeight.w900,
-                                                        height: 1.15,
-                                                        color: const Color(
-                                                            0xFF33205B),
+                                                            FontWeight.w800,
                                                       ),
                                                     ),
-                                                    const SizedBox(height: 4),
+                                                    const SizedBox(height: 6),
                                                     Text(
                                                       b.author,
-                                                      style: GoogleFonts.inter(
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        color: const Color(
-                                                            0xFF655783),
+                                                      style: detailsTheme
+                                                          .textTheme.bodyLarge
+                                                          ?.copyWith(
+                                                        color: colors
+                                                            .onSurfaceVariant,
                                                       ),
                                                     ),
                                                     const SizedBox(height: 10),
@@ -1268,6 +1269,46 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           const SizedBox(height: 20),
                                         ],
 
+                                        if (b.isbn?.trim().isNotEmpty == true ||
+                                            (b.publisher?.trim().isNotEmpty ==
+                                                    true &&
+                                                b.publisher?.trim() !=
+                                                    b.author.trim())) ...[
+                                          Card.filled(
+                                            margin: EdgeInsets.zero,
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(20),
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text('Edition information',
+                                                      style: detailsTheme
+                                                          .textTheme
+                                                          .titleMedium),
+                                                  if (b.isbn
+                                                          ?.trim()
+                                                          .isNotEmpty ==
+                                                      true) ...[
+                                                    const SizedBox(height: 8),
+                                                    SelectableText(
+                                                        'ISBN ${b.isbn}'),
+                                                  ],
+                                                  if (b.publisher
+                                                              ?.trim()
+                                                              .isNotEmpty ==
+                                                          true &&
+                                                      b.publisher?.trim() !=
+                                                          b.author.trim()) ...[
+                                                    const SizedBox(height: 8),
+                                                    Text(b.publisher!),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 16),
+                                        ],
                                         _ClayDetailsCreamCard(
                                           padding: const EdgeInsets.all(20),
                                           child: Column(
@@ -2128,84 +2169,6 @@ class _ClayWhiteActionPill extends StatelessWidget {
           side: BorderSide.none,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           shape: const StadiumBorder(),
-        ),
-      ),
-    );
-  }
-}
-
-class _BookDetailsBackdropSparkles extends StatelessWidget {
-  const _BookDetailsBackdropSparkles();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Stack(
-      children: [
-        Positioned(
-          top: 66,
-          left: 184,
-          child: _DetailsConfettiDash(
-            color: Color(0xFFB5A4E6),
-            angle: 0.15,
-            length: 10,
-          ),
-        ),
-        Positioned(
-          top: 90,
-          right: 12,
-          child: ClaySparkle(size: 13, color: Color(0xFFF6C65B)),
-        ),
-        Positioned(
-          top: 162,
-          right: 14,
-          child: ClaySparkle(size: 12, color: Color(0xFFB5A4E6)),
-        ),
-        Positioned(
-          top: 298,
-          left: 8,
-          child: ClaySparkle(size: 11, color: Color(0xFFB5A4E6)),
-        ),
-        Positioned(
-          top: 290,
-          right: 8,
-          child: ClaySparkle(size: 15, color: Color(0xFFF6C65B)),
-        ),
-        Positioned(
-          bottom: 184,
-          left: 8,
-          child: ClaySparkle(size: 10, color: Color(0xFFDF7E6D)),
-        ),
-        Positioned(
-          bottom: 184,
-          right: 10,
-          child: ClaySparkle(size: 14, color: Color(0xFFF6C65B)),
-        ),
-      ],
-    );
-  }
-}
-
-class _DetailsConfettiDash extends StatelessWidget {
-  final Color color;
-  final double angle;
-  final double length;
-
-  const _DetailsConfettiDash({
-    required this.color,
-    required this.angle,
-    required this.length,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: angle,
-      child: Container(
-        width: 3.5,
-        height: length,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(999),
         ),
       ),
     );

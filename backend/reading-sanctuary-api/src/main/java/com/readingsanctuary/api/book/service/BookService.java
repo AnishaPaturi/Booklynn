@@ -22,6 +22,8 @@ import com.readingsanctuary.api.book.repository.BookRepository;
 import com.readingsanctuary.api.bookfile.entity.BookFile;
 import com.readingsanctuary.api.bookfile.repository.BookFileRepository;
 import com.readingsanctuary.api.bookfile.service.LocalFileStorageService;
+import com.readingsanctuary.api.bookmetadata.author.entity.Author;
+import com.readingsanctuary.api.bookmetadata.author.repository.AuthorRepository;
 import com.readingsanctuary.api.bookmetadata.cover.service.BookCoverService;
 import com.readingsanctuary.api.sync.service.SyncChangePublisher;
 import com.readingsanctuary.api.user.entity.User;
@@ -72,18 +74,19 @@ public class BookService {
     private final BookStorageService bookStorageService;
     private final LocalFileStorageService localStorageService;
     private final BookCoverService bookCoverService;
+    private final AuthorRepository authorRepository;
 
     public BookService(
             BookRepository bookRepository,
             UserRepository userRepository) {
-        this(bookRepository, userRepository, null, null, null, null, null);
+        this(bookRepository, userRepository, null, null, null, null, null, null);
     }
 
     public BookService(
             BookRepository bookRepository,
             UserRepository userRepository,
             SyncChangePublisher changePublisher) {
-        this(bookRepository, userRepository, changePublisher, null, null, null, null);
+        this(bookRepository, userRepository, changePublisher, null, null, null, null, null);
     }
 
     @Autowired
@@ -94,7 +97,7 @@ public class BookService {
             @Autowired(required = false) BookFileRepository bookFileRepository,
             @Autowired(required = false) BookStorageService bookStorageService,
             @Autowired(required = false) LocalFileStorageService localStorageService,
-            @Autowired(required = false) BookCoverService bookCoverService) {
+            @Autowired(required = false) BookCoverService bookCoverService, AuthorRepository authorRepository) {
         this.bookRepository = bookRepository;
         this.userRepository = userRepository;
         this.changePublisher = changePublisher;
@@ -102,6 +105,7 @@ public class BookService {
         this.bookStorageService = bookStorageService;
         this.localStorageService = localStorageService;
         this.bookCoverService = bookCoverService;
+        this.authorRepository = authorRepository;
     }
 
     // Create a new book
@@ -117,8 +121,21 @@ public class BookService {
         book.setDescription(request.description());
         book.setLanguage(request.language());
         book.setPublisher(request.publisher());
+        if (authorRepository != null && request.author() != null && !request.author().isBlank()) {
+            String name = request.author().trim();
+            Author author = authorRepository.findByNameIgnoreCase(name).orElseGet(() -> {
+                Author fresh = new Author();
+                fresh.setName(name);
+                return authorRepository.save(fresh);
+            });
+            book.getAuthors().add(author);
+        }
         book.setPublicationDate(request.publicationDate());
         book.setIsbn(request.isbn());
+        if (BookEditionDiscoveryService.isOpenLibraryEdition(request.catalogueEditionId())) {
+            book.setCatalogueEditionId(request.catalogueEditionId());
+            book.setOriginalCoverReferenceUrl(BookEditionDiscoveryService.coverForEdition(request.catalogueEditionId()));
+        }
         if (request.rating() != null) {
             book.setRating(request.rating());
         }
@@ -229,6 +246,12 @@ public class BookService {
         Book book = findOwnedBook(bookId, userId);
 
         return mapToResponse(book);
+    }
+
+    @Transactional
+    public void setFavorite(UUID bookId, UUID userId, boolean favorite) {
+        Book book = findOwnedBook(bookId, userId);
+        book.setFavorite(favorite);
     }
 
     // Update an existing book
@@ -474,7 +497,9 @@ public class BookService {
                 book.getAudioDurationSeconds(),
                 book.getEditionAuthor(),
                 book.getHistoricalImportKey(),
-                book.getOriginalCoverReferenceUrl()
+                book.getOriginalCoverReferenceUrl(),
+                book.getCatalogueEditionId(),
+                book.getFavorite()
         );
     }
 }

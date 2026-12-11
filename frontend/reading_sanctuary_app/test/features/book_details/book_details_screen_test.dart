@@ -18,6 +18,7 @@ class _TestBookRepository extends HttpBookRepository {
       : super(apiClient: ApiClient(tokenProvider: () => null));
 
   Map<String, dynamic>? review;
+  (String, bool)? favoriteUpdate;
 
   @override
   Future<Map<String, dynamic>?> getBookReview(String id) async => review;
@@ -25,6 +26,11 @@ class _TestBookRepository extends HttpBookRepository {
   @override
   Future<void> saveBookReview(String id, Map<String, dynamic> value) async {
     review = value;
+  }
+
+  @override
+  Future<void> setFavorite(String id, bool favorite) async {
+    favoriteUpdate = (id, favorite);
   }
 
   @override
@@ -66,7 +72,7 @@ void main() {
   });
 
   testWidgets(
-      'BookDetailsScreen renders 3D clay layout with formats, 2x2 actions, and ratings',
+      'BookDetailsScreen renders native detail controls with formats, actions, and ratings',
       (tester) async {
     tester.view.physicalSize = const Size(400, 850);
     tester.view.devicePixelRatio = 1.0;
@@ -131,7 +137,11 @@ void main() {
     expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
     expect(find.text('Edit'), findsWidgets);
     expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
-    expect(find.byTooltip('Favorite'), findsOneWidget);
+    expect(find.byTooltip('Add favorite'), findsOneWidget);
+    await tester.tap(find.byTooltip('Add favorite'));
+    await tester.pumpAndSettle();
+    expect(repository.favoriteUpdate, ('hunter-1', true));
+    expect(find.byTooltip('Remove favorite'), findsOneWidget);
 
     expect(find.text('The Hunter'), findsWidgets);
     expect(find.text('L.J. Shen'), findsOneWidget);

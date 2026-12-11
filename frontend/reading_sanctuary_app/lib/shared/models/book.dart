@@ -276,6 +276,10 @@ class Book {
     this.rereadCompletions = const [],
     this.publisher,
     this.isbn,
+    this.publicationDate,
+    this.catalogueEditionId,
+    this.originalCoverReferenceUrl,
+    this.favorite,
   });
 
   final String id;
@@ -321,6 +325,13 @@ class Book {
   final List<DateTime> rereadCompletions;
   final String? publisher;
   final String? isbn;
+  final DateTime? publicationDate;
+  final String? catalogueEditionId;
+  final String? originalCoverReferenceUrl;
+  final bool? favorite;
+
+  bool get isFavorite =>
+      favorite ?? ((rating ?? 0) >= 4 || status == ReadingStatus.completed);
 
   String? get effectiveCoverUrl {
     // If book explicitly has no cover and no cover URL provided, return null for styled fallback
@@ -409,6 +420,14 @@ class Book {
           'completionDate': completionDate!.toIso8601String(),
         if (publisher != null) 'publisher': publisher,
         if (isbn != null) 'isbn': isbn,
+        if (publicationDate != null)
+          'publicationDate':
+              publicationDate!.toIso8601String().split('T').first,
+        if (catalogueEditionId != null)
+          'catalogueEditionId': catalogueEditionId,
+        if (originalCoverReferenceUrl != null)
+          'originalCoverReferenceUrl': originalCoverReferenceUrl,
+        if (favorite != null) 'favorite': favorite,
       };
 
   factory Book.fromJson(Map<String, dynamic> json) {
@@ -575,6 +594,11 @@ class Book {
           .toList(),
       publisher: json['publisher']?.toString(),
       isbn: json['isbn']?.toString(),
+      publicationDate:
+          DateTime.tryParse(json['publicationDate']?.toString() ?? ''),
+      catalogueEditionId: json['catalogueEditionId']?.toString(),
+      originalCoverReferenceUrl: json['originalCoverReferenceUrl']?.toString(),
+      favorite: json['favorite'] as bool?,
     );
   }
 
@@ -622,6 +646,10 @@ class Book {
     List<DateTime>? rereadCompletions,
     String? publisher,
     String? isbn,
+    DateTime? publicationDate,
+    String? catalogueEditionId,
+    String? originalCoverReferenceUrl,
+    bool? favorite,
   }) =>
       Book(
         id: id ?? this.id,
@@ -667,5 +695,10 @@ class Book {
         rereadCompletions: rereadCompletions ?? this.rereadCompletions,
         publisher: publisher ?? this.publisher,
         isbn: isbn ?? this.isbn,
+        publicationDate: publicationDate ?? this.publicationDate,
+        catalogueEditionId: catalogueEditionId ?? this.catalogueEditionId,
+        originalCoverReferenceUrl:
+            originalCoverReferenceUrl ?? this.originalCoverReferenceUrl,
+        favorite: favorite ?? this.favorite,
       );
 }

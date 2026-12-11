@@ -150,7 +150,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
       children: [
         if (!isWide) ...[
           IconButton(
-            icon: const Icon(Icons.menu_rounded, color: ClayColors.deepPurple, size: 24),
+            icon: const Icon(Icons.menu_rounded,
+                color: ClayColors.deepPurple, size: 24),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             onPressed: () => _scaffoldKey.currentState?.openDrawer(),
@@ -169,14 +170,16 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
           ),
         ),
         IconButton(
-          icon: const Icon(Icons.search_rounded, color: ClayColors.deepPurple, size: 22),
+          icon: const Icon(Icons.search_rounded,
+              color: ClayColors.deepPurple, size: 22),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
           onPressed: () => context.go('/discover'),
         ),
         const SizedBox(width: 10),
         IconButton(
-          icon: const Icon(Icons.tune_rounded, color: ClayColors.deepPurple, size: 22),
+          icon: const Icon(Icons.tune_rounded,
+              color: ClayColors.deepPurple, size: 22),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
           onPressed: () => context.go('/library'),
@@ -264,10 +267,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
 
   Widget _buildBooksTab(List<Book> books, bool isWide) {
     // Show top favorites
-    final favBooks = books
-        .where((b) =>
-            (b.rating ?? 0) >= 4.0 || b.status == ReadingStatus.completed)
-        .toList();
+    final favBooks = books.where((b) => b.isFavorite).toList();
 
     if (favBooks.isEmpty) {
       return Center(
@@ -414,7 +414,9 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     final Map<String, int> authorCounts = {};
     for (final b in books) {
       final a = b.author.trim();
-      if (a.isNotEmpty && a.toLowerCase() != 'unknown author' && a.toLowerCase() != 'community author') {
+      if (a.isNotEmpty &&
+          a.toLowerCase() != 'unknown author' &&
+          a.toLowerCase() != 'community author') {
         authorCounts[a] = (authorCounts[a] ?? 0) + 1;
       }
     }
@@ -430,7 +432,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.person_outline_rounded, size: 54, color: ClayColors.primaryPurple),
+              const Icon(Icons.person_outline_rounded,
+                  size: 54, color: ClayColors.primaryPurple),
               const SizedBox(height: 14),
               Text(
                 'No favorite authors yet',
@@ -444,7 +447,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
               Text(
                 'Authors from your library will appear here.',
                 textAlign: TextAlign.center,
-                style: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
+                style: GoogleFonts.inter(
+                    fontSize: 13, color: ClayColors.textMuted),
               ),
             ],
           ),
@@ -454,7 +458,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
 
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(20, 8, 20, isWide ? 24 : 104),
-      physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      physics:
+          const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       itemCount: authors.length,
       separatorBuilder: (_, __) => const SizedBox(height: 14),
       itemBuilder: (context, index) {
@@ -469,7 +474,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
                   shape: BoxShape.circle,
                   color: Color(0xFFE5D7FA),
                 ),
-                child: const Icon(Icons.person_rounded, color: ClayColors.primaryPurple, size: 28),
+                child: const Icon(Icons.person_rounded,
+                    color: ClayColors.primaryPurple, size: 28),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -505,7 +511,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
 
   Widget _buildFoldersTab(List<Book> books, bool isWide) {
     return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      physics:
+          const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       padding: EdgeInsets.fromLTRB(20, 4, 20, isWide ? 28 : 104),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,7 +595,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
                 'No books added for quick access yet.',
-                style: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
+                style: GoogleFonts.inter(
+                    fontSize: 13, color: ClayColors.textMuted),
               ),
             )
           else
@@ -648,7 +656,8 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
                   textColor: const Color(0xFF3B2356),
                   onTap: () {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Create Folder dialog opened')),
+                      const SnackBar(
+                          content: Text('Create Folder dialog opened')),
                     );
                   },
                 ),
