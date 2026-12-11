@@ -1,21 +1,23 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
-import 'package:reading_sanctuary_app/core/network/api_client.dart';
-import 'package:reading_sanctuary_app/features/authentication/data/services/auth_api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
+import 'package:reading_sanctuary_app/core/design/booklynn_tokens.dart';
+import 'package:reading_sanctuary_app/core/network/api_client.dart';
+import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_viewport.dart';
+import 'package:reading_sanctuary_app/features/authentication/data/services/auth_api_service.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/screens/login_screen.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/screens/signup_screen.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/widgets/forgot_password_dialog.dart';
 
-Widget _buildTestApp(Widget child) {
+Widget _buildTestApp(Widget child, {ThemeData? theme}) {
   return ProviderScope(
     child: MaterialApp(
-      theme: AppTheme.parchment(),
+      theme: theme ?? AppTheme.parchment(),
       home: child,
     ),
   );
@@ -32,7 +34,8 @@ void main() {
   });
 
   group('LoginScreen Tests', () {
-    testWidgets('renders all login elements correctly', (tester) async {
+    testWidgets('renders lightweight native UI without 3D viewport',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -40,7 +43,8 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const LoginScreen()));
       await tester.pumpAndSettle();
 
-      // Verify fields
+      expect(find.byType(SanctuaryViewport), findsNothing);
+      expect(find.text('Welcome back'), findsOneWidget);
       expect(find.text('Email or Username'), findsOneWidget);
       expect(find.text('Password'), findsOneWidget);
       expect(find.text('Forgot Password?'), findsOneWidget);
@@ -49,18 +53,51 @@ void main() {
       expect(find.text("Don't have an account? "), findsOneWidget);
       expect(find.text('Sign Up'), findsOneWidget);
 
-      // Verify only Google social button is present, Apple & Facebook are removed
       expect(find.byTooltip('Continue with Google'), findsOneWidget);
       expect(find.byTooltip('Continue with Apple'), findsNothing);
       expect(find.byTooltip('Continue with Facebook'), findsNothing);
 
-      // Verify input bars use the Booklynn cream surface
       final emailField = tester.widget<TextField>(
           find.widgetWithText(TextField, 'Email or Username'));
       final passwordField =
           tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
       expect(emailField.decoration?.fillColor, const Color(0xFFFAF8FF));
       expect(passwordField.decoration?.fillColor, const Color(0xFFFAF8FF));
+    });
+
+    testWidgets('adapts cleanly to Booklynn dark theme tokens', (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        _buildTestApp(const LoginScreen(), theme: AppTheme.dark()),
+      );
+      await tester.pumpAndSettle();
+
+      final emailField = tester.widget<TextField>(
+          find.widgetWithText(TextField, 'Email or Username'));
+      expect(
+        emailField.decoration?.fillColor,
+        BooklynnDarkPalette.instance.surface,
+      );
+    });
+
+    testWidgets('shows session expired banner when sessionExpired is true',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        _buildTestApp(const LoginScreen(sessionExpired: true)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Your session has expired. Please sign in again.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('shows validation errors when fields are empty',
@@ -72,7 +109,6 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const LoginScreen()));
       await tester.pumpAndSettle();
 
-      // Tap Login button without entering anything
       await tester.tap(find.text('Login'));
       await tester.pumpAndSettle();
 
@@ -94,39 +130,11 @@ void main() {
       expect(find.text('Reset Password'), findsOneWidget);
       expect(find.text('Set new password'), findsOneWidget);
     });
-
-    testWidgets('uses the Booklynn cream surface under a dark parent theme',
-        (tester) async {
-      tester.view.physicalSize = const Size(800, 1400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            theme: ThemeData.dark().copyWith(
-              inputDecorationTheme: const InputDecorationTheme(
-                filled: true,
-                fillColor: Colors.black,
-              ),
-            ),
-            home: const LoginScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final emailField = tester.widget<TextField>(
-          find.widgetWithText(TextField, 'Email or Username'));
-      final passwordField =
-          tester.widget<TextField>(find.widgetWithText(TextField, 'Password'));
-      expect(emailField.decoration?.fillColor, const Color(0xFFFAF8FF));
-      expect(passwordField.decoration?.fillColor, const Color(0xFFFAF8FF));
-    });
   });
 
   group('SignUpScreen Tests', () {
-    testWidgets('renders all signup elements correctly', (tester) async {
+    testWidgets('renders lightweight native UI without 3D viewport',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -134,6 +142,8 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const SignUpScreen()));
       await tester.pumpAndSettle();
 
+      expect(find.byType(SanctuaryViewport), findsNothing);
+      expect(find.text('Create your sanctuary'), findsOneWidget);
       expect(find.text('Username'), findsOneWidget);
       expect(find.text('Email Address'), findsOneWidget);
       expect(find.text('Password'), findsOneWidget);
@@ -156,13 +166,11 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const SignUpScreen()));
       await tester.pumpAndSettle();
 
-      // Check initial state (neither selected)
       final initialGroup = tester.widget<RadioGroup<String>>(
         find.byType(RadioGroup<String>),
       );
       expect(initialGroup.groupValue, isNull);
 
-      // Select Male
       await tester.tap(find.text('Male'));
       await tester.pumpAndSettle();
 
@@ -171,7 +179,6 @@ void main() {
       );
       expect(maleSelected.groupValue, 'male');
 
-      // Select Female
       await tester.tap(find.text('Female'));
       await tester.pumpAndSettle();
 
@@ -181,7 +188,8 @@ void main() {
       expect(femaleSelected.groupValue, 'female');
     });
 
-    testWidgets('validates password mismatch on signup', (tester) async {
+    testWidgets('validates password mismatch and email format on signup',
+        (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
@@ -189,11 +197,10 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const SignUpScreen()));
       await tester.pumpAndSettle();
 
-      // Enter mismatched passwords
       await tester.enterText(
           find.widgetWithText(TextField, 'Username'), 'testuser');
       await tester.enterText(
-          find.widgetWithText(TextField, 'Email Address'), 'test@example.com');
+          find.widgetWithText(TextField, 'Email Address'), 'invalid-email');
       await tester.enterText(
           find.widgetWithText(TextField, 'Password'), 'password123');
       await tester.enterText(
@@ -202,6 +209,7 @@ void main() {
       await tester.tap(find.text('Sign Up'));
       await tester.pumpAndSettle();
 
+      expect(find.text('Please enter a valid email address'), findsOneWidget);
       expect(find.text('Passwords do not match'), findsOneWidget);
     });
   });
@@ -218,11 +226,12 @@ void main() {
       });
       addTearDown(client.close);
       final api = AuthApiService(
-          apiClient: ApiClient(
-        client: client,
-        tokenProvider: () => null,
-        baseUrl: 'https://booklynn.example',
-      ));
+        apiClient: ApiClient(
+          client: client,
+          tokenProvider: () => null,
+          baseUrl: 'https://booklynn.example',
+        ),
+      );
       await tester.pumpWidget(_buildTestApp(
         Scaffold(body: ForgotPasswordDialog(api: api)),
       ));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../../core/design/booklynn_tokens.dart';
 import '../providers/auth_provider.dart';
 import '../theme/auth_palette.dart';
 import '../widgets/auth_scaffold.dart';
@@ -11,7 +12,6 @@ import '../widgets/social_login_row.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   final String? redirectTo;
-
   final String initialUsername;
   final Future<void> Function()? onAuthenticated;
 
@@ -21,11 +21,14 @@ class SignUpScreen extends ConsumerStatefulWidget {
     this.initialUsername = '',
     this.onAuthenticated,
   });
+
   @override
   ConsumerState<SignUpScreen> createState() => _SignUpScreenState();
 }
 
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
+  static final _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   final _formKey = GlobalKey<FormState>();
   late final _usernameController =
       TextEditingController(text: widget.initialUsername);
@@ -33,6 +36,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   String? _selectedGender;
+  bool _submitting = false;
+  String? _inlineError;
 
   @override
   void dispose() {
@@ -45,45 +50,78 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   String get _postAuthDestination {
     final r = widget.redirectTo;
-    if (r != null && r.startsWith('/') && !r.startsWith('/login') && !r.startsWith('/signup')) {
+    if (r != null &&
+        r.startsWith('/') &&
+        !r.startsWith('/login') &&
+        !r.startsWith('/signup')) {
       return r;
     }
     return '/home';
   }
 
   Future<void> _handleSignUp() async {
+    if (_submitting || ref.read(authNotifierProvider).isLoading) return;
+    FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedGender != null) {
-      final genderKey = _selectedGender == 'male' ? 'boy' : 'girl';
-      ref.read(userGenderProvider.notifier).state = genderKey;
-    }
-    final success = await ref.read(authNotifierProvider.notifier).register(
-      email: _emailController.text.trim(),
-      password: _passwordController.text.trim(),
-      username: _usernameController.text.trim(),
-      gender: _selectedGender,
-    );
-    if (!mounted) return;
-    if (success) {
+
+    setState(() {
+      _submitting = true;
+      _inlineError = null;
+    });
+    try {
       if (_selectedGender != null) {
         final genderKey = _selectedGender == 'male' ? 'boy' : 'girl';
-        ref.read(authNotifierProvider.notifier).setGender(genderKey);
         ref.read(userGenderProvider.notifier).state = genderKey;
       }
-      await _finish();
-    } else {
-      _showAuthError(ref.read(authNotifierProvider).error ?? 'Sign up failed');
+      final success = await ref.read(authNotifierProvider.notifier).register(
+            email: _emailController.text.trim(),
+            password: _passwordController.text.trim(),
+            username: _usernameController.text.trim(),
+            gender: _selectedGender,
+          );
+      if (!mounted) return;
+      if (success) {
+        if (_selectedGender != null) {
+          final genderKey = _selectedGender == 'male' ? 'boy' : 'girl';
+          ref.read(authNotifierProvider.notifier).setGender(genderKey);
+          ref.read(userGenderProvider.notifier).state = genderKey;
+        }
+        await _finish();
+      } else {
+        setState(() {
+          _inlineError =
+              ref.read(authNotifierProvider).error ?? 'Sign up failed';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
     }
   }
 
   Future<void> _handleSocial(String provider) async {
-    final success = await ref.read(authNotifierProvider.notifier).loginWithSocial(provider);
-    if (!mounted) return;
-    if (success) {
-      await _finish();
-    } else {
-      final error = ref.read(authNotifierProvider).error;
-      if (error != null && error.isNotEmpty) _showAuthError(error);
+    if (_submitting || ref.read(authNotifierProvider).isLoading) return;
+    setState(() {
+      _submitting = true;
+      _inlineError = null;
+    });
+    try {
+      final success =
+          await ref.read(authNotifierProvider.notifier).loginWithSocial(provider);
+      if (!mounted) return;
+      if (success) {
+        await _finish();
+      } else {
+        final error = ref.read(authNotifierProvider).error;
+        if (error != null && error.isNotEmpty) {
+          setState(() => _inlineError = error);
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
     }
   }
 
@@ -92,99 +130,235 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     if (onAuthenticated != null) {
       await onAuthenticated();
     } else if (mounted) {
-      context.go(_postAuthDestination);
+      GoRouter.maybeOf(context)?.go(_postAuthDestination);
     }
-  }
-
-  void _showAuthError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(message), backgroundColor: Colors.redAccent,
-      behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-    ));
   }
 
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
-    final form = Form(key: _formKey, child: Column(mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        ClayTextField(controller: _usernameController, hintText: 'Username',
-          icon: Icons.person_rounded, textInputAction: TextInputAction.next,
-          validator: (v) => v == null || v.trim().isEmpty ? 'Please enter your username' : null),
-        const SizedBox(height: 14),
-        ClayTextField(controller: _emailController, hintText: 'Email Address',
-          icon: Icons.email_rounded, keyboardType: TextInputType.emailAddress,
-          textInputAction: TextInputAction.next,
-          validator: (v) => v == null || !v.contains('@') || !v.contains('.')
-              ? 'Please enter a valid email address' : null),
-        const SizedBox(height: 14),
-        ClayTextField(controller: _passwordController, hintText: 'Password',
-          icon: Icons.lock_rounded, isPassword: true, textInputAction: TextInputAction.next,
-          validator: (v) => v == null || v.length < 8
-              ? 'Password must be at least 8 characters' : null),
-        const SizedBox(height: 14),
-        ClayTextField(controller: _confirmPasswordController, hintText: 'Confirm Password',
-          icon: Icons.verified_user_rounded, isPassword: true, textInputAction: TextInputAction.done,
-          onFieldSubmitted: (_) => _handleSignUp(),
-          validator: (v) => v == null || v.isEmpty ? 'Please confirm your password'
-              : v.trim() != _passwordController.text.trim() ? 'Passwords do not match' : null),
-        const SizedBox(height: 14),
-        _buildGenderSelector(),
-        const SizedBox(height: 22),
-        ClayButton(label: 'Sign Up', isLoading: authState.isLoading, onPressed: _handleSignUp),
-        if (authState.isLoading)
-          const Padding(
-            padding: EdgeInsets.only(top: 10),
-            child: Text('Connecting to Booklynn. This can take a few minutes.',
-                textAlign: TextAlign.center),
+    final palette = BooklynnPalette.of(context);
+    final isBusy = _submitting || authState.isLoading;
+
+    final form = Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_inlineError != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: palette.error.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: palette.error.withValues(alpha: 0.35)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline_rounded,
+                      size: 18, color: palette.error),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _inlineError!,
+                      style: GoogleFonts.inter(
+                        color: palette.ink,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() => _inlineError = null),
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 16,
+                    color: palette.inkMuted,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          ClayTextField(
+            controller: _usernameController,
+            hintText: 'Username',
+            icon: Icons.person_rounded,
+            enabled: !isBusy,
+            textInputAction: TextInputAction.next,
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) {
+                return 'Please enter your username';
+              }
+              if (v.trim().length > 100) {
+                return 'Username cannot exceed 100 characters';
+              }
+              return null;
+            },
           ),
-        const SizedBox(height: 20),
-        Row(children: [
-          Expanded(child: Container(height: 1, color: AuthPalette.dividerLine)),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text('or continue with', style: GoogleFonts.inter(
-              color: AuthPalette.textMuted, fontSize: 13, fontWeight: FontWeight.w500))),
-          Expanded(child: Container(height: 1, color: AuthPalette.dividerLine)),
-        ]),
-        const SizedBox(height: 18),
-        SocialLoginRow(onSocialSelect: _handleSocial),
-        const SizedBox(height: 22),
-        Center(child: Wrap(crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.center, children: [
-          Text('Already have an account? ', style: GoogleFonts.inter(
-            color: AuthPalette.textMuted, fontSize: 14, fontWeight: FontWeight.w500)),
-          GestureDetector(onTap: () {
-            final redirect = widget.redirectTo;
-            context.go(redirect != null
-                ? '/login?redirect=${Uri.encodeComponent(redirect)}'
-                : '/login');
-          },
-            child: Text('Login', style: GoogleFonts.inter(
-              color: AuthPalette.textLink, fontSize: 14, fontWeight: FontWeight.w700))),
-        ])),
-      ]));
+          const SizedBox(height: 14),
+          ClayTextField(
+            controller: _emailController,
+            hintText: 'Email Address',
+            icon: Icons.email_rounded,
+            enabled: !isBusy,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            validator: (v) {
+              final value = v?.trim() ?? '';
+              if (value.isEmpty || !_emailRegex.hasMatch(value)) {
+                return 'Please enter a valid email address';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 14),
+          ClayTextField(
+            controller: _passwordController,
+            hintText: 'Password',
+            icon: Icons.lock_rounded,
+            enabled: !isBusy,
+            isPassword: true,
+            textInputAction: TextInputAction.next,
+            validator: (v) {
+              final value = v ?? '';
+              if (value.length < 8) {
+                return 'Password must be at least 8 characters';
+              }
+              if (value.length > 72) {
+                return 'Password cannot exceed 72 characters';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 14),
+          ClayTextField(
+            controller: _confirmPasswordController,
+            hintText: 'Confirm Password',
+            icon: Icons.verified_user_rounded,
+            enabled: !isBusy,
+            isPassword: true,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _handleSignUp(),
+            validator: (v) => v == null || v.isEmpty
+                ? 'Please confirm your password'
+                : v.trim() != _passwordController.text.trim()
+                    ? 'Passwords do not match'
+                    : null,
+          ),
+          const SizedBox(height: 14),
+          _buildGenderSelector(context, enabled: !isBusy),
+          const SizedBox(height: 22),
+          ClayButton(
+            label: 'Sign Up',
+            isLoading: isBusy,
+            onPressed: isBusy ? null : _handleSignUp,
+          ),
+          if (isBusy)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                'Creating your Booklynn account...',
+                textAlign: TextAlign.center,
+                style: BooklynnTypography.body(context, size: 12.5),
+              ),
+            ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(child: Container(height: 1, color: palette.border)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  'or continue with',
+                  style: GoogleFonts.inter(
+                    color: palette.inkMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              Expanded(child: Container(height: 1, color: palette.border)),
+            ],
+          ),
+          const SizedBox(height: 18),
+          AbsorbPointer(
+            absorbing: isBusy,
+            child: Opacity(
+              opacity: isBusy ? 0.6 : 1.0,
+              child: SocialLoginRow(onSocialSelect: _handleSocial),
+            ),
+          ),
+          const SizedBox(height: 22),
+          Center(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.center,
+              children: [
+                Text(
+                  'Already have an account? ',
+                  style: GoogleFonts.inter(
+                    color: palette.inkMuted,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: isBusy
+                      ? null
+                      : () {
+                          final redirect = widget.redirectTo;
+                          context.go(
+                            redirect != null
+                                ? '/login?redirect=${Uri.encodeComponent(redirect)}'
+                                : '/login',
+                          );
+                        },
+                  child: Text(
+                    'Login',
+                    style: GoogleFonts.inter(
+                      color: palette.accent,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
     if (widget.onAuthenticated != null) return form;
+
     return AuthScaffold(
       headerAsset: 'assets/images/auth/signup_header.png',
+      title: 'Create your sanctuary',
+      subtitle: 'Sync your books, shelves, and reading streaks',
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/landing');
+        }
+      },
       child: form,
     );
   }
 
-  Widget _buildGenderSelector() {
+  Widget _buildGenderSelector(BuildContext context, {required bool enabled}) {
+    final palette = BooklynnPalette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
       decoration: BoxDecoration(
-        color: AuthPalette.inputBackground,
+        color: AuthPalette.inputBgOf(context),
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: AuthPalette.inputBorder, width: 1.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
+        border: Border.all(
+          color: AuthPalette.inputBorderOf(context),
+          width: 1.4,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -194,7 +368,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             child: Text(
               'Gender',
               style: GoogleFonts.inter(
-                color: AuthPalette.textMuted,
+                color: palette.inkMuted,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
@@ -202,29 +376,34 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           ),
           RadioGroup<String>(
             groupValue: _selectedGender,
-            onChanged: (val) => setState(() => _selectedGender = val),
+            onChanged: enabled
+                ? (val) => setState(() => _selectedGender = val)
+                : (_) {},
             child: Row(
               children: [
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () => setState(() => _selectedGender = 'male'),
+                    onTap: enabled
+                        ? () => setState(() => _selectedGender = 'male')
+                        : null,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Radio<String>(
+                          Radio<String>(
                             value: 'male',
-                            activeColor: AuthPalette.primaryPurpleDark,
-                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            activeColor: palette.accentDeep,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                             visualDensity: VisualDensity.compact,
                           ),
                           const SizedBox(width: 6),
                           Text(
                             'Male',
                             style: GoogleFonts.inter(
-                              color: AuthPalette.textDark,
+                              color: palette.ink,
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),
@@ -237,23 +416,26 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () => setState(() => _selectedGender = 'female'),
+                    onTap: enabled
+                        ? () => setState(() => _selectedGender = 'female')
+                        : null,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Radio<String>(
+                          Radio<String>(
                             value: 'female',
-                            activeColor: AuthPalette.primaryPurpleDark,
-                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            activeColor: palette.accentDeep,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                             visualDensity: VisualDensity.compact,
                           ),
                           const SizedBox(width: 6),
                           Text(
                             'Female',
                             style: GoogleFonts.inter(
-                              color: AuthPalette.textDark,
+                              color: palette.ink,
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),

@@ -17,6 +17,7 @@ import '../features/audiobook/presentation/pages/audiobook_history_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_settings_page.dart';
 import '../features/authentication/presentation/providers/auth_provider.dart';
 import '../features/authentication/presentation/screens/login_screen.dart';
+import '../features/authentication/presentation/screens/signup_screen.dart';
 import '../features/calendar/presentation/screens/reading_calendar_screen.dart';
 import '../features/bookshelf/presentation/screens/bookshelves_screen.dart';
 import '../features/bookshelf/presentation/screens/bookshelf_detail_screen.dart';
@@ -41,6 +42,8 @@ import '../features/settings/presentation/screens/settings_screen.dart';
 import '../core/sync/presentation/screens/sync_settings_screen.dart';
 import '../features/shell/app_shell.dart';
 import '../features/onboarding/onboarding_screen.dart';
+import '../features/landing/presentation/screens/landing_screen.dart';
+import '../features/splash/splash_screen.dart';
 import '../features/text_to_speech/presentation/screens/voice_recorder_screen.dart';
 import '../shared/services/providers.dart';
 
@@ -57,7 +60,11 @@ bool _isProtectedPath(String path) {
 String? _sanitizeRedirectTarget(String? raw) {
   if (raw == null || raw.isEmpty) return null;
   if (!raw.startsWith('/')) return null;
-  if (raw == '/' || raw.startsWith('/login') || raw.startsWith('/signup')) {
+  if (raw == '/' ||
+      raw.startsWith('/landing') ||
+      raw.startsWith('/onboarding') ||
+      raw.startsWith('/login') ||
+      raw.startsWith('/signup')) {
     return null;
   }
   return raw;
@@ -102,21 +109,41 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (!isRestored) return null;
 
       final isAuthenticated = ref.read(authNotifierProvider).isAuthenticated;
+      final expired = ref.read(authSessionExpiredProvider);
       final path = state.uri.path;
+      final safeRedirect =
+          _sanitizeRedirectTarget(state.uri.queryParameters['redirect']);
 
-      if (path == '/') return isAuthenticated ? '/home' : '/onboarding';
+      if (path == '/') {
+        if (isAuthenticated) return safeRedirect ?? '/home';
+        if (expired) {
+          return Uri(
+            path: '/login',
+            queryParameters: {
+              'expired': '1',
+              if (safeRedirect != null) 'redirect': safeRedirect,
+            },
+          ).toString();
+        }
+        return safeRedirect == null
+            ? '/landing'
+            : Uri(path: '/landing', queryParameters: {'redirect': safeRedirect})
+                .toString();
+      }
 
       if (!isAuthenticated && _isProtectedPath(path)) {
-        final expired = ref.read(authSessionExpiredProvider);
         final redirectParam = Uri.encodeComponent(state.uri.toString());
         return expired
             ? '/login?redirect=$redirectParam&expired=1'
             : '/login?redirect=$redirectParam';
       }
 
-      if (isAuthenticated && (path == '/login' || path == '/signup')) {
-        return _sanitizeRedirectTarget(state.uri.queryParameters['redirect']) ??
-            '/home';
+      if (isAuthenticated &&
+          (path == '/landing' ||
+              path == '/onboarding' ||
+              path == '/login' ||
+              path == '/signup')) {
+        return safeRedirect ?? '/home';
       }
 
       return null;
@@ -124,11 +151,20 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, __) => const Scaffold(
-          body: Center(child: CircularProgressIndicator()),
+        pageBuilder: (_, s) => _page(
+          s,
+          SplashScreen(
+            redirectTo:
+                _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+          ),
         ),
       ),
-      GoRoute(path: '/landing', redirect: (_, __) => '/onboarding'),
+      GoRoute(
+        path: '/landing',
+        builder: (_, s) => LandingScreen(
+          redirectTo: _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+        ),
+      ),
       GoRoute(
         path: '/onboarding',
         builder: (_, s) => OnboardingScreen(
@@ -145,7 +181,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/signup',
-        redirect: (_, s) => s.uri.replace(path: '/onboarding').toString(),
+        builder: (_, s) => SignUpScreen(
+          redirectTo:
+              _sanitizeRedirectTarget(s.uri.queryParameters['redirect']),
+        ),
       ),
       ShellRoute(
         builder: (context, state, child) => Consumer(

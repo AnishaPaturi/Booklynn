@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/design/booklynn_tokens.dart';
 import '../../core/widgets/clay_components.dart';
 
 enum AppThemeChoice { dark, parchment }
@@ -21,8 +22,112 @@ final themeProvider =
     NotifierProvider<ThemeController, AppThemeChoice>(ThemeController.new);
 
 abstract final class AppTheme {
-  static ThemeData dark() => _build();
+  static ThemeData dark() => _buildDark();
   static ThemeData parchment() => _build();
+
+  static ThemeData _buildDark() {
+    const palette = BooklynnDarkPalette.instance;
+    final scheme = ColorScheme.dark(
+      primary: palette.accent,
+      onPrimary: Colors.white,
+      primaryContainer: palette.accentSoft,
+      onPrimaryContainer: palette.ink,
+      secondary: palette.coral,
+      onSecondary: palette.canvasTop,
+      tertiary: palette.sageMint,
+      onTertiary: palette.canvasTop,
+      surface: palette.surface,
+      onSurface: palette.ink,
+      surfaceContainerLowest: palette.canvasTop,
+      surfaceContainerLow: palette.surface,
+      surfaceContainer: palette.surfaceMuted,
+      surfaceContainerHigh: palette.surfaceElevated,
+      surfaceContainerHighest: palette.accentSoft,
+      onSurfaceVariant: palette.inkMuted,
+      outline: palette.border,
+      outlineVariant: palette.border,
+      error: palette.error,
+      shadow: palette.shadow,
+      surfaceTint: Colors.transparent,
+    );
+    final body = ThemeData.dark()
+        .textTheme
+        .apply(bodyColor: palette.ink, displayColor: palette.ink);
+    TextStyle heading(TextStyle? base) => (base ?? const TextStyle()).copyWith(
+          fontFamily: headingFont,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.25,
+        );
+    final textTheme = body.copyWith(
+      displayLarge: heading(body.displayLarge),
+      displayMedium: heading(body.displayMedium),
+      displaySmall: heading(body.displaySmall),
+      headlineLarge: heading(body.headlineLarge),
+      headlineMedium: heading(body.headlineMedium),
+      headlineSmall: heading(body.headlineSmall),
+      titleLarge: heading(body.titleLarge),
+      titleMedium: heading(body.titleMedium),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: palette.canvasTop,
+      canvasColor: palette.canvasTop,
+      shadowColor: palette.shadow,
+      textTheme: textTheme,
+      dividerColor: palette.border,
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        foregroundColor: palette.ink,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleTextStyle: heading(textTheme.titleLarge).copyWith(fontSize: 23),
+      ),
+      cardTheme: CardThemeData(
+        color: palette.surface,
+        surfaceTintColor: Colors.transparent,
+        shadowColor: palette.shadow,
+        elevation: 4,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: palette.border),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: palette.surfaceMuted,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: palette.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: palette.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: palette.borderFocused, width: 1.5),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: palette.accent,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(48, 44),
+          shape: const StadiumBorder(),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.accent,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(48, 44),
+          shape: const StadiumBorder(),
+        ),
+      ),
+    );
+  }
 
   /// Consistent typography matching the Home page (Inter with strong weight and negative letter spacing)
   static TextStyle serif(TextStyle? base,

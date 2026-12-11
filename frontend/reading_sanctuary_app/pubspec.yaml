@@ -52,7 +52,8 @@ dependencies:
   markdown: 7.3.1
   firebase_core: ^4.0.0
   firebase_messaging: ^16.0.0
-
+  flutter_inappwebview: 6.2.0-beta.3
+  vector_math: ^2.4.4
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -69,6 +70,7 @@ flutter:
     - assets/images/auth/
     - assets/images/landing/
     - assets/images/dashboard/
+    - assets/3d/
     - assets/fonts/Nunito-OFL.txt
 
   fonts:
