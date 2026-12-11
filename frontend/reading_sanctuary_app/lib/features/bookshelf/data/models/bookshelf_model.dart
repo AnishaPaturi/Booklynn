@@ -15,6 +15,7 @@ class BookshelfModel {
   final int bookCount;
   final List<String> bookIds;
   final DateTime? createdAt;
+  final String? arrangementConfig;
 
   const BookshelfModel({
     required this.id,
@@ -31,6 +32,7 @@ class BookshelfModel {
     this.bookCount = 0,
     this.bookIds = const [],
     this.createdAt,
+    this.arrangementConfig,
   });
 
   BookshelfModel copyWith({
@@ -48,6 +50,7 @@ class BookshelfModel {
     int? bookCount,
     List<String>? bookIds,
     DateTime? createdAt,
+    String? arrangementConfig,
   }) {
     return BookshelfModel(
       id: id ?? this.id,
@@ -64,6 +67,7 @@ class BookshelfModel {
       bookCount: bookCount ?? this.bookCount,
       bookIds: bookIds ?? this.bookIds,
       createdAt: createdAt ?? this.createdAt,
+      arrangementConfig: arrangementConfig ?? this.arrangementConfig,
     );
   }
 
@@ -83,6 +87,7 @@ class BookshelfModel {
       bookCount: (json['bookCount'] as num?)?.toInt() ?? ((json['bookIds'] as List?)?.length ?? 0),
       bookIds: (json['bookIds'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       createdAt: json['createdAt'] != null ? DateTime.tryParse(json['createdAt'].toString()) : null,
+      arrangementConfig: json['arrangementConfig']?.toString(),
     );
   }
 
@@ -101,6 +106,7 @@ class BookshelfModel {
         'bookCount': bookCount,
         'bookIds': bookIds,
         if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+        if (arrangementConfig != null) 'arrangementConfig': arrangementConfig,
       };
 
   IconData resolveIcon() {

@@ -28,6 +28,7 @@ class BookshelfApiService {
     String? layoutStyle,
     bool? isFavorite,
     int? sortOrder,
+    String? arrangementConfig,
   }) async {
     final body = <String, dynamic>{
       'name': name.trim(),
@@ -40,6 +41,7 @@ class BookshelfApiService {
       if (layoutStyle != null) 'layoutStyle': layoutStyle,
       if (isFavorite != null) 'isFavorite': isFavorite,
       if (sortOrder != null) 'sortOrder': sortOrder,
+      if (arrangementConfig != null) 'arrangementConfig': arrangementConfig,
     };
 
     final response = await _apiClient.post('/shelves', body: body);
@@ -61,6 +63,7 @@ class BookshelfApiService {
     String? layoutStyle,
     bool? isFavorite,
     int? sortOrder,
+    String? arrangementConfig,
   }) async {
     final body = <String, dynamic>{
       if (name != null) 'name': name.trim(),
@@ -73,6 +76,7 @@ class BookshelfApiService {
       if (layoutStyle != null) 'layoutStyle': layoutStyle,
       if (isFavorite != null) 'isFavorite': isFavorite,
       if (sortOrder != null) 'sortOrder': sortOrder,
+      if (arrangementConfig != null) 'arrangementConfig': arrangementConfig,
     };
 
     final response = await _apiClient.patch('/shelves/$shelfId', body: body);

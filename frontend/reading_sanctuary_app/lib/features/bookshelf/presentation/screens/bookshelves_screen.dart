@@ -24,6 +24,7 @@ import '../widgets/library_header.dart';
 import '../widgets/library_statistics.dart';
 import '../widgets/library_toolbar.dart';
 import 'bookshelf_detail_screen.dart';
+import 'bookshelves_gallery_3d_view.dart';
 import 'edit_bookshelf_screen.dart';
 
 class BookshelvesScreen extends ConsumerStatefulWidget {
@@ -338,6 +339,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.activeRoute == '/bookshelves') {
+      return BookshelvesGallery3DView(activeRoute: widget.activeRoute);
+    }
     final allShelves = ref.watch(bookshelfListProvider);
     final booksAsync = ref.watch(catalogBooksProvider);
     final allBooks = booksAsync.valueOrNull ?? [];

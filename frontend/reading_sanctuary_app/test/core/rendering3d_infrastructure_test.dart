@@ -32,9 +32,18 @@ class _FakeEngineHandle implements SanctuaryEngineHandle {
     required bool isDark,
     required RenderQualityConfig quality,
     int initialStep = 0,
+    Map<String, dynamic>? sceneData,
   }) async {
     calls.add('loadScene:${scene.name}:dark=$isDark:step=$initialStep');
     _onEvent?.call('ready', {'scene': scene.name});
+  }
+
+  @override
+  Future<void> sendCommand(
+    String method, [
+    Map<String, dynamic>? payload,
+  ]) async {
+    calls.add('command:$method');
   }
 
   @override

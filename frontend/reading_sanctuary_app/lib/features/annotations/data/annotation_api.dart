@@ -40,6 +40,24 @@ class AnnotationApi {
     return [];
   }
 
+  Future<List<BookAnnotation>> getQuotes({String? bookId}) async {
+    try {
+      final path = bookId == null
+          ? '/annotations/quotes'
+          : '/annotations/quotes?bookId=$bookId';
+      final res = await _apiClient.get(path);
+      if (res is List) {
+        return res
+            .whereType<Map<String, dynamic>>()
+            .map((json) => BookAnnotation.fromJson(json))
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('AnnotationApi.getQuotes failed: $e');
+    }
+    return [];
+  }
+
   Future<BookAnnotation> createAnnotation(BookAnnotation annotation) async {
     final body = {
       'bookId': annotation.bookId,

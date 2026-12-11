@@ -71,6 +71,9 @@ public class BookshelfService {
         if (request.sortOrder() != null) {
             shelf.setSortOrder(request.sortOrder());
         }
+        if (request.arrangementConfig() != null) {
+            shelf.setArrangementConfig(request.arrangementConfig());
+        }
 
         return toResponse(shelfRepository.save(shelf));
     }
@@ -147,6 +150,10 @@ public class BookshelfService {
             shelf.setSortOrder(request.sortOrder());
         }
 
+        if (request.arrangementConfig() != null) {
+            shelf.setArrangementConfig(request.arrangementConfig());
+        }
+
         return toResponse(shelf);
     }
 
@@ -211,7 +218,8 @@ public class BookshelfService {
                 shelf.getSortOrder(),
                 bookIds.size(),
                 bookIds,
-                shelf.getCreatedAt()
+                shelf.getCreatedAt(),
+                shelf.getArrangementConfig()
         );
     }
 }

@@ -32,6 +32,28 @@ public record BookshelfResponse(
 
     List<UUID> bookIds,
 
-    OffsetDateTime createdAt
+    OffsetDateTime createdAt,
 
-) {}
+    String arrangementConfig
+
+) {
+    public BookshelfResponse(
+            UUID id,
+            String name,
+            String description,
+            String color,
+            String themeColor,
+            String accentColor,
+            String icon,
+            String backgroundStyle,
+            String layoutStyle,
+            boolean isFavorite,
+            int sortOrder,
+            int bookCount,
+            List<UUID> bookIds,
+            OffsetDateTime createdAt) {
+        this(id, name, description, color, themeColor, accentColor, icon,
+                backgroundStyle, layoutStyle, isFavorite, sortOrder, bookCount,
+                bookIds, createdAt, null);
+    }
+}

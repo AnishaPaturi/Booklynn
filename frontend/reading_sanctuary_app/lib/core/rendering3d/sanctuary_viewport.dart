@@ -47,6 +47,9 @@ abstract class SanctuarySceneController {
 
   int get initialStep => 0;
 
+  Map<String, dynamic>? buildScenePayload(SanctuarySceneContext context) =>
+      null;
+
   Future<void> onBuildScene(SanctuarySceneContext context);
 
   void onUpdate(SanctuarySceneContext context, double dt) {}
@@ -54,6 +57,10 @@ abstract class SanctuarySceneController {
   void onDrag(SanctuarySceneContext context, Offset delta) {
     context.cameraRig.addGestureDelta(delta.dx, delta.dy);
     unawaited(context.engine.sendDrag(delta.dx, delta.dy));
+  }
+
+  void onZoom(SanctuarySceneContext context, double scaleFactor) {
+    unawaited(context.engine.sendCommand('zoom', {'scale': scaleFactor}));
   }
 
   void onPickEvent(
@@ -106,6 +113,7 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
   bool _isDisposed = false;
   bool _appPaused = false;
   bool _engineLoadSent = false;
+  double _lastScale = 1.0;
 
   @override
   void initState() {
@@ -263,6 +271,7 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
         isDark: ctx.isDark,
         quality: ctx.quality,
         initialStep: widget.controller.initialStep,
+        sceneData: widget.controller.buildScenePayload(ctx),
       );
     } catch (error) {
       _engineLoadSent = false;
@@ -379,10 +388,17 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
       builder: (context, constraints) {
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onPanUpdate: (details) {
+          onScaleStart: (_) => _lastScale = 1.0,
+          onScaleUpdate: (details) {
             final ctx = _sceneContext;
-            if (ctx != null && _status == SanctuaryRenderStatus.ready) {
-              widget.controller.onDrag(ctx, details.delta);
+            if (ctx == null || _status != SanctuaryRenderStatus.ready) return;
+            if (details.pointerCount >= 2 &&
+                (details.scale - _lastScale).abs() > 0.015) {
+              final factor = details.scale / (_lastScale == 0 ? 1.0 : _lastScale);
+              _lastScale = details.scale;
+              widget.controller.onZoom(ctx, factor);
+            } else if (details.focalPointDelta != Offset.zero) {
+              widget.controller.onDrag(ctx, details.focalPointDelta);
             }
           },
           onTapUp: widget.enablePicking
