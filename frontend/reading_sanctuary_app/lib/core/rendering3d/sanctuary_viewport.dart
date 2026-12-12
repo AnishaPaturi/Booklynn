@@ -8,6 +8,7 @@ import 'camera_rig.dart';
 import 'lighting_rig.dart';
 import 'material_library.dart';
 import 'quality_config.dart';
+import 'render_preference.dart';
 import 'sanctuary_backend.dart';
 import 'texture_factory.dart';
 
@@ -70,7 +71,7 @@ abstract class SanctuarySceneController {
 /// Shared real-time 3D viewport managing Three.js initialization, lifecycle
 /// pause/resume on app backgrounding or inactivity, gesture forwarding, strict
 /// GPU cleanup on disposal, and automatic fallback UI when WebGL is unavailable.
-class SanctuaryViewport extends StatefulWidget {
+class SanctuaryViewport extends StatelessWidget {
   const SanctuaryViewport({
     super.key,
     required this.controller,
@@ -92,10 +93,48 @@ class SanctuaryViewport extends StatefulWidget {
   final ValueChanged<SanctuaryRenderStatus>? onStatusChanged;
 
   @override
-  State<SanctuaryViewport> createState() => _SanctuaryViewportState();
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<RenderQualityTier?>(
+        valueListenable: RenderPreference.selected,
+        builder: (context, tier, _) => _ManagedSanctuaryViewport(
+          key: ValueKey(tier ?? preferredQuality),
+          controller: controller,
+          fallbackBuilder: fallbackBuilder,
+          preferredQuality: tier ?? preferredQuality,
+          active: active,
+          enablePicking: enablePicking,
+          enableInspectionGestures: enableInspectionGestures,
+          onStatusChanged: onStatusChanged,
+        ),
+      );
 }
 
-class _SanctuaryViewportState extends State<SanctuaryViewport>
+class _ManagedSanctuaryViewport extends StatefulWidget {
+  const _ManagedSanctuaryViewport({
+    super.key,
+    required this.controller,
+    required this.fallbackBuilder,
+    this.preferredQuality = RenderQualityTier.balanced,
+    this.active = true,
+    this.enablePicking = false,
+    this.enableInspectionGestures = false,
+    this.onStatusChanged,
+  });
+
+  final SanctuarySceneController controller;
+  final Widget Function(BuildContext context, SanctuaryRenderStatus status)
+      fallbackBuilder;
+  final RenderQualityTier preferredQuality;
+  final bool active;
+  final bool enablePicking;
+  final bool enableInspectionGestures;
+  final ValueChanged<SanctuaryRenderStatus>? onStatusChanged;
+
+  @override
+  State<_ManagedSanctuaryViewport> createState() => _SanctuaryViewportState();
+}
+
+class _SanctuaryViewportState extends State<_ManagedSanctuaryViewport>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   SanctuaryEngineHandle? _engine;
   SanctuaryAssetRegistry? _registry;
@@ -135,7 +174,7 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
   }
 
   @override
-  void didUpdateWidget(covariant SanctuaryViewport oldWidget) {
+  void didUpdateWidget(covariant _ManagedSanctuaryViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active != widget.active) {
       _syncRenderLoop();

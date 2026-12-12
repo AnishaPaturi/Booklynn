@@ -1,3 +1,5 @@
+import '../../../../core/rendering3d/quality_config.dart';
+import '../../../../core/rendering3d/render_preference.dart';
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../notifications/booklynn_notifications.dart';
@@ -660,6 +662,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 12),
         ],
+        ValueListenableBuilder<RenderQualityTier?>(
+          valueListenable: RenderPreference.selected,
+          builder: (context, quality, _) => ListTile(
+            leading: const Icon(Icons.view_in_ar_outlined),
+            title: const Text('3D rendering quality'),
+            subtitle: const Text('Applies on this device'),
+            trailing: DropdownButton<RenderQualityTier?>(
+              value: quality,
+              items: const [
+                DropdownMenuItem(value: null, child: Text('Automatic')),
+                DropdownMenuItem(
+                    value: RenderQualityTier.powerSaver,
+                    child: Text('Battery saver')),
+                DropdownMenuItem(
+                    value: RenderQualityTier.balanced, child: Text('Balanced')),
+                DropdownMenuItem(
+                    value: RenderQualityTier.high, child: Text('High')),
+              ],
+              onChanged: (tier) async {
+                try {
+                  if (await RenderPreference.save(tier)) return;
+                } catch (_) {}
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                      content: Text('Could not save rendering quality.')),
+                );
+              },
+            ),
+          ),
+        ),
         // Night Mode & Automatic Sync
         Row(
           children: [

@@ -13,6 +13,8 @@ import '../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../../book_discovery/providers/book_discovery_providers.dart';
 import '../../discover/discover_logic.dart';
 import '../../library/presentation/providers/book_upload_provider.dart';
+import '../../notifications/notification_service.dart';
+import '../../authentication/presentation/providers/auth_provider.dart';
 import '../domain/virtual_book.dart';
 import 'book_front_texture.dart';
 
@@ -26,6 +28,8 @@ enum BookScene {
   archive,
   audioLibrary,
   listening,
+  profile,
+  correspondence,
 }
 
 class BookSceneScreen extends ConsumerStatefulWidget {
@@ -60,6 +64,7 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
     final List<Book>? records;
     switch (scene) {
       case BookScene.home:
+      case BookScene.profile:
         final books = ref.watch(catalogBooksProvider).valueOrNull;
         if (books == null) return null;
         records = List.of(books)
@@ -92,6 +97,27 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
               entry.existingBookTitle ?? entry.file.name,
               '',
               0,
+            ),
+        ];
+      case BookScene.correspondence:
+        final notifications = ref.watch(notificationsControllerProvider);
+        return [
+          for (final item in notifications.items)
+            VirtualBook(
+              id: item.id,
+              title: item.title,
+              author: item.read ? 'Read' : 'Unread',
+              description: '',
+              binding: BookBinding.paperback,
+              dimensions: BookDimensions.resolve(
+                pages: 1,
+                binding: BookBinding.paperback,
+                width: 168,
+                height: 98,
+                thickness: 3,
+              ),
+              front: const VirtualBookArtwork(origin: ArtworkOrigin.generated),
+              coverPalette: [item.read ? 0xff665a75 : 0xff7052a5],
             ),
         ];
       case BookScene.listening:
@@ -212,6 +238,7 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
   ) {
     final colors = Theme.of(context).colorScheme;
     final hasBookAction = selected != null &&
+        scene != BookScene.correspondence &&
         scene != BookScene.archive &&
         scene != BookScene.deviceBooks &&
         scene != BookScene.studio;
@@ -221,7 +248,9 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: canPop,
-        title: Text(_title),
+        title: Text(scene == BookScene.profile
+            ? ref.watch(authNotifierProvider).user?.displayName ?? _title
+            : _title),
         actions: [
           TextButton.icon(
             onPressed: () => _showControls(true),
@@ -300,6 +329,16 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
                             icon: const Icon(Icons.restart_alt),
                           ),
                         ],
+                      ),
+                    if (scene == BookScene.correspondence)
+                      TextButton(
+                        onPressed: () => _showControls(true),
+                        child: const Text('Open inbox'),
+                      ),
+                    if (scene == BookScene.profile)
+                      TextButton(
+                        onPressed: () => context.push('/settings'),
+                        child: const Text('Settings'),
                       ),
                     if (hasBookAction)
                       FilledButton(
@@ -404,6 +443,8 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
   String get _title => switch (scene) {
         BookScene.audioLibrary => 'Audiobook library',
         BookScene.listening => 'Listening room',
+        BookScene.profile => 'Profile',
+        BookScene.correspondence => 'Correspondence desk',
         BookScene.home => 'Reading sanctuary',
         BookScene.library => 'Library',
         BookScene.discover => 'Discover',
@@ -415,6 +456,8 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
 
   String get _controlsLabel => switch (scene) {
         BookScene.audioLibrary => 'Browse and import',
+        BookScene.profile => 'Profile controls',
+        BookScene.correspondence => 'Inbox',
         BookScene.home => 'Dashboard',
         BookScene.studio => 'Import options',
         BookScene.deviceBooks => 'Scan and import',
