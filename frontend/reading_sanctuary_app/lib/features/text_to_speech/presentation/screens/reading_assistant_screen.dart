@@ -15,7 +15,6 @@ import '../../data/services/reading_assistant_client.dart';
 import '../../data/services/narration_import_service.dart';
 import '../../domain/services/text_chunk_service.dart';
 import '../providers/tts_provider.dart';
-import 'podcast_studio_screen.dart';
 
 class ReadingAssistantScreen extends ConsumerStatefulWidget {
   final String title;
@@ -823,22 +822,6 @@ class _ReadingAssistantScreenState
           tone: _PillTone.mint,
           onTap: _busy ? null : _quiz,
         ),
-        if (android)
-          _ClayPromptPill(
-            label: 'Create podcast',
-            tone: _PillTone.yellow,
-            onTap: _busy
-                ? null
-                : () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => PodcastStudioScreen(
-                          title: widget.title,
-                          excerpt: _evidence,
-                          loadDocument: widget.loadDocumentText,
-                        ),
-                      ),
-                    ),
-          ),
         if (widget.listenedExcerpt?.trim().isNotEmpty == true)
           _ClayPromptPill(
             label: 'Recap listened section',
