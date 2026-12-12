@@ -330,6 +330,11 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
                           ),
                         ],
                       ),
+                    if (scene == BookScene.correspondence && selected != null)
+                      FilledButton(
+                        onPressed: () => _openLetter(selected.id),
+                        child: const Text('Read notification'),
+                      ),
                     if (scene == BookScene.correspondence)
                       TextButton(
                         onPressed: () => _showControls(true),
@@ -421,6 +426,45 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _openLetter(String id) async {
+    final item = ref
+        .read(notificationsControllerProvider)
+        .items
+        .where((item) => item.id == id)
+        .firstOrNull;
+    if (item == null) return;
+    final owner = ref.read(authNotifierProvider).user?.id;
+    if (!item.read) {
+      try {
+        await ref.read(notificationsControllerProvider.notifier).markRead(id);
+      } catch (_) {
+        if (!mounted || owner != ref.read(authNotifierProvider).user?.id)
+          return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Could not mark the notification as read.')),
+        );
+      }
+    }
+    if (!mounted || owner != ref.read(authNotifierProvider).user?.id) return;
+    final showInbox = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(item.title),
+        content: SingleChildScrollView(child: Text(item.body)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Open inbox')),
+        ],
+      ),
+    );
+    if (mounted && showInbox == true) _showControls(true);
   }
 
   void _openDetails(BuildContext context, VirtualBook book) {
