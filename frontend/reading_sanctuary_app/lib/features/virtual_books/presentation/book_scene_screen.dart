@@ -30,6 +30,8 @@ enum BookScene {
   listening,
   profile,
   correspondence,
+  writingStudio,
+  voiceoverStudio,
 }
 
 class BookSceneScreen extends ConsumerStatefulWidget {
@@ -129,6 +131,17 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
               book.author,
               0,
             ));
+      case BookScene.writingStudio:
+      case BookScene.voiceoverStudio:
+        return [
+          _draftBook(
+              'studio-notebook',
+              scene == BookScene.writingStudio
+                  ? 'Voice writing'
+                  : 'Voiceover studio',
+              '',
+              40),
+        ];
       case BookScene.studio:
         final upload = ref.watch(bookUploadProvider);
         final draft = upload.metadata;
@@ -239,6 +252,8 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
     final colors = Theme.of(context).colorScheme;
     final hasBookAction = selected != null &&
         scene != BookScene.correspondence &&
+        scene != BookScene.writingStudio &&
+        scene != BookScene.voiceoverStudio &&
         scene != BookScene.archive &&
         scene != BookScene.deviceBooks &&
         scene != BookScene.studio;
@@ -329,6 +344,19 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
                             icon: const Icon(Icons.restart_alt),
                           ),
                         ],
+                      ),
+                    if (scene == BookScene.writingStudio ||
+                        scene == BookScene.voiceoverStudio)
+                      FilledButton(
+                        onPressed: () => _showControls(true),
+                        child: Text(scene == BookScene.writingStudio
+                            ? 'Open editor'
+                            : 'Open voiceover controls'),
+                      ),
+                    if (scene == BookScene.audioLibrary)
+                      TextButton(
+                        onPressed: () => context.push('/audiobooks/import'),
+                        child: const Text('Import audiobooks'),
                       ),
                     if (scene == BookScene.correspondence)
                       TextButton(
@@ -443,6 +471,8 @@ class _BookSceneScreenState extends ConsumerState<BookSceneScreen> {
   String get _title => switch (scene) {
         BookScene.audioLibrary => 'Audiobook library',
         BookScene.listening => 'Listening room',
+        BookScene.writingStudio => 'Voice writing',
+        BookScene.voiceoverStudio => 'Voiceover studio',
         BookScene.profile => 'Profile',
         BookScene.correspondence => 'Correspondence desk',
         BookScene.home => 'Reading sanctuary',

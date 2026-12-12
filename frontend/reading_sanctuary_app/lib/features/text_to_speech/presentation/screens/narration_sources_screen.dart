@@ -1,3 +1,4 @@
+import '../../../virtual_books/presentation/book_scene_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -10,7 +11,6 @@ import '../../data/services/narration_import_service.dart';
 import '../widgets/tts_clay_widgets.dart';
 import 'document_workspace_screen.dart';
 import 'meeting_notes_screen.dart';
-import 'podcast_studio_screen.dart';
 import 'voice_writing_screen.dart';
 import 'voiceover_studio_screen.dart';
 
@@ -96,8 +96,7 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
                 minLines: link ? 1 : 4,
                 maxLines: link ? 1 : 8,
                 decoration: clayDialogInputDecoration(
-                  labelText:
-                      link ? 'HTTP or HTTPS link' : 'Text to read aloud',
+                  labelText: link ? 'HTTP or HTTPS link' : 'Text to read aloud',
                 ),
               ),
             ],
@@ -124,7 +123,8 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
     Navigator.maybePop(context);
   }
 
-  Future<void> _openScreen(Widget screen, {bool refreshOnReturn = false}) async {
+  Future<void> _openScreen(Widget screen,
+      {bool refreshOnReturn = false}) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => screen),
     );
@@ -143,22 +143,15 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
         if (_isAndroid) ...[
           const SizedBox(width: 8),
           ClayCircleIconButton(
-            icon: Icons.podcasts_rounded,
-            tooltip: 'Podcast studio',
-            size: 38,
-            iconSize: 20,
-            accentTint: true,
-            onTap: () => _openScreen(const PodcastStudioScreen()),
-          ),
-          const SizedBox(width: 8),
-          ClayCircleIconButton(
             icon: Icons.mic_rounded,
             tooltip: 'Voice writing',
             size: 38,
             iconSize: 20,
             accentTint: true,
             onTap: () => _openScreen(
-              const VoiceWritingScreen(),
+              const BookSceneScreen(
+                  scene: BookScene.writingStudio,
+                  nativeScreen: VoiceWritingScreen()),
               refreshOnReturn: true,
             ),
           ),
@@ -234,7 +227,9 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
           title: 'Voiceover studio',
           subtitle: 'Edit narration blocks and export a WAV file',
           disabled: _busy,
-          onTap: () => _openScreen(const VoiceoverStudioScreen()),
+          onTap: () => _openScreen(const BookSceneScreen(
+              scene: BookScene.voiceoverStudio,
+              nativeScreen: VoiceoverStudioScreen())),
         ),
       if (_isAndroid)
         _ClaySourceCard(

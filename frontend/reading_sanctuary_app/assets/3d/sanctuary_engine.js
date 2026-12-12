@@ -770,8 +770,9 @@
     var mode = collection.mode;
     var books = collection.books || [];
     var listening = mode === 'listening';
-    var focus = mode === 'studio' || listening;
-    var home = mode === 'home' || mode === 'profile' || listening;
+    var deskStudio = mode === 'writingStudio' || mode === 'voiceoverStudio';
+    var focus = mode === 'studio' || listening || deskStudio;
+    var home = mode === 'home' || mode === 'profile' || listening || deskStudio;
     var letters = mode === 'correspondence';
     var display = mode === 'favorites' || mode === 'discover' || mode === 'audioLibrary' || letters;
     var archive = mode === 'archive';

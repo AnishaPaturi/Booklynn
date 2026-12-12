@@ -1,3 +1,5 @@
+import '../core/network/api_config.dart';
+import '../features/audiobook/presentation/pages/audiobook_import_page.dart';
 import '../features/virtual_books/presentation/book_scene_screen.dart';
 import '../features/notifications/booklynn_notifications.dart';
 import '../features/reading_activity/reading_activity_screen.dart';
@@ -350,7 +352,20 @@ final routerProvider = Provider<GoRouter>((ref) {
                   ))),
           GoRoute(
               path: '/audiobooks/import',
-              redirect: (context, state) => '/library'),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  ApiConfig.iosCloudLibrary
+                      ? const AddBookScreen()
+                      : const AudiobookImportPage())),
+          GoRoute(
+              path: '/audiobooks/collection',
+              redirect: (context, state) => '/audiobooks'),
+          GoRoute(
+              path: '/downloads',
+              redirect: (context, state) => '/sync/settings'),
+          GoRoute(
+              path: '/library/import',
+              pageBuilder: (c, s) => _page(s, const AddBookScreen())),
           GoRoute(
               path: '/audiobooks/bookmarks',
               pageBuilder: (c, s) => _page(s, const AudiobookBookmarksPage())),
