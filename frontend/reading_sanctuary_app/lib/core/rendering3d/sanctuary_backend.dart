@@ -171,6 +171,7 @@ class _ThreeJsWebViewHandle
       'antialias': quality.msaaEnabled || quality.fxaaEnabled,
       'shadows': quality.shadowsEnabled,
       'pixelRatioCap': quality.pixelRatioCap,
+      'targetFps': quality.targetFps,
       'reducedMotion': quality.reducedMotion,
       'step': initialStep,
       if (scene == SanctuarySceneId.collection) 'collection': _collection,

@@ -12,6 +12,8 @@
   var reducedMotion = false;
   var activeSceneName = '';
   var activeStep = 0;
+  var minFrameInterval = 0;
+  var lastFrame = 0;
 
   // Resource tracking for strict disposal
   var trackedGeometries = [];
@@ -769,8 +771,9 @@
     var books = collection.books || [];
     var listening = mode === 'listening';
     var focus = mode === 'studio' || listening;
-    var home = mode === 'home' || listening;
-    var display = mode === 'favorites' || mode === 'discover' || mode === 'audioLibrary';
+    var home = mode === 'home' || mode === 'profile' || listening;
+    var letters = mode === 'correspondence';
+    var display = mode === 'favorites' || mode === 'discover' || mode === 'audioLibrary' || letters;
     var archive = mode === 'archive';
     scene.background = new THREE.Color(isDark ? 0x211833 : archive ? 0xe9dfd6 : 0xeee4f4);
     var color = archive ? 0x62473d : display ? 0x715177 : 0x87604b;
@@ -796,7 +799,7 @@
     if (!focus) {
       [-1.9, 1.9].forEach(function (x) { box(0.11, 2.35, 0.83, x, 0.17, -0.22, wood); });
     }
-    if (home) {
+    if (home || letters) {
       box(1.18, 0.10, 0.71, 1.10, -0.22, 0.73, wood);
       box(0.08, 0.85, 0.08, 1.60, -0.67, 0.94, wood);
       box(0.08, 0.85, 0.08, 0.61, -0.67, 0.94, wood);
@@ -868,6 +871,9 @@
     if (isPaused || !renderer || !scene || !camera) return;
     rafId = requestAnimationFrame(animateLoop);
 
+    var now = performance.now();
+    if (now - lastFrame < minFrameInterval) return;
+    lastFrame = now;
     var dt = Math.min(clock.getDelta(), 0.05);
     var alpha = reducedMotion ? 1.0 : (1.0 - Math.exp(-5.5 * dt));
 
@@ -1011,6 +1017,8 @@
       setupLights(!!opts.isDark);
       activeSceneName = name;
       reducedMotion = !!opts.reducedMotion;
+      minFrameInterval = opts.targetFps === 30 ? 31 : 0;
+      lastFrame = 0;
       if (name === 'splash') {
         buildSplashScene(!!opts.isDark);
       } else if (name === 'landing') {

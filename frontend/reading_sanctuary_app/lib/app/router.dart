@@ -441,7 +441,11 @@ final routerProvider = Provider<GoRouter>((ref) {
               pageBuilder: (c, s) => _page(s, const ReadingScreen())),
           GoRoute(
               path: '/profile',
-              pageBuilder: (c, s) => _page(s, const ProfileScreen())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.profile,
+                      nativeScreen: ProfileScreen()))),
           GoRoute(
               path: '/sync/settings',
               pageBuilder: (c, s) => _page(s, const SyncSettingsScreen())),
@@ -450,7 +454,11 @@ final routerProvider = Provider<GoRouter>((ref) {
               pageBuilder: (c, s) => _page(s, const SettingsScreen())),
           GoRoute(
               path: '/notifications',
-              pageBuilder: (c, s) => _page(s, const NotificationsScreen())),
+              pageBuilder: (c, s) => _page(
+                  s,
+                  const BookSceneScreen(
+                      scene: BookScene.correspondence,
+                      nativeScreen: NotificationsScreen()))),
           GoRoute(
               path: '/journal',
               pageBuilder: (c, s) => _page(s, const JournalScreen())),

@@ -3,6 +3,7 @@ import '../../../../features/authentication/presentation/providers/auth_provider
 import '../../../../shared/services/providers.dart';
 import '../../../../shared/services/http_book_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -81,7 +82,9 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
           ? 'Account sync complete.'
           : engine.lastErrorMessage ?? 'Account sync could not finish.';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text([if (result != null) result, syncMessage].join('\n'))),
+        SnackBar(
+            content:
+                Text([if (result != null) result, syncMessage].join('\n'))),
       );
     } finally {
       if (mounted) setState(() => _syncingLibrary = false);
@@ -123,6 +126,25 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Copy sync diagnostics',
+            icon: const Icon(Icons.content_copy_outlined),
+            onPressed: () async {
+              final timestamp =
+                  lastSync?.toUtc().toIso8601String() ?? 'Unavailable';
+              await Clipboard.setData(ClipboardData(
+                  text: [
+                'Booklynn sync',
+                'Last completed sync: $timestamp',
+                'Queued operations: ${engine.pendingCount}',
+                'Sync in progress: ${engine.isSyncing ? 'Yes' : 'No'}',
+              ].join('\n')));
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Sync diagnostics copied')),
+              );
+            },
+          ),
           IconButton(
             icon:
                 const Icon(Icons.refresh_rounded, color: ClayColors.deepPurple),

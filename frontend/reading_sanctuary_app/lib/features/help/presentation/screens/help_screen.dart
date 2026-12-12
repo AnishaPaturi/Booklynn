@@ -15,24 +15,40 @@ class _HelpScreenState extends State<HelpScreen> {
 
   final List<Map<String, String>> _faqs = [
     {
+      'question':
+          'How do I improve 3D performance or make the screens easier to navigate?',
+      'answer':
+          'In Settings, open Preferences and set 3D rendering quality to Battery saver. Use the list or inbox controls to reach the native screens.',
+    },
+    {
+      'question': 'How do I check if reading progress has synced?',
+      'answer':
+          'Open Settings and select Storage & Sync. Check the last successful sync and queued updates. Reconnect and use Sync Now to retry. Copy sync diagnostics to share a summary with support.',
+    },
+    {
       'question': 'How does offline reading work?',
-      'answer': 'When you download a book or audiobook, its content is cached locally on your device in secure app storage. You can read or listen offline. Your reading progress is saved on this device.',
+      'answer':
+          'When you download a book or audiobook, its content is cached locally on your device in secure app storage. You can read or listen offline. Your reading progress is saved on this device.',
     },
     {
       'question': 'How do I customize my character avatar?',
-      'answer': 'Go to your Profile tab and locate the character switcher badge. You can toggle your avatar character, and your theme and mascot will personalize across the entire application.',
+      'answer':
+          'Go to your Profile tab and locate the character switcher badge. You can toggle your avatar character, and your theme and mascot will personalize across the entire application.',
     },
     {
       'question': 'How do I edit my display name?',
-      'answer': 'Open your Profile tab, switch to Shelves & Settings, and tap "Edit Profile". You can enter your preferred display name which syncs permanently with the database.',
+      'answer':
+          'Open your Profile tab, switch to Shelves & Settings, and tap "Edit Profile". You can enter your preferred display name which syncs permanently with the database.',
     },
     {
       'question': 'Can I change my gender after setting it?',
-      'answer': 'To keep your reading experience and personalized profile consistent, gender is locked once set during registration or initial selection.',
+      'answer':
+          'To keep your reading experience and personalized profile consistent, gender is locked once set during registration or initial selection.',
     },
     {
       'question': 'How does Text-to-Speech (TTS) work?',
-      'answer': 'For books with EPUB or text formats, the TTS engine segments chapters into natural paragraphs and reads aloud with variable playback speed and sleep timers.',
+      'answer':
+          'For books with EPUB or text formats, the TTS engine segments chapters into natural paragraphs and reads aloud with variable playback speed and sleep timers.',
     },
   ];
 
@@ -47,7 +63,8 @@ class _HelpScreenState extends State<HelpScreen> {
     final filteredFaqs = _faqs.where((f) {
       if (_filterQuery.isEmpty) return true;
       final q = _filterQuery.toLowerCase();
-      return f['question']!.toLowerCase().contains(q) || f['answer']!.toLowerCase().contains(q);
+      return f['question']!.toLowerCase().contains(q) ||
+          f['answer']!.toLowerCase().contains(q);
     }).toList();
 
     return Scaffold(
@@ -66,7 +83,8 @@ class _HelpScreenState extends State<HelpScreen> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics()),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -89,7 +107,8 @@ class _HelpScreenState extends State<HelpScreen> {
                   onChanged: (val) => setState(() => _filterQuery = val.trim()),
                   decoration: InputDecoration(
                     hintText: 'Search help topics & FAQs...',
-                    prefixIcon: const Icon(Icons.search_rounded, color: ClayColors.primaryPurple),
+                    prefixIcon: const Icon(Icons.search_rounded,
+                        color: ClayColors.primaryPurple),
                     suffixIcon: _filterQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear_rounded, size: 18),
@@ -100,7 +119,8 @@ class _HelpScreenState extends State<HelpScreen> {
                           )
                         : null,
                     border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 14),
                   ),
                 ),
               ),
@@ -128,7 +148,8 @@ class _HelpScreenState extends State<HelpScreen> {
                         color: Colors.white,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.support_agent_rounded, color: Color(0xFFF07067), size: 24),
+                      child: const Icon(Icons.support_agent_rounded,
+                          color: Color(0xFFF07067), size: 24),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
