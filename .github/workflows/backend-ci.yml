@@ -2,7 +2,7 @@ name: Backend CI
 
 on:
   push:
-    branches: [main, step12-production-readiness, codex/booklynn-phase-2]
+    branches: [main, step12-production-readiness, codex/booklynn-phase-2, codex/booklynn-full-stack-integration]
   pull_request:
     branches: [main]
 
