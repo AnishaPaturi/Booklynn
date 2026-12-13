@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:reading_sanctuary_app/core/bookshelf3d/bookshelf3d.dart';
 import 'package:reading_sanctuary_app/core/rendering3d/rendering3d.dart';
 import 'package:reading_sanctuary_app/features/annotations/data/annotation_api.dart';
@@ -18,6 +20,9 @@ import 'package:reading_sanctuary_app/features/bookshelf/data/repositories/books
 import 'package:reading_sanctuary_app/features/bookshelf/data/services/bookshelf_api_service.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/providers/bookshelf_provider.dart';
 import 'package:reading_sanctuary_app/core/network/api_client.dart';
+import 'package:reading_sanctuary_app/core/network/network_providers.dart';
+import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart'
+    show authTokenProvider;
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelf_detail_screen.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelves_gallery_3d_view.dart';
 import 'package:reading_sanctuary_app/features/dnf/screens/dnf_cinematic_screen.dart';
@@ -50,6 +55,16 @@ class _TestAuthNotifier extends AuthNotifier {
         id: 'user-1',
         email: 'reader@booklynn.app',
         token: 'test-token',
+      ),
+    );
+  }
+
+  void switchAccount() {
+    state = const AuthState(
+      user: AuthUser(
+        id: 'user-2',
+        email: 'second@booklynn.app',
+        token: 'second-token',
       ),
     );
   }
@@ -325,6 +340,39 @@ Book _sampleBook(
 }
 
 void main() {
+  test('a held shelf repository cannot access the next signed-in account',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final headers = <String?>[];
+    final container = ProviderContainer(overrides: [
+      authNotifierProvider.overrideWith((ref) => _TestAuthNotifier()),
+      apiClientProvider.overrideWith((ref) {
+        final token = ref.read(authTokenProvider.notifier);
+        return ApiClient(
+          baseUrl: 'https://api.example.com/api/v1',
+          tokenProvider: () => token.state,
+          client: MockClient((request) async {
+            headers.add(request.headers['Authorization']);
+            return http.Response('[]', 200);
+          }),
+        );
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final session = container.read(authTokenProvider.notifier);
+    session.state = 'test-token';
+    final oldRepository = container.read(bookshelfRepositoryProvider);
+
+    session.state = 'second-token';
+    (container.read(authNotifierProvider.notifier) as _TestAuthNotifier)
+        .switchAccount();
+    final currentRepository = container.read(bookshelfRepositoryProvider);
+    expect(identical(oldRepository, currentRepository), isFalse);
+    await oldRepository.getShelves();
+    await currentRepository.getShelves();
+    expect(headers, [null, 'Bearer second-token']);
+  });
+
   late _FakePhase3EngineHandle fakeEngine;
 
   setUp(() {

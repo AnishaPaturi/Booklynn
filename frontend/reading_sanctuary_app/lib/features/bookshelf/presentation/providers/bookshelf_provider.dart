@@ -1,21 +1,30 @@
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/account_preferences.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/models/book.dart';
+import '../../../reader/presentation/providers/reader_provider.dart'
+    show authTokenProvider;
 import '../../data/models/bookshelf_model.dart';
 import '../../data/repositories/bookshelf_repository.dart';
 import '../../data/services/bookshelf_api_service.dart';
 
 final bookshelfApiServiceProvider = Provider<BookshelfApiService>((ref) {
-  return BookshelfApiService(apiClient: ref.watch(apiClientProvider));
+  ref.watch(authTokenProvider);
+  return BookshelfApiService(
+    apiClient: ref.watch(apiClientProvider).boundToCurrentSession(),
+  );
 });
 
 final bookshelfRepositoryProvider = Provider<BookshelfRepository>((ref) {
   final isAuthenticated =
       ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
+  final owner =
+      ref.watch(authNotifierProvider.select((state) => state.user?.id));
   return BookshelfRepository(
     apiService: isAuthenticated ? ref.watch(bookshelfApiServiceProvider) : null,
+    preferences: () => AccountPreferences.forAccount(owner),
   );
 });
 
