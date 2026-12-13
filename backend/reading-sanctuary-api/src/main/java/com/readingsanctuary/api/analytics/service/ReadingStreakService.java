@@ -9,6 +9,8 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +21,7 @@ import com.readingsanctuary.api.analytics.entity.StreakFreeze;
 import com.readingsanctuary.api.analytics.enums.ActivityType;
 import com.readingsanctuary.api.analytics.repository.ReadingActivitySessionRepository;
 import com.readingsanctuary.api.analytics.repository.StreakFreezeRepository;
+import com.readingsanctuary.api.audiobook.repository.AudiobookListeningSessionRepository;
 import com.readingsanctuary.api.user.entity.User;
 import com.readingsanctuary.api.user.repository.UserRepository;
 
@@ -32,6 +35,12 @@ public class ReadingStreakService {
     private final ReadingActivitySessionRepository sessionRepository;
     private final StreakFreezeRepository freezeRepository;
     private final UserRepository userRepository;
+
+    @Autowired(required = false)
+    private JdbcClient jdbcClient;
+
+    @Autowired(required = false)
+    private AudiobookListeningSessionRepository audiobookSessionRepository;
 
     public ReadingStreakService(
             ReadingActivitySessionRepository sessionRepository,
@@ -49,18 +58,38 @@ public class ReadingStreakService {
         // Fetch all user sessions ordered by start date
         List<ReadingActivitySession> sessions = sessionRepository.findAllByUser_IdOrderByStartedAtDesc(userId);
 
-        // Group credited duration by local calendar date
-        Map<LocalDate, Integer> dailySeconds = new HashMap<>();
+        // Group credited duration & pages by local calendar date (with cross-midnight allocation)
+        Map<LocalDate, long[]> dailyBuckets = new HashMap<>();
         for (ReadingActivitySession s : sessions) {
-            LocalDate localDate = s.getStartedAt().atZoneSameInstant(zone).toLocalDate();
-            dailySeconds.put(localDate, dailySeconds.getOrDefault(localDate, 0) + s.getDurationSeconds());
+            ActivityReconciliationSupport.allocateSessionAcrossLocalDays(s, zone, dailyBuckets);
         }
 
-        // Active days are those with at least 5 credited minutes (300 seconds) or >= 1 page advanced
-        TreeSet<LocalDate> activeDays = dailySeconds.entrySet().stream()
-                .filter(e -> e.getValue() >= MINIMUM_ACTIVE_MINUTES * 60)
-                .map(Map.Entry::getKey)
-                .collect(Collectors.toCollection(TreeSet::new));
+        LocalDate currentLocalDay = LocalDate.now(zone);
+        if (jdbcClient != null) {
+            var supp = ActivityReconciliationSupport.fetchSupplementaryDailyTotals(
+                    jdbcClient, userId, LocalDate.of(2000, 1, 1), currentLocalDay);
+            ActivityReconciliationSupport.mergeSupplementaryDays(dailyBuckets, supp);
+        }
+        if (audiobookSessionRepository != null) {
+            ActivityReconciliationSupport.mergeAudiobookSessions(
+                    dailyBuckets,
+                    audiobookSessionRepository.findByUserIdOrderByStartedAtDesc(userId),
+                    zone,
+                    null,
+                    currentLocalDay);
+        }
+
+        Map<LocalDate, Integer> dailySeconds = new HashMap<>();
+        TreeSet<LocalDate> activeDays = new TreeSet<>();
+        for (var entry : dailyBuckets.entrySet()) {
+            long[] agg = entry.getValue();
+            int totalSecs = (int) (agg[0] + agg[1] + agg[2]);
+            long totalPages = agg[3];
+            dailySeconds.put(entry.getKey(), totalSecs);
+            if (totalSecs >= MINIMUM_ACTIVE_MINUTES * 60 || totalPages >= 1) {
+                activeDays.add(entry.getKey());
+            }
+        }
 
         // Fetch user streak freezes
         List<StreakFreeze> freezes = freezeRepository.findAllByUser_IdOrderByFreezeDateDesc(userId);

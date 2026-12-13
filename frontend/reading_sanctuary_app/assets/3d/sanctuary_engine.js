@@ -959,10 +959,20 @@
         sceneState.sanctuaryBook.root.position.set(4 * sp - 0.12, 0.16 + Math.sin(t * 1.2) * 0.03, 0.16);
         sceneState.sanctuaryBook.root.rotation.set(-0.24, -0.26 + Math.sin(t * 0.65) * 0.10, 0.04);
         sceneState.sanctuaryBook.setPose(0.80, ((Math.sin(t * 0.95) + 1) * 0.5) * 0.70);
+      } else if (typeof sceneState.update === 'function') {
+        sceneState.update(dt, t, reducedMotion);
       }
     }
 
-    renderer.render(scene, camera);
+    var shouldRender = true;
+    if (sceneState.supportsIdleSleep && typeof sceneState.isActiveMotion === 'function') {
+      var camSettling = camCurrentPos.distanceToSquared(camTargetPos) > 1e-6 ||
+        Math.abs(targetDragYaw) > 1e-4 || Math.abs(targetDragPitch) > 1e-4;
+      shouldRender = sceneState.isActiveMotion() || camSettling || (sceneState.elapsed || 0) < 0.15;
+    }
+    if (shouldRender) {
+      renderer.render(scene, camera);
+    }
   }
 
   function resizeRenderer() {
@@ -1010,6 +1020,24 @@
     return true;
   }
 
+  function getModuleHelpers() {
+    return {
+      scene: scene,
+      camera: camera,
+      lights: { hemiLight: hemiLight, sunLight: sunLight, accentLight: accentLight },
+      camCurrentPos: camCurrentPos,
+      camTargetPos: camTargetPos,
+      lookCurrent: lookCurrent,
+      lookTarget: lookTarget,
+      interactiveObjects: interactiveObjects,
+      trackGeo: trackGeo,
+      trackMat: trackMat,
+      trackTex: trackTex,
+      makeWoodTexture: makeWoodTexture,
+      buildPhysicalBook: buildPhysicalBook
+    };
+  }
+
   window.Booklynn3D = {
     loadScene: function (name, opts) {
       opts = opts || {};
@@ -1020,6 +1048,11 @@
       reducedMotion = !!opts.reducedMotion;
       minFrameInterval = opts.targetFps === 30 ? 31 : 0;
       lastFrame = 0;
+      var mod = window.Booklynn3DBookshelfModule;
+      var readMod = window.Booklynn3DReadingModule;
+      var analyticsMod = window.Booklynn3DAnalyticsModule;
+      var sceneData = opts.sceneData || {};
+      sceneData.isDark = !!opts.isDark;
       if (name === 'splash') {
         buildSplashScene(!!opts.isDark);
       } else if (name === 'landing') {
@@ -1028,12 +1061,75 @@
         buildOnboardingScene(!!opts.isDark, opts.step || 0);
       } else if (name === 'collection') {
         buildCollectionScene(!!opts.isDark, opts.collection);
+      } else if (mod && name === 'bookshelfGallery') {
+        sceneState = mod.buildGalleryScene(getModuleHelpers(), sceneData);
+      } else if (mod && name === 'bookshelfDetail') {
+        sceneState = mod.buildDetailScene(getModuleHelpers(), sceneData);
+      } else if (mod && name === 'readingDesk') {
+        sceneState = mod.buildReadingDeskScene(getModuleHelpers(), sceneData);
+      } else if (mod && name === 'dnfCinematic') {
+        sceneState = mod.buildDnfCinematicScene(getModuleHelpers(), sceneData);
+      } else if (readMod && name === 'hybridReader') {
+        sceneState = readMod.buildHybridReaderScene(getModuleHelpers(), sceneData);
+      } else if (readMod && name === 'readAloud') {
+        sceneState = readMod.buildReadAloudScene(getModuleHelpers(), sceneData);
+      } else if (readMod && name === 'journalDesk') {
+        sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), sceneData);
+      } else if (analyticsMod && typeof analyticsMod.buildScene === 'function' && analyticsMod.supports(name)) {
+        sceneState = analyticsMod.buildScene(name, getModuleHelpers(), sceneData);
       }
       isPaused = false;
       clock.start();
       if (!rafId) animateLoop();
       notifyHost('ready', { scene: name });
       return true;
+    },
+    command: function (method, payload) {
+      payload = payload || {};
+      if (method === 'setSceneData') {
+        clearCurrentScene();
+        setupLights(!!payload.isDark);
+        var mod = window.Booklynn3DBookshelfModule;
+        var readMod = window.Booklynn3DReadingModule;
+        var analyticsMod = window.Booklynn3DAnalyticsModule;
+        if (mod && activeSceneName === 'bookshelfGallery') {
+          sceneState = mod.buildGalleryScene(getModuleHelpers(), payload);
+        } else if (mod && activeSceneName === 'bookshelfDetail') {
+          sceneState = mod.buildDetailScene(getModuleHelpers(), payload);
+        } else if (mod && activeSceneName === 'readingDesk') {
+          sceneState = mod.buildReadingDeskScene(getModuleHelpers(), payload);
+        } else if (mod && activeSceneName === 'dnfCinematic') {
+          sceneState = mod.buildDnfCinematicScene(getModuleHelpers(), payload);
+        } else if (readMod && activeSceneName === 'hybridReader') {
+          sceneState = readMod.buildHybridReaderScene(getModuleHelpers(), payload);
+        } else if (readMod && activeSceneName === 'readAloud') {
+          sceneState = readMod.buildReadAloudScene(getModuleHelpers(), payload);
+        } else if (readMod && activeSceneName === 'journalDesk') {
+          sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), payload);
+        } else if (analyticsMod && typeof analyticsMod.buildScene === 'function' && analyticsMod.supports(activeSceneName)) {
+          sceneState = analyticsMod.buildScene(activeSceneName, getModuleHelpers(), payload);
+        }
+        return true;
+      }
+      if (sceneState && typeof sceneState[method] === 'function') {
+        if (method === 'rotateInspected') {
+          sceneState.rotateInspected(payload.dx || 0, payload.dy || 0, payload.dz || 0);
+        } else if (method === 'zoom') {
+          sceneState.zoom(payload.scale || 1.0);
+        } else if (method === 'setBay') {
+          sceneState.setBay(payload.bayIndex || 0);
+        } else if (method === 'setFocusIndex') {
+          sceneState.setFocusIndex(payload.index || 0);
+        } else if (method === 'inspectBook') {
+          sceneState.inspectBook(payload.bookId || null);
+        } else if (method === 'setStage') {
+          sceneState.setStage(payload.stage || 0);
+        } else {
+          sceneState[method](payload);
+        }
+        return true;
+      }
+      return false;
     },
     setStep: function (step) {
       setOnboardingStep(step);
@@ -1112,12 +1208,34 @@
             type: 'book',
             title: sceneState.selectedIndex === -1 ? null : data.title
           });
+        } else if (data.pickType === 'book') {
+          notifyHost('pick', {
+            type: 'book',
+            bookId: data.bookId || null,
+            title: data.title || null
+          });
+        } else if (data.pickType === 'shelf') {
+          notifyHost('pick', {
+            type: 'shelf',
+            shelfId: data.shelfId || null,
+            index: typeof data.index === 'number' ? data.index : 0,
+            name: data.name || null
+          });
+        } else if (data.pickType === 'notebook') {
+          notifyHost('pick', {
+            type: 'notebook',
+            notebookKey: data.notebookKey || null,
+            index: typeof data.index === 'number' ? data.index : 0,
+            title: data.title || null
+          });
         } else if (data.pickType === 'lamp' && sceneState.type === 'landing') {
           sceneState.warmLamp = !sceneState.warmLamp;
           if (accentLight) {
             accentLight.intensity = sceneState.warmLamp ? 2.6 : 1.0;
           }
           notifyHost('pick', { type: 'lamp', warm: sceneState.warmLamp });
+        } else if (data.pickPayload) {
+          notifyHost('pick', data.pickPayload);
         }
       }
     },

@@ -12,6 +12,21 @@ enum SanctuarySceneId {
   landing,
   onboarding,
   collection,
+  bookshelfGallery,
+  bookshelfDetail,
+  readingDesk,
+  dnfCinematic,
+  hybridReader,
+  readAloud,
+  journalDesk,
+  analyticsMuseum,
+  goalsGallery,
+  yearlyWrapUp,
+  calendarSculpture,
+  activityObservatory,
+  dailyClock,
+  weeklyTowers,
+  annualHeatmap,
 }
 
 typedef SanctuaryEngineEventCallback = void Function(
@@ -27,6 +42,7 @@ abstract class SanctuaryEngineHandle {
     required bool isDark,
     required RenderQualityConfig quality,
     int initialStep = 0,
+    Map<String, dynamic>? sceneData,
   });
 
   Future<void> setStep(int step);
@@ -34,6 +50,11 @@ abstract class SanctuaryEngineHandle {
   Future<void> sendDrag(double dx, double dy);
 
   Future<void> pickNormalized(double normX, double normY);
+
+  Future<void> sendCommand(
+    String method, [
+    Map<String, dynamic>? payload,
+  ]);
 
   Future<void> pause();
 
@@ -100,6 +121,7 @@ class _ThreeJsWebViewHandle
     bool isDark,
     RenderQualityConfig quality,
     int initialStep,
+    Map<String, dynamic>? sceneData,
   })? _pendingLoad;
 
   Map<String, dynamic>? _collection;
@@ -134,6 +156,7 @@ class _ThreeJsWebViewHandle
           isDark: pending.isDark,
           quality: pending.quality,
           initialStep: pending.initialStep,
+          sceneData: pending.sceneData,
         ),
       );
     }
@@ -153,6 +176,7 @@ class _ThreeJsWebViewHandle
     required bool isDark,
     required RenderQualityConfig quality,
     int initialStep = 0,
+    Map<String, dynamic>? sceneData,
   }) async {
     if (_disposed) return;
     final controller = _controller;
@@ -162,6 +186,7 @@ class _ThreeJsWebViewHandle
         isDark: isDark,
         quality: quality,
         initialStep: initialStep,
+        sceneData: sceneData,
       );
       return;
     }
@@ -175,6 +200,7 @@ class _ThreeJsWebViewHandle
       'reducedMotion': quality.reducedMotion,
       'step': initialStep,
       if (scene == SanctuarySceneId.collection) 'collection': _collection,
+      if (sceneData != null) 'sceneData': sceneData,
     });
 
     final result = await controller.evaluateJavascript(
@@ -184,6 +210,18 @@ class _ThreeJsWebViewHandle
     if (result == false || result == 'false') {
       throw StateError('WebGL Three.js initialization returned false');
     }
+  }
+
+  @override
+  Future<void> sendCommand(
+    String method, [
+    Map<String, dynamic>? payload,
+  ]) {
+    final encodedMethod = jsonEncode(method);
+    final encodedPayload = jsonEncode(payload ?? const <String, dynamic>{});
+    return _eval(
+      'window.Booklynn3D && window.Booklynn3D.command($encodedMethod, $encodedPayload);',
+    );
   }
 
   @override

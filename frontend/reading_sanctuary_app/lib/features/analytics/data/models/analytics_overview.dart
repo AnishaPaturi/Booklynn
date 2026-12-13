@@ -9,6 +9,8 @@ class AnalyticsOverviewResponse {
   final int totalTtsMinutes;
   final int activeReadingDays;
   final int currentStreakDays;
+  final int longestStreakDays;
+  final int pagesAdvanced;
   final int booksCompletedThisYear;
 
   const AnalyticsOverviewResponse({
@@ -22,6 +24,8 @@ class AnalyticsOverviewResponse {
     required this.totalTtsMinutes,
     required this.activeReadingDays,
     required this.currentStreakDays,
+    this.longestStreakDays = 0,
+    this.pagesAdvanced = 0,
     required this.booksCompletedThisYear,
   });
 
@@ -38,9 +42,11 @@ class AnalyticsOverviewResponse {
       totalReadingMinutes: ((json['readingMinutes'] ?? json['totalReadingMinutes']) as num?)?.toInt() ?? 0,
       totalAudiobookMinutes: ((json['audiobookMinutes'] ?? json['totalAudiobookMinutes']) as num?)?.toInt() ?? 0,
       totalTtsMinutes: ((json['ttsMinutes'] ?? json['totalTtsMinutes']) as num?)?.toInt() ?? 0,
-      activeReadingDays: ((json['activeReadingDays'] ?? json['pagesAdvanced']) as num?)?.toInt() ?? 0,
+      activeReadingDays: (json['activeReadingDays'] as num?)?.toInt() ?? 0,
       currentStreakDays: ((json['currentStreak'] ?? json['currentStreakDays']) as num?)?.toInt() ?? 0,
-      booksCompletedThisYear: ((json['booksCompletedThisYear'] ?? json['completedBooks']) as num?)?.toInt() ?? 0,
+      longestStreakDays: ((json['longestStreak'] ?? json['longestStreakDays']) as num?)?.toInt() ?? 0,
+      pagesAdvanced: (json['pagesAdvanced'] as num?)?.toInt() ?? 0,
+      booksCompletedThisYear: (json['booksCompletedThisYear'] as num?)?.toInt() ?? 0,
     );
   }
 }

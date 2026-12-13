@@ -67,6 +67,22 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
 
   @override
   Future<AnalyticsOverviewResponse> getOverview({DateTime? from, DateTime? to, String? timezone}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) {
+      return const AnalyticsOverviewResponse(
+        totalBooks: 0,
+        completedBooks: 0,
+        currentlyReadingBooks: 0,
+        tbrBooks: 0,
+        dnfBooks: 0,
+        totalReadingMinutes: 0,
+        totalAudiobookMinutes: 0,
+        totalTtsMinutes: 0,
+        activeReadingDays: 0,
+        currentStreakDays: 0,
+        booksCompletedThisYear: 0,
+      );
+    }
     final uri = Uri.parse('$baseUrl/analytics/overview').replace(queryParameters: {
       if (from != null) 'from': from.toIso8601String(),
       if (to != null) 'to': to.toIso8601String(),
@@ -76,23 +92,24 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     if (res.statusCode == 200) {
       return AnalyticsOverviewResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
     }
-    return const AnalyticsOverviewResponse(
-      totalBooks: 0,
-      completedBooks: 0,
-      currentlyReadingBooks: 0,
-      tbrBooks: 0,
-      dnfBooks: 0,
-      totalReadingMinutes: 0,
-      totalAudiobookMinutes: 0,
-      totalTtsMinutes: 0,
-      activeReadingDays: 0,
-      currentStreakDays: 0,
-      booksCompletedThisYear: 0,
-    );
+    throw StateError('Failed to load overview (${res.statusCode})');
   }
 
   @override
   Future<DailyActivityResponse> getActivity({String period = 'MONTH', int? year, int? month, String? timezone}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) {
+      return DailyActivityResponse(
+        period: period,
+        startDate: '',
+        endDate: '',
+        totalReadingMinutes: 0,
+        totalAudiobookMinutes: 0,
+        totalTtsMinutes: 0,
+        totalMinutes: 0,
+        dailyBreakdown: const [],
+      );
+    }
     final uri = Uri.parse('$baseUrl/analytics/activity').replace(queryParameters: {
       'period': period,
       if (year != null) 'year': year.toString(),
@@ -103,16 +120,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     if (res.statusCode == 200) {
       return DailyActivityResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
     }
-    return DailyActivityResponse(
-      period: period,
-      startDate: '',
-      endDate: '',
-      totalReadingMinutes: 0,
-      totalAudiobookMinutes: 0,
-      totalTtsMinutes: 0,
-      totalMinutes: 0,
-      dailyBreakdown: const [],
-    );
+    throw StateError('Failed to load activity (${res.statusCode})');
   }
 
   Future<StreakResponse?> _androidCheckIns({bool mark = false}) async {
@@ -186,14 +194,34 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     return '${minutes < 0 ? '-' : '+'}$hours:$remainder';
   }
 
-  Future<void> _syncIosStreak(StreakResponse response) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
-    await IOSWidgetService.updateStreak(
-      streak: response.currentStreakDays,
-      checkedInToday: response.isTodayComplete,
-      activeDates: response.activeDatesThisYear,
-      frozenDates: response.frozenDays,
-    );
+  Future<void> _syncDeviceStreak(StreakResponse response) async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await IOSWidgetService.updateStreak(
+        streak: response.currentStreakDays,
+        checkedInToday: response.isTodayComplete,
+        activeDates: response.activeDatesThisYear,
+        frozenDates: response.frozenDays,
+      );
+      return;
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await const MethodChannel('booklynn/launcher_widgets').invokeMethod<void>(
+          'syncStreak',
+          {
+            'streak': response.currentStreakDays,
+            'checkedInToday': response.isTodayComplete,
+            'dates': response.activeDatesThisYear,
+            'frozenDates': response.frozenDays,
+          },
+        );
+      } on MissingPluginException {
+        // Ignore in headless tests.
+      } on PlatformException {
+        // Ignore transient channel issues.
+      }
+    }
   }
 
   Future<StreakResponse?> _fetchRemoteStreak({String? timezone}) async {
@@ -206,11 +234,61 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       final res = await http.get(uri, headers: _headers());
       if (res.statusCode == 200) {
         final parsed = StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-        unawaited(_syncIosStreak(parsed));
+        unawaited(_syncDeviceStreak(parsed));
         return parsed;
       }
     } catch (_) {}
     return null;
+  }
+
+  ({int current, int longest}) _recomputeConsecutiveStreak(
+    Set<String> activeDates,
+    Set<String> frozenDates,
+  ) {
+    if (activeDates.isEmpty && frozenDates.isEmpty) {
+      return (current: 0, longest: 0);
+    }
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    const oneDay = Duration(days: 1);
+    String fmt(DateTime d) => d.toIso8601String().split('T').first;
+
+    final todayKey = fmt(today);
+    final yesterdayKey = fmt(today.subtract(oneDay));
+    DateTime? cursor;
+    if (activeDates.contains(todayKey) || frozenDates.contains(todayKey)) {
+      cursor = today;
+    } else if (activeDates.contains(yesterdayKey) ||
+        frozenDates.contains(yesterdayKey)) {
+      cursor = today.subtract(oneDay);
+    }
+    int current = 0;
+    while (cursor != null) {
+      final key = fmt(cursor);
+      if (activeDates.contains(key)) {
+        current++;
+      } else if (!frozenDates.contains(key)) {
+        break;
+      }
+      cursor = cursor.subtract(oneDay);
+    }
+
+    final unionDates = <String>{...activeDates, ...frozenDates}.toList()..sort();
+    int longest = 0;
+    int run = 0;
+    DateTime? prev;
+    for (final raw in unionDates) {
+      final parsed = DateTime.tryParse('${raw}T00:00:00Z');
+      if (parsed == null) continue;
+      if (prev == null || parsed.difference(prev).inDays == 1) {
+        if (activeDates.contains(raw)) run++;
+      } else {
+        run = activeDates.contains(raw) ? 1 : 0;
+      }
+      if (run > longest) longest = run;
+      prev = parsed;
+    }
+    return (current: current, longest: longest);
   }
 
   StreakResponse _mergeStreakResponses(
@@ -222,15 +300,22 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       ...remote.activeDatesThisYear,
     }.toList()
       ..sort();
-    final currentStreakDays =
-        remote.currentStreakDays > local.currentStreakDays
-            ? remote.currentStreakDays
-            : local.currentStreakDays;
+    final frozenSet = remote.frozenDays.toSet();
+    final computed = _recomputeConsecutiveStreak(mergedDates.toSet(), frozenSet);
+    final currentStreakDays = [
+      computed.current,
+      remote.currentStreakDays,
+      local.currentStreakDays,
+    ].reduce((a, b) => a > b ? a : b);
+    final longestStreakDays = [
+      computed.longest,
+      remote.longestStreakDays,
+      local.longestStreakDays,
+      currentStreakDays,
+    ].reduce((a, b) => a > b ? a : b);
     return StreakResponse(
       currentStreakDays: currentStreakDays,
-      longestStreakDays: remote.longestStreakDays > local.longestStreakDays
-          ? remote.longestStreakDays
-          : local.longestStreakDays,
+      longestStreakDays: longestStreakDays,
       lastActiveDate: remote.lastActiveDate ?? local.lastActiveDate,
       activeDatesThisYear: mergedDates,
       totalActiveDaysThisYear: mergedDates.length,
@@ -254,25 +339,19 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   @override
   Future<StreakResponse> getStreaks({String? timezone}) async {
     final local = await _androidCheckIns();
-    if (local != null) {
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        final remote = await _fetchRemoteStreak(timezone: timezone);
-        final resolved =
-            remote != null ? _mergeStreakResponses(local, remote) : local;
-        unawaited(_syncIosStreak(resolved));
-        return resolved;
-      }
-      return local;
+    final remote = await _fetchRemoteStreak(timezone: timezone);
+    if (local != null && remote != null) {
+      final resolved = _mergeStreakResponses(local, remote);
+      unawaited(_syncDeviceStreak(resolved));
+      return resolved;
     }
-    final uri = Uri.parse('$baseUrl/analytics/streaks').replace(queryParameters: {
-      'timezone': timezone ?? _deviceTimeZone(),
-    });
-    final res = await http.get(uri, headers: _headers());
-    if (res.statusCode == 200) {
-      final parsed =
-          StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-      unawaited(_syncIosStreak(parsed));
-      return parsed;
+    if (remote != null) {
+      unawaited(_syncDeviceStreak(remote));
+      return remote;
+    }
+    if (local != null) {
+      unawaited(_syncDeviceStreak(local));
+      return local;
     }
     return const StreakResponse(
       currentStreakDays: 0,
@@ -310,7 +389,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       final res = await http.post(uri, headers: _headers());
       if (res.statusCode == 200) {
         final parsed = StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-        unawaited(_syncIosStreak(parsed));
+        unawaited(_syncDeviceStreak(parsed));
         return parsed;
       }
     } catch (_) {}
@@ -320,65 +399,71 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   @override
   Future<StreakResponse> markTodayComplete({String? timezone}) async {
     final local = await _androidCheckIns(mark: true);
-    if (local != null) {
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        StreakResponse resolved = local;
-        final token = tokenProvider();
-        if (token != null && token.isNotEmpty) {
-          try {
-            final uri = Uri.parse('$baseUrl/analytics/mark-today-complete')
-                .replace(queryParameters: {
-              'timezone': timezone ?? _deviceTimeZone(),
-            });
-            final res = await http.post(uri, headers: _headers());
-            if (res.statusCode == 200) {
-              final remote = StreakResponse.fromJson(
-                  jsonDecode(res.body) as Map<String, dynamic>);
-              resolved = _mergeStreakResponses(local, remote);
-            }
-          } catch (_) {}
+    StreakResponse? remote;
+    final token = tokenProvider();
+    if (token != null && token.isNotEmpty) {
+      try {
+        final uri = Uri.parse('$baseUrl/analytics/mark-today-complete')
+            .replace(queryParameters: {
+          'timezone': timezone ?? _deviceTimeZone(),
+        });
+        final res = await http.post(uri, headers: _headers());
+        if (res.statusCode == 200) {
+          remote = StreakResponse.fromJson(
+              jsonDecode(res.body) as Map<String, dynamic>);
         }
-        unawaited(_syncIosStreak(resolved));
-        return resolved;
-      }
+      } catch (_) {}
+    }
+    if (local != null && remote != null) {
+      final resolved = _mergeStreakResponses(local, remote);
+      unawaited(_syncDeviceStreak(resolved));
+      return resolved;
+    }
+    if (remote != null) {
+      unawaited(_syncDeviceStreak(remote));
+      return remote;
+    }
+    if (local != null) {
+      unawaited(_syncDeviceStreak(local));
       return local;
     }
-    try {
-      final uri = Uri.parse('$baseUrl/analytics/mark-today-complete').replace(queryParameters: {
-        'timezone': timezone ?? _deviceTimeZone(),
-      });
-      final res = await http.post(uri, headers: _headers());
-      if (res.statusCode == 200) {
-        final parsed =
-            StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-        unawaited(_syncIosStreak(parsed));
-        return parsed;
-      }
-    } catch (_) {}
     return getStreaks(timezone: timezone);
   }
 
   @override
   Future<ReadingPaceResponse> getReadingPace({int? year, DateTime? from, DateTime? to}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) {
+      return const ReadingPaceResponse(
+        averageMinutesPerDay: 0,
+        averagePagesPerDay: 0,
+        averageMinutesPerSession: 0,
+        totalSessions: 0,
+      );
+    }
     final uri = Uri.parse('$baseUrl/analytics/pace').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
       if (from != null) 'from': from.toIso8601String(),
       if (to != null) 'to': to.toIso8601String(),
+      'timezone': _deviceTimeZone(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
       return ReadingPaceResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
     }
-    return const ReadingPaceResponse(
-      averageMinutesPerDay: 0,
-      averagePagesPerDay: 0,
-      averageMinutesPerSession: 0,
-      totalSessions: 0,
-    );
+    throw StateError('Failed to load reading pace (${res.statusCode})');
   }
 
   @override
   Future<BooksCompletedResponse> getBooksCompleted({int? year}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) {
+      return BooksCompletedResponse(
+        year: year ?? DateTime.now().year,
+        totalCompleted: 0,
+        monthlyBreakdown: const [],
+      );
+    }
     final uri = Uri.parse('$baseUrl/analytics/books-completed').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
@@ -386,15 +471,18 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     if (res.statusCode == 200) {
       return BooksCompletedResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
     }
-    return BooksCompletedResponse(
-      year: year ?? DateTime.now().year,
-      totalCompleted: 0,
-      monthlyBreakdown: const [],
-    );
+    throw StateError('Failed to load books completed (${res.statusCode})');
   }
 
   @override
   Future<GenreAnalyticsResponse> getGenres({int? year}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) {
+      return const GenreAnalyticsResponse(
+        totalCategorizedBooks: 0,
+        topGenres: [],
+      );
+    }
     final uri = Uri.parse('$baseUrl/analytics/genres').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
@@ -402,14 +490,18 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     if (res.statusCode == 200) {
       return GenreAnalyticsResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
     }
-    return const GenreAnalyticsResponse(
-      totalCategorizedBooks: 0,
-      topGenres: [],
-    );
+    throw StateError('Failed to load genres (${res.statusCode})');
   }
 
   @override
   Future<AuthorAnalyticsResponse> getAuthors({int? year}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) {
+      return const AuthorAnalyticsResponse(
+        totalAuthors: 0,
+        topAuthors: [],
+      );
+    }
     final uri = Uri.parse('$baseUrl/analytics/authors').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
@@ -417,14 +509,25 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     if (res.statusCode == 200) {
       return AuthorAnalyticsResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
     }
-    return const AuthorAnalyticsResponse(
-      totalAuthors: 0,
-      topAuthors: [],
-    );
+    throw StateError('Failed to load authors (${res.statusCode})');
   }
 
   @override
   Future<ListeningAnalyticsResponse> getListening({int? year}) async {
+    final token = tokenProvider();
+    if (token == null || token.isEmpty) {
+      return const ListeningAnalyticsResponse(
+        totalListeningMinutes: 0,
+        audiobookMinutes: 0,
+        ttsMinutes: 0,
+        audiobookPercentage: 0,
+        ttsPercentage: 0,
+        audiobooksCompleted: 0,
+        totalAudiobookSessions: 0,
+        totalTtsSessions: 0,
+        averageListeningSpeed: 1.0,
+      );
+    }
     final uri = Uri.parse('$baseUrl/analytics/listening').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
@@ -432,17 +535,7 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     if (res.statusCode == 200) {
       return ListeningAnalyticsResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
     }
-    return const ListeningAnalyticsResponse(
-      totalListeningMinutes: 0,
-      audiobookMinutes: 0,
-      ttsMinutes: 0,
-      audiobookPercentage: 0,
-      ttsPercentage: 0,
-      audiobooksCompleted: 0,
-      totalAudiobookSessions: 0,
-      totalTtsSessions: 0,
-      averageListeningSpeed: 1.0,
-    );
+    throw StateError('Failed to load listening analytics (${res.statusCode})');
   }
 
   @override

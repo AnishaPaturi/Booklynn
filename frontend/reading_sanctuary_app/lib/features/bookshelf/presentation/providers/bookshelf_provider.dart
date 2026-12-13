@@ -50,6 +50,7 @@ class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel
     String? layoutStyle,
     bool? isFavorite,
     int? sortOrder,
+    String? arrangementConfig,
   }) async {
     final created = await _repository.createShelf(
       name: name,
@@ -62,6 +63,7 @@ class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel
       layoutStyle: layoutStyle,
       isFavorite: isFavorite,
       sortOrder: sortOrder,
+      arrangementConfig: arrangementConfig,
     );
     if (!mounted) return created;
     final current = state.valueOrNull ?? [];
@@ -81,6 +83,7 @@ class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel
     String? layoutStyle,
     bool? isFavorite,
     int? sortOrder,
+    String? arrangementConfig,
   }) async {
     final updated = await _repository.updateShelf(
       shelfId: shelfId,
@@ -94,6 +97,7 @@ class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel
       layoutStyle: layoutStyle,
       isFavorite: isFavorite,
       sortOrder: sortOrder,
+      arrangementConfig: arrangementConfig,
     );
     if (!mounted) return updated;
     final current = state.valueOrNull ?? [];

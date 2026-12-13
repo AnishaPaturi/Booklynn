@@ -35,6 +35,7 @@ class BookshelfRepository {
     String? layoutStyle,
     bool? isFavorite,
     int? sortOrder,
+    String? arrangementConfig,
   }) async {
     final api = _apiService;
     if (api != null) {
@@ -49,6 +50,7 @@ class BookshelfRepository {
         layoutStyle: layoutStyle,
         isFavorite: isFavorite,
         sortOrder: sortOrder,
+        arrangementConfig: arrangementConfig,
       );
       final current = await _loadCachedShelves();
       await _cacheShelves([...current, created]);
@@ -70,6 +72,7 @@ class BookshelfRepository {
       bookCount: 0,
       bookIds: const [],
       createdAt: DateTime.now(),
+      arrangementConfig: arrangementConfig,
     );
     final current = await _loadCachedShelves();
     await _cacheShelves([...current, localShelf]);
@@ -88,6 +91,7 @@ class BookshelfRepository {
     String? layoutStyle,
     bool? isFavorite,
     int? sortOrder,
+    String? arrangementConfig,
   }) async {
     final api = _apiService;
     if (api != null) {
@@ -103,6 +107,7 @@ class BookshelfRepository {
         layoutStyle: layoutStyle,
         isFavorite: isFavorite,
         sortOrder: sortOrder,
+        arrangementConfig: arrangementConfig,
       );
       final current = await _loadCachedShelves();
       final next = current.map((s) => s.id == shelfId ? updated : s).toList();
@@ -124,6 +129,7 @@ class BookshelfRepository {
         layoutStyle: layoutStyle,
         isFavorite: isFavorite,
         sortOrder: sortOrder,
+        arrangementConfig: arrangementConfig,
       );
       current[idx] = updated;
       await _cacheShelves(current);

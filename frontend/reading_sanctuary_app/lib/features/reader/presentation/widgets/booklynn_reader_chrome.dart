@@ -47,11 +47,13 @@ class BooklynnClayCanvas extends StatelessWidget {
 class BooklynnReaderShell extends StatelessWidget {
   final Widget child;
   final bool fullScreen;
+  final bool translucentFor3D;
 
   const BooklynnReaderShell({
     super.key,
     required this.child,
     required this.fullScreen,
+    this.translucentFor3D = false,
   });
 
   @override
@@ -73,15 +75,21 @@ class BooklynnReaderShell extends StatelessWidget {
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(34),
-                    gradient: const LinearGradient(
+                    gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [
-                        Color(0xFFFFFFFF),
-                        Color(0xFFFAF8FF),
-                        Color(0xFFF3EEFC),
-                      ],
-                      stops: [0.0, 0.55, 1.0],
+                      colors: translucentFor3D
+                          ? [
+                              Colors.white.withValues(alpha: 0.90),
+                              const Color(0xFFFAF8FF).withValues(alpha: 0.88),
+                              const Color(0xFFF3EEFC).withValues(alpha: 0.86),
+                            ]
+                          : const [
+                              Color(0xFFFFFFFF),
+                              Color(0xFFFAF8FF),
+                              Color(0xFFF3EEFC),
+                            ],
+                      stops: const [0.0, 0.55, 1.0],
                     ),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.92),
@@ -697,6 +705,24 @@ class _ToolsPopupButton extends StatelessWidget {
           ),
         if (onOverflowSelected != null) ...const [
           PopupMenuDivider(),
+          PopupMenuItem(
+            value: 'environment',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.landscape_outlined, size: 20),
+              title: Text('Reading environment (3D)'),
+            ),
+          ),
+          PopupMenuItem(
+            value: 'inspect_book',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.view_in_ar_rounded, size: 20),
+              title: Text('Inspect 3D book'),
+            ),
+          ),
           PopupMenuItem(
             value: 'theme',
             child: ListTile(

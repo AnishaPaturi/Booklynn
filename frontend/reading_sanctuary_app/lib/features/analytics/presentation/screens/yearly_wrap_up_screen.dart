@@ -4,7 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/analytics3d/analytics_3d_stage.dart';
+import '../../../../core/analytics3d/analytics_scene_controller.dart';
+import '../../../../core/rendering3d/sanctuary_backend.dart';
+import '../../../../shared/models/book.dart';
+import '../../../../shared/services/providers.dart';
 import '../../application/analytics_providers.dart';
+import '../../application/authoritative_analytics_service.dart';
 import '../../data/models/yearly_wrap_up.dart';
 
 class YearlyWrapUpScreen extends ConsumerStatefulWidget {
@@ -114,24 +120,39 @@ class _YearlyWrapUpScreenState extends ConsumerState<YearlyWrapUpScreen> {
   }
 }
 
-class _WrappedStories extends StatefulWidget {
+class _WrappedStories extends ConsumerStatefulWidget {
   const _WrappedStories(
       {super.key, required this.report, required this.period});
   final YearlyWrapUpResponse report;
   final String period;
 
   @override
-  State<_WrappedStories> createState() => _WrappedStoriesState();
+  ConsumerState<_WrappedStories> createState() => _WrappedStoriesState();
 }
 
-class _WrappedStoriesState extends State<_WrappedStories> {
+class _WrappedStoriesState extends ConsumerState<_WrappedStories> {
   final _pages = PageController();
   int _index = 0;
+  bool _playing = false;
+
+  late final Analytics3DSceneController _sceneController =
+      Analytics3DSceneController(
+    sceneId: SanctuarySceneId.yearlyWrapUp,
+  );
 
   @override
   void dispose() {
     _pages.dispose();
+    _sceneController.onDispose();
     super.dispose();
+  }
+
+  List<Book> _safeBooks() {
+    try {
+      return ref.watch(booksProvider).valueOrNull ?? const <Book>[];
+    } catch (_) {
+      return const <Book>[];
+    }
   }
 
   @override
@@ -145,10 +166,34 @@ class _WrappedStoriesState extends State<_WrappedStories> {
           child:
               Text('No recorded books or reading sessions for this period.'));
     }
+
+    final isCurrentYtd =
+        report.year == DateTime.now().year && report.month == null;
+    final specs = AuthoritativeAnalyticsService.virtualSpecsForYear(
+      _safeBooks(),
+      report.year,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _sceneController.updateSceneData({
+        'year': report.year,
+        'stage': _index,
+        'books': Analytics3DSceneController.serializeBookSpecs(specs),
+        'monthlyBars': [
+          for (final e in report.monthlyActivity.entries)
+            {'label': 'M${e.key}', 'value': e.value, 'color': '#6C5CE7'},
+        ],
+      });
+    });
+
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
     final cards =
         <({String label, String title, String detail, Color surface})>[
       (
-        label: 'Your reading recap',
+        label: isCurrentYtd
+            ? 'Your reading recap (Year to Date)'
+            : 'Your reading recap',
         title: widget.period,
         detail:
             '${report.totalBooksCompleted} books finished · ${report.activeReadingDays} active days',
@@ -214,11 +259,45 @@ class _WrappedStoriesState extends State<_WrappedStories> {
           surface: const Color(0xFFBDE9E1)
         ),
     ];
-    void turn(int delta) => _pages.animateToPage(_index + delta,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic);
+    void turn(int delta) {
+      final next = (_index + delta).clamp(0, cards.length - 1);
+      if (reducedMotion) {
+        _pages.jumpToPage(next);
+      } else {
+        _pages.animateToPage(next,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic);
+      }
+      _sceneController.setWrapUpStage(next);
+    }
+
     return Column(
       children: [
+        Analytics3DStage(
+          controller: _sceneController,
+          title: '3D Annual Exhibition · ${widget.period}',
+          subtitle: isCurrentYtd
+              ? 'Year-to-date cinematic pedestal gallery'
+              : 'Twelve-stage reading retrospective',
+          badgeText: 'Scene ${_index + 1}/${cards.length}',
+          supportsOrtho: false,
+          height: 170,
+          accessibleSummaryRows: [
+            (label: 'Completed Books', value: '${report.totalBooksCompleted}'),
+            (label: 'Total Minutes', value: '${report.totalAllMinutes} min'),
+            (label: 'Longest Streak', value: '${report.longestStreakDays} days'),
+          ],
+          fallbackChild: Container(
+            color: const Color(0xFFEDE4FA),
+            alignment: Alignment.center,
+            child: Text(
+              '${report.totalBooksCompleted} books · ${report.totalAllMinutes} mins recorded',
+              style: const TextStyle(
+                  fontWeight: FontWeight.w700, color: Color(0xFF2B234A)),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
         LinearProgressIndicator(
             value: (_index + 1) / cards.length,
             borderRadius: BorderRadius.circular(8),
@@ -227,7 +306,10 @@ class _WrappedStoriesState extends State<_WrappedStories> {
         Expanded(
           child: PageView.builder(
             controller: _pages,
-            onPageChanged: (index) => setState(() => _index = index),
+            onPageChanged: (index) {
+              setState(() => _index = index);
+              _sceneController.setWrapUpStage(index);
+            },
             itemCount: cards.length,
             itemBuilder: (context, index) {
               final card = cards[index];
@@ -276,17 +358,31 @@ class _WrappedStoriesState extends State<_WrappedStories> {
               tooltip: 'Previous story',
               onPressed: _index > 0 ? () => turn(-1) : null,
               icon: const Icon(Icons.chevron_left)),
-          TextButton.icon(
-            icon: const Icon(Icons.copy_outlined),
-            label: const Text('Copy recap'),
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(
-                  text:
-                      'Booklynn Wrapped · ${widget.period}\n${report.totalBooksCompleted} books finished · ${report.totalAllMinutes} minutes recorded · ${report.longestStreakDays}-day streak'));
-              if (context.mounted)
-                ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Recap copied')));
-            },
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: _playing ? 'Pause recap' : 'Replay from start',
+                icon: Icon(_playing ? Icons.pause_circle_outline : Icons.replay_rounded),
+                onPressed: () {
+                  setState(() => _playing = false);
+                  _pages.jumpToPage(0);
+                  _sceneController.setWrapUpStage(0);
+                },
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.copy_outlined),
+                label: const Text('Copy recap'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(
+                      text:
+                          'Booklynn Wrapped · ${widget.period}\n${report.totalBooksCompleted} books finished · ${report.totalAllMinutes} minutes recorded · ${report.longestStreakDays}-day streak'));
+                  if (context.mounted)
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Recap copied')));
+                },
+              ),
+            ],
           ),
           IconButton(
               tooltip: 'Next story',

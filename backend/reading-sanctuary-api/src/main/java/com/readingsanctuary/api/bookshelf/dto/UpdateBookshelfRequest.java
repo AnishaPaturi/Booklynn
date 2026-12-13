@@ -29,6 +29,9 @@ public record UpdateBookshelfRequest(
 
     Boolean isFavorite,
 
-    Integer sortOrder
+    Integer sortOrder,
+
+    @Size(max = 65535)
+    String arrangementConfig
 
 ) {}

@@ -30,7 +30,7 @@ class AnalyticsHeader extends ConsumerWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (context.canPop()) ...[
+                        if (GoRouter.maybeOf(context)?.canPop() ?? false) ...[
                           IconButton(
                             icon: const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
                             padding: EdgeInsets.zero,

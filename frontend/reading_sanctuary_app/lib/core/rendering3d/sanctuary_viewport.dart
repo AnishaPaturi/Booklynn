@@ -48,6 +48,9 @@ abstract class SanctuarySceneController {
 
   int get initialStep => 0;
 
+  Map<String, dynamic>? buildScenePayload(SanctuarySceneContext context) =>
+      null;
+
   Future<void> onBuildScene(SanctuarySceneContext context);
 
   void onUpdate(SanctuarySceneContext context, double dt) {}
@@ -59,6 +62,9 @@ abstract class SanctuarySceneController {
 
   void onScale(SanctuarySceneContext context, double factor) {}
   void onReset(SanctuarySceneContext context) {}
+  void onZoom(SanctuarySceneContext context, double scaleFactor) {
+    unawaited(context.engine.sendCommand('zoom', {'scale': scaleFactor}));
+  }
 
   void onPickEvent(
     SanctuarySceneContext context,
@@ -308,6 +314,7 @@ class _SanctuaryViewportState extends State<_ManagedSanctuaryViewport>
         isDark: ctx.isDark,
         quality: ctx.quality,
         initialStep: widget.controller.initialStep,
+        sceneData: widget.controller.buildScenePayload(ctx),
       );
     } catch (error) {
       _engineLoadSent = false;
@@ -424,34 +431,26 @@ class _SanctuaryViewportState extends State<_ManagedSanctuaryViewport>
       builder: (context, constraints) {
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onPanUpdate: widget.enableInspectionGestures
-              ? null
-              : (details) {
-                  final ctx = _sceneContext;
-                  if (ctx != null && _status == SanctuaryRenderStatus.ready) {
-                    widget.controller.onDrag(ctx, details.delta);
-                  }
-                },
-          onScaleStart: widget.enableInspectionGestures
-              ? (_) => _inspectionScale = 1
-              : null,
-          onScaleUpdate: widget.enableInspectionGestures
-              ? (details) {
-                  final ctx = _sceneContext;
-                  if (ctx == null || _status != SanctuaryRenderStatus.ready)
-                    return;
-                  if (details.pointerCount > 1) {
-                    final factor = details.scale / _inspectionScale;
-                    if (factor.isFinite && factor > 0) {
-                      widget.controller.onScale(ctx, factor);
-                    }
-                    _inspectionScale = details.scale;
-                  } else {
-                    _inspectionScale = 1;
-                    widget.controller.onDrag(ctx, details.focalPointDelta);
-                  }
+          onScaleStart: (_) => _inspectionScale = 1.0,
+          onScaleUpdate: (details) {
+            final ctx = _sceneContext;
+            if (ctx == null || _status != SanctuaryRenderStatus.ready) return;
+            if (details.pointerCount >= 2 &&
+                (details.scale - _inspectionScale).abs() > 0.015) {
+              final factor = details.scale /
+                  (_inspectionScale == 0 ? 1.0 : _inspectionScale);
+              _inspectionScale = details.scale;
+              if (factor.isFinite && factor > 0) {
+                if (widget.enableInspectionGestures) {
+                  widget.controller.onScale(ctx, factor);
+                } else {
+                  widget.controller.onZoom(ctx, factor);
                 }
-              : null,
+              }
+            } else if (details.focalPointDelta != Offset.zero) {
+              widget.controller.onDrag(ctx, details.focalPointDelta);
+            }
+          },
           onDoubleTap: widget.enableInspectionGestures
               ? () {
                   final ctx = _sceneContext;

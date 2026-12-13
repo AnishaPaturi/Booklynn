@@ -103,13 +103,13 @@ void main() {
       await tester.pumpWidget(testWrapper(const ReadingScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('Currently Reading'), findsOneWidget);
-      expect(find.textContaining('Completed'), findsOneWidget);
-      expect(find.text('Continue Reading  →'), findsOneWidget);
-      expect(find.text('View Notes'), findsOneWidget);
-      expect(find.text('Log Reading'), findsOneWidget);
-      expect(find.text('Reading List'), findsOneWidget);
-      expect(find.text('Recently Finished'), findsOneWidget);
+      expect(find.text('Reading Hub'), findsOneWidget);
+      expect(find.textContaining('%'), findsWidgets);
+      expect(find.text('Highlights'), findsOneWidget);
+      expect(find.text('Favorite Quotes'), findsOneWidget);
+      expect(find.text('3D Journal'), findsOneWidget);
+      expect(find.textContaining('Currently Reading'), findsOneWidget);
+      expect(find.text('Recently Completed'), findsOneWidget);
       expect(find.byType(ClayBottomNav), findsOneWidget);
     });
 

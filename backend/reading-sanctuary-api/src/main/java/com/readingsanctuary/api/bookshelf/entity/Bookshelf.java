@@ -51,6 +51,9 @@ public class Bookshelf {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder = 0;
 
+    @Column(name = "arrangement_config", columnDefinition = "TEXT")
+    private String arrangementConfig;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
         name = "bookshelf_books",
@@ -88,6 +91,7 @@ public class Bookshelf {
     public String getLayoutStyle() { return layoutStyle; }
     public boolean isFavorite() { return isFavorite; }
     public int getSortOrder() { return sortOrder; }
+    public String getArrangementConfig() { return arrangementConfig; }
     public Set<Book> getBooks() { return books; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
@@ -103,5 +107,6 @@ public class Bookshelf {
     public void setLayoutStyle(String layoutStyle) { this.layoutStyle = layoutStyle; }
     public void setFavorite(boolean favorite) { isFavorite = favorite; }
     public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
+    public void setArrangementConfig(String arrangementConfig) { this.arrangementConfig = arrangementConfig; }
     public void setBooks(Set<Book> books) { this.books = books; }
 }

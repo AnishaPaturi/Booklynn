@@ -4,7 +4,11 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/analytics3d/analytics_3d_stage.dart';
+import '../../../../core/analytics3d/analytics_scene_controller.dart';
+import '../../../../core/rendering3d/sanctuary_backend.dart';
 import '../../../../core/widgets/clay_components.dart';
+import '../../../analytics/application/analytics_providers.dart';
 import '../../application/reading_calendar_controller.dart';
 import '../../data/models/reading_calendar_models.dart';
 
@@ -12,11 +16,33 @@ class ReadingCalendarScreen extends ConsumerStatefulWidget {
   const ReadingCalendarScreen({super.key});
 
   @override
-  ConsumerState<ReadingCalendarScreen> createState() => _ReadingCalendarScreenState();
+  ConsumerState<ReadingCalendarScreen> createState() =>
+      _ReadingCalendarScreenState();
 }
 
 class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
   late final ScrollController _scrollController;
+  bool _sundayFirst = false;
+
+  late final Analytics3DSceneController _sceneController =
+      Analytics3DSceneController(
+    sceneId: SanctuarySceneId.calendarSculpture,
+    onPick: (payload) {
+      if (!mounted) return;
+      if (payload['type'] == 'calendarDay') {
+        final idx = (payload['index'] as num?)?.toInt();
+        final monthData = ref.read(readingCalendarProvider).monthData.valueOrNull;
+        if (idx != null &&
+            monthData != null &&
+            idx >= 0 &&
+            idx < monthData.days.length) {
+          ref
+              .read(readingCalendarProvider.notifier)
+              .selectDay(monthData.days[idx]);
+        }
+      }
+    },
+  );
 
   @override
   void initState() {
@@ -26,6 +52,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
 
   @override
   void dispose() {
+    _sceneController.onDispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -142,7 +169,96 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                             children: [
                               // 1. Month Selector Pill
                               _buildMonthSelector(context, calendarState, notifier),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 12),
+
+                              // 1b. Genuine 3D Physical Calendar Sculpture (Screen 43)
+                              if (calendarState.monthData.valueOrNull != null)
+                                Builder(builder: (context) {
+                                  final monthData =
+                                      calendarState.monthData.valueOrNull!;
+                                  final firstDay = DateTime(
+                                      calendarState.year, calendarState.month, 1);
+                                  final weekOffset = _sundayFirst
+                                      ? firstDay.weekday % 7
+                                      : firstDay.weekday - 1;
+                                  final maxPages = monthData.days
+                                      .where((d) => d.hasRead)
+                                      .fold<int>(
+                                          0,
+                                          (m, d) =>
+                                              d.pagesRead > m ? d.pagesRead : m);
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (!mounted) return;
+                                    _sceneController.updateSceneData({
+                                      'year': monthData.year,
+                                      'month': monthData.monthValue,
+                                      'weekOffset': weekOffset,
+                                      'selectedDay':
+                                          calendarState.selectedDay?.date.day ??
+                                              -1,
+                                      'days': [
+                                        for (final d in monthData.days)
+                                          {
+                                            'day': d.date.day,
+                                            'hasRead': d.hasRead,
+                                            'isFuture': d.isFuture,
+                                            'pagesRead': d.pagesRead,
+                                            'minutesRead': d.minutesRead,
+                                            'isStar': d.hasRead &&
+                                                maxPages > 0 &&
+                                                d.pagesRead == maxPages,
+                                          },
+                                      ],
+                                    });
+                                  });
+                                  return Column(
+                                    children: [
+                                      Analytics3DStage(
+                                        controller: _sceneController,
+                                        title: '3D Reading Calendar',
+                                        subtitle:
+                                            'Tap any raised wooden tile to inspect day details',
+                                        badgeText:
+                                            '${monthData.daysRead}/${monthData.days.length}d',
+                                        height: 185,
+                                        accessibleSummaryRows: [
+                                          (
+                                            label: 'Days Read / Missed',
+                                            value:
+                                                '${monthData.daysRead} / ${monthData.daysMissed}'
+                                          ),
+                                          (
+                                            label: 'Monthly Pages Read',
+                                            value: '${monthData.totalPagesRead}'
+                                          ),
+                                          (
+                                            label: 'Monthly Minutes',
+                                            value:
+                                                '${monthData.totalMinutesRead} min'
+                                          ),
+                                          (
+                                            label: 'Best Streak in Month',
+                                            value:
+                                                '${monthData.bestStreakInMonth} days'
+                                          ),
+                                        ],
+                                        fallbackChild: Container(
+                                          color: const Color(0xFFFFF7DF),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            '${monthData.daysRead} active days · ${monthData.totalPagesRead} pages',
+                                            style: GoogleFonts.inter(
+                                              fontWeight: FontWeight.w700,
+                                              color: const Color(0xFF241639),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                    ],
+                                  );
+                                }),
 
                               // 2. Monthly Calendar Grid Card
                               calendarState.monthData.when(
@@ -332,7 +448,9 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
     CalendarMonthData monthData,
     ReadingCalendarNotifier notifier,
   ) {
-    const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final weekdays = _sundayFirst
+        ? const ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+        : const ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 16, 14, 18),
@@ -350,18 +468,41 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
       ),
       child: Column(
         children: [
-          // Header
-          Text(
-            'Monthly Calendar Grid',
-            style: GoogleFonts.inter(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF241639),
-            ),
+          // Header + Week start toggle
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Monthly Calendar Grid',
+                  style: GoogleFonts.inter(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF241639),
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _sundayFirst = !_sundayFirst),
+                style: TextButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(
+                  _sundayFirst ? 'Sun 1st' : 'Mon 1st',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF523396),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
 
-          // Weekday Row: M T W T F S S
+          // Weekday Row
           Row(
             children: [
               for (final w in weekdays)
@@ -381,7 +522,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 7x5 Days Grid (or 7x6 if needed)
+          // Real weekday-aligned 7x5 / 7x6 Days Grid
           _buildDaysGrid(context, state, monthData, notifier),
         ],
       ),
@@ -395,14 +536,20 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
     ReadingCalendarNotifier notifier,
   ) {
     final daysList = monthData.days;
+    final firstDay = DateTime(state.year, state.month, 1);
+    final leadingOffset =
+        _sundayFirst ? firstDay.weekday % 7 : firstDay.weekday - 1;
+    final frozenSet =
+        ref.watch(readingStreakProvider).valueOrNull?.frozenDays.toSet() ??
+            const <String>{};
 
-    // Peak reading day of the month dynamically determines the Golden Star ⭐
+    // Peak reading day of the month dynamically determines the Golden Star
     final maxPages = daysList
         .where((d) => d.hasRead)
         .fold<int>(0, (m, d) => d.pagesRead > m ? d.pagesRead : m);
 
-    // Dynamic grid size: 35 slots (5 rows) or 42 slots (6 rows)
-    final totalSlots = daysList.length > 35 ? 42 : 35;
+    final totalNeeded = leadingOffset + daysList.length;
+    final totalSlots = totalNeeded > 35 ? 42 : 35;
 
     return GridView.builder(
       shrinkWrap: true,
@@ -415,8 +562,14 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
         childAspectRatio: 1.0,
       ),
       itemBuilder: (context, index) {
-        if (index < daysList.length) {
-          final day = daysList[index];
+        final dayIndex = index - leadingOffset;
+        if (dayIndex < 0) {
+          return _buildEmptySlot();
+        }
+        if (dayIndex < daysList.length) {
+          final day = daysList[dayIndex];
+          final dateKey =
+              '${day.date.year.toString().padLeft(4, '0')}-${day.date.month.toString().padLeft(2, '0')}-${day.date.day.toString().padLeft(2, '0')}';
           final isSelected = state.selectedDay?.date.day == day.date.day &&
               state.selectedDay?.date.month == day.date.month &&
               state.selectedDay?.date.year == day.date.year;
@@ -424,13 +577,12 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
           return _buildDayTile(
             day: day,
             isSelected: isSelected,
+            isFrozen: frozenSet.contains(dateKey),
             maxPagesInMonth: maxPages,
             onTap: () => notifier.selectDay(day),
           );
-        } else {
-          // Trailing empty slots (as seen in row 5 of the mockup)
-          return _buildEmptySlot();
         }
+        return _buildEmptySlot();
       },
     );
   }
@@ -438,23 +590,27 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
   Widget _buildDayTile({
     required CalendarDayData day,
     required bool isSelected,
+    required bool isFrozen,
     required int maxPagesInMonth,
     required VoidCallback onTap,
   }) {
     final d = day.date.day;
 
-    // 1. Golden Star ⭐: The top reading accomplishment day of this month
-    final isStarDay = day.hasRead && (day.pagesRead == maxPagesInMonth && maxPagesInMonth > 0);
+    // 1. Golden Star: The top reading accomplishment day of this month
+    final isStarDay =
+        day.hasRead && (day.pagesRead == maxPagesInMonth && maxPagesInMonth > 0);
 
-    // 2. Coral Day: Past day where reading target was missed
-    final isCoralDay = !day.hasRead && !day.isFuture && !day.isToday;
+    // 2. Coral Day: Past day where reading target was missed (unless frozen)
+    final isCoralDay =
+        !day.hasRead && !day.isFuture && !day.isToday && !isFrozen;
 
-    // 3. Mint Day: Target achieved or reading activity recorded
-    final isMintDay = !isCoralDay && (day.hasRead || day.pagesRead > 0 || day.minutesRead > 0);
+    // 3. Mint Day: Target achieved or reading/listening activity recorded
+    final isMintDay = !isCoralDay &&
+        (day.hasRead || day.pagesRead > 0 || day.minutesRead > 0 || isFrozen);
 
-    // 4. Bead Representation: Audio listening sessions (or freeze days on coral)
+    // 4. Bead Representation: Genuine audio-only days or streak-freeze days
     final isBeadDay = (isMintDay && !isStarDay && day.pagesRead == 0 && day.minutesRead > 0) ||
-        (isCoralDay && (d % 7 == 0 || d == 22 || d == 7));
+        isFrozen;
 
     Color bg;
     Color shadowColor;
@@ -613,17 +769,28 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
   // 3. Day Stats Card
   // ---------------------------------------------------------------------------
   Widget _buildDayStatsCard(CalendarDayData? selectedDay) {
-    final day = selectedDay ??
-        CalendarDayData(
-          date: DateTime(2026, 11, 24),
-          hasRead: true,
-          isToday: true,
-          isFuture: false,
-          pagesRead: 45,
-          minutesRead: 52,
-          booksReadCount: 2,
-          books: const [],
-        );
+    if (selectedDay == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFCD3B6),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: const Color(0xFFF4B892), width: 1.8),
+        ),
+        child: Center(
+          child: Text(
+            'Select a calendar day to inspect recorded reading and completed books.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF241639),
+            ),
+          ),
+        ),
+      );
+    }
+    final day = selectedDay;
 
     final monthName = DateFormat.MMMM().format(day.date);
 

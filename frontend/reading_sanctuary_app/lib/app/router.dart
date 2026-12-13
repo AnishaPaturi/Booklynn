@@ -31,12 +31,15 @@ import '../features/discover/presentation/discover_screen.dart';
 import '../features/favorites/presentation/screens/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/journal/presentation/journal_screen.dart';
+import '../features/journal/presentation/new_journal_entry_screen.dart';
 import '../features/reading/reading_screen.dart';
 import '../features/library/library_screen.dart';
 import '../features/library/screens/add_book_screen.dart';
 import '../features/help/presentation/screens/help_screen.dart';
 import '../features/search/presentation/screens/search_screen.dart';
+import '../features/tracker/presentation/screens/favorite_quotes_screen.dart';
 import '../features/tracker/presentation/screens/reading_tracker_screen.dart';
+import '../features/tracker/presentation/screens/saved_highlights_screen.dart';
 import '../shared/models/book.dart';
 import '../features/dnf/screens/dnf_cinematic_screen.dart';
 import '../features/profile/presentation/screens/profile_screen.dart';
@@ -479,8 +482,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               pageBuilder: (c, s) => _page(s, const JournalScreen())),
           GoRoute(
               path: '/journal/new',
-              pageBuilder: (c, s) =>
-                  _page(s, const JournalScreen(openNew: true))),
+              pageBuilder: (c, s) => _page(
+                    s,
+                    NewJournalEntryScreen(
+                      entryId: s.uri.queryParameters['entryId'],
+                      initialBookId: s.uri.queryParameters['bookId'],
+                      initialBookTitle: s.uri.queryParameters['bookTitle'],
+                    ),
+                  )),
           GoRoute(
             path: '/book/:id',
             pageBuilder: (c, s) =>
@@ -580,17 +589,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/highlights',
-            pageBuilder: (c, s) => _page(
-                s,
-                const ReadingTrackerScreen(
-                    title: 'Saved Highlights', isHighlightsMode: true)),
+            pageBuilder: (c, s) => _page(s, const SavedHighlightsScreen()),
           ),
           GoRoute(
             path: '/quotes',
-            pageBuilder: (c, s) => _page(
-                s,
-                const ReadingTrackerScreen(
-                    title: 'Favorite Quotes', isQuotesMode: true)),
+            pageBuilder: (c, s) => _page(s, const FavoriteQuotesScreen()),
           ),
         ],
       ),

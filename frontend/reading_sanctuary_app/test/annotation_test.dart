@@ -68,6 +68,16 @@ class FakeAnnotationApi implements AnnotationApi {
   }
 
   @override
+  Future<List<BookAnnotation>> getQuotes({String? bookId}) async {
+    if (shouldThrow) throw Exception('Network error');
+    return serverStore.where((a) {
+      if (a.type != AnnotationType.quote) return false;
+      if (bookId != null && bookId.isNotEmpty) return a.bookId == bookId;
+      return true;
+    }).toList();
+  }
+
+  @override
   Future<void> deleteAnnotation(String id) async {
     if (shouldThrow) throw Exception('Network error');
     serverStore.removeWhere((a) => a.id == id);

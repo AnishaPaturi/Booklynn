@@ -5,6 +5,7 @@ class DailyActivityItem {
   final int ttsMinutes;
   final int totalMinutes;
   final int pagesRead;
+  final bool active;
 
   const DailyActivityItem({
     required this.date,
@@ -13,18 +14,26 @@ class DailyActivityItem {
     required this.ttsMinutes,
     required this.totalMinutes,
     required this.pagesRead,
+    this.active = false,
   });
 
   int get listeningMinutes => audiobookMinutes + ttsMinutes;
 
   factory DailyActivityItem.fromJson(Map<String, dynamic> json) {
+    final readingMin = (json['readingMinutes'] as num?)?.toInt() ?? 0;
+    final audioMin = (json['audiobookMinutes'] as num?)?.toInt() ?? 0;
+    final ttsMin = (json['ttsMinutes'] as num?)?.toInt() ?? 0;
+    final explicitTotal = (json['totalMinutes'] as num?)?.toInt();
+    final pages = ((json['pagesRead'] ?? json['pagesAdvanced']) as num?)?.toInt() ?? 0;
+    final total = explicitTotal ?? (readingMin + audioMin + ttsMin);
     return DailyActivityItem(
       date: json['date']?.toString() ?? '',
-      readingMinutes: (json['readingMinutes'] as num?)?.toInt() ?? 0,
-      audiobookMinutes: (json['audiobookMinutes'] as num?)?.toInt() ?? 0,
-      ttsMinutes: (json['ttsMinutes'] as num?)?.toInt() ?? 0,
-      totalMinutes: (json['totalMinutes'] as num?)?.toInt() ?? 0,
-      pagesRead: (json['pagesRead'] as num?)?.toInt() ?? 0,
+      readingMinutes: readingMin,
+      audiobookMinutes: audioMin,
+      ttsMinutes: ttsMin,
+      totalMinutes: total,
+      pagesRead: pages,
+      active: json['active'] as bool? ?? (total >= 5 || pages > 0),
     );
   }
 }
@@ -51,16 +60,34 @@ class DailyActivityResponse {
   });
 
   factory DailyActivityResponse.fromJson(Map<String, dynamic> json) {
-    final list = json['dailyBreakdown'] as List<dynamic>? ?? [];
+    final rawList =
+        (json['dailyBreakdown'] ?? json['activities']) as List<dynamic>? ?? [];
+    final items = rawList
+        .whereType<Map<String, dynamic>>()
+        .map(DailyActivityItem.fromJson)
+        .toList();
+
+    final sumReading = items.fold<int>(0, (s, d) => s + d.readingMinutes);
+    final sumAudio = items.fold<int>(0, (s, d) => s + d.audiobookMinutes);
+    final sumTts = items.fold<int>(0, (s, d) => s + d.ttsMinutes);
+    final sumTotal = sumReading + sumAudio + sumTts;
+
+    final start = json['startDate']?.toString() ??
+        (items.isNotEmpty ? items.first.date : '');
+    final end = json['endDate']?.toString() ??
+        (items.isNotEmpty ? items.last.date : '');
+
     return DailyActivityResponse(
       period: json['period']?.toString() ?? 'MONTH',
-      startDate: json['startDate']?.toString() ?? '',
-      endDate: json['endDate']?.toString() ?? '',
-      totalReadingMinutes: (json['totalReadingMinutes'] as num?)?.toInt() ?? 0,
-      totalAudiobookMinutes: (json['totalAudiobookMinutes'] as num?)?.toInt() ?? 0,
-      totalTtsMinutes: (json['totalTtsMinutes'] as num?)?.toInt() ?? 0,
-      totalMinutes: (json['totalMinutes'] as num?)?.toInt() ?? 0,
-      dailyBreakdown: list.map((item) => DailyActivityItem.fromJson(item as Map<String, dynamic>)).toList(),
+      startDate: start,
+      endDate: end,
+      totalReadingMinutes:
+          (json['totalReadingMinutes'] as num?)?.toInt() ?? sumReading,
+      totalAudiobookMinutes:
+          (json['totalAudiobookMinutes'] as num?)?.toInt() ?? sumAudio,
+      totalTtsMinutes: (json['totalTtsMinutes'] as num?)?.toInt() ?? sumTts,
+      totalMinutes: (json['totalMinutes'] as num?)?.toInt() ?? sumTotal,
+      dailyBreakdown: items,
     );
   }
 }
