@@ -35,7 +35,7 @@ class AccountDeletionServiceTest {
         User user = mock(User.class);
         Book book = mock(Book.class);
         BookFile file = mock(BookFile.class);
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.lockBookImports(userId)).thenReturn(Optional.of(user));
         when(books.findAllByCreatedBy_Id(userId)).thenReturn(List.of(book));
         when(book.getId()).thenReturn(bookId);
         when(book.getCoverStorageKey()).thenReturn("cover.png");
@@ -47,7 +47,7 @@ class AccountDeletionServiceTest {
         var order = inOrder(cleanup, users);
         order.verify(cleanup).enqueue(false, "library/book.epub");
         order.verify(cleanup).enqueue(true, "cover.png");
-        order.verify(users).delete(user);
+        order.verify(users).deleteAccountRow(userId);
         verify(pending).findAllByUser_Id(userId);
     }
 
@@ -56,7 +56,7 @@ class AccountDeletionServiceTest {
         UUID userId = UUID.randomUUID();
         User user = mock(User.class);
         Book book = mock(Book.class);
-        when(users.findById(userId)).thenReturn(Optional.of(user));
+        when(users.lockBookImports(userId)).thenReturn(Optional.of(user));
         when(books.findAllByCreatedBy_Id(userId)).thenReturn(List.of(book));
         when(book.getCoverStorageKey()).thenReturn("cover.png");
         doThrow(new IllegalStateException("test failure")).when(cleanup).enqueue(true, "cover.png");
@@ -64,6 +64,6 @@ class AccountDeletionServiceTest {
         assertThatThrownBy(() -> service.delete(userId))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("test failure");
-        verify(users, never()).delete(user);
+        verify(users, never()).deleteAccountRow(userId);
     }
 }
