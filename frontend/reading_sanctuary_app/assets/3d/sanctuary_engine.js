@@ -10,6 +10,8 @@
   var clock = new THREE.Clock();
   var isPaused = false;
   var reducedMotion = false;
+  var minFrameIntervalMs = 0;
+  var lastRenderMs = 0;
   var activeSceneName = '';
   var activeStep = 0;
 
@@ -710,6 +712,12 @@
     if (isPaused || !renderer || !scene || !camera) return;
     rafId = requestAnimationFrame(animateLoop);
 
+    var nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (minFrameIntervalMs > 0 && (nowMs - lastRenderMs) < minFrameIntervalMs) {
+      return;
+    }
+    lastRenderMs = nowMs;
+
     var dt = Math.min(clock.getDelta(), 0.05);
     var alpha = reducedMotion ? 1.0 : (1.0 - Math.exp(-5.5 * dt));
 
@@ -816,6 +824,7 @@
   function initEngine(opts) {
     opts = opts || {};
     reducedMotion = !!opts.reducedMotion;
+    minFrameIntervalMs = (opts.targetFps && opts.targetFps < 60) ? (1000 / Math.max(15, opts.targetFps)) : 0;
     var canvas = document.getElementById('sanctuary-canvas');
     if (!canvas) {
       notifyHost('error', { message: 'Missing WebGL canvas element' });
@@ -878,6 +887,7 @@
       var mod = window.Booklynn3DBookshelfModule;
       var readMod = window.Booklynn3DReadingModule;
       var analyticsMod = window.Booklynn3DAnalyticsModule;
+      var profileMod = window.Booklynn3DProfileModule;
       var sceneData = opts.sceneData || {};
       sceneData.isDark = !!opts.isDark;
       if (name === 'splash') {
@@ -902,6 +912,8 @@
         sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), sceneData);
       } else if (analyticsMod && typeof analyticsMod.buildScene === 'function' && analyticsMod.supports(name)) {
         sceneState = analyticsMod.buildScene(name, getModuleHelpers(), sceneData);
+      } else if (profileMod && typeof profileMod.buildScene === 'function' && profileMod.supports(name)) {
+        sceneState = profileMod.buildScene(name, getModuleHelpers(), sceneData);
       }
       isPaused = false;
       clock.start();
@@ -911,12 +923,31 @@
     },
     command: function (method, payload) {
       payload = payload || {};
+      if (method === 'setQuality') {
+        reducedMotion = !!payload.reducedMotion;
+        minFrameIntervalMs = (payload.targetFps && payload.targetFps < 60)
+          ? (1000 / Math.max(15, payload.targetFps))
+          : 0;
+        if (renderer) {
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, payload.pixelRatioCap || 1.5));
+          renderer.shadowMap.enabled = payload.shadows !== false;
+          renderer.shadowMap.needsUpdate = true;
+        }
+        if (sunLight) {
+          sunLight.castShadow = payload.shadows !== false;
+        }
+        if (renderer && scene && camera) {
+          renderer.render(scene, camera);
+        }
+        return true;
+      }
       if (method === 'setSceneData') {
         clearCurrentScene();
         setupLights(!!payload.isDark);
         var mod = window.Booklynn3DBookshelfModule;
         var readMod = window.Booklynn3DReadingModule;
         var analyticsMod = window.Booklynn3DAnalyticsModule;
+        var profileMod = window.Booklynn3DProfileModule;
         if (mod && activeSceneName === 'bookshelfGallery') {
           sceneState = mod.buildGalleryScene(getModuleHelpers(), payload);
         } else if (mod && activeSceneName === 'bookshelfDetail') {
@@ -933,6 +964,8 @@
           sceneState = readMod.buildJournalDeskScene(getModuleHelpers(), payload);
         } else if (analyticsMod && typeof analyticsMod.buildScene === 'function' && analyticsMod.supports(activeSceneName)) {
           sceneState = analyticsMod.buildScene(activeSceneName, getModuleHelpers(), payload);
+        } else if (profileMod && typeof profileMod.buildScene === 'function' && profileMod.supports(activeSceneName)) {
+          sceneState = profileMod.buildScene(activeSceneName, getModuleHelpers(), payload);
         }
         return true;
       }

@@ -1,9 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/account_preferences.dart';
+import '../../../../core/bookshelf3d/virtual_book_spec.dart';
+import '../../../../core/design/booklynn_tokens.dart';
+import '../../../../core/preferences/booklynn_preferences.dart';
+import '../../../../core/profile3d/profile_notification_scene_controllers.dart';
+import '../../../../core/rendering3d/sanctuary_viewport.dart';
 import '../../../../core/widgets/book_cover.dart';
 import 'package:flutter/material.dart';
+import '../../../analytics/application/authoritative_analytics_service.dart';
 import '../../../reading_activity/reading_activity_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -35,11 +42,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _activeTab = 0; // 0: Overview, 1: Shelves & Settings
   late final ScrollController _scrollController;
+  late final ProfileSanctuarySceneController _sanctuaryController;
+  String? _lastSceneSignature;
 
   @override
   void initState() {
     super.initState();
     _scrollController = ScrollController();
+    _sanctuaryController = ProfileSanctuarySceneController(
+      displayName: 'Reader',
+      rankLabel: 'Book Lover',
+      onPick: _handle3DPick,
+    );
   }
 
   @override
@@ -48,9 +62,107 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     super.dispose();
   }
 
+  void _handle3DPick(Map<String, dynamic> payload) {
+    if (!mounted) return;
+    final type = payload['type']?.toString() ?? '';
+    switch (type) {
+      case 'portrait':
+        final name = ref.read(userDisplayNameProvider);
+        unawaited(_showEditProfileDialog(context, name));
+        break;
+      case 'lamp':
+        unawaited(_sanctuaryController.toggleLamp());
+        break;
+      case 'book':
+        final bookId = payload['bookId']?.toString() ?? '';
+        if (bookId.isNotEmpty) {
+          context.push('/book/$bookId');
+        }
+        break;
+      case 'trophy':
+        context.push('/statistics');
+        break;
+      case 'streak':
+        context.push('/statistics/goals');
+        break;
+      case 'journal':
+        context.push('/journal');
+        break;
+      case 'shelf':
+        context.push('/bookshelves');
+        break;
+    }
+  }
+
+  List<Book> _featuredBooksFor(
+    List<Book> allBooks,
+    ProfileFeaturedCollection mode,
+    List<String> pinnedIds,
+  ) {
+    final active =
+        allBooks.where((b) => b.status != ReadingStatus.deleted).toList();
+    switch (mode) {
+      case ProfileFeaturedCollection.pinned:
+        final pinned = active.where((b) => pinnedIds.contains(b.id)).toList();
+        return pinned.isNotEmpty
+            ? pinned.take(6).toList()
+            : active.take(6).toList();
+      case ProfileFeaturedCollection.favorites:
+        final favs = active.where((b) => (b.rating ?? 0) >= 4.0).toList();
+        return favs.take(6).toList();
+      case ProfileFeaturedCollection.currentlyReading:
+        return active
+            .where((b) => b.status == ReadingStatus.currentlyReading)
+            .take(6)
+            .toList();
+      case ProfileFeaturedCollection.completed:
+        return active
+            .where((b) => b.status == ReadingStatus.completed)
+            .take(6)
+            .toList();
+    }
+  }
+
+  void _sync3DScene({
+    required String userName,
+    required String rankLabel,
+    required String? avatarBase64,
+    required List<VirtualBookSpec> specs,
+    required int completedBooks,
+    required int currentStreakDays,
+    required AccountExperiencePreferences accountPrefs,
+  }) {
+    final sig = [
+      userName,
+      rankLabel,
+      avatarBase64?.length ?? 0,
+      specs.map((b) => b.bookId).join(','),
+      completedBooks,
+      currentStreakDays,
+      accountPrefs.profileLighting.name,
+      accountPrefs.profileStudyTheme.name,
+      accountPrefs.profileCameraPreset.name,
+    ].join('|');
+    if (sig == _lastSceneSignature) return;
+    _lastSceneSignature = sig;
+    unawaited(
+      _sanctuaryController.updateScene(
+        displayName: userName,
+        rankLabel: rankLabel,
+        avatarBase64: avatarBase64,
+        books: specs,
+        completedBooks: completedBooks,
+        currentStreakDays: currentStreakDays,
+        lightingPreset: accountPrefs.profileLighting,
+        studyTheme: accountPrefs.profileStudyTheme,
+        cameraPreset: accountPrefs.profileCameraPreset,
+      ),
+    );
+  }
+
   String _computeReaderRank(List<Book> books) {
-    final completed =
-        books.where((b) => b.status == ReadingStatus.completed).length;
+    final report = AuthoritativeAnalyticsService.reconcileLibrary(books);
+    final completed = report.completedBooksTotal;
     if (completed >= 10) return 'Grand Archivist';
     if (completed >= 5) return 'Avid Reader';
     return 'Book Lover';
@@ -397,16 +509,201 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     required String avatarAsset,
     required bool isBoy,
   }) {
+    final palette = BooklynnPalette.of(context);
     final books = ref.watch(booksProvider).valueOrNull ?? [];
+    final reconciliation =
+        AuthoritativeAnalyticsService.reconcileLibrary(books);
     final rankLabel = _computeReaderRank(books);
     final user = ref.watch(authNotifierProvider).user;
     final preferences = ref.watch(_profilePreferencesProvider).valueOrNull;
     final bio = preferences?.getString('profile.bio');
     final avatar = preferences?.getString('profile.avatar');
+    final accountPrefs = ref.watch(accountPreferencesStateProvider);
+    final hasToken = (ref.watch(authTokenProvider) ?? '').isNotEmpty;
+    final streak =
+        hasToken ? ref.watch(readingStreakProvider).valueOrNull : null;
+    final pins = preferences?.getStringList('profile.pinnedBooks') ?? const [];
+    final featuredBooks = _featuredBooksFor(
+      books,
+      accountPrefs.profileFeaturedCollection,
+      pins,
+    );
+    final featuredSpecs = featuredBooks
+        .map((book) => VirtualBookSpec.fromBook(book))
+        .toList(growable: false);
+
+    _sanctuaryController.displayName = userName;
+    _sanctuaryController.rankLabel = rankLabel;
+    _sanctuaryController.avatarBase64 = avatar;
+    _sanctuaryController.books = featuredSpecs;
+    _sanctuaryController.completedBooks = reconciliation.completedBooksTotal;
+    _sanctuaryController.currentStreakDays = streak?.currentStreakDays ?? 0;
+    _sanctuaryController.lightingPreset = accountPrefs.profileLighting;
+    _sanctuaryController.studyTheme = accountPrefs.profileStudyTheme;
+    _sanctuaryController.cameraPreset = accountPrefs.profileCameraPreset;
+
+    _sync3DScene(
+      userName: userName,
+      rankLabel: rankLabel,
+      avatarBase64: avatar,
+      specs: featuredSpecs,
+      completedBooks: reconciliation.completedBooksTotal,
+      currentStreakDays: streak?.currentStreakDays ?? 0,
+      accountPrefs: accountPrefs,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Genuine Full 3D Personal Reading Study Stage
+        Container(
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: palette.border, width: 1.3),
+            boxShadow: [
+              BoxShadow(
+                color: palette.shadow,
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Personal 3D Study',
+                            style: GoogleFonts.lora(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: palette.ink,
+                            ),
+                          ),
+                          Text(
+                            'Tap portrait, lamp, books, journal or trophies',
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              color: palette.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Study environment presets',
+                      icon: Icon(
+                        Icons.palette_outlined,
+                        size: 20,
+                        color: palette.accent,
+                      ),
+                      onPressed: () => _showStudyCustomizationSheet(context),
+                    ),
+                    IconButton(
+                      tooltip: 'Reset 3D camera',
+                      icon: Icon(
+                        Icons.center_focus_strong_rounded,
+                        size: 20,
+                        color: palette.inkMuted,
+                      ),
+                      onPressed: () {
+                        ref
+                            .read(accountPreferencesStateProvider.notifier)
+                            .setProfileCameraPreset(
+                              ProfileCameraPreset.overview,
+                            );
+                        unawaited(_sanctuaryController.resetCamera());
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                height: 220,
+                child: SanctuaryViewport(
+                  controller: _sanctuaryController,
+                  enablePicking: true,
+                  fallbackBuilder: (context, status) => Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: palette.brightness == Brightness.dark
+                            ? const [Color(0xFF261D42), Color(0xFF1A142D)]
+                            : const [Color(0xFFF3ECFC), Color(0xFFE7DBF7)],
+                      ),
+                    ),
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.auto_stories_rounded,
+                          size: 38,
+                          color: palette.accent,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '$userName · ${accountPrefs.profileStudyTheme.label}',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.lora(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: palette.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${featuredSpecs.length} featured shelf items · ${reconciliation.completedBooksTotal} completed · ${streak?.currentStreakDays ?? 0}-day streak',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.inter(
+                            fontSize: 11.5,
+                            color: palette.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final cam in ProfileCameraPreset.values)
+                      ChoiceChip(
+                        label: Text(
+                          cam.label,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: accountPrefs.profileCameraPreset == cam,
+                        onSelected: (_) {
+                          ref
+                              .read(accountPreferencesStateProvider.notifier)
+                              .setProfileCameraPreset(cam);
+                          unawaited(_sanctuaryController.setCameraPreset(cam));
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
         // Avatar, Name, Rank Badge & Gender Switcher
         Center(
           child: Column(
@@ -1357,6 +1654,92 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (saved != true || !mounted) return;
     await preferences.setStringList('profile.pinnedBooks', selected.toList());
     if (mounted) ref.invalidate(_profilePreferencesProvider);
+  }
+
+  Future<void> _showStudyCustomizationSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        return Consumer(
+          builder: (context, ref, _) {
+            final prefs = ref.watch(accountPreferencesStateProvider);
+            final notifier =
+                ref.read(accountPreferencesStateProvider.notifier);
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Study Environment & Featured Shelf',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Lighting',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final p in ProfileLightingPreset.values)
+                          ChoiceChip(
+                            label: Text(p.label),
+                            selected: prefs.profileLighting == p,
+                            onSelected: (_) => notifier.setProfileLighting(p),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Study Material & Mood',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final t in ProfileStudyTheme.values)
+                          ChoiceChip(
+                            label: Text(t.label),
+                            selected: prefs.profileStudyTheme == t,
+                            onSelected: (_) => notifier.setProfileStudyTheme(t),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Featured Bookshelf Collection',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final f in ProfileFeaturedCollection.values)
+                          ChoiceChip(
+                            label: Text(f.label),
+                            selected: prefs.profileFeaturedCollection == f,
+                            onSelected: (_) =>
+                                notifier.setProfileFeaturedCollection(f),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   Widget _buildSettingRow(IconData icon, String label, VoidCallback onTap) {

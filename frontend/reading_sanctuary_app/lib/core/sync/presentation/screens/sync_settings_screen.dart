@@ -1,8 +1,13 @@
+import 'dart:convert';
+
+import '../../../../core/design/booklynn_tokens.dart';
+import '../../../../core/preferences/booklynn_preferences.dart';
 import '../../../../features/book_discovery/services/local_device_books_service.dart';
 import '../../../../features/authentication/presentation/providers/auth_provider.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../../shared/services/http_book_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -79,13 +84,43 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
       if (!mounted) return;
       final syncMessage = synced
           ? 'Account sync complete.'
-          : engine.lastErrorMessage ?? 'Account sync could not finish.';
+          : engine.sanitizedLastError ?? 'Account sync could not finish.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text([if (result != null) result, syncMessage].join('\n'))),
       );
     } finally {
       if (mounted) setState(() => _syncingLibrary = false);
     }
+  }
+
+  String _headlineForStatus(
+    SyncStatus status, {
+    required bool isAuthenticated,
+    required int pendingCount,
+  }) {
+    if (!isAuthenticated) return 'Sign In Required for Cloud Sync';
+    return switch (status) {
+      SyncStatus.synced => pendingCount > 0
+          ? 'Pending Upload ($pendingCount queued)'
+          : 'Synchronized with Neon',
+      SyncStatus.syncing => 'Synchronizing...',
+      SyncStatus.offline => 'Offline Mode',
+      SyncStatus.pendingChanges => 'Pending Upload ($pendingCount queued)',
+      SyncStatus.error => 'Sync Error',
+    };
+  }
+
+  Future<void> _copyDiagnostics({required bool isAuthenticated}) async {
+    final engine = ref.read(syncEngineProvider);
+    final payload = const JsonEncoder.withIndent('  ')
+        .convert(engine.buildDiagnostics(isAuthenticated: isAuthenticated));
+    await Clipboard.setData(ClipboardData(text: payload));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Redacted sync diagnostics copied to clipboard.'),
+      ),
+    );
   }
 
   @override
@@ -95,6 +130,11 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
     final engine = ref.watch(syncEngineProvider);
     final localDb = ref.watch(localStorageDbProvider);
     final conflicts = ref.watch(syncConflictsProvider);
+    final accountPrefs = ref.watch(accountPreferencesStateProvider);
+    final accountNotifier =
+        ref.read(accountPreferencesStateProvider.notifier);
+    final authState = ref.watch(authNotifierProvider);
+    final palette = BooklynnPalette.of(context);
     final lastSync = localDb.getLastSyncTime();
     final deviceId = localDb.getDeviceId() ?? 'Not registered';
     final deviceName = localDb.getDeviceName() ?? 'Current Device';
@@ -103,13 +143,12 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
     final timeFormatter = DateFormat.yMMMd().add_jms();
 
     return Scaffold(
-      backgroundColor: ClayColors.background,
+      backgroundColor: palette.canvasTop,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon:
-              const Icon(Icons.arrow_back_rounded, color: ClayColors.textDark),
+          icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
           tooltip: 'Back',
           onPressed: () =>
               context.canPop() ? context.pop() : context.go('/settings'),
@@ -117,15 +156,14 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
         title: Text(
           'Storage & Sync',
           style: GoogleFonts.inter(
-            color: ClayColors.textDark,
+            color: palette.ink,
             fontWeight: FontWeight.w800,
             fontSize: 18,
           ),
         ),
         actions: [
           IconButton(
-            icon:
-                const Icon(Icons.refresh_rounded, color: ClayColors.deepPurple),
+            icon: Icon(Icons.refresh_rounded, color: palette.accent),
             tooltip: 'Sync Now',
             onPressed: engine.isSyncing || _syncingLibrary ? null : _syncNow,
           ),
@@ -146,17 +184,81 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Cloud Architecture Transparency Banner
+                  ClayCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        Icon(Icons.dns_outlined, color: palette.accent),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Flutter App -> Railway API -> Neon PostgreSQL',
+                                style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  color: palette.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Your library, reading positions, highlights, and account preferences persist in Neon across devices.',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  color: palette.inkMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  if (!authState.isAuthenticated)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: ClayCard(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.lock_outline_rounded,
+                                color: Color(0xFFB33951)),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Signed out: sign in to enable cloud sync with Railway & Neon.',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => context.go('/login'),
+                              child: const Text('Log In'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
                   ListTile(
                     leading: const Icon(Icons.storage_outlined),
-                    title: const Text('Local book storage'),
+                    title: const Text('Temporary device cache'),
                     subtitle: Text(storage.when(
                       data: (value) =>
-                          '${value.$1} books · ${(value.$2 / (1024 * 1024)).toStringAsFixed(1)} MB',
+                          '${value.$1} cached items · ${(value.$2 / (1024 * 1024)).toStringAsFixed(1)} MB',
                       loading: () => 'Calculating…',
                       error: (_, __) => 'Storage information unavailable',
                     )),
                   ),
-                  // Sync Status Header Card
+                  // Truthful Sync Status Header Card
                   ClayCard(
                     padding: const EdgeInsets.all(20),
                     child: Row(
@@ -164,23 +266,31 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                         Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFAF7FE),
+                            color: palette.surfaceMuted,
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: const Color(0xFFDDD2F5)),
+                            border: Border.all(color: palette.border),
                           ),
                           child: Icon(
-                            status == SyncStatus.synced
-                                ? Icons.cloud_done_rounded
-                                : (status == SyncStatus.syncing
-                                    ? Icons.sync_rounded
-                                    : (status == SyncStatus.offline
-                                        ? Icons.cloud_off_rounded
-                                        : Icons.cloud_upload_rounded)),
-                            color: status == SyncStatus.synced
-                                ? const Color(0xFF2E9E67)
-                                : (status == SyncStatus.offline
-                                    ? ClayColors.textMuted
-                                    : ClayColors.deepPurple),
+                            !authState.isAuthenticated ||
+                                    status == SyncStatus.offline
+                                ? Icons.cloud_off_rounded
+                                : status == SyncStatus.error
+                                    ? Icons.error_outline_rounded
+                                    : status == SyncStatus.synced &&
+                                            engine.pendingCount == 0
+                                        ? Icons.cloud_done_rounded
+                                        : status == SyncStatus.syncing
+                                            ? Icons.sync_rounded
+                                            : Icons.cloud_upload_rounded,
+                            color: status == SyncStatus.error
+                                ? palette.error
+                                : !authState.isAuthenticated ||
+                                        status == SyncStatus.offline
+                                    ? palette.inkMuted
+                                    : status == SyncStatus.synced &&
+                                            engine.pendingCount == 0
+                                        ? palette.success
+                                        : palette.accent,
                             size: 32,
                           ),
                         ),
@@ -190,34 +300,31 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                status == SyncStatus.synced
-                                    ? 'Synchronized'
-                                    : (status == SyncStatus.syncing
-                                        ? 'Synchronizing...'
-                                        : (status == SyncStatus.offline
-                                            ? 'Offline Mode'
-                                            : 'Changes Pending Upload')),
+                                _headlineForStatus(
+                                  status,
+                                  isAuthenticated: authState.isAuthenticated,
+                                  pendingCount: engine.pendingCount,
+                                ),
                                 style: GoogleFonts.inter(
-                                  fontSize: 17,
+                                  fontSize: 16.5,
                                   fontWeight: FontWeight.w800,
-                                  color: ClayColors.textDark,
+                                  color: palette.ink,
                                 ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 lastSync != null
                                     ? 'Last synced: ${timeFormatter.format(lastSync)}'
-                                    : 'Never synchronized',
+                                    : 'Never synchronized on this device',
                                 style: GoogleFonts.inter(
-                                    fontSize: 12.5,
-                                    color: ClayColors.textMuted),
+                                    fontSize: 12.5, color: palette.inkMuted),
                               ),
-                              if (engine.lastErrorMessage != null) ...[
+                              if (engine.sanitizedLastError != null) ...[
                                 const SizedBox(height: 4),
                                 Text(
-                                  engine.lastErrorMessage!,
+                                  engine.sanitizedLastError!,
                                   style: GoogleFonts.inter(
-                                      fontSize: 12, color: Colors.redAccent),
+                                      fontSize: 12, color: palette.error),
                                 ),
                               ],
                             ],
@@ -251,6 +358,94 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
                                 fontWeight: FontWeight.w700,
                                 color: Colors.white),
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+                  ClayCard(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Sync Controls & Categories',
+                          style: GoogleFonts.inter(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: palette.ink,
+                          ),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Automatic Background Sync'),
+                          subtitle: const Text(
+                            'Periodically push outbox changes and pull updates',
+                          ),
+                          value: accountPrefs.autoSyncEnabled,
+                          onChanged: accountNotifier.setAutoSyncEnabled,
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Wi-Fi Only Large Sync'),
+                          subtitle: const Text(
+                            'Defer heavy sync transfers on metered cellular links',
+                          ),
+                          value: accountPrefs.wifiOnlySync,
+                          onChanged: accountNotifier.setWifiOnlySync,
+                        ),
+                        const Divider(height: 16),
+                        for (final cat in const [
+                          (
+                            'Library, Editions & Bookshelves',
+                            'Synced via Railway to Neon',
+                          ),
+                          (
+                            'Reading Progress, Bookmarks & Notes',
+                            'Real-time outbox + cursor pull',
+                          ),
+                          (
+                            'Audiobook Playback & Listening History',
+                            'Synced across mobile & desktop',
+                          ),
+                          (
+                            'Notifications & Preferences',
+                            'Account prefs synced; GPU prefs local',
+                          ),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    cat.$1,
+                                    style: GoogleFonts.inter(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12.5,
+                                      color: palette.ink,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  cat.$2,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11.5,
+                                    color: palette.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => _copyDiagnostics(
+                            isAuthenticated: authState.isAuthenticated,
+                          ),
+                          icon: const Icon(Icons.copy_rounded, size: 17),
+                          label: const Text('Copy Redacted Diagnostics'),
                         ),
                       ],
                     ),

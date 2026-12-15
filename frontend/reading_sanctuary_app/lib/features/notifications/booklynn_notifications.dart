@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../core/design/booklynn_tokens.dart';
+import '../../core/profile3d/profile_notification_scene_controllers.dart';
+import '../../core/rendering3d/sanctuary_viewport.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'notification_models.dart';
 import 'notification_service.dart';
@@ -60,9 +64,11 @@ class _BooklynnNotificationBellState
   void _consumePendingRoute(String? route) {
     if (route == null || route.isEmpty || !mounted) return;
     ref.read(notificationsControllerProvider.notifier).clearPendingRoute();
+    final safeRoute = BooklynnNotificationItem.sanitizeActionRoute(route);
+    if (safeRoute == null) return;
     final router = GoRouter.maybeOf(context);
     if (router != null) {
-      router.push(route);
+      router.push(safeRoute);
     }
   }
 
@@ -112,6 +118,116 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   String _filter = 'All';
   bool _busy = false;
+  String? _selectedId;
+  String? _lastSyncedSig;
+  late final CorrespondenceDeskSceneController _deskController;
+
+  @override
+  void initState() {
+    super.initState();
+    _deskController = CorrespondenceDeskSceneController(
+      onPick: _handle3DPick,
+    );
+  }
+
+  void _handle3DPick(Map<String, dynamic> payload) {
+    if (!mounted) return;
+    if (payload['type']?.toString() != 'notification') return;
+    final id = payload['notificationId']?.toString();
+    if (id == null || id.isEmpty) return;
+    final items = ref.read(notificationsControllerProvider).items;
+    final match = items.where((e) => e.id == id).firstOrNull;
+    if (match != null) {
+      unawaited(_openCorrespondenceSheet(match));
+    }
+  }
+
+  Future<void> _openCorrespondenceSheet(BooklynnNotificationItem item) async {
+    setState(() => _selectedId = item.id);
+    unawaited(_deskController.openEnvelope(item.id));
+    if (!item.read) {
+      await _runBusy(
+        () => ref.read(notificationsControllerProvider.notifier).markRead(item.id),
+      );
+    }
+    if (!mounted) return;
+    final safeRoute =
+        BooklynnNotificationItem.sanitizeActionRoute(item.actionRoute);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        final now = DateTime.now();
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      child: Icon(_iconFor(item.category)),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          Text(
+                            '${item.category.filterBucket} · ${item.relativeTimestamp(now)}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  item.body,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                      child: const Text('Close'),
+                    ),
+                    if (safeRoute != null && safeRoute != '/notifications') ...[
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: const Text('Open'),
+                        onPressed: () {
+                          Navigator.of(sheetCtx).pop();
+                          GoRouter.maybeOf(context)?.push(safeRoute);
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (mounted) {
+      setState(() => _selectedId = null);
+      unawaited(_deskController.closeEnvelope());
+    }
+  }
 
   static const _filters = [
     'All',
@@ -189,13 +305,28 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       );
     }
     if (!mounted) return;
-    final route = item.actionRoute;
+    final route =
+        BooklynnNotificationItem.sanitizeActionRoute(item.actionRoute);
     if (route != null && route.isNotEmpty && route != '/notifications') {
       final router = GoRouter.maybeOf(context);
       if (router != null) {
         await router.push(route);
       }
+    } else {
+      await _openCorrespondenceSheet(item);
     }
+  }
+
+  void _syncDeskScene(List<BooklynnNotificationItem> visible) {
+    final sig = '${_selectedId ?? ''}|'
+        '${visible.take(7).map((e) => '${e.id}:${e.read}').join(',')}';
+    if (sig == _lastSyncedSig) return;
+    _lastSyncedSig = sig;
+    _deskController.items = visible;
+    _deskController.selectedNotificationId = _selectedId;
+    unawaited(
+      _deskController.updateNotifications(visible, selectedId: _selectedId),
+    );
   }
 
   @override
@@ -208,6 +339,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       minute: prefs.reminderMinute,
     );
     final now = DateTime.now();
+    final palette = BooklynnPalette.of(context);
     final visible = state.items.where((entry) => switch (_filter) {
           'Unread' => !entry.read,
           'Reading' => entry.category.filterBucket == 'Reading',
@@ -215,6 +347,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           'Updates' => entry.category.filterBucket == 'Updates',
           _ => true,
         }).toList();
+    _syncDeskScene(visible);
 
     return Scaffold(
       appBar: AppBar(
@@ -245,6 +378,112 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
+            // Genuine Full 3D Personal Correspondence Desk
+            Container(
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: palette.border, width: 1.2),
+                boxShadow: [
+                  BoxShadow(
+                    color: palette.shadow,
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Correspondence Desk',
+                                style: GoogleFonts.lora(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.ink,
+                                ),
+                              ),
+                              Text(
+                                visible.isEmpty
+                                    ? 'Desk tray is clear'
+                                    : '${state.unreadCount} unread · Tap a sealed letter or scroll to inspect',
+                                style: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  color: palette.inkMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Reset 3D camera',
+                          icon: Icon(
+                            Icons.center_focus_strong_rounded,
+                            size: 19,
+                            color: palette.inkMuted,
+                          ),
+                          onPressed: () =>
+                              unawaited(_deskController.resetCamera()),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    height: 190,
+                    child: SanctuaryViewport(
+                      controller: _deskController,
+                      enablePicking: true,
+                      fallbackBuilder: (context, status) => Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: palette.brightness == Brightness.dark
+                                ? const [Color(0xFF28203E), Color(0xFF1A152C)]
+                                : const [Color(0xFFF6F1FC), Color(0xFFEBE2F8)],
+                          ),
+                        ),
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              visible.isEmpty
+                                  ? Icons.mark_email_read_outlined
+                                  : Icons.mail_outline_rounded,
+                              size: 36,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              visible.isEmpty
+                                  ? 'All letters opened and filed away'
+                                  : '${visible.length} correspondence item${visible.length == 1 ? '' : 's'} on your desk',
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.lora(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: palette.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             Card(
               child: ExpansionTile(
                 title: const Text('Notification preferences'),

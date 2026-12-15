@@ -119,12 +119,41 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Sanctuary3DRenderRuntime.renderPreferences
+        .addListener(_onRenderPreferencesChanged);
     _ticker = createTicker(_onTick);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_isDisposed) {
         unawaited(_initializeEngine());
       }
     });
+  }
+
+  void _onRenderPreferencesChanged() {
+    if (_isDisposed || !mounted) return;
+    final nextQuality = RenderQualityConfig.fromContext(
+      context,
+      preferredTier: widget.preferredQuality,
+      overrides: Sanctuary3DRenderRuntime.renderPreferences.value,
+    );
+    final ctx = _sceneContext;
+    if (ctx != null) {
+      _sceneContext = SanctuarySceneContext(
+        engine: ctx.engine,
+        registry: ctx.registry,
+        textures: ctx.textures,
+        materials: ctx.materials,
+        cameraRig: ctx.cameraRig,
+        lightingRig: ctx.lightingRig,
+        quality: nextQuality,
+        isDark: ctx.isDark,
+      );
+      ctx.lightingRig.applyPreset(
+        SanctuaryLightingPreset.sanctuary(isDark: ctx.isDark),
+        shadowsEnabled: nextQuality.shadowsEnabled,
+      );
+      unawaited(ctx.engine.sendCommand('setQuality', nextQuality.toJsOptions()));
+    }
   }
 
   @override
@@ -190,6 +219,7 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
       final quality = RenderQualityConfig.fromContext(
         context,
         preferredTier: widget.preferredQuality,
+        overrides: Sanctuary3DRenderRuntime.renderPreferences.value,
       );
       final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -369,6 +399,8 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
   @override
   void dispose() {
     _isDisposed = true;
+    Sanctuary3DRenderRuntime.renderPreferences
+        .removeListener(_onRenderPreferencesChanged);
     WidgetsBinding.instance.removeObserver(this);
     _bootTimeout?.cancel();
     _ticker?.dispose();

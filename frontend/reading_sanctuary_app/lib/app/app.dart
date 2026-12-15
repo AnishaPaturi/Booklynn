@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/preferences/booklynn_preferences.dart';
 import 'locale_provider.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -26,6 +27,19 @@ class ReadingSanctuaryApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final choice = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
+    final devicePrefs = ref.watch(devicePreferencesProvider);
+    ref.watch(accountPreferencesStateProvider);
+    final baseTheme =
+        choice == AppThemeChoice.dark ? AppTheme.dark() : AppTheme.parchment();
+    final effectiveTheme = devicePrefs.highContrast
+        ? baseTheme.copyWith(
+            colorScheme: baseTheme.colorScheme.copyWith(
+              outline: choice == AppThemeChoice.dark
+                  ? Colors.white70
+                  : const Color(0xFF2B234A),
+            ),
+          )
+        : baseTheme;
     return MaterialApp.router(
       title: 'Booklynn',
       debugShowCheckedModeBanner: false,
@@ -33,7 +47,7 @@ class ReadingSanctuaryApp extends ConsumerWidget {
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: choice == AppThemeChoice.dark ? AppTheme.dark() : AppTheme.parchment(),
+      theme: effectiveTheme,
       routerConfig: ref.watch(routerProvider),
     );
   }

@@ -26,6 +26,8 @@ enum SanctuarySceneId {
   dailyClock,
   weeklyTowers,
   annualHeatmap,
+  profileSanctuary,
+  correspondenceDesk,
 }
 
 typedef SanctuaryEngineEventCallback = void Function(
@@ -161,10 +163,7 @@ class _ThreeJsWebViewHandle implements SanctuaryEngineHandle {
 
     final opts = jsonEncode(<String, dynamic>{
       'isDark': isDark,
-      'antialias': quality.msaaEnabled || quality.fxaaEnabled,
-      'shadows': quality.shadowsEnabled,
-      'pixelRatioCap': quality.pixelRatioCap,
-      'reducedMotion': quality.reducedMotion,
+      ...quality.toJsOptions(),
       'step': initialStep,
       if (sceneData != null) 'sceneData': sceneData,
     });
@@ -304,6 +303,11 @@ class _ThreeJsWebViewSurfaceState extends State<_ThreeJsWebViewSurface> {
 /// Configurable runtime hook for tests or devices where fallback is desired.
 class Sanctuary3DRenderRuntime {
   static Sanctuary3DBackend backend = const ThreeJsWebViewBackend();
+
+  /// Reactive device-level 3D rendering settings pushed by Settings / app startup
+  /// so mounted 3D viewports adapt quality, shadows, FPS, and reduced motion live.
+  static final ValueNotifier<DeviceRenderPreferences> renderPreferences =
+      ValueNotifier<DeviceRenderPreferences>(const DeviceRenderPreferences());
 
   @visibleForTesting
   static bool forceFallbackInTests = false;

@@ -66,6 +66,47 @@ class BooklynnNotificationItem {
         createdAt: createdAt,
       );
 
+  static String? sanitizeActionRoute(String? rawRoute) {
+    if (rawRoute == null) return null;
+    final trimmed = rawRoute.trim();
+    if (trimmed.isEmpty || !trimmed.startsWith('/')) return null;
+    if (trimmed.startsWith('//') ||
+        trimmed.contains('://') ||
+        trimmed.contains('..')) {
+      return null;
+    }
+    const allowedPrefixes = <String>[
+      '/home',
+      '/library',
+      '/reading',
+      '/reader/',
+      '/listen/',
+      '/audiobooks',
+      '/book/',
+      '/bookshelves',
+      '/bookshelf/',
+      '/statistics',
+      '/analytics',
+      '/calendar',
+      '/reading-activity',
+      '/journal',
+      '/highlights',
+      '/quotes',
+      '/profile',
+      '/settings',
+      '/sync/settings',
+      '/notifications',
+      '/help',
+    ];
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.hasScheme || uri.host.isNotEmpty) return null;
+    final path = uri.path;
+    if (allowedPrefixes.any((p) => path == p || path.startsWith(p))) {
+      return trimmed;
+    }
+    return null;
+  }
+
   bool isNewAt(DateTime now) =>
       !read && now.difference(createdAt).abs() < const Duration(hours: 24);
 

@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:reading_sanctuary_app/app/locale_provider.dart';
 import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
+import 'package:reading_sanctuary_app/core/design/booklynn_tokens.dart';
+import 'package:reading_sanctuary_app/core/preferences/booklynn_preferences.dart';
+import 'package:reading_sanctuary_app/core/sync/providers/sync_providers.dart';
 
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:reading_sanctuary_app/l10n/app_localizations.dart';
@@ -26,8 +29,8 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  bool _nightMode = false;
-  bool _autoSync = true;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   int _activeTab = 0; // 0: Settings, 1: Preferences & Support
 
   bool _deletingAccount = false;
@@ -35,6 +38,95 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _scanningNow = false;
   int _scannedDocsCount = 0;
   String _backgroundScanStatus = 'Idle';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool _matchesQuery(List<String> keywords) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return keywords.any((k) => k.toLowerCase().contains(q));
+  }
+
+  Future<void> _confirmResetPreferences() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reset Experience Preferences'),
+        content: const Text(
+          'This restores appearance, 3D rendering quality, accessibility, '
+          'reader defaults, and bookshelf preferences back to defaults. '
+          'Your library books, reading history, highlights, and account data '
+          'will NOT be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Reset Preferences'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await ref.read(devicePreferencesProvider.notifier).resetToDefaults();
+    await ref
+        .read(accountPreferencesStateProvider.notifier)
+        .resetToDefaults();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Preferences restored to defaults. Your books and reading history remain intact.',
+        ),
+      ),
+    );
+  }
+
+  void _showFeedbackAndDiagnosticsDialog() {
+    final palette = BooklynnPalette.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Booklynn Help & Diagnostics'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Need help or want to report a bug? Open Cloud Sync & '
+              'Diagnostics to copy a redacted diagnostic bundle, or browse the '
+              'Help Centre for troubleshooting guides.',
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Version: 0.1.0+4012 · Backend: Railway -> Neon PostgreSQL',
+              style: GoogleFonts.inter(fontSize: 12, color: palette.inkMuted),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              context.push('/sync/settings');
+            },
+            child: const Text('Open Diagnostics'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _confirmAccountDeletion() async {
     if (_deletingAccount) return;
@@ -261,104 +353,584 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _buildSettingsTab() {
+    final devicePrefs = ref.watch(devicePreferencesProvider);
+    final deviceNotifier = ref.read(devicePreferencesProvider.notifier);
+    final accountPrefs = ref.watch(accountPreferencesStateProvider);
+    final accountNotifier =
+        ref.read(accountPreferencesStateProvider.notifier);
+    final syncStatus = ref.watch(syncStatusProvider);
+    final palette = BooklynnPalette.of(context);
+
+    final showAccount = _matchesQuery([
+      'account',
+      'profile',
+      'password',
+      'security',
+      'recovery',
+      'storage',
+      'sync',
+      'devices',
+    ]);
+    final showRender3D = _matchesQuery([
+      '3d',
+      'render',
+      'quality',
+      'fps',
+      'frame rate',
+      'shadows',
+      'anti-aliasing',
+      'battery',
+      'performance',
+    ]);
+    final showAccessibility = _matchesQuery([
+      'accessibility',
+      'reduced motion',
+      'contrast',
+      'screen reader',
+    ]);
+    final showTheme = _matchesQuery([
+      'theme',
+      'display',
+      'dark',
+      'parchment',
+      'language',
+      'locale',
+    ]);
+    final showReadingAndAudio = _matchesQuery([
+      'reading',
+      'reader',
+      'font',
+      'bookshelf',
+      'shelf',
+      'material',
+      'audiobook',
+      'narration',
+      'notifications',
+      'widgets',
+    ]);
+    final showGeneral = _matchesQuery([
+      'general',
+      'startup',
+      'scan',
+      'files',
+      'cache',
+      'wifi',
+      'reset',
+      'privacy',
+      'delete',
+    ]);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Central Settings Search
+        TextField(
+          controller: _searchController,
+          decoration: InputDecoration(
+            hintText: 'Search settings (3D quality, sync, reader, contrast)...',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _searchQuery.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  ),
+          ),
+          onChanged: (value) => setState(() => _searchQuery = value),
+        ),
+        const SizedBox(height: 18),
+
+        if (!showAccount &&
+            !showRender3D &&
+            !showAccessibility &&
+            !showTheme &&
+            !showReadingAndAudio &&
+            !showGeneral)
+          ClayCard(
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: Text(
+                'No settings matched "$_searchQuery".',
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.w600,
+                  color: palette.inkMuted,
+                ),
+              ),
+            ),
+          ),
+
         // 1. Account & Privacy
-        Text(
-          'Account & Privacy',
-          style: GoogleFonts.inter(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: ClayColors.textDark,
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Profile Settings wide card
-        ClayTile(
-          title: 'Profile Settings',
-          color: ClayColors.lavender,
-          iconWidget: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: Image.asset(
-              ref.watch(userAvatarAssetProvider),
-              width: 38,
-              height: 38,
-              fit: BoxFit.cover,
+        if (showAccount) ...[
+          Text(
+            'Account & Privacy',
+            style: GoogleFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
             ),
           ),
-          trailing: const Icon(Icons.arrow_forward_ios_rounded,
-              color: Colors.white70, size: 16),
-          onTap: () => context.go('/profile'),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
 
-        if (ref.watch(authNotifierProvider).isAuthenticated)
           ClayTile(
-            title: 'Privacy & Security',
-            subtitle: 'Private profile and account recovery',
-            color: ClayColors.coral,
-            icon: Icons.security_rounded,
-            onTap: () => ForgotPasswordDialog.show(
-              context,
-              api: ref.read(authApiServiceProvider),
-              setup: true,
+            title: 'Profile Settings',
+            color: ClayColors.lavender,
+            iconWidget: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.asset(
+                ref.watch(userAvatarAssetProvider),
+                width: 38,
+                height: 38,
+                fit: BoxFit.cover,
+              ),
             ),
+            trailing: const Icon(Icons.arrow_forward_ios_rounded,
+                color: Colors.white70, size: 16),
+            onTap: () => context.go('/profile'),
           ),
-        if (ref.watch(authNotifierProvider).isAuthenticated)
+          const SizedBox(height: 12),
+
+          if (ref.watch(authNotifierProvider).isAuthenticated) ...[
+            ClayTile(
+              title: 'Account Recovery & Password',
+              subtitle: 'Manage account recovery and verified credentials',
+              color: ClayColors.coral,
+              icon: Icons.security_rounded,
+              onTap: () => ForgotPasswordDialog.show(
+                context,
+                api: ref.read(authApiServiceProvider),
+                setup: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+
           ClayTile(
-            title: 'Storage & Sync',
-            subtitle: 'Sync your library and reading progress',
+            title: 'Cloud Sync & Devices',
+            subtitle:
+                'Status: ${syncStatus.name} · Railway API to Neon PostgreSQL',
             color: ClayColors.lavender,
             icon: Icons.sync_rounded,
             onTap: () => context.push('/sync/settings'),
           ),
-        const SizedBox(height: 16),
-        Text(
-          'Preferences',
-          style: GoogleFonts.inter(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: ClayColors.textDark,
+          const SizedBox(height: 20),
+        ],
+
+        // 2. 3D Rendering & Performance (Device-Scoped)
+        if (showRender3D) ...[
+          Text(
+            '3D Rendering & Performance',
+            style: GoogleFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-
-        ClayTile(
-          title: 'Theme & Display',
-          subtitle: 'Home porcelain & lavender theme',
-          color: ClayColors.lavender,
-          icon: Icons.palette_rounded,
-          onTap: () {
-            ref.read(themeProvider.notifier).toggle();
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Theme refreshed to Home style')),
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-
-        ClayTile(
-          title: AppLocalizations.of(context)?.languageLabel ?? 'Language',
-          subtitle: LocaleController.labelFor(ref.watch(localeProvider)),
-          color: ClayColors.peach,
-          icon: Icons.language_rounded,
-          onTap: () => _showLanguagePicker(context),
-        ),
-        const SizedBox(height: 24),
-
-        // 3. General & Startup
-        Text(
-          'General',
-          style: GoogleFonts.inter(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            color: ClayColors.textDark,
+          const SizedBox(height: 6),
+          Text(
+            'Saved per device so weaker and flagship phones keep independent settings.',
+            style: GoogleFonts.inter(fontSize: 12, color: palette.inkMuted),
           ),
-        ),
-        const SizedBox(height: 12),
-        _buildGeneralAndFileScanSection(),
+          const SizedBox(height: 10),
+          ClayCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '3D Quality Tier',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: palette.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final mode in RenderQualityMode.values)
+                      ChoiceChip(
+                        label: Text(mode.label),
+                        selected: devicePrefs.qualityMode == mode,
+                        onSelected: (_) =>
+                            deviceNotifier.setQualityMode(mode),
+                      ),
+                  ],
+                ),
+                const Divider(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Frame-Rate Limit',
+                      style: GoogleFonts.inter(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: palette.ink,
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final fps in const [30, 60])
+                          ChoiceChip(
+                            label: Text('$fps FPS'),
+                            selected: devicePrefs.maxFps == fps,
+                            onSelected: (_) => deviceNotifier.setMaxFps(fps),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                const Divider(height: 16),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Dynamic 3D Shadows'),
+                  subtitle:
+                      const Text('Cast soft desk and bookshelf shadows'),
+                  value: devicePrefs.shadowsEnabled,
+                  onChanged: deviceNotifier.setShadowsEnabled,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Anti-Aliasing'),
+                  subtitle: const Text('Smooth 3D book and furniture edges'),
+                  value: devicePrefs.antialiasEnabled,
+                  onChanged: deviceNotifier.setAntialiasEnabled,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Battery Saver 3D Mode'),
+                  subtitle: const Text(
+                    'Caps frame rate to 30 FPS and reduces GPU resolution',
+                  ),
+                  value: devicePrefs.batterySaver3D,
+                  onChanged: deviceNotifier.setBatterySaver3D,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+
+        // 3. Accessibility & Motion (Device-Scoped)
+        if (showAccessibility) ...[
+          Text(
+            'Accessibility & Motion',
+            style: GoogleFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ClayCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '3D Motion Preference',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                    color: palette.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Follow System'),
+                      selected: devicePrefs.reducedMotionOverride == null,
+                      onSelected: (_) =>
+                          deviceNotifier.setReducedMotionOverride(null),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Reduced Motion'),
+                      selected: devicePrefs.reducedMotionOverride == true,
+                      onSelected: (_) =>
+                          deviceNotifier.setReducedMotionOverride(true),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Full Motion'),
+                      selected: devicePrefs.reducedMotionOverride == false,
+                      onSelected: (_) =>
+                          deviceNotifier.setReducedMotionOverride(false),
+                    ),
+                  ],
+                ),
+                const Divider(height: 16),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('High Contrast Borders'),
+                  subtitle:
+                      const Text('Stronger outlines on cards and controls'),
+                  value: devicePrefs.highContrast,
+                  onChanged: deviceNotifier.setHighContrast,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Accessible Data Summaries'),
+                  subtitle: const Text(
+                    'Show structured numeric tables alongside 3D visuals',
+                  ),
+                  value: devicePrefs.screenReaderSummaries,
+                  onChanged: deviceNotifier.setScreenReaderSummaries,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+
+        // 4. Theme & Display (Account-Scoped)
+        if (showTheme) ...[
+          Text(
+            'Preferences',
+            style: GoogleFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          ClayTile(
+            title: 'Theme & Display',
+            subtitle: accountPrefs.themeChoice == AppThemeChoice.dark
+                ? 'Dark Night Sanctuary active'
+                : 'Porcelain & Lavender Sanctuary active',
+            color: ClayColors.lavender,
+            icon: Icons.palette_rounded,
+            onTap: () {
+              final next = accountPrefs.themeChoice == AppThemeChoice.dark
+                  ? AppThemeChoice.parchment
+                  : AppThemeChoice.dark;
+              accountNotifier.setThemeChoice(next);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    next == AppThemeChoice.dark
+                        ? 'Dark Night theme activated'
+                        : 'Porcelain & Lavender theme activated',
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+
+          ClayTile(
+            title: AppLocalizations.of(context)?.languageLabel ?? 'Language',
+            subtitle: LocaleController.labelFor(ref.watch(localeProvider)),
+            color: ClayColors.peach,
+            icon: Icons.language_rounded,
+            onTap: () => _showLanguagePicker(context),
+          ),
+          const SizedBox(height: 20),
+        ],
+
+        // 5. Reading, Bookshelves, Audio & Widgets (Account-Scoped)
+        if (showReadingAndAudio) ...[
+          Text(
+            'Reading, Bookshelves & Audio',
+            style: GoogleFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ClayCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: accountPrefs.defaultReaderEnvironment,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Default 3D Reading Environment',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'cozyDesk', child: Text('Cozy Reading Desk')),
+                    DropdownMenuItem(
+                        value: 'naturalDaylight',
+                        child: Text('Natural Daylight')),
+                    DropdownMenuItem(
+                        value: 'darkAcademia', child: Text('Dark Academia')),
+                    DropdownMenuItem(
+                        value: 'minimalStudio', child: Text('Minimal Studio')),
+                    DropdownMenuItem(
+                        value: 'distractionFree',
+                        child: Text('Distraction-Free Focus')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) accountNotifier.setDefaultReaderEnvironment(v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: accountPrefs.readerFontFamily,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Reader Typography Family',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Inter', child: Text('Inter')),
+                    DropdownMenuItem(value: 'Lora', child: Text('Lora Serif')),
+                    DropdownMenuItem(value: 'Georgia', child: Text('Georgia')),
+                    DropdownMenuItem(value: 'Nunito', child: Text('Nunito')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) accountNotifier.setReaderFontFamily(v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Reader Text Scale'),
+                    Text('${(accountPrefs.readerFontScale * 100).round()}%'),
+                  ],
+                ),
+                Slider(
+                  value: accountPrefs.readerFontScale,
+                  min: 0.8,
+                  max: 1.6,
+                  divisions: 8,
+                  onChanged: accountNotifier.setReaderFontScale,
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: accountPrefs.bookshelfMaterial,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Default Bookshelf Finish',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'oak', child: Text('Natural Oak')),
+                    DropdownMenuItem(
+                        value: 'walnut', child: Text('Dark Walnut')),
+                    DropdownMenuItem(value: 'cream', child: Text('Warm Cream')),
+                    DropdownMenuItem(value: 'sage', child: Text('Sage Green')),
+                    DropdownMenuItem(
+                        value: 'matteBlack', child: Text('Matte Black')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) accountNotifier.setBookshelfMaterial(v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.headphones_rounded),
+                  title: const Text('Audiobook & Narration Settings'),
+                  subtitle:
+                      const Text('Playback speed, sleep timer & Read-Aloud'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/audiobooks/settings'),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.notifications_outlined),
+                  title: const Text('Notification Schedule & Preferences'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/notifications'),
+                ),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.widgets_outlined),
+                  title: Text('Home-Screen Widgets (13 Active)'),
+                  subtitle: Text(
+                    'Streak, Reader, Voice Recorder, and Audiobook widgets sync with your active Booklynn account.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+
+        // 6. General, Sync Policy, Cache & File Scan
+        if (showGeneral) ...[
+          Text(
+            'General',
+            style: GoogleFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ClayCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Wi-Fi Only Background Sync'),
+                  subtitle: const Text(
+                    'Pause large sync payloads when on cellular connections',
+                  ),
+                  value: accountPrefs.wifiOnlySync,
+                  onChanged: accountNotifier.setWifiOnlySync,
+                ),
+                const Divider(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Temporary Device Cache Limit'),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final mb in const [128, 256, 512])
+                          ChoiceChip(
+                            label: Text('$mb MB'),
+                            selected: devicePrefs.cacheLimitMb == mb,
+                            onSelected: (_) => deviceNotifier.setCacheLimitMb(mb),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                const Divider(height: 14),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Private Analytics Mode'),
+                  subtitle: const Text(
+                    'Keep detailed reading habit summaries local to your study',
+                  ),
+                  value: accountPrefs.privateAnalyticsMode,
+                  onChanged: accountNotifier.setPrivateAnalyticsMode,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildGeneralAndFileScanSection(),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _confirmResetPreferences,
+                  icon: const Icon(Icons.restore_rounded),
+                  label: const Text('Reset Preferences'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -638,6 +1210,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _buildPreferencesTab() {
+    final isDark = ref.watch(themeProvider) == AppThemeChoice.dark;
+    final accountPrefs = ref.watch(accountPreferencesStateProvider);
+    final accountNotifier =
+        ref.read(accountPreferencesStateProvider.notifier);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -660,12 +1237,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        // Night Mode & Automatic Sync
+        // Night Mode & Automatic Sync (real reactive state!)
         Row(
           children: [
             Expanded(
               child: ClayCard(
-                color: ClayColors.lavender,
+                color: isDark ? ClayColors.deepPurple : ClayColors.lavender,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                 child: Row(
@@ -681,17 +1258,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                     ),
-                    const Icon(Icons.nightlight_round,
-                        color: Colors.white, size: 22),
+                    Icon(
+                      isDark
+                          ? Icons.nightlight_round
+                          : Icons.nightlight_outlined,
+                      color: Colors.white,
+                      size: 22,
+                    ),
                   ],
                 ),
-                onTap: () => setState(() => _nightMode = !_nightMode),
+                onTap: () {
+                  final next = isDark
+                      ? AppThemeChoice.parchment
+                      : AppThemeChoice.dark;
+                  accountNotifier.setThemeChoice(next);
+                },
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: ClayCard(
-                color: ClayColors.skyBlue,
+                color: accountPrefs.autoSyncEnabled
+                    ? ClayColors.skyBlue
+                    : ClayColors.softLilac,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                 child: Row(
@@ -707,11 +1296,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                       ),
                     ),
-                    const Icon(Icons.sync_rounded,
-                        color: Color(0xFF244463), size: 22),
+                    Icon(
+                      accountPrefs.autoSyncEnabled
+                          ? Icons.sync_rounded
+                          : Icons.sync_disabled_rounded,
+                      color: const Color(0xFF244463),
+                      size: 22,
+                    ),
                   ],
                 ),
-                onTap: () => setState(() => _autoSync = !_autoSync),
+                onTap: () => accountNotifier
+                    .setAutoSyncEnabled(!accountPrefs.autoSyncEnabled),
               ),
             ),
           ],
@@ -747,13 +1342,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 title: 'Contact Us',
                 color: ClayColors.darkNavy,
                 icon: Icons.mail_outline_rounded,
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text(
-                            'Contact support: support@readingsanctuary.com')),
-                  );
-                },
+                onTap: _showFeedbackAndDiagnosticsDialog,
               ),
             ),
           ],

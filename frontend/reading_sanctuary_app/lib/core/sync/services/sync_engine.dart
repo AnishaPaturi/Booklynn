@@ -16,6 +16,9 @@ class SyncEngine extends ChangeNotifier {
   String? _lastErrorMessage;
   bool _isSyncing = false;
   bool _isDisposed = false;
+  bool _autoSyncEnabled = true;
+  DateTime? _lastAttemptAt;
+  int _consecutiveFailures = 0;
   int _libraryRevision = 0;
   int _progressRevision = 0;
 
@@ -26,11 +29,42 @@ class SyncEngine extends ChangeNotifier {
 
   SyncStatus get status => _status;
   String? get lastErrorMessage => _lastErrorMessage;
+  String? get sanitizedLastError => sanitizeSyncDiagnostic(_lastErrorMessage);
   bool get isSyncing => _isSyncing;
+  bool get autoSyncEnabled => _autoSyncEnabled;
+  DateTime? get lastAttemptAt => _lastAttemptAt;
+  int get consecutiveFailures => _consecutiveFailures;
   Future<bool>? get activeSyncFuture => _activeSyncFuture;
   int get pendingCount => localDb.outboxCount;
   List<SyncConflictItem> get activeConflicts =>
       localDb.getConflicts().where((c) => !c.isResolved).toList();
+
+  /// Redacts tokens, credentials, and connection strings from diagnostic strings.
+  static String? sanitizeSyncDiagnostic(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    return trimmed
+        .replaceAll(
+          RegExp(r'Bearer\s+[A-Za-z0-9\-_\.=]+', caseSensitive: false),
+          'Bearer [REDACTED]',
+        )
+        .replaceAll(
+          RegExp(r'\beyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]*'),
+          '[JWT_REDACTED]',
+        )
+        .replaceAll(
+          RegExp(r'(postgres(?:ql)?:\/\/)[^\s]+', caseSensitive: false),
+          r'$1[REDACTED]',
+        )
+        .replaceAll(
+          RegExp(
+            r'((?:password|secret|token|authorization|apikey|api_key)\s*[=:]\s*)[^\s,;]+',
+            caseSensitive: false,
+          ),
+          r'$1[REDACTED]',
+        );
+  }
 
   void _safeNotifyListeners() {
     if (!_isDisposed) {
@@ -132,6 +166,7 @@ class SyncEngine extends ChangeNotifier {
   Future<bool> _runSyncNow({bool repairDevice = true}) async {
     if (_isSyncing || _isDisposed) return false;
     _isSyncing = true;
+    _lastAttemptAt = DateTime.now();
     _status = SyncStatus.syncing;
     _lastErrorMessage = null;
     _safeNotifyListeners();
@@ -239,6 +274,7 @@ class SyncEngine extends ChangeNotifier {
       }
 
       await localDb.setLastSyncTime(DateTime.now());
+      _consecutiveFailures = 0;
       if (libraryChanged) _libraryRevision++;
       if (progressChanged) _progressRevision++;
 
@@ -267,8 +303,9 @@ class SyncEngine extends ChangeNotifier {
           failure = repairError;
         }
       }
-      debugPrint('SyncEngine syncNow error: $failure');
-      _lastErrorMessage = failure.toString();
+      _consecutiveFailures++;
+      debugPrint('SyncEngine syncNow error: ${sanitizeSyncDiagnostic(failure.toString())}');
+      _lastErrorMessage = sanitizeSyncDiagnostic(failure.toString());
       if (!_isDisposed) {
         _status = localDb.outboxCount > 0
             ? SyncStatus.pendingChanges
@@ -332,12 +369,42 @@ class SyncEngine extends ChangeNotifier {
     unawaited(syncNow());
   }
 
+  void setAutoSyncEnabled(bool enabled) {
+    _autoSyncEnabled = enabled;
+    if (enabled) {
+      startAutoSync();
+    } else {
+      stopAutoSync();
+    }
+    _safeNotifyListeners();
+  }
+
+  Map<String, dynamic> buildDiagnostics({required bool isAuthenticated}) {
+    final lastSuccess = localDb.getLastSyncTime();
+    return <String, dynamic>{
+      'architecture': 'Flutter -> Railway API -> Neon PostgreSQL',
+      'platform': devicePlatform,
+      'authenticated': isAuthenticated,
+      'status': _status.name,
+      'autoSyncEnabled': _autoSyncEnabled,
+      'pendingOutbox': pendingCount,
+      'unresolvedConflicts': activeConflicts.length,
+      'cursor': localDb.getLastSyncCursor(),
+      'lastSuccessAt': lastSuccess?.toIso8601String(),
+      'lastAttemptAt': _lastAttemptAt?.toIso8601String(),
+      'consecutiveFailures': _consecutiveFailures,
+      'lastError': sanitizedLastError,
+    };
+  }
+
   void startAutoSync({Duration interval = const Duration(minutes: 5)}) {
+    _autoSyncEnabled = true;
     _autoSyncTimer?.cancel();
     _autoSyncTimer = Timer.periodic(interval, (_) => syncNow());
   }
 
   void stopAutoSync() {
+    _autoSyncEnabled = false;
     _autoSyncTimer?.cancel();
     _autoSyncTimer = null;
   }
