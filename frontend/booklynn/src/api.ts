@@ -35,7 +35,11 @@ export async function api<T>(
   const ctrl = new AbortController(),
     timer = setTimeout(
       () => ctrl.abort(),
-      body instanceof FormData || binary ? 120000 : 12000,
+      body instanceof FormData || binary
+        ? 120000
+        : path.endsWith("/edit")
+          ? 45000
+          : 12000,
     );
   const cancel = () => ctrl.abort();
   signal?.addEventListener("abort", cancel);

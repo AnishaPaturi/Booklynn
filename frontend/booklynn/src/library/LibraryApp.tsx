@@ -27,6 +27,8 @@ import { File } from "expo-file-system";
 import { api } from "../api";
 import { Answers, palette, toggle } from "../model";
 import { Portrait } from "../Avatars";
+import { Studio, homeScene } from "./Studio";
+import { ordered, type ShelfScene } from "./rig";
 import { Room } from "../Room";
 import { binding, Jacket, Volume } from "./Volume";
 import {
@@ -247,8 +249,26 @@ export default function LibraryApp({
     wide = width >= 860,
     reduce = useReducedMotion(),
     c = palette(dark);
+  const [approved, showApproved] = useState<ShelfScene>();
+  const [studio, setStudio] = useState("home");
   const [trail, stack] = useState<Page[]>(["Home"]),
     page = trail[trail.length - 1];
+  useEffect(() => {
+    if (page !== "Home") return;
+    let active = true;
+    const pull = () =>
+      homeScene(token)
+        .then((s) => {
+          if (active) showApproved(s);
+        })
+        .catch(() => {});
+    void pull();
+    const timer = setInterval(pull, 60000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [page, token]);
   const [data, put] = useState<Data>(empty),
     [layout, position] = useState(startLayout);
   const [busy, wait] = useState(false),
@@ -939,10 +959,15 @@ export default function LibraryApp({
     list.slice(0, 19).map((b) => ({ id: b.id, color: binding(b.id) }));
   const room = (books: Book[]) => (
     <Room
-      a={a}
+      a={page === "Home" && approved ? { ...a, wood: approved.wood } : a}
+      figure={
+        page === "Home" && approved?.visible ? approved.figure : undefined
+      }
       dark={dark}
       reduce={reduce}
-      volumes={volumes(books)}
+      volumes={volumes(
+        page === "Home" && approved ? ordered(books, approved.order) : books,
+      )}
       openBook={(key) => {
         const b = books.find((v) => v.id === key);
         if (b) open(b);
@@ -1529,7 +1554,19 @@ export default function LibraryApp({
             ),
           )}
         </View>
-        {draft.readingStatus === "DNF" && field("reason")}
+        {draft.readingStatus === "DNF" && (
+          <>
+            {field("reason")}
+            <Volume
+              freeze
+              book={sample(draft)}
+              token={token}
+              dark={dark}
+              reduce={reduce}
+            />
+            {text("Frozen preview · save to update your reading status", true)}
+          </>
+        )}
         {field("currentPage")}
         {field("totalPages")}
         {draft.formats.includes("Audiobook") && (
@@ -1726,7 +1763,49 @@ export default function LibraryApp({
       case "Shelves":
         return (
           <>
-            {room(sorted)}
+            <View style={row}>
+              {btn("Home widget", () => setStudio("home"), studio === "home")}
+              {data.shelves.map((s) =>
+                btn(s.name, () => setStudio(s.id), studio === s.id, s.id),
+              )}
+            </View>
+            <Studio
+              key={studio}
+              shelf={studio}
+              token={token}
+              a={a}
+              dark={dark}
+              reduce={reduce}
+              books={
+                studio === "home"
+                  ? sorted
+                  : sorted.filter((b) =>
+                      data.shelves
+                        .find((s) => s.id === studio)
+                        ?.bookIds.includes(b.id),
+                    )
+              }
+              approved={(scene) => {
+                if (studio === "home") showApproved(scene);
+              }}
+              open={open}
+            />
+            {title("Reading collections", 22)}
+            <View style={row}>
+              {(
+                ["CURRENTLY_READING", "TO_READ", "COMPLETED", "DNF"] as const
+              ).map((status) =>
+                btn(
+                  statuses[status] +
+                    " · " +
+                    sorted.filter((b) => b.readingStatus === status).length,
+                  () => {
+                    go("Library");
+                    narrow(status);
+                  },
+                ),
+              )}
+            </View>
             {data.shelves.map((s) => (
               <View key={s.id} style={section}>
                 {title(s.name)}

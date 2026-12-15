@@ -183,12 +183,14 @@ export function Volume({
   dark,
   token,
   reduce,
+  freeze = false,
   removing = false,
 }: {
   book: Book;
   dark: boolean;
   token: string;
   reduce: boolean;
+  freeze?: boolean;
   removing?: boolean;
 }) {
   const uri = useCover(book, token),
@@ -311,6 +313,37 @@ export function Volume({
       let frame = 0,
         active = true,
         dead = false;
+      const frost = new T.Group();
+      const ice = new T.MeshPhysicalMaterial({
+        color: "#bfeaff",
+        transparent: true,
+        opacity: 0.48,
+        roughness: 0.23,
+        metalness: 0.1,
+        depthWrite: false,
+      });
+      const crystal = new T.OctahedronGeometry(1);
+      const block = new T.Mesh(cube, ice);
+      block.scale.set(2, 3, depth + 0.28);
+      frost.add(block);
+      if (freeze) {
+        group.add(frost);
+        for (let i = 0; i < 38; i++) {
+          const shard = new T.Mesh(crystal, ice);
+          shard.position.set(
+            Math.sin(i * 81) * 0.96,
+            Math.cos(i * 47) * 1.42,
+            depth / 2 + 0.115,
+          );
+          shard.scale.set(
+            0.038 + (i % 5) * 0.013,
+            0.14 + (i % 3) * 0.061,
+            0.083,
+          );
+          shard.rotation.z = Math.sin(i) * 0.9;
+          frost.add(shard);
+        }
+      }
       const epoch = Date.now();
       function render() {
         frame = 0;
@@ -328,6 +361,13 @@ export function Volume({
         group.scale.setScalar(
           zoom.current * (removing ? 1 - 0.25 * p : 0.78 + 0.22 * p),
         );
+        const progress =
+          reduce || !freeze ? 1 : Math.min(1, (Date.now() - epoch) / 2400);
+        if (freeze) {
+          frost.scale.y = Math.max(0.001, progress);
+          frost.position.y = -1.5 * (1 - progress);
+          if (progress < 1) redraw.current();
+        }
         renderer.render(scene, camera);
         gl.endFrameEXP();
         if (p < 1) redraw.current();
@@ -402,6 +442,8 @@ export function Volume({
         dead = true;
         sub.remove();
         cancelAnimationFrame(frame);
+        crystal.dispose();
+        ice.dispose();
         cube.dispose();
         maps.forEach((m) => m.dispose());
         [front, spine, back, pages, board].forEach((m) => m.dispose());

@@ -1,3 +1,4 @@
+import { sculpt, type Figure } from "./library/rig";
 import React, { useRef, useState, useEffect } from "react";
 import { View, Text, PanResponder, AppState } from "react-native";
 import { GLView, ExpoWebGLRenderingContext } from "expo-gl";
@@ -11,7 +12,13 @@ export function Room({
   move,
   volumes,
   openBook,
+  figure,
+  capture,
+  focus = false,
 }: {
+  capture?: (uri: string) => void;
+  figure?: Figure;
+  focus?: boolean;
   a: Answers;
   dark: boolean;
   splash?: boolean;
@@ -20,8 +27,28 @@ export function Room({
   openBook?: (id: string) => void;
   move?: (slot: string) => void;
 }) {
-  const live = useRef({ a, dark, splash, reduce, move, volumes, openBook });
-  live.current = { a, dark, splash, reduce, move, volumes, openBook };
+  const live = useRef({
+    a,
+    dark,
+    splash,
+    reduce,
+    move,
+    volumes,
+    openBook,
+    figure,
+    focus,
+  });
+  live.current = {
+    a,
+    dark,
+    splash,
+    reduce,
+    move,
+    volumes,
+    openBook,
+    figure,
+    focus,
+  };
   const pick = useRef((x: number, y: number) => {}),
     size = useRef({ width: 1, height: 1 }),
     pinch = useRef(0),
@@ -74,7 +101,7 @@ export function Room({
   ).current;
   useEffect(() => {
     draw.current();
-  }, [a, dark, splash, reduce, volumes]);
+  }, [a, dark, splash, reduce, volumes, figure, focus]);
   useEffect(() => () => dispose.current(), []);
   function init(gl: ExpoWebGLRenderingContext) {
     try {
@@ -142,6 +169,12 @@ export function Room({
           .find((h) => h.object.userData.book);
         if (hit) live.current.openBook?.(hit.object.userData.book);
       };
+      const motion = new Map<
+        string,
+        { group: T.Group; from: number; to: number }
+      >();
+      let changed = 0;
+      let captured = false;
       let key = "",
         start = Date.now(),
         frame = 0,
@@ -158,6 +191,7 @@ export function Room({
           a.wood,
           a.goal,
           live.current.volumes,
+          live.current.figure,
           a.pet,
           a.plant,
           a.slot,
@@ -167,6 +201,13 @@ export function Room({
         ]);
         if (key !== signature) {
           key = signature;
+          mats.forEach((m) => m.dispose());
+          const previous = new Map(
+            Array.from(motion, ([id, m]) => [id, m.group.position.x]),
+          );
+          motion.clear();
+          changed = Date.now();
+          mats.clear();
           room.clear();
           cover.clear();
           pet.clear();
@@ -264,8 +305,18 @@ export function Room({
                 width = 0.164 + (i % 3) * 0.035;
               const x = left + width / 2;
               left += width + 0.007;
+              const book = new T.Group();
+              book.position.x = x;
+              room.add(book);
+              const id = live.current.volumes?.[i].id;
+              if (id)
+                motion.set(id, {
+                  group: book,
+                  to: x,
+                  from: previous.get(id) ?? x,
+                });
               const item = part(
-                x,
+                0,
                 0.71 + height / 2,
                 0.08,
                 width,
@@ -273,10 +324,12 @@ export function Room({
                 0.64,
                 live.current.volumes?.[i].color ??
                   [red, "#41584a", "#93653e", "#344251", "#b09059"][i % 5],
+                false,
+                book,
               );
               item.userData.book = live.current.volumes?.[i].id;
               for (const y of [0.79, 0.84, 0.71 + height - 0.09])
-                part(x, y, 0.41, width, 0.014, 0.02, brass);
+                part(0, y, 0.41, width, 0.014, 0.02, brass, false, book);
             }
             function plant(x: number, y: number, tall = false, z = 0.1) {
               part(x, y + 0.14, z, 0.37, 0.28, 0.36, "#ac593e");
@@ -306,7 +359,16 @@ export function Room({
                 a.plant === "Olive",
                 0.91,
               );
+            if (live.current.figure)
+              room.add(sculpt(live.current.figure, cube, ball, mats));
             for (const { x, shelf, id } of placements(a.decor)) {
+              const f = live.current.figure;
+              if (
+                f &&
+                shelf === (f.row === "middle" ? 0 : 1) &&
+                Math.abs(x - f.x / 100) < 0.7
+              )
+                continue;
               const y = -0.25 - 0.96 * shelf;
               if (id === "Plant") plant(x, y);
               else if (id.startsWith("The ")) {
@@ -427,7 +489,46 @@ export function Room({
         camera.zoom = zoom.current;
         camera.updateProjectionMatrix();
         camera.lookAt(0, 0, 0);
+        if (capture) {
+          camera.position.set(0, 0.1, Math.max(5.7, (8.4 * h) / w));
+          camera.lookAt(0, 0.1, 0);
+        }
+        if (live.current.focus && live.current.figure) {
+          const f = live.current.figure;
+          const target = new T.Vector3(
+            f.x / 100,
+            (f.row === "middle" ? -0.254 : -1.214) +
+              (f.pose === "edge" ? 0.15 : 0.32),
+            f.pose === "edge" ? 0.47 : 0,
+          ).applyEuler(room.rotation);
+          camera.position
+            .copy(target)
+            .add(new T.Vector3(0, 0.36, Math.max(2.15, (2.6 * h) / w)));
+          camera.lookAt(target);
+        }
+        const t = reduce ? 1 : Math.min(1, (Date.now() - changed) / 620);
+        for (const { group, from, to } of motion.values()) {
+          group.position.x = from + (to - from) * t * t * (3 - 2 * t);
+          group.position.z =
+            from === to ? 0 : Math.sin(Math.PI * t) * (from < to ? 0.75 : 1.52);
+          if (t < 1 && from !== to) draw.current();
+        }
         renderer.render(scene, camera);
+        if (capture && !captured) {
+          captured = true;
+          if (typeof document !== "undefined") {
+            const canvas = gl.canvas as HTMLCanvasElement;
+            capture(canvas.toDataURL("image/png"));
+          } else {
+            void GLView.takeSnapshotAsync(gl, { format: "png", flip: true })
+              .then((result) =>
+                typeof result.uri === "string"
+                  ? capture(result.uri)
+                  : fail(true),
+              )
+              .catch(() => fail(true));
+          }
+        }
         gl.endFrameEXP();
         if (!reduce && (elapsed < 1350 || hop < 450)) draw.current();
       }
