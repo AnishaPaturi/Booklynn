@@ -5,7 +5,12 @@
     "scheme": "booklynn",
     "version": "1.0.0",
     "userInterfaceStyle": "automatic",
-    "plugins": ["expo-router", "expo-secure-store", "expo-notifications"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
+      "./plugins/withAndroidPaths"
+    ],
     "android": {
       "package": "app.booklynn.reader"
     },

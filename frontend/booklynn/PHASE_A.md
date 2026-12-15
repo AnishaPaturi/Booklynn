@@ -51,6 +51,29 @@ Open **http://localhost:51481**. Use localhost consistently because the API chec
 - iOS simulator on macOS with Xcode — `npm run ios`. Signed development distribution requires Apple credentials, registered devices, an available bundle ID and an Expo project. Run `npx eas-cli build --platform ios --profile preview` once those are configured. Verify ownership of app.booklynn.reader before distribution.
 - No store submissions or cloud builds were made. A JS bundle does not establish device compatibility.
 
+### Android artifact
+
+[ARM64 debug APK](android/app/build/outputs/apk/debug/app-debug.apk) is a local generated output. SHA-256 is `23568E12E9F27EDBDF8A6D89FAE8D75CF041D531F2E80110470CC1048E62327D`. Keep a copy before regenerating Android. There were no connected adb devices. For an authorized USB debugging device, with the local API running, use the following commands from frontend/booklynn.
+
+```text
+adb reverse tcp:51482 tcp:51482
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+The APK is debug signed. It embeds the bundle but retains React Native developer support. If it requests Metro, run `adb reverse tcp:8081 tcp:8081` and `npx expo start --port 8081`. It cannot use the undeployed onboarding routes on production.
+
+The first Windows builds failed on Ninja’s path limit. A short CMake staging folder and CMAKE_OBJECT_PATH_MAX=250 fixed this. The Expo plugin in plugins/withAndroidPaths.js reproduces these settings on Windows with a per-project temporary directory. Expo config resolution passed. A fresh regeneration using the plugin has not been built again. From a fresh checkout after npm ci, use PowerShell with Android Studio installed.
+
+```powershell
+$env:JAVA_HOME='C:/Program Files/Android/Android Studio/jbr'
+$env:ANDROID_HOME="$HOME/AppData/Local/Android/Sdk"
+$env:NODE_ENV='production'
+$env:BOOKLYNN_BUNDLE_DEBUG='1'
+npx.cmd expo prebuild --platform android --no-install
+Set-Location android
+.\gradlew.bat :app:assembleDebug '-PreactNativeArchitectures=arm64-v8a' --max-workers=2
+```
+
 ## API and data audit
 
 Repository configuration identified the Railway service accomplished-clarity. The read-only Neon inventory identified Booklynn with users, books, authors, bookshelves, collections, reading history and progress, annotations, notifications, media, goals and sync tables. The Spring service uses one configured datasource. Additional database routing was not established. No production credentials were copied, migrations executed remotely or real accounts used for verification.
@@ -99,7 +122,7 @@ A pass here covers only the stated local check. Partial rows still have acceptan
 | 14 | Neon | Pending. Read-only table inventory completed. V35 verified on local PostgreSQL only. |
 | 15 | Cross-device sync | Partial. Two JWT sessions shared each confirmed revision. Stale writes rejected and second account isolated. No physical-device pair tested. |
 | 16 | Authenticated Home | Pass locally. Profile and first library title appeared, including after re-login. This is a minimal handoff dashboard. |
-| 17 | Android | In progress. The Android SDK and NDK were configured and Gradle started assembleDebug. No verified standalone APK or device test yet. |
+| 17 | Android | Pass for ARM64 debug packaging. Gradle completed 290 tasks, apksigner verified v2, aapt confirmed API 24+ and the embedded JS bundle is 3,349,588 bytes. No phone launch or release signing. |
 | 18 | iOS preparation | Partial. Expo config and Hermes bundle generated during development. No Apple signing, Xcode or device run. |
 | 19 | Installable PWA | Pass for Chrome eligibility. Chrome reported zero installability errors in a fresh persistent profile. Offline signed-out reload passed. No OS installation or deployment. |
 | 20 | Tests and report | Pass for local suite and this report. Full acceptance and hardware matrix outstanding. |
@@ -109,7 +132,7 @@ A pass here covers only the stated local check. Partial rows still have acceptan
 - TypeScript and Expo lint completed with no reported diagnostics. Expo dependency versions matched SDK 54. Five model tests passed. Local API checks covered anonymous rejection, signup, login, account isolation, two sessions, all saves, duplicate final submission, one book, username ownership, reset and replay rejection.
 - Chrome automation covered registration, display mode switch, the 23-step path, both figurines, avatar change, manual book, retry after simulated network loss, authenticated refresh, logout, login and offline entry. The deliberate offline request logs ERR_INTERNET_DISCONNECTED. Chrome reported no installability errors and the cache contained no API paths.
 - Live edition lookup passed with Persuasion by Jane Austen, /books/OL51681372M and cover 15097269. GET /api/v1/catalogue uses the [Open Library Search API](https://openlibrary.org/dev/docs/api/search) through Spring. Queries and cover requests leave the app. The server limits searches to one per second per process. Production needs fair per-user limits and provider review. No automatic spine extraction or attachment import.
-- Expo exported Android and iOS Hermes bundles during development. The latest catalogue and appearance changes were verified separately on web. The scene renders on changes and short animation frames. No frame-rate or memory measurements. Native notifications and permissions remain unverified. Browser reminders save preferences only.
+- Expo exported Android and iOS Hermes bundles during development. The final Android APK includes the later catalogue and appearance changes. The iOS export predates these changes. The scene renders on changes and short animation frames. No frame-rate or memory measurements. Native notifications and permissions remain unverified. Browser reminders save preferences only.
 - Security review remains open. Add server-side enforcement for all preference fields and required consents, app-specific auth rate limits, recovery session revocation and approved Terms and Privacy links. No cloud deployment, production migration, push or app-store action. npm audit reported 19 moderate and 6 high findings. An automatic non-forced fix encountered an active Gradle lock. Resolve and retest before release.
-- Branch `feat/booklynn-phase-a`, implementation `c063d26`. Use `git log -2 --oneline` to identify the follow-up and report commits. No pre-existing Flutter edits were staged.
+- Branch `feat/booklynn-phase-a`, implementation `c063d26` and follow-up `f9592ab`. Use `git log -3 --oneline` to identify the follow-up and report commits. No pre-existing Flutter edits were staged.
 
