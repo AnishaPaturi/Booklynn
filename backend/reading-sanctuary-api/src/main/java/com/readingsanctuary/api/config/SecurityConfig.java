@@ -23,17 +23,17 @@ public class SecurityConfig {
     private boolean mobileOnly;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, com.readingsanctuary.api.auth.BrowserSessionController browser) throws Exception {
         http.cors(Customizer.withDefaults()).csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> {
                 auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users/register",
-                    "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/recover").permitAll()
+                    "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/browser/login", "/api/v1/browser/logout", "/api/v1/auth/recover").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info", "/error").permitAll()
                 .anyRequest().authenticated();
             })
-            .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()));
+            .oauth2ResourceServer(oauth2 -> oauth2.bearerTokenResolver(browser).jwt(Customizer.withDefaults()));
         return http.build();
     }
 

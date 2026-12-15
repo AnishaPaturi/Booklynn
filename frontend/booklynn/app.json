@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Booklynn",
+    "slug": "booklynn",
+    "scheme": "booklynn",
+    "version": "1.0.0",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["expo-router", "expo-secure-store", "expo-notifications"],
+    "android": {
+      "package": "app.booklynn.reader"
+    },
+    "ios": {
+      "bundleIdentifier": "app.booklynn.reader",
+      "supportsTablet": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}
