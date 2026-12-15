@@ -6,3 +6,7 @@ dist/
 *.log
 
 landing.png
+
+qa-*.png
+
+dist-native/

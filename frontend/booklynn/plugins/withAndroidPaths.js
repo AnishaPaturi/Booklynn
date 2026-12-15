@@ -1,8 +1,20 @@
-const { withAppBuildGradle } = require("expo/config-plugins");
+const {
+  withAppBuildGradle,
+  withMainApplication,
+} = require("expo/config-plugins");
 
 // Keep CMake's hashable object paths short even under OneDrive on Windows.
 // Give each checkout a separate directory to avoid stale absolute references.
 module.exports = function withAndroidPaths(config) {
+  if (process.env.BOOKLYNN_BUNDLE_DEBUG === "1") {
+    config = withMainApplication(config, (mod) => {
+      mod.modResults.contents = mod.modResults.contents.replace(
+        "getUseDeveloperSupport(): Boolean = BuildConfig.DEBUG",
+        "getUseDeveloperSupport(): Boolean = false",
+      );
+      return mod;
+    });
+  }
   return withAppBuildGradle(config, (mod) => {
     const file = mod.modResults;
     if (file.language !== "groovy")

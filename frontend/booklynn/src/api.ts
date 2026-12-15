@@ -24,6 +24,8 @@ export async function api<T>(
   token = "",
   body?: object,
   signal?: AbortSignal,
+  binary: boolean | "bytes" = false,
+  verb?: "DELETE" | "PUT",
 ): Promise<T> {
   if (
     !/^https:\/\//.test(url) &&
@@ -31,7 +33,10 @@ export async function api<T>(
   )
     throw Error("Configure HTTPS for the API.");
   const ctrl = new AbortController(),
-    timer = setTimeout(() => ctrl.abort(), 12000);
+    timer = setTimeout(
+      () => ctrl.abort(),
+      body instanceof FormData || binary ? 120000 : 12000,
+    );
   const cancel = () => ctrl.abort();
   signal?.addEventListener("abort", cancel);
   try {
@@ -39,17 +44,24 @@ export async function api<T>(
       credentials: web ? "include" : "omit",
       cache: "no-store",
       signal: ctrl.signal,
-      method: body ? (path === "/setup" ? "PUT" : "POST") : "GET",
+      method: verb ?? (body ? (path === "/setup" ? "PUT" : "POST") : "GET"),
       headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
+        Accept: binary ? "*/*" : "application/json",
+        ...(body instanceof FormData
+          ? {}
+          : { "Content-Type": "application/json" }),
         ...(token
           ? web
             ? { "X-Booklynn-Session": token }
             : { Authorization: "Bearer " + token }
           : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body:
+        body instanceof FormData
+          ? body
+          : body
+            ? JSON.stringify(body)
+            : undefined,
     }).catch(() => {
       throw new OfflineError("Connection unavailable. Please retry.");
     });
@@ -59,15 +71,22 @@ export async function api<T>(
           ? token
             ? "Session expired. Sign in again."
             : "Check your email and password."
-          : res.status === 409
-            ? "A newer save or duplicate entry exists. Check your details or reload."
-            : res.status === 429
-              ? "Too many attempts. Please try later."
-              : res.status >= 500
-                ? "The library service is unavailable. Try again."
-                : "Request declined. Check your details and try again.",
+          : res.status === 422
+            ? path.includes("/jacket/")
+              ? "Check the crop. Use a narrow spine or portrait back, at least 160 px tall and no more than 24 megapixels."
+              : "This file could not be read. Check for damage or encryption."
+            : res.status === 409
+              ? "A newer save or duplicate entry exists. Check your details or reload."
+              : res.status === 429
+                ? "Too many attempts. Please try later."
+                : res.status >= 500
+                  ? "The library service is unavailable. Try again."
+                  : "Request declined. Check your details and try again.",
       );
-    return await res.json();
+    if (binary === "bytes") return (await res.arrayBuffer()) as T;
+    if (binary) return (await res.blob()) as T;
+    const raw = await res.text();
+    return raw ? JSON.parse(raw) : (undefined as T);
   } finally {
     signal?.removeEventListener("abort", cancel);
     clearTimeout(timer);

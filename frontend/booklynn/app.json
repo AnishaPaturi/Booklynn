@@ -9,10 +9,19 @@
       "expo-router",
       "expo-secure-store",
       "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan ISBN barcodes to look up books.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
+      ],
       "./plugins/withAndroidPaths"
     ],
     "android": {
-      "package": "app.booklynn.reader"
+      "package": "app.booklynn.reader",
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "ios": {
       "bundleIdentifier": "app.booklynn.reader",

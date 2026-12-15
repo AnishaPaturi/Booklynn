@@ -63,7 +63,10 @@ try {
     );
   }
   await p.getByText("Welcome home, Mira").waitFor();
-  await p.getByText("Persuasion").waitFor();
+  await p
+    .getByRole("button", { name: "Persuasion", exact: true })
+    .first()
+    .waitFor();
   const cookie = (await p.context().cookies()).find(
     (c) => c.name === "__Host-Booklynn",
   );

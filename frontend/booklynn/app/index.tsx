@@ -1,3 +1,4 @@
+import LibraryApp from "../src/library/LibraryApp";
 import React, { useEffect, useRef, useState } from "react";
 import {
   View,
@@ -74,8 +75,7 @@ export default function Index() {
     [error, notice] = useState(""),
     [busy, working] = useState(false),
     [visible, show] = useState(false);
-  const [books, library] = useState<{ id: string; title: string }[]>([]),
-    [handle, availability] = useState("");
+  const [handle, availability] = useState("");
   function toggleTheme() {
     theme(!dark);
     const mode = dark ? "light" : "dark";
@@ -131,7 +131,7 @@ export default function Index() {
     save(initial);
     draft(defaults);
     form({});
-    library([]);
+
     go("landing");
     if (Platform.OS !== "web" || token === (await restore()))
       await remember("");
@@ -148,18 +148,12 @@ export default function Index() {
       await pending(user.id, null);
     }
     queue(undefined);
-    apply(result, t, user.displayName || user.email);
+    apply(result, user.displayName || user.email);
   }
-  function apply(s: State, t: string, display: string) {
+  function apply(s: State, display: string) {
     save(s);
     draft(s.revision ? s.answers : { ...defaults, display });
     go(s.complete ? "home" : "setup");
-    if (s.complete)
-      api<{ id: string; title: string }[]>("/books", t)
-        .then(async (items) => {
-          if (t === (await restore())) library(items);
-        })
-        .catch(() => {});
   }
   useEffect(() => {
     let live = true;
@@ -310,7 +304,7 @@ export default function Index() {
       }
       queue(undefined);
       await pending(owner.current, null);
-      apply(result, token, a.display);
+      apply(result, a.display);
       if (n === 18 && next.step > 18) await schedule(next.answers);
     });
   }
@@ -659,6 +653,40 @@ export default function Index() {
       </>
     );
   }
+  if (home)
+    return (
+      <LibraryApp
+        a={a}
+        token={token}
+        dark={dark}
+        theme={toggleTheme}
+        logout={clear}
+        recovery={
+          <>
+            {field("current", "Current password for recovery code", 72, true)}
+            {button(
+              "Generate new recovery code",
+              () =>
+                void run(async () => {
+                  const r = await api<{ code: string }>(
+                    "/auth/recovery-code",
+                    token,
+                    { password: f.current },
+                  );
+                  form({ code: r.code });
+                }),
+              "chip",
+            )}
+            {f.code && (
+              <Text selectable style={{ color: c.ink }}>
+                Save privately. This replaces your previous code. {f.code}
+              </Text>
+            )}
+            {!!error && text(error)}
+          </>
+        }
+      />
+    );
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
@@ -765,46 +793,6 @@ export default function Index() {
                       32,
                     )}
                     {content()}
-                  </>
-                ) : home ? (
-                  <>
-                    <Portrait name={a.avatar} />
-                    {text("Welcome home, " + a.display, "Title", 32)}
-                    {scene}
-                    {text("MY LIBRARY  /  " + books.length, "Mono")}
-                    {books.map((b) => (
-                      <View key={b.id}>{text(b.title, "Italic", 21)}</View>
-                    ))}
-                    {button(
-                      "Refresh library",
-                      () => void run(() => load(token)),
-                      "chip",
-                    )}
-                    {field(
-                      "current",
-                      "Current password for recovery code",
-                      72,
-                      true,
-                    )}
-                    {button(
-                      "Generate new recovery code",
-                      () =>
-                        void run(async () => {
-                          const r = await api<{ code: string }>(
-                            "/auth/recovery-code",
-                            token,
-                            { password: f.current },
-                          );
-                          form({ code: r.code });
-                        }),
-                      "chip",
-                    )}
-                    {f.code && (
-                      <Text selectable style={{ color: c.ink }}>
-                        Save privately. This replaces your previous code.{" "}
-                        {f.code}
-                      </Text>
-                    )}
                   </>
                 ) : page === "retry" ? (
                   button(

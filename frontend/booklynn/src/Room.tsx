@@ -9,15 +9,23 @@ export function Room({
   splash = false,
   reduce,
   move,
+  volumes,
+  openBook,
 }: {
   a: Answers;
   dark: boolean;
   splash?: boolean;
   reduce: boolean;
+  volumes?: { id: string; color: string }[];
+  openBook?: (id: string) => void;
   move?: (slot: string) => void;
 }) {
-  const live = useRef({ a, dark, splash, reduce, move });
-  live.current = { a, dark, splash, reduce, move };
+  const live = useRef({ a, dark, splash, reduce, move, volumes, openBook });
+  live.current = { a, dark, splash, reduce, move, volumes, openBook };
+  const pick = useRef((x: number, y: number) => {}),
+    size = useRef({ width: 1, height: 1 }),
+    pinch = useRef(0),
+    zoom = useRef(1);
   const draw = useRef(() => {}),
     dispose = useRef(() => {}),
     angle = useRef(0),
@@ -28,10 +36,34 @@ export function Room({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
+        pinch.current = 0;
         bounce.current = Date.now();
         draw.current();
       },
-      onPanResponderMove: (_, g) => {
+      onPanResponderRelease: (e, g) => {
+        if (
+          !pinch.current &&
+          Math.hypot(g.dx, g.dy) < 7 &&
+          Date.now() - bounce.current < 420
+        )
+          pick.current(e.nativeEvent.locationX, e.nativeEvent.locationY);
+      },
+      onPanResponderMove: (e, g) => {
+        const [first, second] = e.nativeEvent.touches;
+        if (first && second) {
+          const d = Math.hypot(
+            first.pageX - second.pageX,
+            first.pageY - second.pageY,
+          );
+          if (pinch.current)
+            zoom.current = Math.max(
+              0.8,
+              Math.min(1.5, (zoom.current * d) / pinch.current),
+            );
+          pinch.current = d;
+          draw.current();
+          return;
+        }
         const p = live.current;
         if (p.move && p.a.plant !== "Remove")
           p.move(String(Math.max(0, Math.min(2, Math.round(1 + g.dx / 70)))));
@@ -42,7 +74,7 @@ export function Room({
   ).current;
   useEffect(() => {
     draw.current();
-  }, [a, dark, splash, reduce]);
+  }, [a, dark, splash, reduce, volumes]);
   useEffect(() => () => dispose.current(), []);
   function init(gl: ExpoWebGLRenderingContext) {
     try {
@@ -96,6 +128,20 @@ export function Room({
         parent.add(m);
         return m;
       }
+      pick.current = (x, y) => {
+        const ray = new T.Raycaster();
+        ray.setFromCamera(
+          new T.Vector2(
+            (2 * x) / size.current.width - 1,
+            1 - (2 * y) / size.current.height,
+          ),
+          camera,
+        );
+        const hit = ray
+          .intersectObjects(room.children, true)
+          .find((h) => h.object.userData.book);
+        if (hit) live.current.openBook?.(hit.object.userData.book);
+      };
       let key = "",
         start = Date.now(),
         frame = 0,
@@ -111,6 +157,7 @@ export function Room({
           a.wall,
           a.wood,
           a.goal,
+          live.current.volumes,
           a.pet,
           a.plant,
           a.slot,
@@ -204,20 +251,30 @@ export function Room({
               part(0, y + 0.035, 0.54, 4.64, 0.015, 0.02, brass);
             }
             let left = -2.09;
-            for (let i = 0; i < Math.min(20, Number(a.goal || 12)); i++) {
+            for (
+              let i = 0;
+              i <
+              Math.min(
+                19,
+                live.current.volumes?.length ?? Number(a.goal || 12),
+              );
+              i++
+            ) {
               const height = 0.51 + ((i * 7) % 9) * 0.032,
                 width = 0.164 + (i % 3) * 0.035;
               const x = left + width / 2;
               left += width + 0.007;
-              part(
+              const item = part(
                 x,
                 0.71 + height / 2,
                 0.08,
                 width,
                 height,
                 0.64,
-                [red, "#41584a", "#93653e", "#344251", "#b09059"][i % 5],
+                live.current.volumes?.[i].color ??
+                  [red, "#41584a", "#93653e", "#344251", "#b09059"][i % 5],
               );
+              item.userData.book = live.current.volumes?.[i].id;
               for (const y of [0.79, 0.84, 0.71 + height - 0.09])
                 part(x, y, 0.41, width, 0.014, 0.02, brass);
             }
@@ -367,6 +424,8 @@ export function Room({
           Math.max(7.05, (10.4 * h) / w) +
             (reduce ? 0 : Math.max(0, 1 - elapsed / 1000)),
         );
+        camera.zoom = zoom.current;
+        camera.updateProjectionMatrix();
         camera.lookAt(0, 0, 0);
         renderer.render(scene, camera);
         gl.endFrameEXP();
@@ -407,6 +466,9 @@ export function Room({
         borderRadius: 16,
         overflow: "hidden",
         justifyContent: "center",
+      }}
+      onLayout={(e) => {
+        size.current = e.nativeEvent.layout;
       }}
       {...pan.panHandlers}
     >
