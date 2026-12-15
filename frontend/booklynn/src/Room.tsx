@@ -105,7 +105,19 @@ export function Room({
         if (!active) return;
         const { a, dark, splash, reduce } = live.current,
           c = palette(dark);
-        const signature = JSON.stringify([a, dark, splash]);
+        const signature = JSON.stringify([
+          a.room,
+          a.season,
+          a.wall,
+          a.wood,
+          a.goal,
+          a.pet,
+          a.plant,
+          a.slot,
+          a.decor,
+          dark,
+          splash,
+        ]);
         if (key !== signature) {
           key = signature;
           room.clear();
@@ -179,11 +191,16 @@ export function Room({
             for (const x of [-0.24, 0.24])
               for (const y of [-0.57, 0.57])
                 part(2.94 * side + x, 0.28 + y, -0.7, 0.43, 1.07, 0.06, sky);
+            if (a.room === "Classic Study") {
+              part(-2.9, -0.12, 0.25, 0.18, 1.74, 0.18, brass);
+              part(-2.9, 0.85, 0.25, 0.65, 0.47, 0.65, "#b7895d");
+            }
             part(0, 0.22, -0.55, 4.55, 3, 0.18, ink);
             for (const x of [-2.22, 2.22])
               part(x, 0.22, 0, 0.16, 3, 0.91, wood);
             for (const y of [-1.28, -0.32, 0.64, 1.6]) {
               part(0, y, 0, 4.68, 0.13, 1.06, wood);
+              part(0, y - 0.044, 0.532, 4.62, 0.018, 0.014, "#4a2e1b");
               part(0, y + 0.035, 0.54, 4.64, 0.015, 0.02, brass);
             }
             let left = -2.09;
@@ -204,13 +221,13 @@ export function Room({
               for (const y of [0.79, 0.84, 0.71 + height - 0.09])
                 part(x, y, 0.41, width, 0.014, 0.02, brass);
             }
-            function plant(x: number, y: number, tall = false) {
-              part(x, y + 0.14, 0.1, 0.37, 0.28, 0.36, "#ac593e");
+            function plant(x: number, y: number, tall = false, z = 0.1) {
+              part(x, y + 0.14, z, 0.37, 0.28, 0.36, "#ac593e");
               for (let i = -2; i <= 2; i++)
                 part(
                   x + i * 0.083,
                   y + 0.4,
-                  0.1,
+                  z,
                   0.13,
                   tall ? 0.68 : 0.42,
                   0.17,
@@ -220,10 +237,18 @@ export function Room({
             }
             if (a.room === "Botanical Retreat")
               for (const x of [-2.78, 2.78]) plant(x, -1.64, true);
-            if (a.room !== "Minimal Reading Room")
+            if (
+              a.room !== "Minimal Reading Room" &&
+              a.room !== "Botanical Retreat"
+            )
               part(-2.86 * side, -0.98, 0, 0.78, 1.31, 0.8, wood);
             if (a.plant && a.plant !== "Remove")
-              plant((Number(a.slot) - 1) * 1.8, -1.64, a.plant === "Olive");
+              plant(
+                (Number(a.slot) - 1) * 1.75,
+                -1.64,
+                a.plant === "Olive",
+                0.91,
+              );
             for (const { x, shelf, id } of placements(a.decor)) {
               const y = -0.25 - 0.96 * shelf;
               if (id === "Plant") plant(x, y);
@@ -339,7 +364,7 @@ export function Room({
         camera.position.set(
           0,
           1.1,
-          Math.max(6.55, (8.9 * h) / w) +
+          Math.max(7.05, (10.4 * h) / w) +
             (reduce ? 0 : Math.max(0, 1 - elapsed / 1000)),
         );
         camera.lookAt(0, 0, 0);

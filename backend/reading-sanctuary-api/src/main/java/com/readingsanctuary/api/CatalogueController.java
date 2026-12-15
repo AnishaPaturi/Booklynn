@@ -31,7 +31,7 @@ public class CatalogueController {
             lastQuery=now;
         }
         String query=URLEncoder.encode(q.trim(), StandardCharsets.UTF_8);
-        var uri=URI.create("https://openlibrary.org/search.json?limit=5&fields=title,author_name,editions,editions.key,editions.title,editions.isbn,editions.cover_i&q="+query);
+        var uri=URI.create("https://openlibrary.org/search.json?limit=5&fields=key,title,author_name,editions,editions.key,editions.title,editions.isbn,editions.cover_i&q="+query);
         var request=HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8))
             .header("User-Agent","Booklynn/1.0 (reader catalogue)").GET().build();
         try {

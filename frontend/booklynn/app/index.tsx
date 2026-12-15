@@ -14,6 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import Slider from "@react-native-community/slider";
+import * as Secure from "expo-secure-store";
 import { useFonts } from "expo-font";
 import { Newsreader_600SemiBold } from "@expo-google-fonts/newsreader/600SemiBold";
 import { Newsreader_400Regular_Italic } from "@expo-google-fonts/newsreader/400Regular_Italic";
@@ -75,6 +76,12 @@ export default function Index() {
     [visible, show] = useState(false);
   const [books, library] = useState<{ id: string; title: string }[]>([]),
     [handle, availability] = useState("");
+  function toggleTheme() {
+    theme(!dark);
+    const mode = dark ? "light" : "dark";
+    if (Platform.OS === "web") localStorage.setItem("booklynn.theme", mode);
+    else void Secure.setItemAsync("booklynn.theme", mode).catch(() => {});
+  }
   const owner = useRef(""),
     [queued, queue] = useState<State>();
   const lock = useRef(false),
@@ -156,6 +163,15 @@ export default function Index() {
   }
   useEffect(() => {
     let live = true;
+    const pref =
+      Platform.OS === "web"
+        ? Promise.resolve(localStorage.getItem("booklynn.theme"))
+        : Secure.getItemAsync("booklynn.theme");
+    void pref
+      .then((v) => {
+        if (live && v) theme(v === "dark");
+      })
+      .catch(() => {});
     const syncTabs = (e: StorageEvent) => {
       if (e.key === "booklynn.session") window.location.reload();
     };
@@ -313,7 +329,11 @@ export default function Index() {
       persist(
         advance(
           state,
-          { ...a, zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+          {
+            ...a,
+            schemaVersion: "1",
+            zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          },
           skip,
         ),
       );
@@ -667,7 +687,7 @@ export default function Index() {
                   ? button("‹ Back", back)
                   : text("BOOKLYNN", "Mono", 14)}
                 {token ? button("Sign out", () => void run(clear)) : null}
-                {button(dark ? "☼  Day" : "☾  Night", () => theme(!dark))}
+                {button(dark ? "☼  Day" : "☾  Night", toggleTheme)}
               </View>
             )}
             {setup && (

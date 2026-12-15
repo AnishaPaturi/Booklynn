@@ -1,5 +1,12 @@
-import React, { useRef, useState } from "react";
-import { Animated, View, Text, Pressable, PanResponder } from "react-native";
+import React, { useRef, useState, useEffect } from "react";
+import {
+  Platform,
+  Animated,
+  View,
+  Text,
+  Pressable,
+  PanResponder,
+} from "react-native";
 import { palette } from "./model";
 export const cast =
   "Cat Fox Mouse Rabbit Squirrel Owl Wolf Bear Frog Deer Witch Assassin Huntress Queen Sorceress Thief Dragon-rider Wizard".split(
@@ -181,6 +188,23 @@ export function Avatars({
         useNativeDriver: false,
       }).start();
   }
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    function keys(e: KeyboardEvent) {
+      const offset = (
+        { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -5, ArrowDown: 5 } as Record<
+          string,
+          number
+        >
+      )[e.key];
+      if (offset) {
+        e.preventDefault();
+        snap(Math.min(17, Math.max(0, focus + offset)));
+      }
+    }
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
   const pan = PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, g) => Math.hypot(g.dx, g.dy) > 6,
     onPanResponderGrant: () =>
