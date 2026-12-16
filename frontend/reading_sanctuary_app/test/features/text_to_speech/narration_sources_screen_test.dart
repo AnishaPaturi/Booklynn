@@ -24,7 +24,7 @@ void main() {
       expect(find.byTooltip('Open menu'), findsOneWidget);
       expect(find.byTooltip('Back'), findsOneWidget);
       expect(find.text('Read-aloud sources'), findsOneWidget);
-      expect(find.byTooltip('Podcast studio'), findsOneWidget);
+      expect(find.byTooltip('Podcast studio'), findsNothing);
       expect(find.byTooltip('Voice writing'), findsOneWidget);
 
       expect(find.text('Document workspace'), findsOneWidget);

@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/network/network_providers.dart';
 import '../../../core/widgets/clay_components.dart';
 import '../../../shared/models/book.dart';
 import '../../../shared/services/providers.dart';
@@ -37,6 +39,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   final _authorController = TextEditingController();
   final _pagesController = TextEditingController(text: '300');
   final _descController = TextEditingController();
+  final _isbnController = TextEditingController();
   final _durationController = TextEditingController();
 
   String _selectedGenre = 'Fiction';
@@ -44,6 +47,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   int _selectedColorIndex = 0;
   bool _manualMode = false;
   bool _isSavingManual = false;
+  bool _lookingUpEditions = false;
+  Map<String, dynamic>? _selectedEdition;
+  String? _savedManualBookId;
   DateTime? _manualStart;
   DateTime? _manualFinish;
   String? _manualCover;
@@ -109,7 +115,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   void initState() {
     super.initState();
     _manualMode = widget.isManual;
-    if (widget.isManual) _status = ReadingStatus.completed;
+    if (widget.isManual) {
+      _status = ReadingStatus.completed;
+      _pagesController.clear();
+    }
     if (widget.autoPick && !widget.isManual) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -126,6 +135,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     _pagesController.dispose();
     _descController.dispose();
     _durationController.dispose();
+    _isbnController.dispose();
     super.dispose();
   }
 
@@ -250,15 +260,150 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     }
   }
 
+  Future<void> _lookUpEditions() async {
+    final title = _titleController.text.trim();
+    final author = _authorController.text.trim();
+    if (title.isEmpty || author.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Enter a title and author to find editions.')),
+      );
+      return;
+    }
+    setState(() => _lookingUpEditions = true);
+    try {
+      final response = await ref.read(apiClientProvider).get(
+        '/book-discovery/editions',
+        queryParameters: {'title': title, 'author': author},
+      );
+      if (!mounted) return;
+      final editions = (response as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .toList(growable: false);
+      if (editions.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text(
+                  'No matching editions found. You can still enter the details.')),
+        );
+        return;
+      }
+      final edition = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (context) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('Choose an edition',
+                  style: Theme.of(context).textTheme.titleLarge),
+            ),
+            Expanded(
+              child: ListView.builder(
+                itemCount: editions.length,
+                itemBuilder: (context, index) {
+                  final item = editions[index];
+                  final facts = [
+                    item['publisher'],
+                    item['publicationDate'],
+                    item['isbn13'] ?? item['isbn10']
+                  ].whereType<String>();
+                  final cover = item['coverUrl'] as String?;
+                  return ListTile(
+                    leading: cover == null
+                        ? const Icon(Icons.menu_book_outlined)
+                        : Image.network(
+                            cover,
+                            width: 36,
+                            height: 50,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.menu_book_outlined),
+                          ),
+                    title: Text(item['title'] as String),
+                    subtitle: facts.isEmpty ? null : Text(facts.join(' · ')),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.open_in_new),
+                      tooltip: 'View edition on Open Library',
+                      onPressed: () {
+                        final id = item['editionId'] as String?;
+                        if (id == null ||
+                            !RegExp(r'^OL[0-9]{1,16}M$').hasMatch(id)) return;
+                        launchUrl(Uri.https('openlibrary.org', '/books/$id'),
+                            mode: LaunchMode.externalApplication);
+                      },
+                    ),
+                    onTap: () => Navigator.pop(context, item),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || edition == null) return;
+      setState(() {
+        _selectedEdition = edition;
+        final editionTitle = edition['title'];
+        if (editionTitle is String) _titleController.text = editionTitle;
+        final authors = (edition['authors'] as List?)?.whereType<String>();
+        if (authors?.isNotEmpty == true)
+          _authorController.text = authors!.first;
+        final isbn = edition['isbn13'] ?? edition['isbn10'];
+        _isbnController.text = isbn is String ? isbn : '';
+        final pages = edition['pages'];
+        if (_pagesController.text.isEmpty && pages is int) {
+          _pagesController.text = pages.toString();
+        }
+        final description = edition['description'];
+        if (_descController.text.isEmpty && description is String) {
+          _descController.text = readableMetadata(description);
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text(
+                'Couldn’t look up editions. Try again or continue manually.')),
+      );
+    } finally {
+      if (mounted) setState(() => _lookingUpEditions = false);
+    }
+  }
+
   Future<void> _handleManualSave() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSavingManual || !_formKey.currentState!.validate()) return;
 
     setState(() => _isSavingManual = true);
 
     final title = _titleController.text.trim();
     final author = _authorController.text.trim();
-    final pages = int.tryParse(_pagesController.text.trim()) ?? 250;
+    final pages = int.tryParse(_pagesController.text.trim()) ?? 0;
+    final isbn = _isbnController.text.trim();
+    final edition = _selectedEdition;
+    final editionIsbn = edition?['isbn13'] ?? edition?['isbn10'];
+    final authors = edition?['authors'];
+    final editionMatchesAuthor = authors is List &&
+        authors
+            .whereType<String>()
+            .any((name) => name.trim().toLowerCase() == author.toLowerCase());
+    final editionMatchesTitle =
+        (edition?['title'] as String?)?.trim().toLowerCase() ==
+            title.toLowerCase();
+    final editionMatchesIsbn =
+        (editionIsbn == null && isbn.isEmpty) || isbn == editionIsbn;
+    final selected =
+        editionMatchesAuthor && editionMatchesTitle && editionMatchesIsbn
+            ? edition
+            : null;
     final description = _descController.text.trim();
+    final date = selected?['publicationDate'] as String?;
+    final publicationDate =
+        date != null && RegExp(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$').hasMatch(date)
+            ? DateTime.tryParse(date)
+            : null;
 
     final isLocalMode =
         ref.read(bookUploadServiceProvider) is LocalBookImportService;
@@ -268,6 +413,11 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       completionDate: _status == ReadingStatus.completed ? _manualFinish : null,
       coverImageUrl: _manualCover,
       title: title,
+      isbn: isbn.isEmpty ? null : isbn,
+      publisher: selected?['publisher'] as String?,
+      publicationDate: publicationDate,
+      catalogueEditionId: selected?['editionId'] as String?,
+      originalCoverReferenceUrl: selected?['coverUrl'] as String?,
       author: author,
       genre: _selectedGenre,
       description: description,
@@ -283,13 +433,40 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     );
 
     try {
-      final bookId = await ref.read(booksProvider.notifier).addBookAndGetId(newBook);
+      if (_savedManualBookId == null) {
+        final books = await ref.read(booksProvider.future);
+        if (!mounted) return;
+        final duplicate = books.any((book) =>
+            book.title.trim().toLowerCase() == title.toLowerCase() &&
+            book.author.trim().toLowerCase() == author.toLowerCase());
+        if (duplicate) {
+          final keepBoth = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Book already in your library'),
+              content: const Text('Add a separate copy or edition?'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Add another')),
+              ],
+            ),
+          );
+          if (!mounted || keepBoth != true) return;
+        }
+        _savedManualBookId =
+            await ref.read(booksProvider.notifier).addBookAndGetId(newBook);
+      }
       if (!mounted) return;
+      final targetBookId = _savedManualBookId!;
 
       if (widget.targetShelfId != null && widget.targetShelfId!.isNotEmpty) {
         await ref.read(bookshelfListNotifierProvider.notifier).addBookToShelf(
               widget.targetShelfId!,
-              bookId,
+              targetBookId,
             );
       }
 
@@ -304,11 +481,13 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         context.pop();
       }
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Booklynn could not save this book. Please try again.')),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+        _savedManualBookId == null
+            ? 'Couldn’t save the book. Please try again.'
+            : 'Book saved. Try again to add it to the selected shelf.',
+      )));
     } finally {
       if (mounted) setState(() => _isSavingManual = false);
     }
@@ -347,7 +526,11 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           },
         ),
         title: Text(
-          isReviewing ? 'Review Book Details' : 'Add New Book',
+          isReviewing
+              ? 'Review Book Details'
+              : _manualMode
+                  ? 'Add manually'
+                  : 'Add New Book',
           style: GoogleFonts.inter(
             fontSize: 22,
             fontWeight: FontWeight.w700,
@@ -1092,18 +1275,17 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed: () => setState(() => _manualMode = false),
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Back to File Upload'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Center(child: _buildCoverPreview(null)),
-          const SizedBox(height: 20),
+          if (!widget.isManual)
+            TextButton.icon(
+              onPressed: _isSavingManual || _savedManualBookId != null
+                  ? null
+                  : () => setState(() => _manualMode = false),
+              icon: const Icon(Icons.file_upload_outlined),
+              label: const Text('Import a file'),
+            ),
+          Text('Book information',
+              style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 18),
           _buildLabel('Book Title *'),
           TextFormField(
             controller: _titleController,
@@ -1132,6 +1314,24 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
             validator: (v) => v == null || v.trim().isEmpty
                 ? 'Please enter the author name'
                 : null,
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: _lookingUpEditions ||
+                    _isSavingManual ||
+                    _savedManualBookId != null
+                ? null
+                : _lookUpEditions,
+            icon: const Icon(Icons.manage_search_rounded),
+            label: Text(_lookingUpEditions ? 'Searching…' : 'Find editions'),
+          ),
+          const SizedBox(height: 12),
+          _buildLabel('ISBN (optional)'),
+          TextFormField(
+            controller: _isbnController,
+            maxLength: 20,
+            decoration:
+                _inputDecoration('ISBN-10 or ISBN-13', Icons.tag_rounded),
           ),
           const SizedBox(height: 16),
           _buildLabel('Genre'),
@@ -1209,8 +1409,12 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                       decoration: _inputDecoration(
                           'Total pages', Icons.menu_book_rounded),
                       validator: (v) {
-                        final num = int.tryParse(v?.trim() ?? '');
-                        if (num == null || num <= 0) return 'Invalid';
+                        final value = v?.trim() ?? '';
+                        if (value.isEmpty) return null;
+                        final num = int.tryParse(value);
+                        if (num == null || num <= 0) {
+                          return 'Enter a positive number';
+                        }
                         return null;
                       },
                     ),
@@ -1220,7 +1424,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          _buildLabel('Cover Theme'),
+          Text('Cover and reading dates',
+              style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          _buildLabel('Cover theme'),
           SizedBox(
             height: 48,
             child: ListView.separated(
@@ -1293,10 +1500,19 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                   : MaterialLocalizations.of(context)
                       .formatMediumDate(_manualFinish!)),
             ),
-          ClayButton(
-            label: 'Add to Library',
-            isLoading: _isSavingManual,
-            onPressed: _handleManualSave,
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _isSavingManual || _lookingUpEditions
+                  ? null
+                  : _handleManualSave,
+              child: Text(_isSavingManual
+                  ? 'Saving…'
+                  : _savedManualBookId == null
+                      ? 'Add to library'
+                      : 'Retry shelf assignment'),
+            ),
           ),
           const SizedBox(height: 24),
         ],

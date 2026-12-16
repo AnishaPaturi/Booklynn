@@ -32,7 +32,7 @@ public class AccountDeletionService {
 
     @Transactional
     public void delete(UUID userId) {
-        var user = users.findById(userId)
+        users.lockBookImports(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
         for (var book : books.findAllByCreatedBy_Id(userId)) {
             for (var file : files.findAllByBook_Id(book.getId())) {
@@ -43,6 +43,8 @@ public class AccountDeletionService {
         for (var upload : pendingUploads.findAllByUser_Id(userId)) {
             cleanup.enqueue(false, upload.getStorageKey());
         }
-        users.delete(user);
+        // Use the database's foreign-key cascades after collecting storage keys.
+        // Removing the managed User would leave loaded Book entities pointing to it during flush.
+        users.deleteAccountRow(userId);
     }
 }

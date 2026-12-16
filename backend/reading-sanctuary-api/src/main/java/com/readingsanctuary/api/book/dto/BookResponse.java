@@ -73,7 +73,11 @@ public record BookResponse(
 
     String historicalImportKey,
 
-    String originalCoverReferenceUrl
+    String originalCoverReferenceUrl,
+
+    String catalogueEditionId,
+
+    Boolean favorite
 
 ) {
     public BookResponse(
@@ -132,6 +136,8 @@ public record BookResponse(
                 startedAt,
                 completedAt,
                 false,
+                null,
+                null,
                 null,
                 null,
                 null,

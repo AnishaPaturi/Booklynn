@@ -39,7 +39,6 @@ void main() {
       'Summarize',
       'Summarize PDF',
       'Generate quiz',
-      'Create podcast',
       'Describe image',
       'Rephrase',
       'Key points',

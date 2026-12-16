@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
+import '../../../audiobook/utils/audiobook_duration_utils.dart';
 
 class VoiceRecorderScreen extends StatefulWidget {
   const VoiceRecorderScreen({
@@ -28,6 +29,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   static const _launcherWidgets = MethodChannel('booklynn/launcher_widgets');
   static const _key = 'booklynn_voice_recordings_v1';
   final _player = AudioPlayer();
+  final _elapsed = Stopwatch();
+  Timer? _clock;
   final _recordings = <Map<String, String>>[];
   String _transcript = '';
   String? _notice;
@@ -178,6 +181,13 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         setState(() {
           _playing = null;
           _active = true;
+          _elapsed
+            ..reset()
+            ..start();
+        });
+        _clock?.cancel();
+        _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted && _active && !_paused) setState(() {});
         });
       } else {
         await _channel.invokeMethod<void>('discard');
@@ -201,7 +211,15 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         'path': result['path']!,
         'text': _cleanTranscript(result['text'] ?? ''),
         'date': DateTime.now().toUtc().toIso8601String(),
+        'durationMs': _elapsed.elapsedMilliseconds.toString(),
       };
+      final prefs = await AccountPreferences.getInstance();
+      final saved = await prefs.setStringList(
+        _key,
+        [recording, ..._recordings].map(jsonEncode).toList(),
+      );
+      if (!saved) throw StateError('The recording list could not be saved.');
+      if (!mounted) return;
       setState(() {
         _transcript = recording['text']!;
         _notice = result['notice'];
@@ -210,11 +228,6 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       if (recording['text']!.trim().isNotEmpty) {
         unawaited(_syncTranscriptWidget(recording['text']!));
       }
-      final prefs = await AccountPreferences.getInstance();
-      if (!await prefs.setStringList(
-          _key, _recordings.map(jsonEncode).toList())) {
-        throw StateError('The recording list could not be saved.');
-      }
     } catch (error) {
       if (mounted) {
         setState(() => _notice = error is PlatformException
@@ -222,6 +235,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
             : 'Could not save the recording list.');
       }
     } finally {
+      _elapsed.stop();
+      _clock?.cancel();
       if (mounted) {
         setState(() {
           _active = false;
@@ -236,7 +251,16 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     setState(() => _busy = true);
     try {
       await _channel.invokeMethod<void>(_paused ? 'resume' : 'pause');
-      if (mounted) setState(() => _paused = !_paused);
+      if (mounted) {
+        setState(() {
+          _paused = !_paused;
+          if (_paused) {
+            _elapsed.stop();
+          } else {
+            _elapsed.start();
+          }
+        });
+      }
     } on PlatformException catch (error) {
       if (mounted) setState(() => _notice = error.message);
     } finally {
@@ -377,6 +401,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
 
   @override
   void dispose() {
+    _clock?.cancel();
+    _elapsed.stop();
     if (_supported) {
       _channel.setMethodCallHandler(null);
       if (_active) unawaited(_channel.invokeMethod<void>('discard'));
@@ -398,8 +424,36 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         );
     return PopScope(
       canPop: router == null && !_active && !_busy,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_active && !_busy) router?.go('/home');
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _busy) return;
+        if (_active) {
+          final save = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Save this recording?'),
+              content: const Text('Finish and save to leave the recorder.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Keep recording'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Save and exit'),
+                ),
+              ],
+            ),
+          );
+          if (!mounted || save != true) return;
+          final priorCount = _recordings.length;
+          await _stop();
+          if (!mounted || _recordings.length <= priorCount) return;
+        }
+        if (router != null) {
+          router.go('/home');
+        } else if (mounted) {
+          Navigator.of(context).pop();
+        }
       },
       child: Scaffold(
         backgroundColor: _canvas,
@@ -497,6 +551,15 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
                                             : 'Live transcript',
                                         style: heading?.copyWith(fontSize: 18)),
                                     const SizedBox(height: 8),
+                                    Text(
+                                      AudiobookDurationUtils.formatDuration(
+                                          _elapsed.elapsed),
+                                      semanticsLabel: 'Recording duration',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                    ),
+                                    const SizedBox(height: 8),
                                     _transcriptText(_transcript.isEmpty
                                         ? (_paused ? 'Paused' : 'Listening…')
                                         : _transcript),
@@ -551,6 +614,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   Widget _recordingCard(BuildContext context, Map<String, String> recording) {
     final text = recording['text'] ?? '';
     final path = recording['path'];
+    final duration = int.tryParse(recording['durationMs'] ?? '');
     final playing = _playing == path && path != null;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -567,7 +631,12 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
                   _active || _busy || path == null ? null : () => _play(path)),
               Expanded(
                 child: Text(
-                  _date(context, recording['date']),
+                  [
+                    _date(context, recording['date']),
+                    if (duration != null)
+                      AudiobookDurationUtils.formatDuration(
+                          Duration(milliseconds: duration)),
+                  ].join(' · '),
                   style:
                       const TextStyle(color: _ink, fontWeight: FontWeight.w600),
                 ),

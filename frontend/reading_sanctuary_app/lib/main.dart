@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'app/app.dart';
+import 'core/rendering3d/render_preference.dart';
 import 'features/audiobook/services/launcher_playback.dart';
 
 Future<void> main() async {
@@ -30,6 +31,12 @@ Future<void> main() async {
     } catch (error) {
       debugPrint('Booklynn environment initialization: ${error.runtimeType}');
       dotenv.testLoad(fileInput: '');
+    }
+
+    try {
+      await RenderPreference.load().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Default rendering works without device preferences.
     }
 
     stage = 'providers';

@@ -11,6 +11,7 @@ enum SanctuarySceneId {
   splash,
   landing,
   onboarding,
+  collection,
   bookshelfGallery,
   bookshelfDetail,
   readingDesk,
@@ -64,6 +65,15 @@ abstract class SanctuaryEngineHandle {
   Future<void> dispose();
 }
 
+/// Optional data bridge for library scenes. Entry scene handles need no changes.
+abstract interface class SanctuaryCollectionHandle {
+  void configureCollection(Map<String, dynamic> data);
+  Future<void> setCollectionPlaying(bool playing);
+  Future<void> configureInspection(String action);
+  Future<void> scaleInspection(double factor);
+  Future<void> setBookFrontTexture(String bookId, String pngDataUrl);
+}
+
 /// Abstracts the 3D engine lifecycle so mobile/web builds render real-time
 /// Three.js WebGL2 PBR scenes while headless VM tests fall back gracefully.
 abstract class Sanctuary3DBackend {
@@ -104,7 +114,8 @@ class ThreeJsWebViewBackend implements Sanctuary3DBackend {
   }
 }
 
-class _ThreeJsWebViewHandle implements SanctuaryEngineHandle {
+class _ThreeJsWebViewHandle
+    implements SanctuaryEngineHandle, SanctuaryCollectionHandle {
   InAppWebViewController? _controller;
   bool _disposed = false;
   ({
@@ -114,6 +125,27 @@ class _ThreeJsWebViewHandle implements SanctuaryEngineHandle {
     int initialStep,
     Map<String, dynamic>? sceneData,
   })? _pendingLoad;
+
+  Map<String, dynamic>? _collection;
+
+  @override
+  void configureCollection(Map<String, dynamic> data) => _collection = data;
+
+  @override
+  Future<void> configureInspection(String action) => _eval(
+      'window.Booklynn3D && window.Booklynn3D.inspect(${jsonEncode(action)});');
+
+  @override
+  Future<void> scaleInspection(double factor) => _eval(
+      'window.Booklynn3D && window.Booklynn3D.scaleBook(${factor.toStringAsFixed(4)});');
+
+  @override
+  Future<void> setBookFrontTexture(String bookId, String pngDataUrl) => _eval(
+      'window.Booklynn3D && window.Booklynn3D.setBookFront(${jsonEncode(bookId)}, ${jsonEncode(pngDataUrl)});');
+
+  @override
+  Future<void> setCollectionPlaying(bool playing) => _eval(
+      'window.Booklynn3D && window.Booklynn3D.setCollectionPlaying($playing);');
 
   void attach(InAppWebViewController controller) {
     _controller = controller;
@@ -165,6 +197,7 @@ class _ThreeJsWebViewHandle implements SanctuaryEngineHandle {
       'isDark': isDark,
       ...quality.toJsOptions(),
       'step': initialStep,
+      if (scene == SanctuarySceneId.collection) 'collection': _collection,
       if (sceneData != null) 'sceneData': sceneData,
     });
 
@@ -255,8 +288,9 @@ class _ThreeJsWebViewSurfaceState extends State<_ThreeJsWebViewSurface> {
   @override
   Widget build(BuildContext context) {
     return InAppWebView(
-      initialFile:
-          kIsWeb ? 'assets/assets/3d/sanctuary.html' : 'assets/3d/sanctuary.html',
+      initialFile: kIsWeb
+          ? 'assets/assets/3d/sanctuary.html'
+          : 'assets/3d/sanctuary.html',
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
         transparentBackground: true,

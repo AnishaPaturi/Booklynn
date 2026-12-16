@@ -14,7 +14,6 @@ import 'package:reading_sanctuary_app/features/journal/presentation/new_journal_
 import 'package:reading_sanctuary_app/features/reader/data/models/reader_annotations.dart';
 import 'package:reading_sanctuary_app/features/reader/data/models/reader_document.dart';
 import 'package:reading_sanctuary_app/features/reader/data/models/reader_position.dart';
-import 'package:reading_sanctuary_app/features/reader/data/models/reader_settings.dart';
 import 'package:reading_sanctuary_app/features/reader/data/repositories/reader_repository.dart';
 import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart';
 import 'package:reading_sanctuary_app/features/reader/presentation/screens/reader_screen.dart';

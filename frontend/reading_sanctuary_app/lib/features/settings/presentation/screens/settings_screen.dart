@@ -1,3 +1,5 @@
+import '../../../../core/rendering3d/quality_config.dart';
+import '../../../../core/rendering3d/render_preference.dart';
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../notifications/booklynn_notifications.dart';
@@ -254,6 +256,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  final _renderQualityKey = GlobalKey();
+
+  Future<void> _searchSettings() async {
+    final destination = await showSearch<int>(
+      context: context,
+      delegate: _SettingsSearch(),
+    );
+    if (!mounted || destination == null) return;
+    switch (destination) {
+      case 0:
+        setState(() => _activeTab = 1);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final target = _renderQualityKey.currentContext;
+          if (target != null) Scrollable.ensureVisible(target);
+        });
+      case 1:
+        context.push('/sync/settings');
+      case 2:
+        context.push('/notifications');
+      case 3:
+        context.push('/help');
+      case 4:
+        context.go('/profile');
+    }
+  }
+
   Widget _buildHeader(bool isWide) {
     final l10n = AppLocalizations.of(context);
     return Row(
@@ -280,6 +308,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               color: ClayColors.textDark,
             ),
           ),
+        ),
+        IconButton(
+          tooltip: 'Search settings',
+          icon: const Icon(Icons.search),
+          onPressed: _searchSettings,
         ),
       ],
     );
@@ -1237,6 +1270,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 12),
         ],
+        ValueListenableBuilder<RenderQualityTier?>(
+          valueListenable: RenderPreference.selected,
+          builder: (context, quality, _) => ListTile(
+            leading: const Icon(Icons.view_in_ar_outlined),
+            key: _renderQualityKey,
+            title: const Text('3D rendering quality'),
+            subtitle: const Text('Applies on this device'),
+            trailing: DropdownButton<RenderQualityTier?>(
+              value: quality,
+              items: const [
+                DropdownMenuItem(value: null, child: Text('Automatic')),
+                DropdownMenuItem(
+                    value: RenderQualityTier.powerSaver,
+                    child: Text('Battery saver')),
+                DropdownMenuItem(
+                    value: RenderQualityTier.balanced, child: Text('Balanced')),
+                DropdownMenuItem(
+                    value: RenderQualityTier.high, child: Text('High')),
+              ],
+              onChanged: (tier) async {
+                try {
+                  if (await RenderPreference.save(tier)) return;
+                } catch (_) {}
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                      content: Text('Could not save rendering quality.')),
+                );
+              },
+            ),
+          ),
+        ),
         // Night Mode & Automatic Sync (real reactive state!)
         Row(
           children: [
@@ -1417,6 +1482,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _SettingsSearch extends SearchDelegate<int> {
+  static const _items = [
+    ('3D rendering quality', 'Appearance, battery saver and performance'),
+    ('Storage & Sync', 'Cloud data, offline changes and diagnostics'),
+    ('Notifications', 'Reminders, inbox and permissions'),
+    ('Help', 'Support and troubleshooting'),
+    ('Profile', 'Account details and reading identity'),
+  ];
+
+  @override
+  List<Widget> buildActions(BuildContext context) => [
+        IconButton(
+            tooltip: 'Clear search',
+            icon: const Icon(Icons.clear),
+            onPressed: () {
+              query = '';
+              showSuggestions(context);
+            }),
+      ];
+
+  @override
+  Widget buildLeading(BuildContext context) => BackButton(
+        onPressed: () => Navigator.of(context).pop(),
+      );
+
+  @override
+  Widget buildResults(BuildContext context) => buildSuggestions(context);
+
+  @override
+  Widget buildSuggestions(BuildContext context) {
+    final terms = query.toLowerCase().trim().split(RegExp(r'\s+'));
+    final matches = _items.indexed.where((entry) {
+      final text = '${entry.$2.$1} ${entry.$2.$2}'.toLowerCase();
+      return terms.every(text.contains);
+    }).toList();
+    if (matches.isEmpty)
+      return const Center(child: Text('No settings match your search.'));
+    return ListView(
+      children: [
+        for (final (index, item) in matches)
+          ListTile(
+              title: Text(item.$1),
+              subtitle: Text(item.$2),
+              onTap: () => close(context, index)),
       ],
     );
   }

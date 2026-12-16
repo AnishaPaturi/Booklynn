@@ -1,7 +1,7 @@
 -- =====================================================================
--- V34: Additive 3D Bookshelf Arrangement & Customization Configuration
+-- V35: Additive 3D Bookshelf Arrangement & Customization Configuration
 -- Backward-compatible: nullable TEXT column; old clients ignore it.
--- Rollback: ALTER TABLE bookshelves DROP COLUMN IF EXISTS arrangement_config;
+-- Keep this column during an application rollback to preserve saved arrangements.
 -- =====================================================================
 
 ALTER TABLE bookshelves

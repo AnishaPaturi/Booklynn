@@ -4,12 +4,16 @@ import '../models/bookshelf_model.dart';
 import '../services/bookshelf_api_service.dart';
 
 class BookshelfRepository {
-  late final _accountStore = AccountPreferences.getInstance();
+  late final _accountStore = _preferences();
+  final Future<AccountPreferences> Function() _preferences;
   final BookshelfApiService? _apiService;
   static const String _storageKey = 'sanctuary_bookshelves_v2';
 
-  BookshelfRepository({BookshelfApiService? apiService})
-      : _apiService = apiService;
+  BookshelfRepository({
+    BookshelfApiService? apiService,
+    Future<AccountPreferences> Function()? preferences,
+  })  : _apiService = apiService,
+        _preferences = preferences ?? AccountPreferences.getInstance;
 
   Future<List<BookshelfModel>> getShelves({bool forceRefresh = false}) async {
     final api = _apiService;

@@ -81,6 +81,12 @@ class UserDataIsolationTest {
     }
 
     @Test
+    void userCannotFavoriteOtherUsersBook() {
+        assertThatThrownBy(() -> bookService.setFavorite(bookId, userB, true))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
     void userCannotDeleteOtherUsersBook() {
         assertThatThrownBy(() -> bookService.deleteBook(bookId, userB))
                 .isInstanceOf(ResponseStatusException.class);

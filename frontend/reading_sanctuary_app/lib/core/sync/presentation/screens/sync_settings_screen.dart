@@ -86,7 +86,9 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
           ? 'Account sync complete.'
           : engine.sanitizedLastError ?? 'Account sync could not finish.';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text([if (result != null) result, syncMessage].join('\n'))),
+        SnackBar(
+            content:
+                Text([if (result != null) result, syncMessage].join('\n'))),
       );
     } finally {
       if (mounted) setState(() => _syncingLibrary = false);
@@ -162,6 +164,12 @@ class _SyncSettingsScreenState extends ConsumerState<SyncSettingsScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Copy sync diagnostics',
+            icon: Icon(Icons.content_copy_outlined, color: palette.accent),
+            onPressed: () =>
+                _copyDiagnostics(isAuthenticated: authState.isAuthenticated),
+          ),
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: palette.accent),
             tooltip: 'Sync Now',

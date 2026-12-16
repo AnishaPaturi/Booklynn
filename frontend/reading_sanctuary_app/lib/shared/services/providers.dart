@@ -1,7 +1,8 @@
 import '../../core/account_preferences.dart';
 import '../../core/sync/providers/sync_providers.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
-import '../../features/reader/presentation/providers/reader_provider.dart' show authTokenProvider;
+import '../../features/reader/presentation/providers/reader_provider.dart'
+    show authTokenProvider;
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/library/data/services/local_book_import_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,9 +15,11 @@ import 'http_book_repository.dart';
 final bookRepositoryProvider = Provider<BookRepository>((ref) {
   final isAuthenticated =
       ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
-  final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  final owner =
+      ref.watch(authNotifierProvider.select((state) => state.user?.id));
   ref.watch(authTokenProvider);
-  Future<AccountPreferences> preferences() => AccountPreferences.forAccount(owner);
+  Future<AccountPreferences> preferences() =>
+      AccountPreferences.forAccount(owner);
   return HttpBookRepository(
     apiClient: ref.watch(apiClientProvider).boundToCurrentSession(),
     preferences: preferences,
@@ -81,6 +84,25 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
   Future<String> addBookAndGetId(Book book) async {
     final created = await addBook(book);
     return created?.id ?? book.id;
+  }
+
+  Future<void> setFavorite(Book book, bool favorite) async {
+    final repo = ref.read(bookRepositoryProvider);
+    if (repo is HttpBookRepository) {
+      await repo.setFavorite(book.id, favorite);
+    } else {
+      await repo.updateBookDetails(book.copyWith(favorite: favorite));
+    }
+    final existing = state.valueOrNull;
+    if (existing != null) {
+      state = AsyncData([
+        for (final current in existing)
+          if (current.id == book.id)
+            current.copyWith(favorite: favorite)
+          else
+            current,
+      ]);
+    }
   }
 
   Future<void> setProgress(String id, double progress) async {

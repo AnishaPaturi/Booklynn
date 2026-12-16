@@ -92,6 +92,17 @@ public class BookController {
                 bookService.getBookById(id, userId));
     }
 
+    @PatchMapping("/{id}/favorite")
+    public ResponseEntity<Void> setFavorite(
+            @PathVariable UUID id,
+            @Valid @RequestBody FavoriteRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        bookService.setFavorite(id, UUID.fromString(jwt.getSubject()), request.favorite());
+        return ResponseEntity.noContent().build();
+    }
+
+    public record FavoriteRequest(@jakarta.validation.constraints.NotNull Boolean favorite) {}
+
     // Update a book
     @PutMapping("/{id}")
     public ResponseEntity<BookResponse> updateBook(

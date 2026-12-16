@@ -8,6 +8,7 @@ import 'camera_rig.dart';
 import 'lighting_rig.dart';
 import 'material_library.dart';
 import 'quality_config.dart';
+import 'render_preference.dart';
 import 'sanctuary_backend.dart';
 import 'texture_factory.dart';
 
@@ -59,6 +60,8 @@ abstract class SanctuarySceneController {
     unawaited(context.engine.sendDrag(delta.dx, delta.dy));
   }
 
+  void onScale(SanctuarySceneContext context, double factor) {}
+  void onReset(SanctuarySceneContext context) {}
   void onZoom(SanctuarySceneContext context, double scaleFactor) {
     unawaited(context.engine.sendCommand('zoom', {'scale': scaleFactor}));
   }
@@ -74,7 +77,7 @@ abstract class SanctuarySceneController {
 /// Shared real-time 3D viewport managing Three.js initialization, lifecycle
 /// pause/resume on app backgrounding or inactivity, gesture forwarding, strict
 /// GPU cleanup on disposal, and automatic fallback UI when WebGL is unavailable.
-class SanctuaryViewport extends StatefulWidget {
+class SanctuaryViewport extends StatelessWidget {
   const SanctuaryViewport({
     super.key,
     required this.controller,
@@ -82,6 +85,7 @@ class SanctuaryViewport extends StatefulWidget {
     this.preferredQuality = RenderQualityTier.balanced,
     this.active = true,
     this.enablePicking = false,
+    this.enableInspectionGestures = false,
     this.onStatusChanged,
   });
 
@@ -91,13 +95,52 @@ class SanctuaryViewport extends StatefulWidget {
   final RenderQualityTier preferredQuality;
   final bool active;
   final bool enablePicking;
+  final bool enableInspectionGestures;
   final ValueChanged<SanctuaryRenderStatus>? onStatusChanged;
 
   @override
-  State<SanctuaryViewport> createState() => _SanctuaryViewportState();
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<RenderQualityTier?>(
+        valueListenable: RenderPreference.selected,
+        builder: (context, tier, _) => _ManagedSanctuaryViewport(
+          key: ValueKey(tier ?? preferredQuality),
+          controller: controller,
+          fallbackBuilder: fallbackBuilder,
+          preferredQuality: tier ?? preferredQuality,
+          active: active,
+          enablePicking: enablePicking,
+          enableInspectionGestures: enableInspectionGestures,
+          onStatusChanged: onStatusChanged,
+        ),
+      );
 }
 
-class _SanctuaryViewportState extends State<SanctuaryViewport>
+class _ManagedSanctuaryViewport extends StatefulWidget {
+  const _ManagedSanctuaryViewport({
+    super.key,
+    required this.controller,
+    required this.fallbackBuilder,
+    this.preferredQuality = RenderQualityTier.balanced,
+    this.active = true,
+    this.enablePicking = false,
+    this.enableInspectionGestures = false,
+    this.onStatusChanged,
+  });
+
+  final SanctuarySceneController controller;
+  final Widget Function(BuildContext context, SanctuaryRenderStatus status)
+      fallbackBuilder;
+  final RenderQualityTier preferredQuality;
+  final bool active;
+  final bool enablePicking;
+  final bool enableInspectionGestures;
+  final ValueChanged<SanctuaryRenderStatus>? onStatusChanged;
+
+  @override
+  State<_ManagedSanctuaryViewport> createState() => _SanctuaryViewportState();
+}
+
+class _SanctuaryViewportState extends State<_ManagedSanctuaryViewport>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   SanctuaryEngineHandle? _engine;
   SanctuaryAssetRegistry? _registry;
@@ -113,7 +156,7 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
   bool _isDisposed = false;
   bool _appPaused = false;
   bool _engineLoadSent = false;
-  double _lastScale = 1.0;
+  double _inspectionScale = 1;
 
   @override
   void initState() {
@@ -166,7 +209,7 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
   }
 
   @override
-  void didUpdateWidget(covariant SanctuaryViewport oldWidget) {
+  void didUpdateWidget(covariant _ManagedSanctuaryViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active != widget.active) {
       _syncRenderLoop();
@@ -420,19 +463,34 @@ class _SanctuaryViewportState extends State<SanctuaryViewport>
       builder: (context, constraints) {
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onScaleStart: (_) => _lastScale = 1.0,
+          onScaleStart: (_) => _inspectionScale = 1.0,
           onScaleUpdate: (details) {
             final ctx = _sceneContext;
             if (ctx == null || _status != SanctuaryRenderStatus.ready) return;
             if (details.pointerCount >= 2 &&
-                (details.scale - _lastScale).abs() > 0.015) {
-              final factor = details.scale / (_lastScale == 0 ? 1.0 : _lastScale);
-              _lastScale = details.scale;
-              widget.controller.onZoom(ctx, factor);
+                (details.scale - _inspectionScale).abs() > 0.015) {
+              final factor = details.scale /
+                  (_inspectionScale == 0 ? 1.0 : _inspectionScale);
+              _inspectionScale = details.scale;
+              if (factor.isFinite && factor > 0) {
+                if (widget.enableInspectionGestures) {
+                  widget.controller.onScale(ctx, factor);
+                } else {
+                  widget.controller.onZoom(ctx, factor);
+                }
+              }
             } else if (details.focalPointDelta != Offset.zero) {
               widget.controller.onDrag(ctx, details.focalPointDelta);
             }
           },
+          onDoubleTap: widget.enableInspectionGestures
+              ? () {
+                  final ctx = _sceneContext;
+                  if (ctx != null && _status == SanctuaryRenderStatus.ready) {
+                    widget.controller.onReset(ctx);
+                  }
+                }
+              : null,
           onTapUp: widget.enablePicking
               ? (details) => _handleTapUp(details, constraints)
               : null,
