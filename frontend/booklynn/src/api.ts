@@ -25,7 +25,8 @@ export async function api<T>(
   body?: object,
   signal?: AbortSignal,
   binary: boolean | "bytes" = false,
-  verb?: "DELETE" | "PUT",
+  verb?: "DELETE" | "PUT" | "PATCH",
+  extraHeaders?: Record<string, string>,
 ): Promise<T> {
   if (
     !/^https:\/\//.test(url) &&
@@ -59,6 +60,7 @@ export async function api<T>(
             ? { "X-Booklynn-Session": token }
             : { Authorization: "Bearer " + token }
           : {}),
+        ...(extraHeaders || {}),
       },
       body:
         body instanceof FormData

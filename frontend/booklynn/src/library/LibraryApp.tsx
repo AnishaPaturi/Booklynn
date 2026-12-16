@@ -54,10 +54,30 @@ import {
   validIsbn,
 } from "./model";
 import Reader, { audioFile, Attachment } from "./Reader";
+import { DEFAULT_READER_PREFERENCES } from "../phased/defaults";
+import { flushSyncQueue } from "../phased/offline";
+import { ReadingHub } from "../phased/ReadingHub";
+import { EbookImportModal } from "../phased/EbookImportModal";
+import { HybridReader } from "../phased/HybridReader";
+import { CustomizeReader } from "../phased/CustomizeReader";
+import { JournalApp } from "../phased/JournalApp";
+import { ReadingSessionsScreen } from "../phased/ReadingSessionsScreen";
+import { IllustratedReviewStudio } from "../phased/IllustratedReviewStudio";
+import { ReviewCollection } from "../phased/ReviewCollection";
+import { CompletionModal } from "../phased/CompletionModal";
+import type {
+  IllustratedReviewRecord,
+  PhaseENarrationBridge,
+  ReaderMode,
+  ReaderPreferences,
+  ReadingLocationAnchor,
+} from "../phased/types";
 
 type Page =
   | "Home"
+  | "ReadingHub"
   | "Library"
+  | "Journal"
   | "Discover"
   | "Shelves"
   | "Profile"
@@ -81,7 +101,12 @@ type Page =
   | "Transition"
   | "Erase"
   | "Remove review"
-  | "Read";
+  | "Read"
+  | "HybridReader"
+  | "CustomizeReader"
+  | "Sessions"
+  | "ReviewCollection"
+  | "ReviewStudio";
 type Edition = {
   title: string;
   author: string;
@@ -97,13 +122,26 @@ type EventRow = {
 };
 type Props = {
   a: Answers;
+  userId: string;
   token: string;
   dark: boolean;
   theme: () => void;
   logout: () => Promise<void>;
   recovery: React.ReactNode;
 };
-const tabs: Page[] = ["Home", "Library", "Discover", "Shelves", "Profile"];
+const tabs: Page[] = [
+  "Home",
+  "ReadingHub",
+  "Library",
+  "Journal",
+  "Shelves",
+  "Discover",
+  "Profile",
+];
+const tabLabels: Partial<Record<Page, string>> = {
+  ReadingHub: "Read",
+  Journal: "Journal",
+};
 const labels: Partial<Record<Page, string>> = {
   Edit: "Catalogue entry",
   Details: "Book details",
@@ -115,6 +153,12 @@ const labels: Partial<Record<Page, string>> = {
   Review: "Rating & review",
   History: "Reading history",
   Preview: "Check your edition",
+  ReadingHub: "Reading Hub",
+  CustomizeReader: "Reader & Environment",
+  Journal: "Personal Journal",
+  Sessions: "Reading Sessions",
+  ReviewCollection: "Illustrated Reviews",
+  ReviewStudio: "Illustrated Review Studio",
 };
 const formats = ["Physical", "Ebook", "Audiobook"];
 const choices = Object.keys(statuses).slice(0, 4) as Status[];
@@ -239,6 +283,7 @@ function ActivityCard({
 }
 export default function LibraryApp({
   a,
+  userId,
   token,
   dark,
   theme,
@@ -253,8 +298,30 @@ export default function LibraryApp({
   const [studio, setStudio] = useState("home");
   const [trail, stack] = useState<Page[]>(["Home"]),
     page = trail[trail.length - 1];
+  const [prefs, setPrefs] = useState<ReaderPreferences>(
+    DEFAULT_READER_PREFERENCES,
+  );
+  const [bookPrefsMap, setBookPrefsMap] = useState<
+    Record<string, ReaderPreferences>
+  >({});
+  const [readerMode, setReaderMode] = useState<ReaderMode>(
+    DEFAULT_READER_PREFERENCES.preferredMode,
+  );
+  const [readerAnchor, setReaderAnchor] = useState<ReadingLocationAnchor>();
+  const [journalBook, setJournalBook] = useState<Book>();
+  const [sessionsBook, setSessionsBook] = useState<Book>();
+  const [reviewBook, setReviewBook] = useState<Book>();
+  const [editingReview, setEditingReview] =
+    useState<IllustratedReviewRecord>();
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importTargetBook, setImportTargetBook] = useState<Book>();
+  const [completionBook, setCompletionBook] = useState<Book>();
+  const [completionPage, setCompletionPage] = useState<number>();
+  const [completionTotal, setCompletionTotal] = useState<number>();
+  const [aiConsentGranted, setAiConsentGranted] = useState(false);
+  const phaseEBridgeRef = useRef<PhaseENarrationBridge | null>(null);
   useEffect(() => {
-    if (page !== "Home") return;
+    if (!["Home", "HybridReader", "CustomizeReader"].includes(page)) return;
     let active = true;
     const pull = () =>
       homeScene(token)
@@ -312,18 +379,118 @@ export default function LibraryApp({
     [erase, askErase] = useState<{ path: string; name: string }>(),
     [confirmation, confirmName] = useState("");
   const [activeFile, play] = useState<Attachment>();
+  useEffect(() => {
+    let active = true;
+    api<{
+      globalPreferences: ReaderPreferences;
+      bookOverrides: Record<string, ReaderPreferences>;
+    }>("/reader-preferences", token)
+      .then((res) => {
+        if (!active) return;
+        if (res.globalPreferences) {
+          setPrefs({
+            ...DEFAULT_READER_PREFERENCES,
+            ...res.globalPreferences,
+          });
+        }
+        if (res.bookOverrides) setBookPrefsMap(res.bookOverrides);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [token]);
+  useEffect(() => {
+    const syncOffline = () => {
+      void flushSyncQueue(userId, token);
+    };
+    syncOffline();
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") syncOffline();
+    });
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.addEventListener("online", syncOffline);
+      return () => {
+        sub.remove();
+        window.removeEventListener("online", syncOffline);
+      };
+    }
+    return () => sub.remove();
+  }, [userId, token]);
+  async function saveGlobalPrefs(next: ReaderPreferences) {
+    setPrefs(next);
+    await api("/reader-preferences", token, next, undefined, false, "PUT");
+  }
+  async function saveBookPrefs(bookId: string, next: ReaderPreferences) {
+    setBookPrefsMap((old) => ({ ...old, [bookId]: next }));
+    await api(
+      `/reader-preferences/books/${bookId}`,
+      token,
+      next,
+      undefined,
+      false,
+      "PUT",
+    );
+  }
+  async function clearBookPrefs(bookId: string) {
+    setBookPrefsMap((old) => {
+      const next = { ...old };
+      delete next[bookId];
+      return next;
+    });
+    await api(
+      `/reader-preferences/books/${bookId}`,
+      token,
+      undefined,
+      undefined,
+      false,
+      "DELETE",
+    );
+  }
+  function openHybridFile(
+    b: Book,
+    f: Attachment,
+    mode?: ReaderMode,
+    anchor?: ReadingLocationAnchor,
+  ) {
+    choose(b.id);
+    play(f);
+    const effective = bookPrefsMap[b.id] || prefs;
+    setReaderMode(mode || effective.preferredMode || "conventional");
+    setReaderAnchor(anchor);
+    go("HybridReader");
+  }
   function readFile(f: Attachment) {
     play(f);
+    if (!audioFile(f) && current) {
+      const effective = bookPrefsMap[current.id] || prefs;
+      setReaderMode(effective.preferredMode || "conventional");
+      setReaderAnchor(undefined);
+      go("HybridReader");
+      return;
+    }
     go("Read");
   }
-  function resume(b: Book, audio: boolean) {
+  function resume(
+    b: Book,
+    audio: boolean,
+    mode?: ReaderMode,
+    anchor?: ReadingLocationAnchor,
+  ) {
     void run(async () => {
       const items = await api<Attachment[]>("/books/" + b.id + "/files", token);
       choose(b.id);
       attach(items);
       const matching = items.filter((f) => audioFile(f) === audio);
-      if (matching.length === 1) readFile(matching[0]);
-      else {
+      if (!audio && matching.length >= 1) {
+        const picked =
+          (anchor?.bookFileId &&
+            matching.find((m) => m.id === anchor.bookFileId)) ||
+          matching[0];
+        openHybridFile(b, picked, mode, anchor);
+      } else if (matching.length === 1) {
+        readFile(matching[0]);
+      } else {
         go("Files");
         if (!matching.length) notify("Attach the matching file to continue.");
       }
@@ -1043,7 +1210,14 @@ export default function LibraryApp({
               " day streak",
             true,
           )}
-          {btn("Add a book", () => go("Add"), true)}
+          <View style={row}>
+            {btn("Reading Hub", () => go("ReadingHub", true))}
+            {btn("Sessions", () => {
+              setSessionsBook(undefined);
+              go("Sessions");
+            })}
+            {btn("Add a book", () => go("Add"), true)}
+          </View>
         </View>
         {active.length > 0 && (
           <>
@@ -1388,6 +1562,12 @@ export default function LibraryApp({
       notify("Already " + status(s));
       return;
     }
+    if (s === "COMPLETED") {
+      setCompletionBook(b);
+      setCompletionPage(b.currentPage);
+      setCompletionTotal(b.totalPages);
+      return;
+    }
     if (s === "DNF") {
       editor({ ...edit(b), readingStatus: "DNF" }, b);
       return;
@@ -1478,7 +1658,25 @@ export default function LibraryApp({
         {b.stars != null && text(b.stars + " ★  " + (b.review || ""))}
         <View style={row}>
           {btn("Rate & review", () => inspect(b, "Review"))}
+          {btn("Book Journal", () => {
+            setJournalBook(b);
+            go("Journal");
+          })}
+          {b.readingStatus === "COMPLETED" &&
+            btn("Illustrated Review", () => {
+              setReviewBook(b);
+              setEditingReview(undefined);
+              go("ReviewStudio");
+            }, true)}
+          {btn("Import ebook", () => {
+            setImportTargetBook(b);
+            setImportModalOpen(true);
+          })}
           {btn("Manage files", () => inspect(b, "Files"))}
+          {btn("Reader settings", () => {
+            choose(b.id);
+            go("CustomizeReader");
+          })}
           {resumeButtons(b)}
           {btn(
             "Share",
@@ -1756,6 +1954,16 @@ export default function LibraryApp({
             {a.bio && text(a.bio)}
             {text(a.name)}
             {text([a.room, a.season, a.pet].filter(Boolean).join(" · "))}
+            <View style={row}>
+              {btn("Reader & Environment", () => go("CustomizeReader"))}
+              {btn("Reading Sessions & Timer", () => {
+                setSessionsBook(undefined);
+                go("Sessions");
+              })}
+              {btn("Illustrated Review Collection", () =>
+                go("ReviewCollection"),
+              )}
+            </View>
             {btn("Sign out", () => void run(logout))}
             {recovery}
           </>
@@ -1967,7 +2175,13 @@ export default function LibraryApp({
               true,
             )}
             {btn("Scan ISBN barcode", () => go("Scan"))}
-            {btn("Import ebook", () => void run(() => selectFile("Ebook")))}
+            {btn("Import ebook (Inspect & Match)", () => {
+              setImportTargetBook(undefined);
+              setImportModalOpen(true);
+            }, true)}
+            {btn("Import ebook (Quick)", () =>
+              void run(() => selectFile("Ebook")),
+            )}
             {btn(
               "Import audiobook",
               () => void run(() => selectFile("Audiobook")),
@@ -2210,6 +2424,137 @@ export default function LibraryApp({
             ))}
           </>
         );
+      case "ReadingHub":
+        return (
+          <ReadingHub
+            token={token}
+            userId={userId}
+            dark={dark}
+            a={a}
+            books={data.books}
+            activity={data.activity}
+            onOpenDetails={open}
+            onOpenReader={(b, f, mode, anchor) => {
+              if (f) openHybridFile(b, f, mode, anchor);
+              else resume(b, false, mode, anchor);
+            }}
+            onOpenBookJournal={(b) => {
+              setJournalBook(b);
+              go("Journal");
+            }}
+            onOpenJournalHome={() => {
+              setJournalBook(undefined);
+              go("Journal", true);
+            }}
+            onOpenSessions={(b) => {
+              setSessionsBook(b);
+              go("Sessions");
+            }}
+            onOpenCustomize={() => go("CustomizeReader")}
+            onOpenImport={(targetBook) => {
+              setImportTargetBook(targetBook);
+              setImportModalOpen(true);
+            }}
+            onOpenFiles={(b) => inspect(b, "Files")}
+            onUpdateProgress={(b) => editor(edit(b), b)}
+            onChangeStatus={(b, s) => switchStatus(b, s)}
+          />
+        );
+      case "CustomizeReader": {
+        const activeTarget = current;
+        const effective =
+          (activeTarget && bookPrefsMap[activeTarget.id]) || prefs;
+        return (
+          <CustomizeReader
+            dark={dark}
+            prefs={effective}
+            activeBook={activeTarget}
+            hasBookOverride={!!(activeTarget && bookPrefsMap[activeTarget.id])}
+            phaseCFigure={approved?.figure}
+            onSaveGlobal={saveGlobalPrefs}
+            onSaveForBook={saveBookPrefs}
+            onClearBookOverride={clearBookPrefs}
+            onBack={back}
+          />
+        );
+      }
+      case "Journal":
+        return (
+          <JournalApp
+            token={token}
+            userId={userId}
+            dark={dark}
+            books={data.books}
+            prefs={prefs}
+            selectedBook={journalBook}
+            onSelectBook={setJournalBook}
+            onUpdatePrefs={(next) => void saveGlobalPrefs(next)}
+            onOpenReaderAt={(b, anchor) => resume(b, false, undefined, anchor)}
+            onOpenImport={(b) => {
+              setImportTargetBook(b);
+              setImportModalOpen(true);
+            }}
+            onOpenReviewCollection={() => go("ReviewCollection")}
+            onOpenReviewStudio={(b, existing) => {
+              setReviewBook(b);
+              setEditingReview(existing);
+              go("ReviewStudio");
+            }}
+          />
+        );
+      case "Sessions":
+        return (
+          <ReadingSessionsScreen
+            token={token}
+            dark={dark}
+            books={data.books}
+            selectedBook={sessionsBook || current}
+            hapticEnabled={prefs.hapticFeedback}
+            onRefreshLibrary={reload}
+            onTriggerComplete={(b) => {
+              setCompletionBook(b);
+              setCompletionPage(b.currentPage);
+              setCompletionTotal(b.totalPages);
+            }}
+            onTriggerDnf={(b) => switchStatus(b, "DNF")}
+            onOpenBookJournal={(b) => {
+              setJournalBook(b);
+              go("Journal");
+            }}
+          />
+        );
+      case "ReviewCollection":
+        return (
+          <ReviewCollection
+            token={token}
+            dark={dark}
+            books={data.books}
+            onOpenStudio={(b, existing) => {
+              setReviewBook(b);
+              setEditingReview(existing);
+              go("ReviewStudio");
+            }}
+            onBack={back}
+          />
+        );
+      case "ReviewStudio":
+        return (
+          reviewBook && (
+            <IllustratedReviewStudio
+              token={token}
+              dark={dark}
+              book={reviewBook}
+              existingReview={editingReview}
+              aiConsentGranted={aiConsentGranted}
+              onGrantAiConsent={() => setAiConsentGranted(true)}
+              onSaved={async (saved) => {
+                setEditingReview(saved);
+                await reload();
+              }}
+              onBack={back}
+            />
+          )
+        );
       case "Read":
         return (
           current &&
@@ -2351,11 +2696,11 @@ export default function LibraryApp({
           <Text
             style={{
               fontFamily: "Body",
-              fontSize: wide ? 16 : width < 370 ? 11 : 13,
+              fontSize: wide ? 15 : width < 370 ? 11 : 12,
               color: page === t ? "#fff8ed" : c.body,
             }}
           >
-            {t}
+            {tabLabels[t] || t}
           </Text>
         </Pressable>
       ))}
@@ -2367,7 +2712,82 @@ export default function LibraryApp({
     page === "Remove" ||
     page === "Preview" ||
     page === "Discard" ||
-    page === "Review";
+    page === "Review" ||
+    page === "HybridReader";
+  const flexScreen = [
+    "ReadingHub",
+    "CustomizeReader",
+    "Journal",
+    "Sessions",
+    "ReviewCollection",
+    "ReviewStudio",
+  ].includes(page);
+  if (page === "HybridReader" && current && activeFile) {
+    const activePrefs = bookPrefsMap[current.id] || prefs;
+    return (
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
+          <HybridReader
+            book={current}
+            file={activeFile}
+            token={token}
+            userId={userId}
+            dark={dark}
+            reduceMotion={!!reduce}
+            prefs={activePrefs}
+            phaseCFigure={approved?.figure}
+            initialMode={readerMode}
+            initialAnchor={readerAnchor}
+            onUpdatePrefs={(next) => void saveGlobalPrefs(next)}
+            onExit={() => {
+              void reload();
+              pop();
+            }}
+            onOpenCustomize={() => go("CustomizeReader")}
+            onOpenJournal={(b) => {
+              setJournalBook(b);
+              go("Journal");
+            }}
+            onOpenSessions={(b) => {
+              setSessionsBook(b);
+              go("Sessions");
+            }}
+            onRequestComplete={(b, p, tp) => {
+              setCompletionBook(b);
+              setCompletionPage(p);
+              setCompletionTotal(tp);
+            }}
+            onRegisterPhaseE={(bridge) => {
+              phaseEBridgeRef.current = bridge;
+            }}
+          />
+          <CompletionModal
+            visible={!!completionBook}
+            dark={dark}
+            book={completionBook}
+            initialPage={completionPage}
+            initialTotalPages={completionTotal}
+            onConfirmComplete={async (b, completedAt, nextStars, nextReview) => {
+              await mutate(b, "status", {
+                readingStatus: "COMPLETED",
+                completedAt,
+                stars: nextStars > 0 ? nextStars : undefined,
+                review: nextReview || undefined,
+              });
+              await reload();
+            }}
+            onCreateIllustratedReview={(b) => {
+              setCompletionBook(undefined);
+              setReviewBook(b);
+              setEditingReview(undefined);
+              go("ReviewStudio");
+            }}
+            onClose={() => setCompletionBook(undefined)}
+          />
+        </SafeAreaView>
+      </GestureHandlerRootView>
+    );
+  }
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
@@ -2447,6 +2867,8 @@ export default function LibraryApp({
               btn("Sign out", () => void run(logout))
             ) : page === "Library" || page === "Favourites" ? (
               library()
+            ) : flexScreen ? (
+              <View style={{ flex: 1, paddingBottom: 8 }}>{body()}</View>
             ) : (
               <ScrollView
                 ref={scroll}
@@ -2469,6 +2891,56 @@ export default function LibraryApp({
           </View>
           {!wide && !guard && navigation}
         </KeyboardAvoidingView>
+        <EbookImportModal
+          visible={importModalOpen}
+          dark={dark}
+          token={token}
+          books={data.books}
+          targetBook={importTargetBook}
+          onClose={() => {
+            setImportModalOpen(false);
+            setImportTargetBook(undefined);
+          }}
+          onImported={async (bookId, shouldOpen) => {
+            setImportModalOpen(false);
+            setImportTargetBook(undefined);
+            await reload();
+            if (shouldOpen) {
+              const items = await api<Attachment[]>(
+                "/books/" + bookId + "/files",
+                token,
+              );
+              const snap = await api<Snapshot>("/library", token);
+              const unpacked = unpack(snap);
+              const targetB = unpacked.books.find((x) => x.id === bookId);
+              const ebook = items.find((f) => !audioFile(f));
+              if (targetB && ebook) openHybridFile(targetB, ebook);
+            }
+          }}
+        />
+        <CompletionModal
+          visible={!!completionBook}
+          dark={dark}
+          book={completionBook}
+          initialPage={completionPage}
+          initialTotalPages={completionTotal}
+          onConfirmComplete={async (b, completedAt, nextStars, nextReview) => {
+            await mutate(b, "status", {
+              readingStatus: "COMPLETED",
+              completedAt,
+              stars: nextStars > 0 ? nextStars : undefined,
+              review: nextReview || undefined,
+            });
+            await reload();
+          }}
+          onCreateIllustratedReview={(b) => {
+            setCompletionBook(undefined);
+            setReviewBook(b);
+            setEditingReview(undefined);
+            go("ReviewStudio");
+          }}
+          onClose={() => setCompletionBook(undefined)}
+        />
       </SafeAreaView>
     </GestureHandlerRootView>
   );

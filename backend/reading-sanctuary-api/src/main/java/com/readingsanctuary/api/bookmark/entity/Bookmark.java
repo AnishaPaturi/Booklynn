@@ -21,8 +21,8 @@ public class Bookmark {
     @JoinColumn(name = "book_id", nullable = false)
     private Book book;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "book_file_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "book_file_id", nullable = true)
     private BookFile bookFile;
 
     @Column(length = 150)

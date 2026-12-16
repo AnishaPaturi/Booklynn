@@ -22,8 +22,8 @@ public class BookReadingPosition {
     @JoinColumn(name = "book_id", nullable = false)
     private Book book;
 
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "book_file_id", nullable = false, unique = true)
+    @OneToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "book_file_id", nullable = true, unique = true)
     private BookFile bookFile;
 
     @Enumerated(EnumType.STRING)

@@ -17,11 +17,16 @@
           "microphonePermission": false
         }
       ],
-      "./plugins/withAndroidPaths"
+      "./plugins/withAndroidPaths",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Record personal reading voice notes in your journal."
+        }
+      ]
     ],
     "android": {
-      "package": "app.booklynn.reader",
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+      "package": "app.booklynn.reader"
     },
     "ios": {
       "bundleIdentifier": "app.booklynn.reader",

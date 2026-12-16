@@ -139,6 +139,8 @@ public class BookReadingPositionService {
             case PDF_PAGE -> format.equalsIgnoreCase("PDF");
             case EPUB_CFI -> format.equalsIgnoreCase("EPUB");
             case DOCX_ANCHOR -> format.equalsIgnoreCase("DOCX") || format.equalsIgnoreCase("TXT");
+            case PHYSICAL_PAGE -> true;
+            case TXT_OFFSET -> format.equalsIgnoreCase("TXT");
         };
 
         if (!valid) {
@@ -152,7 +154,7 @@ public class BookReadingPositionService {
         return new ReadingPositionResponse(
                 p.getId(),
                 p.getBook().getId(),
-                p.getBookFile().getId(),
+                p.getBookFile() != null ? p.getBookFile().getId() : null,
                 p.getLocationType(),
                 p.getLocationValue(),
                 p.getPageNumber(),

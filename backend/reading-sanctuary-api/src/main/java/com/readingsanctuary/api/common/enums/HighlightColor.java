@@ -6,5 +6,9 @@ public enum HighlightColor {
     BLUE,
     PINK,
     PURPLE,
-    ORANGE
+    ORANGE,
+    ROSE,
+    SAGE,
+    LAVENDER,
+    PEACH
 }

@@ -32,6 +32,9 @@ public class BookReadingService {
     private BookFileRepository files;
     private AccountStorageCleanup cleanup;
 
+    @org.springframework.beans.factory.annotation.Value("${app.storage.retire-on-finish:false}")
+    private boolean retireOnFinish;
+
     @Autowired
     void configureAttachmentCleanup(BookFileRepository files, AccountStorageCleanup cleanup) {
         this.files = files;
@@ -178,9 +181,10 @@ public class BookReadingService {
 
         bookRepository.save(book);
 
-        // Only an explicit status change retires attachments. A final-page
-        // progress update must not remove a file the reader is still using.
-        if ((request.status() == ReadingStatus.COMPLETED || request.status() == ReadingStatus.DNF)
+        // Attachment retirement on completion/DNF is configurable and disabled by default
+        // so Journal entries, reading positions, and resume workflows remain intact.
+        if (retireOnFinish
+                && (request.status() == ReadingStatus.COMPLETED || request.status() == ReadingStatus.DNF)
                 && files != null && cleanup != null) {
             var attachments = files.findAllByBook_Id(bookId);
             for (var attachment : attachments) {

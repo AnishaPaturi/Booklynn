@@ -152,6 +152,8 @@ public class BookmarkService {
             case PDF_PAGE -> format.equalsIgnoreCase("PDF");
             case EPUB_CFI -> format.equalsIgnoreCase("EPUB");
             case DOCX_ANCHOR -> format.equalsIgnoreCase("DOCX");
+            case PHYSICAL_PAGE -> true;
+            case TXT_OFFSET -> format.equalsIgnoreCase("TXT");
         };
 
         if (!valid) {
@@ -165,7 +167,7 @@ public class BookmarkService {
         return new BookmarkResponse(
                 b.getId(),
                 b.getBook().getId(),
-                b.getBookFile().getId(),
+                b.getBookFile() != null ? b.getBookFile().getId() : null,
                 b.getLabel(),
                 b.getNote(),
                 b.getLocationType(),

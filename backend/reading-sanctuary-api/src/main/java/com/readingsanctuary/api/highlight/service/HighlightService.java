@@ -152,6 +152,8 @@ public class HighlightService {
             case PDF_PAGE -> format.equalsIgnoreCase("PDF");
             case EPUB_CFI -> format.equalsIgnoreCase("EPUB");
             case DOCX_ANCHOR -> format.equalsIgnoreCase("DOCX");
+            case PHYSICAL_PAGE -> true;
+            case TXT_OFFSET -> format.equalsIgnoreCase("TXT");
         };
 
         if (!valid) {
@@ -165,7 +167,7 @@ public class HighlightService {
         return new HighlightResponse(
                 h.getId(),
                 h.getBook().getId(),
-                h.getBookFile().getId(),
+                h.getBookFile() != null ? h.getBookFile().getId() : null,
                 h.getSelectedText(),
                 h.getLocationType(),
                 h.getStartLocation(),

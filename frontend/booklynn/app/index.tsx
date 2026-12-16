@@ -17,8 +17,12 @@ import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import Slider from "@react-native-community/slider";
 import * as Secure from "expo-secure-store";
 import { useFonts } from "expo-font";
+import { Newsreader_400Regular } from "@expo-google-fonts/newsreader/400Regular";
 import { Newsreader_600SemiBold } from "@expo-google-fonts/newsreader/600SemiBold";
 import { Newsreader_400Regular_Italic } from "@expo-google-fonts/newsreader/400Regular_Italic";
+import { EBGaramond_400Regular } from "@expo-google-fonts/eb-garamond/400Regular";
+import { Lora_400Regular } from "@expo-google-fonts/lora/400Regular";
+import { Literata_400Regular } from "@expo-google-fonts/literata/400Regular";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { IBMPlexMono_500Medium } from "@expo-google-fonts/ibm-plex-mono/500Medium";
 import { Catalogue } from "../src/Catalogue";
@@ -61,6 +65,10 @@ export default function Index() {
     Italic: Newsreader_400Regular_Italic,
     Body: Inter_400Regular,
     Mono: IBMPlexMono_500Medium,
+    ReaderNewsreader: Newsreader_400Regular,
+    ReaderGaramond: EBGaramond_400Regular,
+    ReaderLora: Lora_400Regular,
+    ReaderLiterata: Literata_400Regular,
   });
   const family = (n: string) => (fonts ? n : undefined);
   const reduce = useReducedMotion(),
@@ -83,6 +91,7 @@ export default function Index() {
     else void Secure.setItemAsync("booklynn.theme", mode).catch(() => {});
   }
   const owner = useRef(""),
+    [ownerId, setOwnerId] = useState(""),
     [queued, queue] = useState<State>();
   const lock = useRef(false),
     scroll = useRef<ScrollView>(null);
@@ -125,6 +134,7 @@ export default function Index() {
   async function clear() {
     const id = owner.current;
     owner.current = "";
+    setOwnerId("");
     queue(undefined);
     await pending(id, null).catch(() => {});
     session("");
@@ -139,6 +149,7 @@ export default function Index() {
   async function load(t: string) {
     const user = await api<User>("/users/me", t);
     owner.current = user.id;
+    setOwnerId(user.id);
     let result = await api<State>("/setup", t);
     const saved = await pending(user.id);
     if (saved) {
@@ -658,6 +669,7 @@ export default function Index() {
       <LibraryApp
         a={a}
         token={token}
+        userId={ownerId}
         dark={dark}
         theme={toggleTheme}
         logout={clear}

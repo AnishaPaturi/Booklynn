@@ -24,7 +24,7 @@ public record AnnotationResponse(
             entity.getId(),
             entity.getUser().getId(),
             entity.getBook().getId(),
-            entity.getBookFile().getId(),
+            entity.getBookFile() != null ? entity.getBookFile().getId() : null,
             entity.getType().name(),
             entity.getSelectedText(),
             entity.getNoteText(),

@@ -1,0 +1,29 @@
+{
+  "name": "Booklynn — Literary Sanctuary",
+  "short_name": "Booklynn",
+  "description": "Personal 3D literary sanctuary combining library, ebook & audiobook reader, live dictation, journal, and Booklynn AI.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4EFE6",
+  "theme_color": "#6B2D25",
+  "categories": ["books", "education", "lifestyle", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/booklynn-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/?share=1",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}
