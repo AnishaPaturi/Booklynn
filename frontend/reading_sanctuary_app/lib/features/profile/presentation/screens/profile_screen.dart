@@ -3,11 +3,8 @@ import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/account_preferences.dart';
-import '../../../../core/bookshelf3d/virtual_book_spec.dart';
 import '../../../../core/design/booklynn_tokens.dart';
 import '../../../../core/preferences/booklynn_preferences.dart';
-import '../../../../core/profile3d/profile_notification_scene_controllers.dart';
-import '../../../../core/rendering3d/sanctuary_viewport.dart';
 import '../../../../core/widgets/book_cover.dart';
 import 'package:flutter/material.dart';
 import '../../../analytics/application/authoritative_analytics_service.dart';
@@ -42,56 +39,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _activeTab = 0; // 0: Overview, 1: Shelves & Settings
   late final ScrollController _scrollController;
-  late final ProfileSanctuarySceneController _sanctuaryController;
-  String? _lastSceneSignature;
 
   @override
   void initState() {
     super.initState();
     _scrollController = ScrollController();
-    _sanctuaryController = ProfileSanctuarySceneController(
-      displayName: 'Reader',
-      rankLabel: 'Book Lover',
-      onPick: _handle3DPick,
-    );
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
-  }
-
-  void _handle3DPick(Map<String, dynamic> payload) {
-    if (!mounted) return;
-    final type = payload['type']?.toString() ?? '';
-    switch (type) {
-      case 'portrait':
-        final name = ref.read(userDisplayNameProvider);
-        unawaited(_showEditProfileDialog(context, name));
-        break;
-      case 'lamp':
-        unawaited(_sanctuaryController.toggleLamp());
-        break;
-      case 'book':
-        final bookId = payload['bookId']?.toString() ?? '';
-        if (bookId.isNotEmpty) {
-          context.push('/book/$bookId');
-        }
-        break;
-      case 'trophy':
-        context.push('/statistics');
-        break;
-      case 'streak':
-        context.push('/statistics/goals');
-        break;
-      case 'journal':
-        context.push('/journal');
-        break;
-      case 'shelf':
-        context.push('/bookshelves');
-        break;
-    }
   }
 
   List<Book> _featuredBooksFor(
@@ -121,43 +79,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             .take(6)
             .toList();
     }
-  }
-
-  void _sync3DScene({
-    required String userName,
-    required String rankLabel,
-    required String? avatarBase64,
-    required List<VirtualBookSpec> specs,
-    required int completedBooks,
-    required int currentStreakDays,
-    required AccountExperiencePreferences accountPrefs,
-  }) {
-    final sig = [
-      userName,
-      rankLabel,
-      avatarBase64?.length ?? 0,
-      specs.map((b) => b.bookId).join(','),
-      completedBooks,
-      currentStreakDays,
-      accountPrefs.profileLighting.name,
-      accountPrefs.profileStudyTheme.name,
-      accountPrefs.profileCameraPreset.name,
-    ].join('|');
-    if (sig == _lastSceneSignature) return;
-    _lastSceneSignature = sig;
-    unawaited(
-      _sanctuaryController.updateScene(
-        displayName: userName,
-        rankLabel: rankLabel,
-        avatarBase64: avatarBase64,
-        books: specs,
-        completedBooks: completedBooks,
-        currentStreakDays: currentStreakDays,
-        lightingPreset: accountPrefs.profileLighting,
-        studyTheme: accountPrefs.profileStudyTheme,
-        cameraPreset: accountPrefs.profileCameraPreset,
-      ),
-    );
   }
 
   String _computeReaderRank(List<Book> books) {
@@ -528,34 +449,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       accountPrefs.profileFeaturedCollection,
       pins,
     );
-    final featuredSpecs = featuredBooks
-        .map((book) => VirtualBookSpec.fromBook(book))
-        .toList(growable: false);
-
-    _sanctuaryController.displayName = userName;
-    _sanctuaryController.rankLabel = rankLabel;
-    _sanctuaryController.avatarBase64 = avatar;
-    _sanctuaryController.books = featuredSpecs;
-    _sanctuaryController.completedBooks = reconciliation.completedBooksTotal;
-    _sanctuaryController.currentStreakDays = streak?.currentStreakDays ?? 0;
-    _sanctuaryController.lightingPreset = accountPrefs.profileLighting;
-    _sanctuaryController.studyTheme = accountPrefs.profileStudyTheme;
-    _sanctuaryController.cameraPreset = accountPrefs.profileCameraPreset;
-
-    _sync3DScene(
-      userName: userName,
-      rankLabel: rankLabel,
-      avatarBase64: avatar,
-      specs: featuredSpecs,
-      completedBooks: reconciliation.completedBooksTotal,
-      currentStreakDays: streak?.currentStreakDays ?? 0,
-      accountPrefs: accountPrefs,
-    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Genuine Full 3D Personal Reading Study Stage
+        // 2D Personal Reading Study Card
         Container(
           decoration: BoxDecoration(
             color: palette.surface,
@@ -582,7 +480,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Personal 3D Study',
+                            'Personal Study',
                             style: GoogleFonts.lora(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -590,7 +488,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ),
                           ),
                           Text(
-                            'Tap portrait, lamp, books, journal or trophies',
+                            '${accountPrefs.profileStudyTheme.label} · ${accountPrefs.profileLighting.label}',
                             style: GoogleFonts.inter(
                               fontSize: 11,
                               color: palette.inkMuted,
@@ -608,71 +506,80 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                       onPressed: () => _showStudyCustomizationSheet(context),
                     ),
-                    IconButton(
-                      tooltip: 'Reset 3D camera',
-                      icon: Icon(
-                        Icons.center_focus_strong_rounded,
-                        size: 20,
-                        color: palette.inkMuted,
-                      ),
-                      onPressed: () {
-                        ref
-                            .read(accountPreferencesStateProvider.notifier)
-                            .setProfileCameraPreset(
-                              ProfileCameraPreset.overview,
-                            );
-                        unawaited(_sanctuaryController.resetCamera());
-                      },
-                    ),
                   ],
                 ),
               ),
-              SizedBox(
-                height: 220,
-                child: SanctuaryViewport(
-                  controller: _sanctuaryController,
-                  enablePicking: true,
-                  fallbackBuilder: (context, status) => Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: palette.brightness == Brightness.dark
-                            ? const [Color(0xFF261D42), Color(0xFF1A142D)]
-                            : const [Color(0xFFF3ECFC), Color(0xFFE7DBF7)],
-                      ),
-                    ),
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+              Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: palette.brightness == Brightness.dark
+                        ? const [Color(0xFF261D42), Color(0xFF1A142D)]
+                        : const [Color(0xFFF3ECFC), Color(0xFFE7DBF7)],
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
                         Icon(
                           Icons.auto_stories_rounded,
-                          size: 38,
+                          size: 22,
                           color: palette.accent,
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '$userName · ${accountPrefs.profileStudyTheme.label}',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.lora(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: palette.ink,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '$userName · $rankLabel',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.lora(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: palette.ink,
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 4),
                         Text(
-                          '${featuredSpecs.length} featured shelf items · ${reconciliation.completedBooksTotal} completed · ${streak?.currentStreakDays ?? 0}-day streak',
-                          textAlign: TextAlign.center,
+                          '${reconciliation.completedBooksTotal} completed · ${streak?.currentStreakDays ?? 0}d streak',
                           style: GoogleFonts.inter(
                             fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                             color: palette.inkMuted,
                           ),
                         ),
                       ],
                     ),
-                  ),
+                    if (featuredBooks.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 92,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: featuredBooks.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(width: 10),
+                          itemBuilder: (context, idx) {
+                            final book = featuredBooks[idx];
+                            return GestureDetector(
+                              onTap: () => context.push('/book/${book.id}'),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                  width: 62,
+                                  height: 92,
+                                  child: BookCover(book: book),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               Padding(
@@ -682,20 +589,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final cam in ProfileCameraPreset.values)
-                      ChoiceChip(
-                        label: Text(
-                          cam.label,
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        selected: accountPrefs.profileCameraPreset == cam,
-                        onSelected: (_) {
-                          ref
-                              .read(accountPreferencesStateProvider.notifier)
-                              .setProfileCameraPreset(cam);
-                          unawaited(_sanctuaryController.setCameraPreset(cam));
-                        },
-                      ),
+                    ActionChip(
+                      avatar: const Icon(Icons.shelves, size: 15),
+                      label: const Text('Bookshelves',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () => context.push('/bookshelves'),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.edit_note_rounded, size: 15),
+                      label: const Text('Journal',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () => context.push('/journal'),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.bar_chart_rounded, size: 15),
+                      label: const Text('Statistics',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () => context.push('/statistics'),
+                    ),
+                    ActionChip(
+                      avatar:
+                          const Icon(Icons.track_changes_rounded, size: 15),
+                      label:
+                          const Text('Goals', style: TextStyle(fontSize: 11.5)),
+                      onPressed: () => context.push('/statistics/goals'),
+                    ),
                   ],
                 ),
               ),

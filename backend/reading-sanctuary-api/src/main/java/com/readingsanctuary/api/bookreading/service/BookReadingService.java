@@ -33,7 +33,7 @@ public class BookReadingService {
     private AccountStorageCleanup cleanup;
 
     @org.springframework.beans.factory.annotation.Value("${app.storage.retire-on-finish:false}")
-    private boolean retireOnFinish;
+    private boolean retireOnFinish = true;
 
     @Autowired
     void configureAttachmentCleanup(BookFileRepository files, AccountStorageCleanup cleanup) {

@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:reading_sanctuary_app/app/router.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_backend.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/models/auth_user.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/services/session_storage.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
@@ -64,12 +63,7 @@ void main() {
   });
 
   setUp(() {
-    Sanctuary3DRenderRuntime.forceFallbackInTests = true;
     SharedPreferences.setMockInitialValues({});
-  });
-
-  tearDown(() {
-    Sanctuary3DRenderRuntime.forceFallbackInTests = false;
   });
 
   testWidgets('unauthenticated launch flows Splash -> Landing -> Onboarding -> SignUp <-> Login',

@@ -4,26 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../design/booklynn_tokens.dart';
 import 'reading_environment.dart';
 
-/// Shared native Flutter modal configuring the 3D environment preset,
-/// room lighting intensity, curved page-turn toggle, and inspection mode
-/// completely independently of document typography/themes.
+/// Shared native Flutter modal configuring the 2D reading atmosphere preset
+/// and ambient lighting mood independently of document typography/themes.
 class ReadingEnvironmentSheet extends ConsumerWidget {
-  const ReadingEnvironmentSheet({
-    super.key,
-    this.onResetCamera,
-  });
+  const ReadingEnvironmentSheet({super.key});
 
-  final VoidCallback? onResetCamera;
-
-  static Future<void> show(
-    BuildContext context, {
-    VoidCallback? onResetCamera,
-  }) {
+  static Future<void> show(BuildContext context) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => ReadingEnvironmentSheet(onResetCamera: onResetCamera),
+      builder: (_) => const ReadingEnvironmentSheet(),
     );
   }
 
@@ -58,38 +49,18 @@ class ReadingEnvironmentSheet extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Reading Environment',
-                          style: BooklynnTypography.display(context, size: 19),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Independent from document font & page theme',
-                          style: BooklynnTypography.body(context, size: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (onResetCamera != null)
-                    TextButton.icon(
-                      onPressed: () {
-                        onResetCamera!();
-                        Navigator.of(context).pop();
-                      },
-                      icon: const Icon(Icons.center_focus_strong_rounded, size: 18),
-                      label: const Text('Reset View'),
-                    ),
-                ],
+              Text(
+                'Reading Environment',
+                style: BooklynnTypography.display(context, size: 19),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Independent from document font & page theme',
+                style: BooklynnTypography.body(context, size: 12),
               ),
               const SizedBox(height: 14),
               Text(
-                '3D Desk & Room Atmosphere',
+                'Study Atmosphere',
                 style: BooklynnTypography.label(context, size: 13),
               ),
               const SizedBox(height: 8),
@@ -114,7 +85,7 @@ class ReadingEnvironmentSheet extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      'Room Lighting (${(env.lightingIntensity * 100).round()}%)',
+                      'Ambient Brightness (${(env.lightingIntensity * 100).round()}%)',
                       style: BooklynnTypography.label(context, size: 13),
                     ),
                   ),
@@ -149,22 +120,13 @@ class ReadingEnvironmentSheet extends ConsumerWidget {
               const SizedBox(height: 10),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('3D Page-Turn Animations'),
-                subtitle: const Text('Curved page mesh sweep when flipping pages'),
-                value: env.pageTurnAnimationEnabled,
-                onChanged: notifier.setPageTurnAnimationEnabled,
-              ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Closed Book Inspection Mode'),
-                subtitle: const Text('Rotate and inspect physical front cover, spine, and back cover'),
-                value: env.visualMode == ReaderVisualMode.bookInspection,
-                onChanged: (inspect) => notifier.setVisualMode(
-                  inspect
-                      ? ReaderVisualMode.bookInspection
-                      : (env.preset == ReadingEnvironmentPreset.distractionFree
-                          ? ReaderVisualMode.distractionFree
-                          : ReaderVisualMode.hybridImmersive),
+                title: const Text('Distraction-Free Canvas'),
+                subtitle: const Text('Hide ambient study ornaments while reading'),
+                value: env.visualMode == ReaderVisualMode.distractionFree,
+                onChanged: (df) => notifier.setVisualMode(
+                  df
+                      ? ReaderVisualMode.distractionFree
+                      : ReaderVisualMode.ambientStudy,
                 ),
               ),
             ],

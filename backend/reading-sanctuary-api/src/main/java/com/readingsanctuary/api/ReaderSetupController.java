@@ -83,7 +83,7 @@ public class ReaderSetupController {
                     !Set.of("TO_READ","CURRENTLY_READING","COMPLETED","DNF").contains(status))
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
                 books.createBook(new CreateBookRequest(title,"By "+author,null,null,null,a.get("isbn"),
-                    null,null,null,null,null,null,null,null,null,null,status,null,null,null,null,null),id);
+                    null,null,null,null,null,null,null,null,null,null,status,null,null,null,null,null,author,null),id);
             }
         }
         return get(jwt);

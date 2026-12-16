@@ -3,24 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
-import '../../../../core/bookshelf3d/bookshelf3d.dart';
 import '../../../../core/design/booklynn_tokens.dart';
-import '../../../../core/rendering3d/rendering3d.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../../shared/utils/book_file_navigation.dart';
+import '../../../bookshelf/presentation/widgets/book_inspection_overlay.dart';
 import '../../../dnf/screens/dnf_cinematic_screen.dart';
 import '../../../library/theme/bookshelf_theme.dart';
 import 'favorite_quotes_screen.dart';
 import 'saved_highlights_screen.dart';
 
-/// Shared 3D collection hub implementing Screens 18–21 (`Currently Reading`,
-/// `Want to Read / TBR`, `Completed Books`, and `Did Not Finish`) using real-time
-/// Three.js rendering (`ReadingDeskSceneController` / `BookshelfDetailSceneController`),
-/// while preserving legacy fallback routing for `isHighlightsMode` / `isQuotesMode`.
+/// Shared 2D collection hub implementing Screens 18–21 (`Currently Reading`,
+/// `Want to Read / TBR`, `Completed Books`, and `Did Not Finish`), while
+/// preserving routing for `isHighlightsMode` / `isQuotesMode`.
 class ReadingTrackerScreen extends ConsumerStatefulWidget {
   final String title;
   final ReadingStatus? statusFilter;
@@ -41,81 +38,9 @@ class ReadingTrackerScreen extends ConsumerStatefulWidget {
 }
 
 class _ReadingTrackerScreenState extends ConsumerState<ReadingTrackerScreen> {
-  ReadingDeskSceneController? _deskController;
-  BookshelfDetailSceneController? _shelfController;
-
   String? _inspectedBookId;
-  int _activeBay = 0;
   int? _selectedYear;
-  bool _tbrStacksMode = true;
   bool _busyTransition = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final filter = widget.statusFilter;
-    if (filter == ReadingStatus.currentlyReading) {
-      _deskController = ReadingDeskSceneController(
-        books: const [],
-        onBookPicked: (id) {
-          if (mounted) setState(() => _inspectedBookId = id);
-        },
-      );
-    } else if (!widget.isHighlightsMode && !widget.isQuotesMode) {
-      _shelfController = BookshelfDetailSceneController(
-        layout: ShelfLayoutEngine.compute(
-          books: const [],
-          config: _configForStatus(filter),
-        ),
-        config: _configForStatus(filter),
-        mode: _sceneModeForStatus(filter),
-        onBookPicked: (id) {
-          if (mounted) setState(() => _inspectedBookId = id);
-        },
-      );
-    }
-  }
-
-  String _sceneModeForStatus(ReadingStatus? status) => switch (status) {
-        ReadingStatus.wantToRead || ReadingStatus.toRead => 'tbr',
-        ReadingStatus.completed => 'completed',
-        ReadingStatus.dnf => 'dnf',
-        _ => 'custom',
-      };
-
-  ShelfArrangementConfig _configForStatus(ReadingStatus? status) {
-    switch (status) {
-      case ReadingStatus.wantToRead:
-      case ReadingStatus.toRead:
-        return ShelfArrangementConfig(
-          material: ShelfMaterialPreset.warmCream,
-          structure: ShelfStructurePreset.floating,
-          lighting: ShelfLightingPreset.naturalDaylight,
-          arrangementMode: _tbrStacksMode
-              ? BookArrangementMode.horizontalStacks
-              : BookArrangementMode.spineFacing,
-          sortBy: ShelfSortCriterion.recent,
-        );
-      case ReadingStatus.completed:
-        return const ShelfArrangementConfig(
-          material: ShelfMaterialPreset.darkWalnut,
-          structure: ShelfStructurePreset.displayCabinet,
-          lighting: ShelfLightingPreset.warmReadingLamp,
-          arrangementMode: BookArrangementMode.automatic,
-          sortBy: ShelfSortCriterion.completionDate,
-        );
-      case ReadingStatus.dnf:
-        return const ShelfArrangementConfig(
-          material: ShelfMaterialPreset.sageGreen,
-          structure: ShelfStructurePreset.minimalist,
-          lighting: ShelfLightingPreset.eveningAmbience,
-          arrangementMode: BookArrangementMode.spineFacing,
-          sortBy: ShelfSortCriterion.recent,
-        );
-      default:
-        return const ShelfArrangementConfig();
-    }
-  }
 
   List<Book> _filterBooks(List<Book> allBooks) {
     final filter = widget.statusFilter;
@@ -166,8 +91,6 @@ class _ReadingTrackerScreenState extends ConsumerState<ReadingTrackerScreen> {
     try {
       await ref.read(booksProvider.notifier).setStatus(book.id, target);
       if (!mounted) return;
-      _deskController?.inspectBook(null);
-      _shelfController?.inspectBook(null);
       setState(() => _inspectedBookId = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -193,14 +116,10 @@ class _ReadingTrackerScreenState extends ConsumerState<ReadingTrackerScreen> {
 
   void _inspectBook(Book book) {
     setState(() => _inspectedBookId = book.id);
-    _deskController?.inspectBook(book.id);
-    _shelfController?.inspectBook(book.id);
   }
 
   void _closeInspection() {
     setState(() => _inspectedBookId = null);
-    _deskController?.inspectBook(null);
-    _shelfController?.inspectBook(null);
   }
 
   @override
@@ -219,173 +138,100 @@ class _ReadingTrackerScreenState extends ConsumerState<ReadingTrackerScreen> {
         ? _availableCompletionYears(allBooks)
         : const <int>[];
 
-    final specs = books.map((b) => VirtualBookSpec.fromBook(b)).toList();
-    final isReadingDesk = widget.statusFilter == ReadingStatus.currentlyReading;
-    ShelfLayoutResult? shelfLayout;
-
-    if (isReadingDesk) {
-      _deskController?.syncBooks(specs);
-    } else {
-      final cfg = _configForStatus(widget.statusFilter);
-      shelfLayout = ShelfLayoutEngine.compute(books: specs, config: cfg);
-      final safeBay = _activeBay.clamp(0, shelfLayout.totalBays - 1);
-      _shelfController?.syncLayout(shelfLayout, cfg, bayIndex: safeBay);
-    }
-
     final inspectedBook = _inspectedBookId == null
         ? null
         : books.where((b) => b.id == _inspectedBookId).firstOrNull;
-    final activeController = _deskController ?? _shelfController!;
 
     return Scaffold(
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SanctuaryViewport(
-            controller: activeController,
-            enablePicking: true,
-            preferredQuality: RenderQualityTier.balanced,
-            fallbackBuilder: (context, status) => _TrackerFallbackList(
-              palette: palette,
-              title: widget.title,
-              statusFilter: widget.statusFilter,
-              books: books,
-              onInspect: _inspectBook,
-              onTriggerDnf: (b) => DnfCinematicScreen.trigger(context, book: b),
-            ),
+          _TrackerListView(
+            palette: palette,
+            title: widget.title,
+            statusFilter: widget.statusFilter,
+            books: books,
+            onInspect: _inspectBook,
+            onTriggerDnf: (b) => DnfCinematicScreen.trigger(context, book: b),
           ),
           SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PointerInterceptor(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.surface.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: palette.border),
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Back',
-                            icon: const Icon(
-                              Icons.arrow_back_ios_new_rounded,
-                              size: 19,
-                            ),
-                            onPressed: () => context.canPop()
-                                ? context.pop()
-                                : context.go('/home'),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surface.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Back',
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            size: 19,
                           ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  widget.title,
-                                  style: BooklynnTypography.display(
-                                    context,
-                                    size: 19,
-                                  ),
+                          onPressed: () => context.canPop()
+                              ? context.pop()
+                              : context.go('/home'),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                widget.title,
+                                style: BooklynnTypography.display(
+                                  context,
+                                  size: 19,
                                 ),
-                                Text(
-                                  '${books.length} book(s)',
-                                  style: BooklynnTypography.body(
-                                    context,
-                                    size: 12,
-                                  ),
+                              ),
+                              Text(
+                                '${books.length} book(s)',
+                                style: BooklynnTypography.body(
+                                  context,
+                                  size: 12,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                          if (widget.statusFilter == ReadingStatus.wantToRead ||
-                              widget.statusFilter == ReadingStatus.toRead)
-                            TextButton.icon(
-                              onPressed: () => setState(
-                                () => _tbrStacksMode = !_tbrStacksMode,
-                              ),
-                              icon: Icon(
-                                _tbrStacksMode
-                                    ? Icons.view_column_rounded
-                                    : Icons.layers_rounded,
-                                size: 18,
-                              ),
-                              label: Text(_tbrStacksMode ? 'Stacks' : 'Spines'),
-                            ),
-                          if (shelfLayout != null && shelfLayout.totalBays > 1)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: _activeBay > 0
-                                      ? () {
-                                          setState(() => _activeBay--);
-                                          _shelfController
-                                              ?.setActiveBay(_activeBay);
-                                        }
-                                      : null,
-                                  icon: const Icon(Icons.chevron_left_rounded),
-                                ),
-                                Text(
-                                  '${_activeBay + 1}/${shelfLayout.totalBays}',
-                                  style: BooklynnTypography.label(
-                                    context,
-                                    size: 12,
-                                  ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed:
-                                      _activeBay < shelfLayout.totalBays - 1
-                                          ? () {
-                                              setState(() => _activeBay++);
-                                              _shelfController
-                                                  ?.setActiveBay(_activeBay);
-                                            }
-                                          : null,
-                                  icon: const Icon(Icons.chevron_right_rounded),
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
                 if (years.isNotEmpty)
-                  PointerInterceptor(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: SizedBox(
-                        height: 40,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            ChoiceChip(
-                              label: const Text('All Years'),
-                              selected: _selectedYear == null,
-                              onSelected: (_) =>
-                                  setState(() => _selectedYear = null),
-                            ),
-                            ...years.map((y) => Padding(
-                                  padding: const EdgeInsets.only(left: 6),
-                                  child: ChoiceChip(
-                                    label: Text('$y'),
-                                    selected: _selectedYear == y,
-                                    onSelected: (_) =>
-                                        setState(() => _selectedYear = y),
-                                  ),
-                                )),
-                          ],
-                        ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: SizedBox(
+                      height: 40,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('All Years'),
+                            selected: _selectedYear == null,
+                            onSelected: (_) =>
+                                setState(() => _selectedYear = null),
+                          ),
+                          ...years.map((y) => Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: ChoiceChip(
+                                  label: Text('$y'),
+                                  selected: _selectedYear == y,
+                                  onSelected: (_) =>
+                                      setState(() => _selectedYear = y),
+                                ),
+                              )),
+                        ],
                       ),
                     ),
                   ),
@@ -393,57 +239,18 @@ class _ReadingTrackerScreenState extends ConsumerState<ReadingTrackerScreen> {
                 if (inspectedBook != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                    child: Book3DInspectionOverlay(
+                    child: BookInspectionOverlay(
                       book: inspectedBook,
-                      onRotateAxis: (dx, dy, dz) {
-                        _deskController?.rotateInspected(
-                            dx: dx, dy: dy, dz: dz);
-                        _shelfController?.rotateInspected(
-                            dx: dx, dy: dy, dz: dz);
-                      },
                       onClose: _closeInspection,
                       extraAction: _buildCollectionAction(inspectedBook),
                     ),
                   )
                 else if (books.isEmpty)
-                  PointerInterceptor(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 22),
-                      child: _EmptyCollectionBanner(
-                        palette: palette,
-                        statusFilter: widget.statusFilter,
-                      ),
-                    ),
-                  )
-                else
-                  PointerInterceptor(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                      child: SizedBox(
-                        height: 64,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: books.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (_, idx) {
-                            final b = books[idx];
-                            final pct = (b.progress * 100).round();
-                            return ActionChip(
-                              avatar: Icon(
-                                b.status == ReadingStatus.completed
-                                    ? Icons.verified_rounded
-                                    : Icons.menu_book_rounded,
-                                size: 17,
-                              ),
-                              label: Text('${b.title} · $pct%'),
-                              backgroundColor:
-                                  palette.surface.withValues(alpha: 0.92),
-                              side: BorderSide(color: palette.border),
-                              onPressed: () => _inspectBook(b),
-                            );
-                          },
-                        ),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 22),
+                    child: _EmptyCollectionBanner(
+                      palette: palette,
+                      statusFilter: widget.statusFilter,
                     ),
                   ),
               ],
@@ -555,7 +362,7 @@ class _EmptyCollectionBanner extends StatelessWidget {
           Text(
             isDnf
                 ? 'Books you intentionally set aside will remain safely archived here with their progress intact.'
-                : 'Add books from your library or discovery shelf to populate this 3D space.',
+                : 'Add books from your library or discovery shelf to populate this collection.',
             textAlign: TextAlign.center,
             style: BooklynnTypography.body(context, size: 13),
           ),
@@ -570,8 +377,8 @@ class _EmptyCollectionBanner extends StatelessWidget {
   }
 }
 
-class _TrackerFallbackList extends StatelessWidget {
-  const _TrackerFallbackList({
+class _TrackerListView extends StatelessWidget {
+  const _TrackerListView({
     required this.palette,
     required this.title,
     required this.statusFilter,

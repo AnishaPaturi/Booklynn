@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../core/design/booklynn_tokens.dart';
-import '../../core/rendering3d/rendering3d.dart';
 import 'onboarding_preferences.dart';
-import 'onboarding_scene_controller.dart';
 
 class _OnboardingChapter {
   final String eyebrow;
@@ -73,17 +70,12 @@ class OnboardingScreen extends StatefulWidget {
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
   late final PageController _pageController;
-  late final OnboardingSceneController _sceneController;
-  SanctuarySceneContext? _sceneContext;
   int _currentIndex = 0;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
-    _sceneController = _CaptureOnboardingSceneController(
-      onReady: (ctx) => _sceneContext = ctx,
-    );
   }
 
   @override
@@ -103,7 +95,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   void _onPageChanged(int index) {
     setState(() => _currentIndex = index);
-    _sceneController.setStep(index, context: _sceneContext);
   }
 
   Future<void> _goToPage(int index) async {
@@ -137,14 +128,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SanctuaryViewport(
-            controller: _sceneController,
-            preferredQuality: RenderQualityTier.balanced,
-            fallbackBuilder: (context, status) => _OnboardingFallback(
-              palette: palette,
-              icon: chapter.fallbackIcon,
-              isFallback: status == SanctuaryRenderStatus.fallback,
-            ),
+          _OnboardingBackdrop(
+            palette: palette,
+            icon: chapter.fallbackIcon,
           ),
           SafeArea(
             child: Padding(
@@ -155,8 +141,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PointerInterceptor(
-                    child: Row(
+                  Row(
                       children: [
                       if (_currentIndex > 0)
                         IconButton.filledTonal(
@@ -205,15 +190,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                     ],
                   ),
-                  ),
                   const Spacer(),
                   Center(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         maxWidth: isWide ? 520 : double.infinity,
                       ),
-                      child: PointerInterceptor(
-                        child: Container(
+                      child: Container(
                         padding: const EdgeInsets.all(BooklynnSpacing.lg),
                         decoration: BoxDecoration(
                           color: palette.surface.withValues(alpha: 0.93),
@@ -388,7 +371,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         ),
                       ),
                     ),
-                    ),
                   ),
                 ],
               ),
@@ -400,55 +382,39 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 }
 
-class _CaptureOnboardingSceneController extends OnboardingSceneController {
-  _CaptureOnboardingSceneController({required this.onReady});
-
-  final ValueChanged<SanctuarySceneContext> onReady;
-
-  @override
-  Future<void> onBuildScene(SanctuarySceneContext context) async {
-    onReady(context);
-    await super.onBuildScene(context);
-  }
-}
-
-class _OnboardingFallback extends StatelessWidget {
-  const _OnboardingFallback({
+class _OnboardingBackdrop extends StatelessWidget {
+  const _OnboardingBackdrop({
     required this.palette,
     required this.icon,
-    required this.isFallback,
   });
 
   final BooklynnPalette palette;
   final IconData icon;
-  final bool isFallback;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(gradient: palette.backgroundGradient),
-      child: isFallback
-          ? Align(
-              alignment: const Alignment(0, -0.35),
-              child: Container(
-                width: 150,
-                height: 150,
-                decoration: BoxDecoration(
-                  color: palette.surface.withValues(alpha: 0.8),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: palette.border),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadow,
-                      blurRadius: 24,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
-                ),
-                child: Icon(icon, size: 64, color: palette.accent),
+      child: Align(
+        alignment: const Alignment(0, -0.35),
+        child: Container(
+          width: 150,
+          height: 150,
+          decoration: BoxDecoration(
+            color: palette.surface.withValues(alpha: 0.8),
+            shape: BoxShape.circle,
+            border: Border.all(color: palette.border),
+            boxShadow: [
+              BoxShadow(
+                color: palette.shadow,
+                blurRadius: 24,
+                offset: const Offset(0, 12),
               ),
-            )
-          : const SizedBox.shrink(),
+            ],
+          ),
+          child: Icon(icon, size: 64, color: palette.accent),
+        ),
+      ),
     );
   }
 }

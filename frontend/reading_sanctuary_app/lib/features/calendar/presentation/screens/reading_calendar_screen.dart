@@ -4,11 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
-import '../../../../core/analytics3d/analytics_3d_stage.dart';
-import '../../../../core/analytics3d/analytics_scene_controller.dart';
-import '../../../../core/rendering3d/sanctuary_backend.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../analytics/application/analytics_providers.dart';
+import '../../../analytics/presentation/widgets/analytics_summary_stage.dart';
 import '../../application/reading_calendar_controller.dart';
 import '../../data/models/reading_calendar_models.dart';
 
@@ -24,26 +22,6 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
   late final ScrollController _scrollController;
   bool _sundayFirst = false;
 
-  late final Analytics3DSceneController _sceneController =
-      Analytics3DSceneController(
-    sceneId: SanctuarySceneId.calendarSculpture,
-    onPick: (payload) {
-      if (!mounted) return;
-      if (payload['type'] == 'calendarDay') {
-        final idx = (payload['index'] as num?)?.toInt();
-        final monthData = ref.read(readingCalendarProvider).monthData.valueOrNull;
-        if (idx != null &&
-            monthData != null &&
-            idx >= 0 &&
-            idx < monthData.days.length) {
-          ref
-              .read(readingCalendarProvider.notifier)
-              .selectDay(monthData.days[idx]);
-        }
-      }
-    },
-  );
-
   @override
   void initState() {
     super.initState();
@@ -52,7 +30,6 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
 
   @override
   void dispose() {
-    _sceneController.onDispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -171,57 +148,20 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                               _buildMonthSelector(context, calendarState, notifier),
                               const SizedBox(height: 12),
 
-                              // 1b. Genuine 3D Physical Calendar Sculpture (Screen 43)
+                              // 1b. Monthly Summary Overview
                               if (calendarState.monthData.valueOrNull != null)
                                 Builder(builder: (context) {
                                   final monthData =
                                       calendarState.monthData.valueOrNull!;
-                                  final firstDay = DateTime(
-                                      calendarState.year, calendarState.month, 1);
-                                  final weekOffset = _sundayFirst
-                                      ? firstDay.weekday % 7
-                                      : firstDay.weekday - 1;
-                                  final maxPages = monthData.days
-                                      .where((d) => d.hasRead)
-                                      .fold<int>(
-                                          0,
-                                          (m, d) =>
-                                              d.pagesRead > m ? d.pagesRead : m);
-                                  WidgetsBinding.instance
-                                      .addPostFrameCallback((_) {
-                                    if (!mounted) return;
-                                    _sceneController.updateSceneData({
-                                      'year': monthData.year,
-                                      'month': monthData.monthValue,
-                                      'weekOffset': weekOffset,
-                                      'selectedDay':
-                                          calendarState.selectedDay?.date.day ??
-                                              -1,
-                                      'days': [
-                                        for (final d in monthData.days)
-                                          {
-                                            'day': d.date.day,
-                                            'hasRead': d.hasRead,
-                                            'isFuture': d.isFuture,
-                                            'pagesRead': d.pagesRead,
-                                            'minutesRead': d.minutesRead,
-                                            'isStar': d.hasRead &&
-                                                maxPages > 0 &&
-                                                d.pagesRead == maxPages,
-                                          },
-                                      ],
-                                    });
-                                  });
                                   return Column(
                                     children: [
-                                      Analytics3DStage(
-                                        controller: _sceneController,
-                                        title: '3D Reading Calendar',
+                                      AnalyticsSummaryStage(
+                                        title: 'Monthly Activity Summary',
                                         subtitle:
-                                            'Tap any raised wooden tile to inspect day details',
+                                            'Tap any day in the calendar below to inspect details',
                                         badgeText:
                                             '${monthData.daysRead}/${monthData.days.length}d',
-                                        height: 185,
+                                        height: 76,
                                         accessibleSummaryRows: [
                                           (
                                             label: 'Days Read / Missed',
@@ -243,7 +183,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                                                 '${monthData.bestStreakInMonth} days'
                                           ),
                                         ],
-                                        fallbackChild: Container(
+                                        child: Container(
                                           color: const Color(0xFFFFF7DF),
                                           alignment: Alignment.center,
                                           child: Text(

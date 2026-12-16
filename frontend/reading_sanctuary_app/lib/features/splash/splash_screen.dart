@@ -3,13 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../core/design/booklynn_tokens.dart';
-import '../../core/rendering3d/rendering3d.dart';
 import '../authentication/presentation/providers/auth_provider.dart';
 import '../onboarding/onboarding_preferences.dart';
-import 'splash_scene_controller.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({
@@ -24,7 +21,6 @@ class SplashScreen extends ConsumerStatefulWidget {
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen> {
-  final SplashSceneController _sceneController = SplashSceneController();
   Timer? _slowTimer;
   Timer? _timeoutTimer;
   bool _slowLoad = false;
@@ -163,13 +159,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SanctuaryViewport(
-            controller: _sceneController,
-            preferredQuality: RenderQualityTier.high,
-            fallbackBuilder: (context, status) => _SplashBackdrop(
-              palette: palette,
-              showEmblemFallback: status == SanctuaryRenderStatus.fallback,
-            ),
+          _SplashBackdrop(
+            palette: palette,
+            showEmblem: true,
           ),
           IgnorePointer(
             ignoring: !_restoreFailed,
@@ -182,9 +174,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 child: Column(
                   children: [
                     const Spacer(),
-                    PointerInterceptor(
-                      intercepting: _restoreFailed,
-                      child: Container(
+                    Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 20,
                         vertical: 16,
@@ -279,7 +269,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                         ],
                       ),
                     ),
-                    ),
                     const SizedBox(height: BooklynnSpacing.md),
                   ],
                 ),
@@ -295,17 +284,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 class _SplashBackdrop extends StatelessWidget {
   const _SplashBackdrop({
     required this.palette,
-    required this.showEmblemFallback,
+    required this.showEmblem,
   });
 
   final BooklynnPalette palette;
-  final bool showEmblemFallback;
+  final bool showEmblem;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(gradient: palette.backgroundGradient),
-      child: showEmblemFallback
+      child: showEmblem
           ? Center(
               child: Container(
                 width: 140,

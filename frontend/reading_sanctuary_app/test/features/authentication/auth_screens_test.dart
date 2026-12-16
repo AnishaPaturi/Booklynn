@@ -8,7 +8,6 @@ import 'package:http/testing.dart';
 import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
 import 'package:reading_sanctuary_app/core/design/booklynn_tokens.dart';
 import 'package:reading_sanctuary_app/core/network/api_client.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_viewport.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/services/auth_api_service.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/screens/login_screen.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/screens/signup_screen.dart';
@@ -34,7 +33,7 @@ void main() {
   });
 
   group('LoginScreen Tests', () {
-    testWidgets('renders lightweight native UI without 3D viewport',
+    testWidgets('renders lightweight native UI cleanly',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
@@ -43,7 +42,6 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const LoginScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.byType(SanctuaryViewport), findsNothing);
       expect(find.text('Welcome back'), findsOneWidget);
       expect(find.text('Email or Username'), findsOneWidget);
       expect(find.text('Password'), findsOneWidget);
@@ -133,7 +131,7 @@ void main() {
   });
 
   group('SignUpScreen Tests', () {
-    testWidgets('renders lightweight native UI without 3D viewport',
+    testWidgets('renders lightweight native UI cleanly',
         (tester) async {
       tester.view.physicalSize = const Size(800, 1600);
       tester.view.devicePixelRatio = 1.0;
@@ -142,7 +140,6 @@ void main() {
       await tester.pumpWidget(_buildTestApp(const SignUpScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.byType(SanctuaryViewport), findsNothing);
       expect(find.text('Create your sanctuary'), findsOneWidget);
       expect(find.text('Username'), findsOneWidget);
       expect(find.text('Email Address'), findsOneWidget);

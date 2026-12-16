@@ -8,14 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/theme/app_theme.dart';
 import '../../features/authentication/presentation/providers/auth_provider.dart';
 import '../account_preferences.dart';
-import '../rendering3d/quality_config.dart';
-import '../rendering3d/sanctuary_backend.dart';
 import '../sync/providers/sync_providers.dart';
 
-export '../rendering3d/quality_config.dart'
-    show DeviceRenderPreferences, RenderQualityMode;
-
-/// Lighting presets for the 3D Personal Reading Sanctuary (`/profile`).
+/// Lighting presets for the Personal Study header card (`/profile`).
 enum ProfileLightingPreset {
   warmLamp('Warm Reading Lamp'),
   daylight('Natural Daylight'),
@@ -26,7 +21,7 @@ enum ProfileLightingPreset {
   final String label;
 }
 
-/// Material & study themes for the 3D Personal Reading Sanctuary (`/profile`).
+/// Material & study themes for the Personal Study header card (`/profile`).
 enum ProfileStudyTheme {
   oakStudy('Warm Oak Study'),
   darkWalnut('Dark Walnut Library'),
@@ -37,18 +32,7 @@ enum ProfileStudyTheme {
   final String label;
 }
 
-/// Camera focal presets inside the 3D Profile study.
-enum ProfileCameraPreset {
-  overview('Study Overview'),
-  desk('Reading Desk'),
-  shelf('Featured Shelf'),
-  trophies('Achievements');
-
-  const ProfileCameraPreset(this.label);
-  final String label;
-}
-
-/// Featured shelf filter shown on the Profile screen's 3D bookcase.
+/// Featured shelf filter shown on the Profile screen's featured bookcase card.
 enum ProfileFeaturedCollection {
   pinned('Pinned Favorites'),
   favorites('Top Rated'),
@@ -57,6 +41,76 @@ enum ProfileFeaturedCollection {
 
   const ProfileFeaturedCollection(this.label);
   final String label;
+}
+
+/// Device-scoped accessibility and cache preferences stored locally per device.
+@immutable
+class DeviceAccessibilityPreferences {
+  const DeviceAccessibilityPreferences({
+    this.reducedMotionOverride,
+    this.highContrast = false,
+    this.screenReaderSummaries = true,
+    this.cacheLimitMb = 128,
+  });
+
+  final bool? reducedMotionOverride;
+  final bool highContrast;
+  final bool screenReaderSummaries;
+  final int cacheLimitMb;
+
+  DeviceAccessibilityPreferences copyWith({
+    bool? Function()? reducedMotionOverride,
+    bool? highContrast,
+    bool? screenReaderSummaries,
+    int? cacheLimitMb,
+  }) {
+    return DeviceAccessibilityPreferences(
+      reducedMotionOverride: reducedMotionOverride != null
+          ? reducedMotionOverride()
+          : this.reducedMotionOverride,
+      highContrast: highContrast ?? this.highContrast,
+      screenReaderSummaries:
+          screenReaderSummaries ?? this.screenReaderSummaries,
+      cacheLimitMb: (cacheLimitMb ?? this.cacheLimitMb).clamp(32, 512),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'reducedMotionOverride': reducedMotionOverride,
+        'highContrast': highContrast,
+        'screenReaderSummaries': screenReaderSummaries,
+        'cacheLimitMb': cacheLimitMb,
+      };
+
+  factory DeviceAccessibilityPreferences.fromJson(Map<String, dynamic> json) {
+    return DeviceAccessibilityPreferences(
+      reducedMotionOverride: json['reducedMotionOverride'] is bool
+          ? json['reducedMotionOverride'] as bool
+          : null,
+      highContrast: json['highContrast'] == true,
+      screenReaderSummaries: json['screenReaderSummaries'] != false,
+      cacheLimitMb:
+          ((json['cacheLimitMb'] as num?)?.toInt() ?? 128).clamp(32, 512),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DeviceAccessibilityPreferences &&
+          runtimeType == other.runtimeType &&
+          reducedMotionOverride == other.reducedMotionOverride &&
+          highContrast == other.highContrast &&
+          screenReaderSummaries == other.screenReaderSummaries &&
+          cacheLimitMb == other.cacheLimitMb;
+
+  @override
+  int get hashCode => Object.hash(
+        reducedMotionOverride,
+        highContrast,
+        screenReaderSummaries,
+        cacheLimitMb,
+      );
 }
 
 /// Account-scoped Booklynn experience preferences stored per user via
@@ -71,7 +125,6 @@ class AccountExperiencePreferences {
     this.wifiOnlySync = false,
     this.profileLighting = ProfileLightingPreset.warmLamp,
     this.profileStudyTheme = ProfileStudyTheme.oakStudy,
-    this.profileCameraPreset = ProfileCameraPreset.overview,
     this.profileFeaturedCollection = ProfileFeaturedCollection.pinned,
     this.defaultReaderEnvironment = 'cozyDesk',
     this.readerFontFamily = 'Inter',
@@ -88,7 +141,6 @@ class AccountExperiencePreferences {
   final bool wifiOnlySync;
   final ProfileLightingPreset profileLighting;
   final ProfileStudyTheme profileStudyTheme;
-  final ProfileCameraPreset profileCameraPreset;
   final ProfileFeaturedCollection profileFeaturedCollection;
   final String defaultReaderEnvironment;
   final String readerFontFamily;
@@ -105,7 +157,6 @@ class AccountExperiencePreferences {
     bool? wifiOnlySync,
     ProfileLightingPreset? profileLighting,
     ProfileStudyTheme? profileStudyTheme,
-    ProfileCameraPreset? profileCameraPreset,
     ProfileFeaturedCollection? profileFeaturedCollection,
     String? defaultReaderEnvironment,
     String? readerFontFamily,
@@ -122,7 +173,6 @@ class AccountExperiencePreferences {
       wifiOnlySync: wifiOnlySync ?? this.wifiOnlySync,
       profileLighting: profileLighting ?? this.profileLighting,
       profileStudyTheme: profileStudyTheme ?? this.profileStudyTheme,
-      profileCameraPreset: profileCameraPreset ?? this.profileCameraPreset,
       profileFeaturedCollection:
           profileFeaturedCollection ?? this.profileFeaturedCollection,
       defaultReaderEnvironment:
@@ -145,7 +195,6 @@ class AccountExperiencePreferences {
         'wifiOnlySync': wifiOnlySync,
         'profileLighting': profileLighting.name,
         'profileStudyTheme': profileStudyTheme.name,
-        'profileCameraPreset': profileCameraPreset.name,
         'profileFeaturedCollection': profileFeaturedCollection.name,
         'defaultReaderEnvironment': defaultReaderEnvironment,
         'readerFontFamily': readerFontFamily,
@@ -170,10 +219,6 @@ class AccountExperiencePreferences {
       (e) => e.name == raw['profileStudyTheme']?.toString(),
       orElse: () => ProfileStudyTheme.oakStudy,
     );
-    final camPreset = ProfileCameraPreset.values.firstWhere(
-      (e) => e.name == raw['profileCameraPreset']?.toString(),
-      orElse: () => ProfileCameraPreset.overview,
-    );
     final featured = ProfileFeaturedCollection.values.firstWhere(
       (e) => e.name == raw['profileFeaturedCollection']?.toString(),
       orElse: () => ProfileFeaturedCollection.pinned,
@@ -187,7 +232,6 @@ class AccountExperiencePreferences {
       wifiOnlySync: raw['wifiOnlySync'] as bool? ?? false,
       profileLighting: lighting,
       profileStudyTheme: studyTheme,
-      profileCameraPreset: camPreset,
       profileFeaturedCollection: featured,
       defaultReaderEnvironment: _allowedString(
         raw['defaultReaderEnvironment'],
@@ -243,7 +287,6 @@ class AccountExperiencePreferences {
           wifiOnlySync == other.wifiOnlySync &&
           profileLighting == other.profileLighting &&
           profileStudyTheme == other.profileStudyTheme &&
-          profileCameraPreset == other.profileCameraPreset &&
           profileFeaturedCollection == other.profileFeaturedCollection &&
           defaultReaderEnvironment == other.defaultReaderEnvironment &&
           readerFontFamily == other.readerFontFamily &&
@@ -261,7 +304,6 @@ class AccountExperiencePreferences {
         wifiOnlySync,
         profileLighting,
         profileStudyTheme,
-        profileCameraPreset,
         profileFeaturedCollection,
         defaultReaderEnvironment,
         readerFontFamily,
@@ -276,12 +318,13 @@ class AccountExperiencePreferences {
 const _devicePrefsKey = 'booklynn.device.render_preferences_v1';
 const _accountPrefsKey = 'booklynn.account.experience_preferences_v1';
 
-class DevicePreferencesNotifier extends StateNotifier<DeviceRenderPreferences> {
+class DevicePreferencesNotifier
+    extends StateNotifier<DeviceAccessibilityPreferences> {
   DevicePreferencesNotifier({
-    DeviceRenderPreferences initial = const DeviceRenderPreferences(),
+    DeviceAccessibilityPreferences initial =
+        const DeviceAccessibilityPreferences(),
     bool autoLoad = true,
   }) : super(initial) {
-    Sanctuary3DRenderRuntime.renderPreferences.value = initial;
     if (autoLoad) {
       unawaited(load());
     }
@@ -298,10 +341,9 @@ class DevicePreferencesNotifier extends StateNotifier<DeviceRenderPreferences> {
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
-        final parsed = DeviceRenderPreferences.fromJson(decoded);
+        final parsed = DeviceAccessibilityPreferences.fromJson(decoded);
         if (mounted) {
           state = parsed;
-          Sanctuary3DRenderRuntime.renderPreferences.value = parsed;
         }
       }
     } catch (_) {
@@ -309,29 +351,13 @@ class DevicePreferencesNotifier extends StateNotifier<DeviceRenderPreferences> {
     }
   }
 
-  Future<void> update(DeviceRenderPreferences next) async {
+  Future<void> update(DeviceAccessibilityPreferences next) async {
     state = next;
-    Sanctuary3DRenderRuntime.renderPreferences.value = next;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_devicePrefsKey, jsonEncode(next.toJson()));
     } catch (_) {}
   }
-
-  Future<void> setQualityMode(RenderQualityMode mode) =>
-      update(state.copyWith(qualityMode: mode));
-
-  Future<void> setMaxFps(int fps) =>
-      update(state.copyWith(maxFps: fps <= 30 ? 30 : 60));
-
-  Future<void> setShadowsEnabled(bool enabled) =>
-      update(state.copyWith(shadowsEnabled: enabled));
-
-  Future<void> setAntialiasEnabled(bool enabled) =>
-      update(state.copyWith(antialiasEnabled: enabled));
-
-  Future<void> setBatterySaver3D(bool enabled) =>
-      update(state.copyWith(batterySaver3D: enabled));
 
   Future<void> setReducedMotionOverride(bool? value) =>
       update(state.copyWith(reducedMotionOverride: () => value));
@@ -345,7 +371,8 @@ class DevicePreferencesNotifier extends StateNotifier<DeviceRenderPreferences> {
   Future<void> setCacheLimitMb(int mb) =>
       update(state.copyWith(cacheLimitMb: mb));
 
-  Future<void> resetToDefaults() => update(const DeviceRenderPreferences());
+  Future<void> resetToDefaults() =>
+      update(const DeviceAccessibilityPreferences());
 }
 
 class AccountExperiencePreferencesNotifier
@@ -421,9 +448,6 @@ class AccountExperiencePreferencesNotifier
   Future<void> setProfileStudyTheme(ProfileStudyTheme theme) =>
       update(state.copyWith(profileStudyTheme: theme));
 
-  Future<void> setProfileCameraPreset(ProfileCameraPreset preset) =>
-      update(state.copyWith(profileCameraPreset: preset));
-
   Future<void> setProfileFeaturedCollection(
     ProfileFeaturedCollection collection,
   ) =>
@@ -457,7 +481,7 @@ class AccountExperiencePreferencesNotifier
 }
 
 final devicePreferencesProvider = StateNotifierProvider<
-    DevicePreferencesNotifier, DeviceRenderPreferences>((ref) {
+    DevicePreferencesNotifier, DeviceAccessibilityPreferences>((ref) {
   return DevicePreferencesNotifier();
 });
 

@@ -2666,6 +2666,7 @@ export default function LibraryApp({
         paddingVertical: 8,
         borderTopWidth: wide ? 0 : 1,
         borderColor: c.line,
+        backgroundColor: c.bg,
         width: wide ? 158 : "100%",
       }}
     >
@@ -2868,7 +2869,7 @@ export default function LibraryApp({
             ) : page === "Library" || page === "Favourites" ? (
               library()
             ) : flexScreen ? (
-              <View style={{ flex: 1, paddingBottom: 8 }}>{body()}</View>
+              <View style={{ flex: 1, overflow: "hidden", paddingBottom: 8 }}>{body()}</View>
             ) : (
               <ScrollView
                 ref={scroll}

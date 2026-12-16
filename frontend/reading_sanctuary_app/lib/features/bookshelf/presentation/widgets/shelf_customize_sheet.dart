@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../design/booklynn_tokens.dart';
-import 'shelf_customization.dart';
+import '../../../../core/design/booklynn_tokens.dart';
+import '../../data/models/shelf_customization.dart';
 
-/// Shared native Flutter customization sheet for configuring 3D shelf wood /
-/// paint materials, architectural structure, lighting mood, and layout mode.
+/// Native Flutter customization sheet for configuring shelf wood / paint
+/// finishes, structure style, mood tint, and 2D layout mode.
 class ShelfCustomizeSheet extends StatefulWidget {
   const ShelfCustomizeSheet({
     super.key,
@@ -147,7 +147,7 @@ class _ShelfCustomizeSheetState extends State<ShelfCustomizeSheet> {
               child: Row(
                 children: [
                   Text(
-                    'Customize 3D Bookshelf',
+                    'Customize Bookshelf',
                     style: BooklynnTypography.display(context, size: 20),
                   ),
                   const Spacer(),
@@ -180,7 +180,7 @@ class _ShelfCustomizeSheetState extends State<ShelfCustomizeSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SectionHeader('Shelf Material'),
+                    const _SectionHeader('Shelf Material'),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -195,7 +195,7 @@ class _ShelfCustomizeSheetState extends State<ShelfCustomizeSheet> {
                       }).toList(),
                     ),
                     const SizedBox(height: 16),
-                    _SectionHeader('Shelf Structure'),
+                    const _SectionHeader('Shelf Style'),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -208,7 +208,7 @@ class _ShelfCustomizeSheetState extends State<ShelfCustomizeSheet> {
                       }).toList(),
                     ),
                     const SizedBox(height: 16),
-                    _SectionHeader('Environmental Lighting'),
+                    const _SectionHeader('Ambient Lighting Mood'),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -221,7 +221,7 @@ class _ShelfCustomizeSheetState extends State<ShelfCustomizeSheet> {
                       }).toList(),
                     ),
                     const SizedBox(height: 16),
-                    _SectionHeader('Book Arrangement Mode'),
+                    const _SectionHeader('Book Arrangement Mode'),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -235,7 +235,7 @@ class _ShelfCustomizeSheetState extends State<ShelfCustomizeSheet> {
                     ),
                     if (_arrangement != BookArrangementMode.manual) ...[
                       const SizedBox(height: 16),
-                      _SectionHeader('Auto-Sort Rule'),
+                      const _SectionHeader('Auto-Sort Rule'),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,

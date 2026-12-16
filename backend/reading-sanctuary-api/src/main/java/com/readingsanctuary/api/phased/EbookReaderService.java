@@ -32,6 +32,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import org.w3c.dom.Document;
@@ -47,6 +48,7 @@ import com.readingsanctuary.api.bookfile.repository.BookFileRepository;
 import com.readingsanctuary.api.bookfile.service.LocalFileStorageService;
 
 @Service
+@Transactional(readOnly = true)
 public class EbookReaderService {
 
     private static final Pattern ROOTFILE_PATTERN = Pattern.compile(

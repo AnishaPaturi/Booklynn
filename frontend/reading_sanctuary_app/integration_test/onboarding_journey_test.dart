@@ -9,7 +9,6 @@ import 'package:http/testing.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reading_sanctuary_app/app/app.dart';
 import 'package:reading_sanctuary_app/app/router.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_backend.dart';
 import 'package:reading_sanctuary_app/features/authentication/data/services/session_storage.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,8 +24,6 @@ void main() {
   testWidgets(
       'new reader walks Splash -> Landing -> Onboarding -> SignUp -> Home and signs back in',
       (tester) async {
-    Sanctuary3DRenderRuntime.forceFallbackInTests = true;
-    addTearDown(() => Sanctuary3DRenderRuntime.forceFallbackInTests = false);
     SharedPreferences.setMockInitialValues({});
 
     final backend = _EntryFlowBackend();

@@ -76,7 +76,7 @@ class LibraryFilterSheet extends StatelessWidget {
 
             const SizedBox(height: 16),
 
-            // View Mode Selector (Bookshelf 3D vs Cover Grid)
+            // View Mode Selector (Bookshelf vs Cover Grid)
             Text(
               'View Mode',
               style: GoogleFonts.inter(
@@ -91,7 +91,7 @@ class LibraryFilterSheet extends StatelessWidget {
                 Expanded(
                   child: _ViewModeButton(
                     icon: Icons.view_week_rounded,
-                    label: '3D Bookshelf',
+                    label: 'Bookshelf',
                     isSelected: isBookshelfView,
                     onTap: () => onViewModeChanged(true),
                   ),

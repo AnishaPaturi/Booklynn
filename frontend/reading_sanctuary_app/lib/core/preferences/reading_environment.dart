@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../account_preferences.dart';
 
-/// Shared presets for Booklynn's hybrid 3D reading and narration environments.
+/// Shared presets for Booklynn's 2D reading and journal studio atmosphere.
 enum ReadingEnvironmentPreset {
   cozyDesk('cozy_desk', 'Cozy Reading Desk', Color(0xFF4A3323), Color(0xFFFFC884)),
   naturalDaylight('natural_daylight', 'Natural Daylight', Color(0xFFE7DFD2), Color(0xFFFFF8EC)),
@@ -24,8 +24,6 @@ enum ReadingEnvironmentPreset {
     this.deskColor,
     this.accentColor,
   );
-
-  bool get renders3DEnvironment => this != ReadingEnvironmentPreset.distractionFree;
 
   static ReadingEnvironmentPreset fromKey(String? key) {
     for (final preset in ReadingEnvironmentPreset.values) {
@@ -55,19 +53,16 @@ enum ReadingLightingMood {
 }
 
 enum ReaderVisualMode {
-  hybridImmersive('hybrid_immersive', 'Hybrid 3D'),
-  distractionFree('distraction_free', 'Distraction-Free'),
-  bookInspection('book_inspection', 'Inspect Book');
+  ambientStudy('ambient_study', 'Ambient Study'),
+  distractionFree('distraction_free', 'Distraction-Free');
 
   final String key;
   final String label;
   const ReaderVisualMode(this.key, this.label);
 
   static ReaderVisualMode fromKey(String? key) {
-    for (final mode in ReaderVisualMode.values) {
-      if (mode.key == key) return mode;
-    }
-    return ReaderVisualMode.hybridImmersive;
+    if (key == 'distraction_free') return ReaderVisualMode.distractionFree;
+    return ReaderVisualMode.ambientStudy;
   }
 }
 
@@ -115,9 +110,7 @@ class ReadingEnvironmentState {
     this.preset = ReadingEnvironmentPreset.cozyDesk,
     this.lightingMood = ReadingLightingMood.warmEvening,
     this.lightingIntensity = 0.78,
-    this.pageTurnAnimationEnabled = true,
-    this.environmentMotionEnabled = true,
-    this.visualMode = ReaderVisualMode.hybridImmersive,
+    this.visualMode = ReaderVisualMode.ambientStudy,
     this.journalMaterial = JournalNotebookMaterial.cloth,
     this.version = 1,
   });
@@ -125,22 +118,14 @@ class ReadingEnvironmentState {
   final ReadingEnvironmentPreset preset;
   final ReadingLightingMood lightingMood;
   final double lightingIntensity;
-  final bool pageTurnAnimationEnabled;
-  final bool environmentMotionEnabled;
   final ReaderVisualMode visualMode;
   final JournalNotebookMaterial journalMaterial;
   final int version;
-
-  bool get shouldRender3DScene =>
-      visualMode != ReaderVisualMode.distractionFree &&
-      preset.renders3DEnvironment;
 
   ReadingEnvironmentState copyWith({
     ReadingEnvironmentPreset? preset,
     ReadingLightingMood? lightingMood,
     double? lightingIntensity,
-    bool? pageTurnAnimationEnabled,
-    bool? environmentMotionEnabled,
     ReaderVisualMode? visualMode,
     JournalNotebookMaterial? journalMaterial,
     int? version,
@@ -148,28 +133,19 @@ class ReadingEnvironmentState {
     return ReadingEnvironmentState(
       preset: preset ?? this.preset,
       lightingMood: lightingMood ?? this.lightingMood,
-      lightingIntensity: (lightingIntensity ?? this.lightingIntensity).clamp(0.15, 1.0),
-      pageTurnAnimationEnabled:
-          pageTurnAnimationEnabled ?? this.pageTurnAnimationEnabled,
-      environmentMotionEnabled:
-          environmentMotionEnabled ?? this.environmentMotionEnabled,
+      lightingIntensity:
+          (lightingIntensity ?? this.lightingIntensity).clamp(0.15, 1.0),
       visualMode: visualMode ?? this.visualMode,
       journalMaterial: journalMaterial ?? this.journalMaterial,
       version: version ?? this.version,
     );
   }
 
-  Map<String, dynamic> toSceneJson() => {
+  Map<String, dynamic> toJson() => {
         'preset': preset.key,
         'lightingMood': lightingMood.key,
         'lightingIntensity': lightingIntensity,
-        'pageTurnAnimationEnabled': pageTurnAnimationEnabled,
-        'environmentMotionEnabled': environmentMotionEnabled,
         'visualMode': visualMode.key,
-      };
-
-  Map<String, dynamic> toJson() => {
-        ...toSceneJson(),
         'journalMaterial': journalMaterial.key,
         'version': version,
       };
@@ -184,8 +160,6 @@ class ReadingEnvironmentState {
       lightingIntensity:
           ((json['lightingIntensity'] as num?)?.toDouble() ?? 0.78)
               .clamp(0.15, 1.0),
-      pageTurnAnimationEnabled: json['pageTurnAnimationEnabled'] != false,
-      environmentMotionEnabled: json['environmentMotionEnabled'] != false,
       visualMode: ReaderVisualMode.fromKey(json['visualMode']?.toString()),
       journalMaterial:
           JournalNotebookMaterial.fromKey(json['journalMaterial']?.toString()),
@@ -224,9 +198,7 @@ class ReadingEnvironmentNotifier extends StateNotifier<ReadingEnvironmentState> 
   void setPreset(ReadingEnvironmentPreset preset) {
     final nextMode = preset == ReadingEnvironmentPreset.distractionFree
         ? ReaderVisualMode.distractionFree
-        : (state.visualMode == ReaderVisualMode.distractionFree
-            ? ReaderVisualMode.hybridImmersive
-            : state.visualMode);
+        : ReaderVisualMode.ambientStudy;
     final nextMood = switch (preset) {
       ReadingEnvironmentPreset.naturalDaylight => ReadingLightingMood.daylight,
       ReadingEnvironmentPreset.darkAcademia => ReadingLightingMood.darkEnvironment,
@@ -248,16 +220,6 @@ class ReadingEnvironmentNotifier extends StateNotifier<ReadingEnvironmentState> 
 
   void setLightingIntensity(double intensity) {
     state = state.copyWith(lightingIntensity: intensity.clamp(0.15, 1.0));
-    _save();
-  }
-
-  void setPageTurnAnimationEnabled(bool enabled) {
-    state = state.copyWith(pageTurnAnimationEnabled: enabled);
-    _save();
-  }
-
-  void setEnvironmentMotionEnabled(bool enabled) {
-    state = state.copyWith(environmentMotionEnabled: enabled);
     _save();
   }
 

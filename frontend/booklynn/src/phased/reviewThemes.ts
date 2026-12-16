@@ -127,8 +127,8 @@ export function synthesizeBookReviewDesign(
       decorations: [
         { id: "d1", motif: "brush_stroke", x: 18, y: 6, scale: 1.35, rotation: -2, opacity: 0.75, color: "#9BBCE0" },
         { id: "d2", motif: "flask", x: 88, y: 12, scale: 1, rotation: 8, opacity: 0.85, color: "#3B6C9E" },
-        { id: "d3", motif: "heart", x: 10, y: 38, scale: 0.9, rotation: -12, opacity: 0.85, color: "#D98A9C" },
-        { id: "d4", motif: "atom", x: 89, y: 54, scale: 0.95, rotation: 14, opacity: 0.8, color: "#3B6C9E" },
+        { id: "d3", motif: "heart", x: 5, y: 34, scale: 0.85, rotation: -12, opacity: 0.85, color: "#D98A9C" },
+        { id: "d4", motif: "atom", x: 14, y: 84, scale: 0.95, rotation: 14, opacity: 0.72, color: "#3B6C9E" },
         { id: "d5", motif: "handwritten_arrow", x: 52, y: 31, scale: 0.85, rotation: 6, opacity: 0.75, color: "#D98A9C" },
         { id: "d6", motif: "heart", x: 84, y: 90, scale: 0.85, rotation: 10, opacity: 0.8, color: "#D98A9C" },
       ],

@@ -1,5 +1,3 @@
-import '../../../../core/rendering3d/quality_config.dart';
-import '../../../../core/rendering3d/render_preference.dart';
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../notifications/booklynn_notifications.dart';
@@ -59,7 +57,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Reset Experience Preferences'),
         content: const Text(
-          'This restores appearance, 3D rendering quality, accessibility, '
+          'This restores appearance, accessibility, '
           'reader defaults, and bookshelf preferences back to defaults. '
           'Your library books, reading history, highlights, and account data '
           'will NOT be deleted.',
@@ -256,8 +254,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  final _renderQualityKey = GlobalKey();
-
   Future<void> _searchSettings() async {
     final destination = await showSearch<int>(
       context: context,
@@ -266,18 +262,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (!mounted || destination == null) return;
     switch (destination) {
       case 0:
-        setState(() => _activeTab = 1);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final target = _renderQualityKey.currentContext;
-          if (target != null) Scrollable.ensureVisible(target);
-        });
-      case 1:
         context.push('/sync/settings');
-      case 2:
+      case 1:
         context.push('/notifications');
-      case 3:
+      case 2:
         context.push('/help');
-      case 4:
+      case 3:
         context.go('/profile');
     }
   }
@@ -404,17 +394,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       'sync',
       'devices',
     ]);
-    final showRender3D = _matchesQuery([
-      '3d',
-      'render',
-      'quality',
-      'fps',
-      'frame rate',
-      'shadows',
-      'anti-aliasing',
-      'battery',
-      'performance',
-    ]);
     final showAccessibility = _matchesQuery([
       'accessibility',
       'reduced motion',
@@ -460,7 +439,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         TextField(
           controller: _searchController,
           decoration: InputDecoration(
-            hintText: 'Search settings (3D quality, sync, reader, contrast)...',
+            hintText: 'Search settings (sync, reader, contrast, cache)...',
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: _searchQuery.isEmpty
                 ? null
@@ -478,7 +457,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         const SizedBox(height: 18),
 
         if (!showAccount &&
-            !showRender3D &&
             !showAccessibility &&
             !showTheme &&
             !showReadingAndAudio &&
@@ -552,106 +530,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 20),
         ],
 
-        // 2. 3D Rendering & Performance (Device-Scoped)
-        if (showRender3D) ...[
-          Text(
-            '3D Rendering & Performance',
-            style: GoogleFonts.inter(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: palette.ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Saved per device so weaker and flagship phones keep independent settings.',
-            style: GoogleFonts.inter(fontSize: 12, color: palette.inkMuted),
-          ),
-          const SizedBox(height: 10),
-          ClayCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '3D Quality Tier',
-                  style: GoogleFonts.inter(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: palette.ink,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final mode in RenderQualityMode.values)
-                      ChoiceChip(
-                        label: Text(mode.label),
-                        selected: devicePrefs.qualityMode == mode,
-                        onSelected: (_) =>
-                            deviceNotifier.setQualityMode(mode),
-                      ),
-                  ],
-                ),
-                const Divider(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Frame-Rate Limit',
-                      style: GoogleFonts.inter(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                        color: palette.ink,
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final fps in const [30, 60])
-                          ChoiceChip(
-                            label: Text('$fps FPS'),
-                            selected: devicePrefs.maxFps == fps,
-                            onSelected: (_) => deviceNotifier.setMaxFps(fps),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-                const Divider(height: 16),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Dynamic 3D Shadows'),
-                  subtitle:
-                      const Text('Cast soft desk and bookshelf shadows'),
-                  value: devicePrefs.shadowsEnabled,
-                  onChanged: deviceNotifier.setShadowsEnabled,
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Anti-Aliasing'),
-                  subtitle: const Text('Smooth 3D book and furniture edges'),
-                  value: devicePrefs.antialiasEnabled,
-                  onChanged: deviceNotifier.setAntialiasEnabled,
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Battery Saver 3D Mode'),
-                  subtitle: const Text(
-                    'Caps frame rate to 30 FPS and reduces GPU resolution',
-                  ),
-                  value: devicePrefs.batterySaver3D,
-                  onChanged: deviceNotifier.setBatterySaver3D,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-        ],
-
-        // 3. Accessibility & Motion (Device-Scoped)
+        // 2. Accessibility & Motion (Device-Scoped)
         if (showAccessibility) ...[
           Text(
             'Accessibility & Motion',
@@ -668,7 +547,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '3D Motion Preference',
+                  'Motion Preference',
                   style: GoogleFonts.inter(
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
@@ -713,7 +592,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Accessible Data Summaries'),
                   subtitle: const Text(
-                    'Show structured numeric tables alongside 3D visuals',
+                    'Show structured numeric tables in statistics and activity views',
                   ),
                   value: devicePrefs.screenReaderSummaries,
                   onChanged: deviceNotifier.setScreenReaderSummaries,
@@ -791,7 +670,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   initialValue: accountPrefs.defaultReaderEnvironment,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: 'Default 3D Reading Environment',
+                    labelText: 'Default Reading Environment',
                   ),
                   items: const [
                     DropdownMenuItem(
@@ -919,12 +798,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onChanged: accountNotifier.setWifiOnlySync,
                 ),
                 const Divider(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Temporary Device Cache Limit'),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
+                      runSpacing: 6,
                       children: [
                         for (final mb in const [128, 256, 512])
                           ChoiceChip(
@@ -1270,38 +1151,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        ValueListenableBuilder<RenderQualityTier?>(
-          valueListenable: RenderPreference.selected,
-          builder: (context, quality, _) => ListTile(
-            leading: const Icon(Icons.view_in_ar_outlined),
-            key: _renderQualityKey,
-            title: const Text('3D rendering quality'),
-            subtitle: const Text('Applies on this device'),
-            trailing: DropdownButton<RenderQualityTier?>(
-              value: quality,
-              items: const [
-                DropdownMenuItem(value: null, child: Text('Automatic')),
-                DropdownMenuItem(
-                    value: RenderQualityTier.powerSaver,
-                    child: Text('Battery saver')),
-                DropdownMenuItem(
-                    value: RenderQualityTier.balanced, child: Text('Balanced')),
-                DropdownMenuItem(
-                    value: RenderQualityTier.high, child: Text('High')),
-              ],
-              onChanged: (tier) async {
-                try {
-                  if (await RenderPreference.save(tier)) return;
-                } catch (_) {}
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                      content: Text('Could not save rendering quality.')),
-                );
-              },
-            ),
-          ),
-        ),
         // Night Mode & Automatic Sync (real reactive state!)
         Row(
           children: [
@@ -1489,7 +1338,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
 class _SettingsSearch extends SearchDelegate<int> {
   static const _items = [
-    ('3D rendering quality', 'Appearance, battery saver and performance'),
     ('Storage & Sync', 'Cloud data, offline changes and diagnostics'),
     ('Notifications', 'Reminders, inbox and permissions'),
     ('Help', 'Support and troubleshooting'),

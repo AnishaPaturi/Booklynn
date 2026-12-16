@@ -1,6 +1,5 @@
 import 'package:intl/intl.dart';
 
-import '../../../core/bookshelf3d/virtual_book_spec.dart';
 import '../../../shared/models/book.dart';
 import '../data/models/analytics_overview.dart';
 import '../data/models/author_analytics.dart';
@@ -10,7 +9,7 @@ import '../data/models/genre_analytics.dart';
 import '../data/models/reading_pace.dart';
 import '../data/models/yearly_wrap_up.dart';
 
-/// Shared statistical filter state across Phase F 3D analytics screens.
+/// Shared statistical filter state across Phase F analytics screens.
 class AnalyticsFilterState {
   const AnalyticsFilterState({
     required this.year,
@@ -63,7 +62,6 @@ class HistoricalReconciliationReport {
     required this.dnfBooks,
     required this.availableYears,
     required this.completedByYear,
-    required this.undatedCompletedSpecs,
   });
 
   final int totalLibraryBooks;
@@ -76,7 +74,6 @@ class HistoricalReconciliationReport {
   final int dnfBooks;
   final List<int> availableYears;
   final Map<int, int> completedByYear;
-  final List<VirtualBookSpec> undatedCompletedSpecs;
 }
 
 /// Pure, deterministic reconciliation & statistical computation service shared
@@ -101,7 +98,6 @@ abstract final class AuthoritativeAnalyticsService {
 
     final years = <int>{currentYear};
     final byYear = <int, int>{};
-    final undatedSpecs = <VirtualBookSpec>[];
 
     for (final book in activeBooks) {
       if (book.startDate != null) {
@@ -123,7 +119,6 @@ abstract final class AuthoritativeAnalyticsService {
             byYear[latest.year] = (byYear[latest.year] ?? 0) + 1;
           } else {
             undatedCompleted++;
-            undatedSpecs.add(VirtualBookSpec.fromBook(book));
           }
           break;
         case ReadingStatus.currentlyReading:
@@ -166,7 +161,6 @@ abstract final class AuthoritativeAnalyticsService {
       dnfBooks: dnf,
       availableYears: sortedYears,
       completedByYear: byYear,
-      undatedCompletedSpecs: undatedSpecs,
     );
   }
 
@@ -399,19 +393,6 @@ abstract final class AuthoritativeAnalyticsService {
       'TTS' => item.ttsMinutes,
       _ => item.totalMinutes,
     };
-  }
-
-  /// Derives completed books for virtual 3D shelves in the Reading Museum or Wrap-Up.
-  static List<VirtualBookSpec> virtualSpecsForYear(
-    List<Book> libraryBooks,
-    int year,
-  ) {
-    final matching = libraryBooks.where((b) {
-      if (b.status == ReadingStatus.deleted) return false;
-      if (b.completionDate?.year == year) return true;
-      return b.rereadCompletions.any((d) => d.year == year);
-    }).toList();
-    return matching.map((b) => VirtualBookSpec.fromBook(b)).toList();
   }
 
   /// Augments [YearlyWrapUpResponse] timeline & book counts with local/library

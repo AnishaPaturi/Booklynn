@@ -7,10 +7,6 @@ import 'package:reading_sanctuary_app/app/theme/app_theme.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'package:reading_sanctuary_app/core/network/api_client.dart';
 import 'package:reading_sanctuary_app/core/preferences/booklynn_preferences.dart';
-import 'package:reading_sanctuary_app/core/profile3d/profile_notification_scene_controllers.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/quality_config.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_backend.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_viewport.dart';
 import 'package:reading_sanctuary_app/core/sync/models/sync_models.dart';
 import 'package:reading_sanctuary_app/core/sync/presentation/screens/sync_settings_screen.dart';
 import 'package:reading_sanctuary_app/core/sync/providers/sync_providers.dart';
@@ -26,78 +22,6 @@ import 'package:reading_sanctuary_app/features/settings/presentation/screens/set
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-class _RecordingEngineHandle implements SanctuaryEngineHandle {
-  final List<({SanctuarySceneId scene, Map<String, dynamic>? sceneData})> loads =
-      [];
-  final List<({String method, Map<String, dynamic>? payload})> commands = [];
-  SanctuaryEngineEventCallback? _onEvent;
-
-  void attach(SanctuaryEngineEventCallback onEvent) {
-    _onEvent = onEvent;
-  }
-
-  void emitEvent(String event, [Map<String, dynamic> payload = const {}]) {
-    _onEvent?.call(event, payload);
-  }
-
-  @override
-  Future<void> loadScene(
-    SanctuarySceneId scene, {
-    required bool isDark,
-    required RenderQualityConfig quality,
-    int initialStep = 0,
-    Map<String, dynamic>? sceneData,
-  }) async {
-    loads.add((scene: scene, sceneData: sceneData));
-    scheduleMicrotask(() => _onEvent?.call('ready', {'scene': scene.name}));
-  }
-
-  @override
-  Future<void> setStep(int step) async {}
-
-  @override
-  Future<void> sendDrag(double dx, double dy) async {}
-
-  @override
-  Future<void> pickNormalized(double normX, double normY) async {}
-
-  @override
-  Future<void> sendCommand(
-    String method, [
-    Map<String, dynamic>? payload,
-  ]) async {
-    commands.add((method: method, payload: payload));
-  }
-
-  @override
-  Future<void> pause() async {}
-
-  @override
-  Future<void> resume() async {}
-
-  @override
-  Future<void> dispose() async {}
-}
-
-class _FakeSanctuary3DBackend implements Sanctuary3DBackend {
-  final _RecordingEngineHandle handle = _RecordingEngineHandle();
-
-  @override
-  Future<SanctuaryEngineHandle?> createHandle() async => handle;
-
-  @override
-  Widget buildEngineWidget(
-    SanctuaryEngineHandle handle, {
-    required SanctuaryEngineEventCallback onEvent,
-    required ValueChanged<Object> onError,
-  }) {
-    if (handle is _RecordingEngineHandle) {
-      handle.attach(onEvent);
-    }
-    return const SizedBox.expand(key: ValueKey('fake-3d-engine-surface'));
-  }
-}
 
 class _FakeSyncApiService extends SyncApiService {
   _FakeSyncApiService()
@@ -181,37 +105,17 @@ Future<void> _pumpBounded(WidgetTester tester, [int frames = 6]) async {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    Sanctuary3DRenderRuntime.renderPreferences.value =
-        const DeviceRenderPreferences();
   });
 
-  tearDown(() {
-    Sanctuary3DRenderRuntime.backend = const ThreeJsWebViewBackend();
-    Sanctuary3DRenderRuntime.forceFallbackInTests = false;
-    Sanctuary3DRenderRuntime.renderPreferences.value =
-        const DeviceRenderPreferences();
-  });
-
-  group('Phase G Central Preferences & 3D Quality', () {
-    test('DeviceRenderPreferences clamps values and resolves battery saver', () {
-      final parsed = DeviceRenderPreferences.fromJson({
-        'qualityMode': 'high',
-        'maxFps': 15,
+  group('Phase G Central Preferences', () {
+    test('DeviceAccessibilityPreferences clamps values cleanly', () {
+      final parsed = DeviceAccessibilityPreferences.fromJson({
+        'highContrast': true,
         'cacheLimitMb': 99999,
         'unknownKey': 'ignored',
       });
-      expect(parsed.qualityMode, RenderQualityMode.high);
-      expect(parsed.maxFps, 30);
-      expect(parsed.cacheLimitMb, 2048);
-
-      final batteryQuality = RenderQualityConfig.fromPreferences(
-        parsed.copyWith(batterySaver3D: true),
-      );
-      expect(batteryQuality.tier, RenderQualityTier.powerSaver);
-      expect(batteryQuality.targetFps, 30);
-      expect(batteryQuality.shadowsEnabled, isFalse);
-      expect(batteryQuality.fxaaEnabled, isFalse);
-      expect(batteryQuality.pixelRatioCap, 1.0);
+      expect(parsed.highContrast, isTrue);
+      expect(parsed.cacheLimitMb, 512);
     });
 
     test('AccountExperiencePreferences migrates cleanly and stays isolated per user',
@@ -262,51 +166,6 @@ void main() {
       final acctB = containerB.read(accountPreferencesStateProvider.notifier);
       expect(acctB.state.profileLighting, ProfileLightingPreset.warmLamp);
     });
-
-    testWidgets('SanctuaryViewport pushes live setQuality when preferences update',
-        (tester) async {
-      final fakeBackend = _FakeSanctuary3DBackend();
-      Sanctuary3DRenderRuntime.backend = fakeBackend;
-
-      final controller = ProfileSanctuarySceneController(
-        displayName: 'Anisha',
-        rankLabel: 'Grand Archivist',
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SanctuaryViewport(
-              controller: controller,
-              fallbackBuilder: (_, __) => const Text('Fallback'),
-            ),
-          ),
-        ),
-      );
-      await _pumpBounded(tester);
-
-      expect(fakeBackend.handle.loads, isNotEmpty);
-      expect(
-        fakeBackend.handle.loads.first.scene,
-        SanctuarySceneId.profileSanctuary,
-      );
-
-      Sanctuary3DRenderRuntime.renderPreferences.value =
-          const DeviceRenderPreferences(
-        qualityMode: RenderQualityMode.low,
-        maxFps: 30,
-        shadowsEnabled: false,
-        batterySaver3D: true,
-      );
-      await _pumpBounded(tester, 3);
-
-      final setQualityCalls = fakeBackend.handle.commands
-          .where((c) => c.method == 'setQuality')
-          .toList();
-      expect(setQualityCalls, isNotEmpty);
-      expect(setQualityCalls.last.payload?['targetFps'], 30);
-      expect(setQualityCalls.last.payload?['shadows'], isFalse);
-    });
   });
 
   group('Phase G Security & Diagnostic Redaction', () {
@@ -347,11 +206,8 @@ void main() {
   });
 
   group('Phase G Screens 48..52', () {
-    testWidgets('Screen 48 ProfileScreen boots 3D sanctuary & handles camera preset',
+    testWidgets('Screen 48 ProfileScreen renders 2D Personal Study & navigation chips',
         (tester) async {
-      final fakeBackend = _FakeSanctuary3DBackend();
-      Sanctuary3DRenderRuntime.backend = fakeBackend;
-
       final sampleBook = Book(
         id: 'book-48',
         title: 'The Secret Garden',
@@ -362,7 +218,7 @@ void main() {
         progress: 1.0,
         pages: 288,
         formats: const [BookFormat.ebook],
-        coverColors: const [Color(0xFF5D429E)],
+        coverColors: const [Color(0xFF5D429E), Color(0xFF3E2B6B)],
         addedAt: DateTime(2025, 1, 10),
         completionDate: DateTime(2025, 2, 1),
       );
@@ -377,23 +233,12 @@ void main() {
       );
       await _pumpBounded(tester);
 
-      expect(find.text('Personal 3D Study'), findsOneWidget);
-      expect(
-        fakeBackend.handle.loads
-            .any((l) => l.scene == SanctuarySceneId.profileSanctuary),
-        isTrue,
-      );
-
-      await tester.tap(find.text('Featured Shelf'));
-      await _pumpBounded(tester, 3);
-      expect(
-        fakeBackend.handle.commands.any((c) => c.method == 'setCameraPreset'),
-        isTrue,
-      );
+      expect(find.text('Personal Study'), findsOneWidget);
+      expect(find.text('Bookshelves'), findsOneWidget);
     });
 
     testWidgets(
-        'Screen 49 SettingsScreen wires live Night Mode, 3D Quality, Search & non-destructive reset',
+        'Screen 49 SettingsScreen wires live Night Mode, Accessibility, Search & non-destructive reset',
         (tester) async {
       tester.view.physicalSize = const Size(430, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -417,20 +262,19 @@ void main() {
       );
       await _pumpBounded(tester);
 
-      expect(find.text('3D Rendering & Performance'), findsOneWidget);
       expect(find.text('Accessibility & Motion'), findsOneWidget);
 
-      await tester.tap(find.text('High (Maximum Detail)'));
+      await tester.tap(find.text('Reduced Motion'));
       await _pumpBounded(tester, 2);
       expect(
-        captured.read(devicePreferencesProvider).qualityMode,
-        RenderQualityMode.high,
+        captured.read(devicePreferencesProvider).reducedMotionOverride,
+        isTrue,
       );
 
       // Search filters down cleanly
-      await tester.enterText(find.byType(TextField), 'shadows');
+      await tester.enterText(find.byType(TextField), 'contrast');
       await _pumpBounded(tester, 2);
-      expect(find.text('Dynamic 3D Shadows'), findsOneWidget);
+      expect(find.text('High Contrast Borders'), findsOneWidget);
       expect(find.text('Account & Privacy'), findsNothing);
 
       // Clear search and test real Night Mode on Tab 1
@@ -461,7 +305,7 @@ void main() {
       final db = LocalStorageDb(
         preferences: () => AccountPreferences.forAccount(null),
       );
-      await db.init();
+      await tester.runAsync(() => db.init());
       final engine = SyncEngine(
         localDb: db,
         syncApi: _FakeSyncApiService(),
@@ -470,6 +314,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            booksProvider.overrideWith(() => _StubBooksNotifier(const [])),
             localStorageDbProvider.overrideWithValue(db),
             syncEngineProvider.overrideWith((_) => engine),
             syncApiServiceProvider.overrideWithValue(_FakeSyncApiService()),
@@ -488,11 +333,8 @@ void main() {
       expect(find.text('Copy Redacted Diagnostics'), findsOneWidget);
     });
 
-    testWidgets('Screen 51 NotificationsScreen mounts 3D Correspondence Desk',
+    testWidgets('Screen 51 NotificationsScreen renders Correspondence Inbox',
         (tester) async {
-      final fakeBackend = _FakeSanctuary3DBackend();
-      Sanctuary3DRenderRuntime.backend = fakeBackend;
-
       final api = _FakeNotificationsApiClient();
       final controller = BooklynnNotificationsController(
         api: api,
@@ -511,12 +353,7 @@ void main() {
       );
       await _pumpBounded(tester);
 
-      expect(find.text('Correspondence Desk'), findsOneWidget);
-      expect(
-        fakeBackend.handle.loads
-            .any((l) => l.scene == SanctuarySceneId.correspondenceDesk),
-        isTrue,
-      );
+      expect(find.text('Correspondence Inbox'), findsOneWidget);
       expect(find.text('10 Books Completed'), findsOneWidget);
     });
 

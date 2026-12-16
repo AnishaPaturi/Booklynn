@@ -3,18 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../../../core/analytics3d/analytics_3d_stage.dart';
-import '../../../../core/analytics3d/analytics_scene_controller.dart';
 import '../../../../core/design/booklynn_tokens.dart';
-import '../../../../core/rendering3d/sanctuary_backend.dart';
 import '../../../../core/widgets/clay_components.dart';
-import '../../../../shared/models/book.dart';
-import '../../../../shared/services/providers.dart';
 import '../../application/analytics_providers.dart';
-import '../../application/authoritative_analytics_service.dart';
 import '../widgets/activity_heatmap.dart';
 import '../widgets/analytics_header.dart';
 import '../widgets/analytics_overview_cards.dart';
+import '../widgets/analytics_summary_stage.dart';
 import '../widgets/author_analytics_card.dart';
 import '../widgets/genre_pie_chart.dart';
 import '../widgets/listening_analytics_card.dart';
@@ -37,74 +32,10 @@ class _AnalyticsDashboardScreenState
   String _museumMetric = 'BOOKS'; // BOOKS | READING | LISTENING
   String? _selectedInspectionLabel;
 
-  late final Analytics3DSceneController _sceneController =
-      Analytics3DSceneController(
-    sceneId: SanctuarySceneId.analyticsMuseum,
-    onPick: (payload) {
-      if (!mounted) return;
-      final type = payload['type']?.toString();
-      if (type == 'analyticsBar') {
-        setState(() {
-          _selectedInspectionLabel =
-              '${payload['label']}: ${payload['value']} ${_museumMetric == 'BOOKS' ? 'books' : 'min'}';
-        });
-      } else if (type == 'book') {
-        setState(() {
-          _selectedInspectionLabel = 'Museum Volume: ${payload['title']}';
-        });
-      } else if (type == 'modality') {
-        setState(() {
-          _selectedInspectionLabel =
-              '${payload['kind'] == 'reading' ? 'Reading' : 'Listening'}: ${payload['value']} min';
-        });
-      }
-    },
-  );
-
-  @override
-  void dispose() {
-    _sceneController.onDispose();
-    super.dispose();
-  }
-
-  List<Book> _safeBooks() {
-    try {
-      return ref.watch(booksProvider).valueOrNull ?? const <Book>[];
-    } catch (_) {
-      return const <Book>[];
-    }
-  }
-
-  void _syncScene({
-    required int year,
-    required List<({String label, num value, String color})> bars,
-    required int readingMinutes,
-    required int listeningMinutes,
-    required int streakDays,
-    required List<Book> libraryBooks,
-  }) {
-    final specs = AuthoritativeAnalyticsService.virtualSpecsForYear(
-      libraryBooks,
-      year,
-    );
-    _sceneController.updateSceneData({
-      'year': year,
-      'bars': [
-        for (final b in bars)
-          {'label': b.label, 'value': b.value, 'color': b.color},
-      ],
-      'readingMinutes': readingMinutes,
-      'listeningMinutes': listeningMinutes,
-      'streakDays': streakDays,
-      'books': Analytics3DSceneController.serializeBookSpecs(specs),
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final year = ref.watch(selectedAnalyticsYearProvider);
     final reconciliation = ref.watch(historicalReconciliationProvider);
-    final libraryBooks = _safeBooks();
     final overviewAsync = ref.watch(analyticsOverviewProvider);
     final activityAsync = ref.watch(dailyActivityProvider);
     final streakAsync = ref.watch(readingStreakProvider);
@@ -117,7 +48,6 @@ class _AnalyticsDashboardScreenState
     final overview = overviewAsync.valueOrNull;
     final booksCompleted = booksAsync.valueOrNull;
     final activity = activityAsync.valueOrNull;
-    final streak = streakAsync.valueOrNull;
 
     final museumBars = <({String label, num value, String color})>[];
     if (_museumMetric == 'BOOKS' && booksCompleted != null) {
@@ -144,19 +74,11 @@ class _AnalyticsDashboardScreenState
       }
     }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _syncScene(
-        year: year,
-        bars: museumBars,
-        readingMinutes: overview?.totalReadingMinutes ?? 0,
-        listeningMinutes: overview?.totalListeningMinutes ?? 0,
-        streakDays: streak?.currentStreakDays ?? overview?.currentStreakDays ?? 0,
-        libraryBooks: libraryBooks,
-      );
-    });
-
     final palette = BooklynnPalette.of(context);
+    final maxBarValue = museumBars.fold<num>(
+      1,
+      (m, b) => b.value > m ? b.value : m,
+    );
 
     return Scaffold(
       backgroundColor: ClayColors.background,
@@ -185,15 +107,15 @@ class _AnalyticsDashboardScreenState
               const AnalyticsHeader(),
               const SizedBox(height: 16),
 
-              // 3D Reading Museum Stage (Screen 40 Genuine 3D)
-              Analytics3DStage(
-                controller: _sceneController,
-                title: '3D Reading Museum · $year',
+              // 2D Reading Summary Stage
+              AnalyticsSummaryStage(
+                title: 'Reading Summary · $year',
                 subtitle: _selectedInspectionLabel ??
-                    'Physical book stacks, monthly telemetry pillars & streak beacon',
+                    'Monthly telemetry & streak summary',
                 badgeText: _museumMetric == 'BOOKS'
                     ? '${booksCompleted?.totalCompleted ?? 0} books'
                     : '${overview?.totalAllMinutes ?? 0} mins',
+                height: 156,
                 accessibleSummaryRows: [
                   (
                     label: 'Library Books (non-deleted)',
@@ -218,31 +140,91 @@ class _AnalyticsDashboardScreenState
                         '${overview?.totalReadingMinutes ?? 0}m / ${overview?.totalListeningMinutes ?? 0}m'
                   ),
                 ],
-                fallbackChild: Container(
-                  padding: const EdgeInsets.all(16),
-                  alignment: Alignment.center,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                   color: palette.surfaceMuted,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.museum_rounded,
-                          size: 40, color: palette.accent),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Reading Museum · ${overview?.completedBooks ?? 0} completed · ${overview?.totalAllMinutes ?? 0} min',
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
-                          fontWeight: FontWeight.w700,
-                          color: palette.ink,
+                  child: museumBars.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.auto_stories_rounded,
+                                  size: 36, color: palette.accent),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Reading Summary · ${overview?.completedBooks ?? 0} completed · ${overview?.totalAllMinutes ?? 0} min',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (final bar in museumBars)
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setState(() {
+                                    _selectedInspectionLabel =
+                                        '${bar.label}: ${bar.value} ${_museumMetric == 'BOOKS' ? 'books' : 'min'}';
+                                  }),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 3),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        Expanded(
+                                          child: Align(
+                                            alignment: Alignment.bottomCenter,
+                                            child: FractionallySizedBox(
+                                              heightFactor: (bar.value /
+                                                      maxBarValue)
+                                                  .clamp(0.08, 1.0)
+                                                  .toDouble(),
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                  color: _museumMetric ==
+                                                          'LISTENING'
+                                                      ? const Color(0xFFFF9E7D)
+                                                      : _museumMetric ==
+                                                              'READING'
+                                                          ? const Color(
+                                                              0xFF8BD3C7)
+                                                          : palette.accent,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          bar.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                            fontSize: 9.5,
+                                            color: palette.inkMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
               const SizedBox(height: 12),
 
-              // 3D Metric Switcher & Multi-Screen Quick Actions
+              // Metric Switcher & Multi-Screen Quick Actions
               Wrap(
                 spacing: 8,
                 runSpacing: 8,

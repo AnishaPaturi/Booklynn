@@ -19,7 +19,7 @@ class _HelpTopic {
 const _helpCategories = <String>[
   'All',
   'Getting Started',
-  '3D & Performance',
+  'Appearance & Accessibility',
   'Library & Sync',
   'Widgets & iOS',
   'Stats & Reading',
@@ -30,26 +30,26 @@ const _topics = <_HelpTopic>[
     category: 'Getting Started',
     question: 'What can I do inside Booklynn?',
     answer:
-        'Booklynn combines a 3D personal library sanctuary, custom bookshelves, '
-        'a hybrid 3D EPUB/PDF reader, audiobook playback, Read-Aloud narration, '
+        'Booklynn combines a personal library sanctuary, custom bookshelves, '
+        'an EPUB/PDF/DOCX reader, audiobook playback, Read-Aloud narration, '
         'a voice-recorder studio, reading journals, and reading statistics '
         'backed by your cloud account.',
   ),
   _HelpTopic(
     category: 'Getting Started',
-    question: 'How do virtual 3D books and spine artwork work?',
+    question: 'How do bookshelves and spine artwork work?',
     answer:
-        'Books added via ISBN, title lookup, or document import generate a 3D '
-        'edition projection with cover textures, spine typography, ribbon '
-        'bookmarks, and thickness scaled to the book.',
+        'Books added via ISBN, title lookup, or document import display cover '
+        'artwork and customizable spine views across your shelves, with '
+        'adjustable book sizes and smart categories.',
   ),
   _HelpTopic(
     category: 'Stats & Reading',
-    question: 'How does the Hybrid 3D Book Reader stay easy to read?',
+    question: 'How can I customize the book reader?',
     answer:
-        'Booklynn renders your physical desk and book environment in Three.js '
-        '3D while keeping selectable EPUB/PDF text in a crisp native reader '
-        'viewport. You can also adjust typography, spacing, and environment presets.',
+        'Booklynn renders selectable EPUB, PDF, DOCX, and TXT text in a crisp '
+        'reader viewport. You can adjust typography, spacing, color themes, '
+        'and study atmosphere presets.',
   ),
   _HelpTopic(
     category: 'Stats & Reading',
@@ -73,18 +73,15 @@ const _topics = <_HelpTopic>[
     question: 'Why are some Settings saved per device while others sync?',
     answer:
         'Display theme, reader typography, bookshelf finishes, and '
-        'notification preferences belong to your account, whereas 3D quality, '
-        'frame-rate cap, dynamic shadows, reduced motion, and battery saver stay '
-        'per device so weaker phones never slow down stronger ones.',
+        'notification preferences belong to your account, whereas reduced '
+        'motion, high contrast borders, and cache limits stay per device.',
   ),
   _HelpTopic(
-    category: '3D & Performance',
-    question: 'How can I make 3D scenes smoother or save battery?',
+    category: 'Appearance & Accessibility',
+    question: 'How can I reduce animations or increase contrast?',
     answer:
-        'Open Settings -> 3D Rendering & Performance to choose Low (Power Saver) '
-        'or Medium quality, cap Max FPS at 30 FPS, turn off Dynamic Shadows, or '
-        'enable Battery Saver 3D Mode. You can also enable Reduced Motion under '
-        'Accessibility.',
+        'Open Settings -> Accessibility & Motion to enable Reduced Motion, '
+        'toggle High Contrast Borders, or enable Accessible Data Summaries.',
   ),
   _HelpTopic(
     category: 'Widgets & iOS',
@@ -197,7 +194,7 @@ class _HelpScreenState extends State<HelpScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Version 0.1.0 (Build 4012) · Three.js 3D · Railway & Neon',
+                            'Version 0.1.0 (Build 4012) · Railway & Neon',
                             style: GoogleFonts.inter(
                               color: Colors.white.withValues(alpha: 0.92),
                               fontSize: 12.5,
@@ -222,7 +219,7 @@ class _HelpScreenState extends State<HelpScreen> {
                     FilledButton.tonalIcon(
                       onPressed: () => context.push('/settings'),
                       icon: const Icon(Icons.tune_rounded, size: 16),
-                      label: const Text('3D & Settings'),
+                      label: const Text('Settings'),
                     ),
                   ],
                 ),
@@ -235,7 +232,7 @@ class _HelpScreenState extends State<HelpScreen> {
           TextField(
             controller: _search,
             decoration: InputDecoration(
-              hintText: 'Search help topics (sync, 3D, AltStore, widgets)...',
+              hintText: 'Search help topics (sync, contrast, AltStore, widgets)...',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _query.isEmpty
                   ? null

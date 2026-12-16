@@ -1239,7 +1239,7 @@ export function HybridReader({
               onPress={onExit}
               style={{ paddingHorizontal: 10, paddingVertical: 7, backgroundColor: c.well, borderRadius: 7 }}
             >
-              <Text style={{ color: c.ink, fontSize: 13 }}>‹ Exit</Text>
+              <Text style={{ color: c.ink, fontSize: 13 }}>‹ Back</Text>
             </Pressable>
             <Pressable onPress={() => setTocOpen(true)} style={{ flex: 1 }}>
               <Text numberOfLines={1} style={{ fontFamily: "Title", fontSize: 17, color: c.ink }}>
@@ -1462,15 +1462,29 @@ export function HybridReader({
               <Text style={{ color: c.ink, fontFamily: "Mono", fontSize: 12 }}>Next ›</Text>
             </Pressable>
           </View>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <Text style={{ fontFamily: "Mono", fontSize: 11, color: c.meta }}>
               {Math.round(progressPercentage)}% · {isPdf ? `Page ${pdfPage}/${manifest?.totalPages || 1}` : `Ch ${chapterIndex + 1}/${manifest?.totalChapters || 1}`}
             </Text>
-            <Pressable onPress={() => onOpenSessions(book)}>
-              <Text style={{ fontFamily: "Mono", fontSize: 11, color: c.accent }}>
-                Session & Focus Timer ▸
-              </Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  void persistPosition(chapterIndex, charOffset, pdfPage, progressPercentage).then(
+                    () => setNotice("Position saved"),
+                  )
+                }
+              >
+                <Text style={{ fontFamily: "Mono", fontSize: 11, color: c.ink }}>
+                  Save position
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => onOpenSessions(book)}>
+                <Text style={{ fontFamily: "Mono", fontSize: 11, color: c.accent }}>
+                  Session & Focus Timer ▸
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       )}

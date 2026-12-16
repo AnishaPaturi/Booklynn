@@ -3,10 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import '../../../../core/analytics3d/analytics_3d_stage.dart';
-import '../../../../core/analytics3d/analytics_scene_controller.dart';
-import '../../../../core/rendering3d/sanctuary_backend.dart';
 import '../../../../core/widgets/clay_components.dart';
+import '../../../analytics/presentation/widgets/analytics_summary_stage.dart';
 import '../../application/analytics_providers.dart';
 import '../../data/models/reading_goal.dart';
 
@@ -19,30 +17,6 @@ class ReadingGoalsScreen extends ConsumerStatefulWidget {
 
 class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
   final DateFormat _dateFormat = DateFormat('yyyy-MM-dd');
-  late final Analytics3DSceneController _sceneController =
-      Analytics3DSceneController(sceneId: SanctuarySceneId.goalsGallery);
-
-  @override
-  void dispose() {
-    _sceneController.onDispose();
-    super.dispose();
-  }
-
-  void _syncGoalsScene(List<ReadingGoalResponse> goals) {
-    final payloads = <Map<String, dynamic>>[];
-    for (final g in goals) {
-      final p = ref.read(goalProgressProvider(g.id)).valueOrNull;
-      payloads.add({
-        'id': g.id,
-        'goalType': g.goalType.name,
-        'targetValue': g.targetValue,
-        'currentValue': p?.currentValue ?? 0,
-        'percentage': p?.percentage ?? 0.0,
-        'completed': p?.completed ?? false,
-      });
-    }
-    _sceneController.updateSceneData({'goals': payloads});
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -157,24 +131,17 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
           final activeGoals = goals.where((g) => g.active).toList();
           final pastGoals = goals.where((g) => !g.active).toList();
 
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _syncGoalsScene(goals);
-          });
-
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
             ),
             padding: const EdgeInsets.all(20),
             children: [
-              Analytics3DStage(
-                controller: _sceneController,
-                title: '3D Goal Achievement Gallery',
-                subtitle:
-                    'Physical slotted goal shelves & illuminated progress rings',
+              AnalyticsSummaryStage(
+                title: 'Goal Progress Summary',
+                subtitle: 'Track active reading milestones and completion progress',
                 badgeText: '${activeGoals.length} active',
-                supportsOrtho: false,
-                height: 210,
+                height: 88,
                 accessibleSummaryRows: [
                   for (final g in activeGoals)
                     (
@@ -183,15 +150,24 @@ class _ReadingGoalsScreenState extends ConsumerState<ReadingGoalsScreen> {
                           '${ref.watch(goalProgressProvider(g.id)).valueOrNull?.currentValue ?? 0} / ${g.targetValue} ${g.goalType.unit}'
                     ),
                 ],
-                fallbackChild: Container(
+                child: Container(
                   color: const Color(0xFFF4EFFB),
                   alignment: Alignment.center,
-                  child: Text(
-                    '${activeGoals.length} active reading goals',
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.w700,
-                      color: ClayColors.textDark,
-                    ),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.track_changes_rounded,
+                          color: ClayColors.primaryPurple, size: 28),
+                      const SizedBox(width: 10),
+                      Text(
+                        '${activeGoals.length} active reading goal${activeGoals.length == 1 ? '' : 's'}',
+                        style: GoogleFonts.inter(
+                          fontWeight: FontWeight.w700,
+                          color: ClayColors.textDark,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

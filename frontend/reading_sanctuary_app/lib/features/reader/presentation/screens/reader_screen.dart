@@ -9,9 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../../../text_to_speech/presentation/screens/reading_assistant_screen.dart';
 import '../../../bookshelf/presentation/providers/bookshelf_provider.dart';
-import '../../../../core/bookshelf3d/virtual_book_spec.dart';
-import '../../../../core/reading3d/reading3d.dart';
-import '../../../../core/rendering3d/rendering3d.dart';
+import '../../../../core/preferences/reading_environment.dart';
+import '../../../../core/preferences/reading_environment_sheet.dart';
 import '../../../../shared/models/book.dart';
 import '../../../text_to_speech/presentation/providers/tts_provider.dart'
     show ttsServiceProvider;
@@ -259,30 +258,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   bool _sessionClosed = false;
-  HybridReaderSceneController? _hybridController;
-  SanctuaryRenderStatus _hybridRenderStatus = SanctuaryRenderStatus.initializing;
-
-  VirtualBookSpec _buildHybridBookSpec(List<Book> books) {
-    final matched = books.where((b) => b.id == widget.bookId).firstOrNull;
-    if (matched != null) {
-      return VirtualBookSpec.fromBook(matched);
-    }
-    return VirtualBookSpec.fromBook(
-      Book(
-        id: widget.bookId,
-        title: widget.bookTitle,
-        author: 'Library Book',
-        genre: widget.fileFormat,
-        description: '',
-        status: ReadingStatus.currentlyReading,
-        progress: 0.0,
-        pages: 280,
-        formats: const [BookFormat.ebook],
-        addedAt: DateTime.now(),
-        coverColors: const [Color(0xFF5D48AC), Color(0xFF2B234A)],
-      ),
-    );
-  }
 
   Timer? _bookProgressDebounce;
   double? _pendingBookProgress;
@@ -311,13 +286,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   @override
   void initState() {
     super.initState();
-    final initialBooks = ref.exists(booksProvider)
-        ? (ref.read(booksProvider).valueOrNull ?? const <Book>[])
-        : const <Book>[];
-    _hybridController = HybridReaderSceneController(
-      bookSpec: _buildHybridBookSpec(initialBooks),
-      environment: ref.read(readingEnvironmentProvider),
-    );
     final account = ref.read(authNotifierProvider).user?.id;
     _navigationHistory = ref
         .read(_readingHistoryProvider((account, widget.bookId, widget.fileId)));
@@ -350,7 +318,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   void _flipPage({required bool forward}) {
     if (!mounted) return;
-    _hybridController?.triggerPageTurn(forward: forward);
     if (_pdfKey.currentState != null) {
       if (forward) {
         _pdfKey.currentState!.nextPage();
@@ -1499,18 +1466,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   Future<void> _handleOverflowAction(String action, ReaderDocument doc) async {
     switch (action) {
       case 'environment':
-        await ReadingEnvironmentSheet.show(
-          context,
-          onResetCamera: () => _hybridController?.resetCamera(),
-        );
-      case 'inspect_book':
-        final env = ref.read(readingEnvironmentProvider);
-        final notifier = ref.read(readingEnvironmentProvider.notifier);
-        notifier.setVisualMode(
-          env.visualMode == ReaderVisualMode.bookInspection
-              ? ReaderVisualMode.hybridImmersive
-              : ReaderVisualMode.bookInspection,
-        );
+        await ReadingEnvironmentSheet.show(context);
       case 'theme':
         _toggleEpubDayNight();
       case 'fullscreen':
@@ -1816,15 +1772,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   @override
   Widget build(BuildContext context) {
     final env = ref.watch(readingEnvironmentProvider);
-    final libraryBooks = ref.exists(booksProvider)
-        ? (ref.watch(booksProvider).valueOrNull ?? const <Book>[])
-        : const <Book>[];
-    _hybridController?.syncEnvironment(env);
-    if (libraryBooks.isNotEmpty) {
-      _hybridController?.updateBook(_buildHybridBookSpec(libraryBooks));
-    }
-    final isInspectingBook = env.visualMode == ReaderVisualMode.bookInspection;
-    final show3DBackdrop = env.shouldRender3DScene && _hybridController != null;
+    final showOrnaments = env.visualMode != ReaderVisualMode.distractionFree &&
+        env.preset != ReadingEnvironmentPreset.distractionFree;
 
     final progressParams = ReadingProgressParams(
       bookFileId: widget.fileId,
@@ -1890,9 +1839,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             ref.invalidate(homeReadingProgressProvider);
           },
           child: BooklynnClayCanvas(
-            showOrnaments: !settings.fullScreenMode &&
-                (!show3DBackdrop ||
-                    _hybridRenderStatus != SanctuaryRenderStatus.ready),
+            showOrnaments: !settings.fullScreenMode && showOrnaments,
             child: Scaffold(
               key: _scaffoldKey,
               backgroundColor: settings.fullScreenMode
@@ -1968,30 +1915,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               body: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (show3DBackdrop && !settings.fullScreenMode)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        ignoring: !isInspectingBook,
-                        child: SanctuaryViewport(
-                          controller: _hybridController!,
-                          preferredQuality: RenderQualityTier.balanced,
-                          onStatusChanged: (status) {
-                            if (mounted) {
-                              setState(() => _hybridRenderStatus = status);
-                            }
-                          },
-                          fallbackBuilder: (_, __) => const SizedBox.shrink(),
-                        ),
-                      ),
-                    ),
                   Positioned.fill(
-                    child: Visibility(
-                      visible: !isInspectingBook,
-                      maintainState: true,
-                      child: BooklynnReaderShell(
+                    child: BooklynnReaderShell(
                       fullScreen: settings.fullScreenMode,
-                      translucentFor3D: show3DBackdrop &&
-                          _hybridRenderStatus == SanctuaryRenderStatus.ready,
                       child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -2074,72 +2000,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         ],
                       ],
                     ),
-                  ),
                     ),
                   ),
-                  if (isInspectingBook)
-                    Positioned(
-                      left: 16,
-                      right: 16,
-                      bottom: 24,
-                      child: PointerInterceptor(
-                        child: SafeArea(
-                          top: false,
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 460),
-                              child: Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.94),
-                                  borderRadius: BorderRadius.circular(22),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.14),
-                                      blurRadius: 18,
-                                      offset: const Offset(0, 6),
-                                    ),
-                                  ],
-                                ),
-                                child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  alignment: WrapAlignment.center,
-                                  children: [
-                                    OutlinedButton(
-                                      onPressed: () => _hybridController
-                                          ?.rotateInspected(dx: 32),
-                                      child: const Text('Turn Cover'),
-                                    ),
-                                    OutlinedButton(
-                                      onPressed: () => _hybridController
-                                          ?.rotateInspected(dy: 26),
-                                      child: const Text('Tilt X'),
-                                    ),
-                                    OutlinedButton(
-                                      onPressed: () => _hybridController
-                                          ?.rotateInspected(dz: 22),
-                                      child: const Text('Roll Z'),
-                                    ),
-                                    FilledButton.icon(
-                                      onPressed: () => ref
-                                          .read(readingEnvironmentProvider
-                                              .notifier)
-                                          .setVisualMode(
-                                              ReaderVisualMode.hybridImmersive),
-                                      icon: const Icon(
-                                          Icons.auto_stories_rounded,
-                                          size: 17),
-                                      label: const Text('Return to Reading'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                   Positioned.fill(
                     child: IgnorePointer(
                       child: ValueListenableBuilder<double>(
@@ -2397,7 +2259,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   Future<void> _exitReader() async {
-    _hybridController?.closeBook();
     final navigator = Navigator.of(context);
     await _teardownSessionAndSave();
     if (mounted) {

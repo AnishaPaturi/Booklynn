@@ -4,13 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../../../core/analytics3d/analytics_3d_stage.dart';
-import '../../../../core/analytics3d/analytics_scene_controller.dart';
-import '../../../../core/rendering3d/sanctuary_backend.dart';
-import '../../../../shared/models/book.dart';
-import '../../../../shared/services/providers.dart';
+import '../widgets/analytics_summary_stage.dart';
 import '../../application/analytics_providers.dart';
-import '../../application/authoritative_analytics_service.dart';
 import '../../data/models/yearly_wrap_up.dart';
 
 class YearlyWrapUpScreen extends ConsumerStatefulWidget {
@@ -135,24 +130,10 @@ class _WrappedStoriesState extends ConsumerState<_WrappedStories> {
   int _index = 0;
   bool _playing = false;
 
-  late final Analytics3DSceneController _sceneController =
-      Analytics3DSceneController(
-    sceneId: SanctuarySceneId.yearlyWrapUp,
-  );
-
   @override
   void dispose() {
     _pages.dispose();
-    _sceneController.onDispose();
     super.dispose();
-  }
-
-  List<Book> _safeBooks() {
-    try {
-      return ref.watch(booksProvider).valueOrNull ?? const <Book>[];
-    } catch (_) {
-      return const <Book>[];
-    }
   }
 
   @override
@@ -169,22 +150,6 @@ class _WrappedStoriesState extends ConsumerState<_WrappedStories> {
 
     final isCurrentYtd =
         report.year == DateTime.now().year && report.month == null;
-    final specs = AuthoritativeAnalyticsService.virtualSpecsForYear(
-      _safeBooks(),
-      report.year,
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _sceneController.updateSceneData({
-        'year': report.year,
-        'stage': _index,
-        'books': Analytics3DSceneController.serializeBookSpecs(specs),
-        'monthlyBars': [
-          for (final e in report.monthlyActivity.entries)
-            {'label': 'M${e.key}', 'value': e.value, 'color': '#6C5CE7'},
-        ],
-      });
-    });
 
     final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
@@ -268,26 +233,23 @@ class _WrappedStoriesState extends ConsumerState<_WrappedStories> {
             duration: const Duration(milliseconds: 250),
             curve: Curves.easeOutCubic);
       }
-      _sceneController.setWrapUpStage(next);
     }
 
     return Column(
       children: [
-        Analytics3DStage(
-          controller: _sceneController,
-          title: '3D Annual Exhibition · ${widget.period}',
+        AnalyticsSummaryStage(
+          title: 'Annual Summary · ${widget.period}',
           subtitle: isCurrentYtd
-              ? 'Year-to-date cinematic pedestal gallery'
+              ? 'Year-to-date reading retrospective'
               : 'Twelve-stage reading retrospective',
-          badgeText: 'Scene ${_index + 1}/${cards.length}',
-          supportsOrtho: false,
-          height: 170,
+          badgeText: 'Card ${_index + 1}/${cards.length}',
+          height: 76,
           accessibleSummaryRows: [
             (label: 'Completed Books', value: '${report.totalBooksCompleted}'),
             (label: 'Total Minutes', value: '${report.totalAllMinutes} min'),
             (label: 'Longest Streak', value: '${report.longestStreakDays} days'),
           ],
-          fallbackChild: Container(
+          child: Container(
             color: const Color(0xFFEDE4FA),
             alignment: Alignment.center,
             child: Text(
@@ -308,7 +270,6 @@ class _WrappedStoriesState extends ConsumerState<_WrappedStories> {
             controller: _pages,
             onPageChanged: (index) {
               setState(() => _index = index);
-              _sceneController.setWrapUpStage(index);
             },
             itemCount: cards.length,
             itemBuilder: (context, index) {
@@ -367,7 +328,6 @@ class _WrappedStoriesState extends ConsumerState<_WrappedStories> {
                 onPressed: () {
                   setState(() => _playing = false);
                   _pages.jumpToPage(0);
-                  _sceneController.setWrapUpStage(0);
                 },
               ),
               TextButton.icon(

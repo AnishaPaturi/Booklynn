@@ -491,7 +491,7 @@ export function IllustratedReviewStudio({
     );
   }
 
-  const pageWidth = Math.min(680, Math.round((wide ? Math.min(540, width * 0.48) : width - 36) * previewScale));
+  const pageWidth = Math.min(680, Math.round((wide ? Math.min(460, Math.max(340, (width - 240) * 0.48)) : width - 36) * previewScale));
   const selectedDec = design.decorations.find((d) => d.id === selectedDecId);
 
   const chip = (label: string, on: boolean, onPress: () => void) => (

@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
 import '../../../../core/design/booklynn_tokens.dart';
-import '../../../../core/rendering3d/rendering3d.dart';
-import 'landing_scene_controller.dart';
 
 class LandingScreen extends StatefulWidget {
   const LandingScreen({
@@ -19,19 +16,6 @@ class LandingScreen extends StatefulWidget {
 }
 
 class _LandingScreenState extends State<LandingScreen> {
-  late final LandingSceneController _controller;
-  String? _selectedBookTitle;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = LandingSceneController(
-      onSelectedBookChanged: (title) {
-        if (mounted) setState(() => _selectedBookTitle = title);
-      },
-    );
-  }
-
   String _routeWithRedirect(String path) {
     final redirect = widget.redirectTo;
     if (redirect == null || redirect.isEmpty) return path;
@@ -51,15 +35,7 @@ class _LandingScreenState extends State<LandingScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SanctuaryViewport(
-            controller: _controller,
-            enablePicking: true,
-            preferredQuality: RenderQualityTier.balanced,
-            fallbackBuilder: (context, status) => _LandingFallbackSurface(
-              palette: palette,
-              isFallback: status == SanctuaryRenderStatus.fallback,
-            ),
-          ),
+          _LandingBackdropSurface(palette: palette),
           // Top Subtle Brand Header + Interactive Hint
           SafeArea(
             child: Padding(
@@ -117,37 +93,6 @@ class _LandingScreenState extends State<LandingScreen> {
                         ),
                       ),
                       const Spacer(),
-                      if (_selectedBookTitle != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: palette.accentSoft.withValues(alpha: 0.92),
-                            borderRadius: BorderRadius.circular(99),
-                            border: Border.all(color: palette.borderFocused),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.menu_book_rounded,
-                                size: 14,
-                                color: palette.accentDeep,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                _selectedBookTitle!,
-                                style: BooklynnTypography.label(
-                                  context,
-                                  size: 12,
-                                  color: palette.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                     ],
                   ),
                   const Spacer(),
@@ -156,8 +101,7 @@ class _LandingScreenState extends State<LandingScreen> {
                       constraints: BoxConstraints(
                         maxWidth: isWide ? 480 : double.infinity,
                       ),
-                      child: PointerInterceptor(
-                        child: Container(
+                      child: Container(
                         padding: const EdgeInsets.all(BooklynnSpacing.lg),
                         decoration: BoxDecoration(
                           color: palette.surface.withValues(alpha: 0.92),
@@ -276,7 +220,6 @@ class _LandingScreenState extends State<LandingScreen> {
                         ),
                       ),
                     ),
-                    ),
                   ),
                 ],
               ),
@@ -288,49 +231,45 @@ class _LandingScreenState extends State<LandingScreen> {
   }
 }
 
-class _LandingFallbackSurface extends StatelessWidget {
-  const _LandingFallbackSurface({
+class _LandingBackdropSurface extends StatelessWidget {
+  const _LandingBackdropSurface({
     required this.palette,
-    required this.isFallback,
   });
 
   final BooklynnPalette palette;
-  final bool isFallback;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(gradient: palette.backgroundGradient),
-      child: isFallback
-          ? Align(
-              alignment: const Alignment(0, -0.35),
-              child: Container(
-                width: 240,
-                height: 200,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: palette.surface.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: palette.border),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.local_library_rounded,
-                      size: 54,
-                      color: palette.accent,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Booklynn Sanctuary',
-                      style: BooklynnTypography.display(context, size: 20),
-                    ),
-                  ],
-                ),
+      child: Align(
+        alignment: const Alignment(0, -0.35),
+        child: Container(
+          width: 240,
+          height: 200,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: palette.surface.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(28),
+            border: Border.all(color: palette.border),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.local_library_rounded,
+                size: 54,
+                color: palette.accent,
               ),
-            )
-          : const SizedBox.shrink(),
+              const SizedBox(height: 12),
+              Text(
+                'Booklynn Sanctuary',
+                style: BooklynnTypography.display(context, size: 20),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

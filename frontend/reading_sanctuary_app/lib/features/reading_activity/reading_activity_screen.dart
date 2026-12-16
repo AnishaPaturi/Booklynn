@@ -3,14 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-import '../../core/analytics3d/analytics_3d_stage.dart';
-import '../../core/analytics3d/analytics_scene_controller.dart';
-import '../../core/rendering3d/sanctuary_backend.dart';
 import '../../core/widgets/clay_components.dart';
 import '../../shared/models/book.dart';
 import '../../shared/services/providers.dart';
 import '../analytics/application/analytics_providers.dart';
 import '../analytics/application/authoritative_analytics_service.dart';
+import '../analytics/presentation/widgets/analytics_summary_stage.dart';
 import 'activity_store.dart';
 
 typedef ActivityRange = ({DateTime first, DateTime last});
@@ -259,59 +257,11 @@ class ReadingActivityScreen extends ConsumerStatefulWidget {
 class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
   late DateTime _date =
       DateUtils.dateOnly(widget.initialDate ?? DateTime.now());
-  // 0 = Daily Clock, 1 = Weekly Towers, 2 = Calendar Heatmap, 3 = Observatory Overview
+  // 0 = Daily, 1 = Weekly, 2 = Calendar Heatmap, 3 = Observatory Overview
   late int _view = widget.initialView;
   int _unit = 0;
   String _modalityFilter = 'ALL'; // ALL | READING | LISTENING
   bool _syncing = false;
-  String? _pickedInfo;
-
-  late final Analytics3DSceneController _observatoryCtrl =
-      Analytics3DSceneController(
-    sceneId: SanctuarySceneId.activityObservatory,
-    onPick: (p) => _handlePick('Observatory: ${p['label']} · ${p['value']} min'),
-  );
-  late final Analytics3DSceneController _dailyClockCtrl =
-      Analytics3DSceneController(
-    sceneId: SanctuarySceneId.dailyClock,
-    onPick: (p) => _handlePick(
-        'Hour ${p['hour'].toString().padLeft(2, '0')}:00 · ${p['minutes']} min'),
-  );
-  late final Analytics3DSceneController _weeklyTowersCtrl =
-      Analytics3DSceneController(
-    sceneId: SanctuarySceneId.weeklyTowers,
-    onPick: (p) {
-      final idx = (p['index'] as num?)?.toInt();
-      if (idx != null) {
-        final monday = DateTime(_date.year, _date.month, _date.day)
-            .subtract(Duration(days: _date.weekday - 1));
-        setState(() {
-          _date = DateTime(monday.year, monday.month, monday.day + idx);
-          _view = 0;
-        });
-      }
-    },
-  );
-  late final Analytics3DSceneController _heatmapCtrl =
-      Analytics3DSceneController(
-    sceneId: SanctuarySceneId.annualHeatmap,
-    onPick: (p) => _handlePick(
-        '${p['date']} · ${p['minutes']} min · ${p['pages']} pages'),
-  );
-
-  void _handlePick(String message) {
-    if (!mounted) return;
-    setState(() => _pickedInfo = message);
-  }
-
-  @override
-  void dispose() {
-    _observatoryCtrl.onDispose();
-    _dailyClockCtrl.onDispose();
-    _weeklyTowersCtrl.onDispose();
-    _heatmapCtrl.onDispose();
-    super.dispose();
-  }
 
   DateTime _day(int delta) =>
       DateTime(_date.year, _date.month, _date.day + delta);
@@ -445,15 +395,6 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
                     onSelected: (_) => setState(() => _modalityFilter = f.$1),
                   ),
               ]),
-          if (_pickedInfo != null) ...[
-            const SizedBox(height: 8),
-            ClayCard(
-              color: const Color(0xFFFFF8E8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text(_pickedInfo!,
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-            ),
-          ],
           const SizedBox(height: 12),
           data.when(
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -474,47 +415,26 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
   }
 
   Widget _observatory(List<Map<String, Object?>> rows, int currentStreak) {
-    final byDate = <String, _Totals>{};
-    for (final row in rows) {
-      (byDate[row['day'] as String] ??= _Totals()).add(row);
-    }
     final totals = _Totals();
     for (final row in rows) {
       totals.add(row);
     }
-    final timelineBars = <Map<String, dynamic>>[];
-    final keys = byDate.keys.toList()..sort();
-    for (final k in keys.skip((keys.length - 10).clamp(0, keys.length))) {
-      final t = byDate[k]!;
-      timelineBars.add({
-        'label': k.length >= 10 ? k.substring(5) : k,
-        'value': t.display(3) + t.display(4),
-        'color': '#6C5CE7',
-      });
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _observatoryCtrl.updateSceneData({'timeline': timelineBars});
-      }
-    });
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Analytics3DStage(
-          controller: _observatoryCtrl,
-          title: '3D Reading Activity Observatory',
+        AnalyticsSummaryStage(
+          title: 'Reading Activity Observatory',
           subtitle: '30-day session timeline · ${totals.display(3)}m reading · ${totals.display(4)}m listening',
           badgeText: '$currentStreak d streak',
-          supportsOrtho: true,
-          height: 205,
+          height: 82,
           accessibleSummaryRows: [
             (label: '30-day Reading Minutes', value: '${totals.display(3)} min'),
             (label: '30-day Listening Minutes', value: '${totals.display(4)} min'),
             (label: 'PDF Pages / EPUB Locations', value: '${totals.display(0)} / ${totals.display(1)}'),
             (label: 'Chapters Listened', value: '${totals.display(2)}'),
           ],
-          fallbackChild: Container(
+          child: Container(
             color: const Color(0xFFF4EFFB),
             alignment: Alignment.center,
             child: Text(
@@ -530,16 +450,16 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
           children: [
             ActionChip(
               avatar: const Icon(Icons.schedule_rounded, size: 16),
-              label: const Text('24h Daily Clock'),
+              label: const Text('Daily Activity'),
               onPressed: () => setState(() => _view = 0),
             ),
             ActionChip(
               avatar: const Icon(Icons.bar_chart_rounded, size: 16),
-              label: const Text('Weekly Towers'),
+              label: const Text('Weekly Bars'),
               onPressed: () => setState(() => _view = 1),
             ),
             ActionChip(
-              avatar: const Icon(Icons.terrain_rounded, size: 16),
+              avatar: const Icon(Icons.calendar_month_rounded, size: 16),
               label: const Text('Annual Heatmap'),
               onPressed: () => setState(() => _view = 2),
             ),
@@ -554,27 +474,10 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
   Widget _daily(List<Map<String, Object?>> rows) {
     final totals = _Totals();
     final books = <String, List<Map<String, Object?>>>{};
-    final hours = List.generate(24, (h) => <String, dynamic>{
-          'hour': h,
-          'minutes': 0,
-          'listening': false,
-        });
 
     for (final row in rows) {
       totals.add(row);
       (books[row['book'] as String] ??= []).add(row);
-      final stamp = DateTime.tryParse(row['stamp']?.toString() ?? '')?.toLocal();
-      if (stamp != null) {
-        final h = stamp.hour.clamp(0, 23);
-        final kind = row['kind']?.toString() ?? '';
-        final addMin = kind == 'READING' || kind == 'LISTENING'
-            ? ((row['seconds'] as int? ?? 0) / 60).ceil()
-            : 1;
-        hours[h]['minutes'] = (hours[h]['minutes'] as int) + addMin;
-        if (kind == 'LISTENING' || kind == 'CHAPTER') {
-          hours[h]['listening'] = true;
-        }
-      }
     }
 
     // Historical date-only books completed on _date without timed sessions
@@ -587,26 +490,18 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
           d.day == _date.day;
     }).toList();
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _view == 0) {
-        _dailyClockCtrl.updateSceneData({'hours': hours});
-      }
-    });
-
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (_view == 0) ...[
-        Analytics3DStage(
-          controller: _dailyClockCtrl,
-          title: '3D 24-Hour Reading Clock · ${DateFormat.yMMMd().format(_date)}',
-          subtitle: 'Hourly pillars separate reading (violet) & listening (coral)',
+        AnalyticsSummaryStage(
+          title: 'Daily Reading Summary · ${DateFormat.yMMMd().format(_date)}',
+          subtitle: 'Reading & listening activity breakdown',
           badgeText: '${totals.display(3) + totals.display(4)}m',
-          supportsOrtho: false,
-          height: 195,
+          height: 76,
           accessibleSummaryRows: [
             for (var i = 0; i < _units.length; i++)
               (label: _units[i], value: '${totals.display(i)}'),
           ],
-          fallbackChild: Container(
+          child: Container(
             color: const Color(0xFFF4EFFB),
             alignment: Alignment.center,
             child: Text(
@@ -737,34 +632,16 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
     });
     final deltaPct = AuthoritativeAnalyticsService.safePercentDelta(weekSum, prevSum);
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _weeklyTowersCtrl.updateSceneData({
-          'days': [
-            for (var i = 0; i < 7; i++)
-              {
-                'label': DateFormat.E().format(
-                    DateTime(monday.year, monday.month, monday.day + i)),
-                'value': counts[i],
-                'color': _unit >= 4 ? '#FF9E7D' : '#6C5CE7',
-              },
-          ],
-        });
-      }
-    });
-
     final maximum =
         counts.fold<int>(1, (max, value) => value > max ? value : max);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Analytics3DStage(
-        controller: _weeklyTowersCtrl,
-        title: '3D Weekly Activity Towers',
+      AnalyticsSummaryStage(
+        title: 'Weekly Activity Summary',
         subtitle: deltaPct == null
             ? 'Weekly total: $weekSum ${_units[_unit]} (no prior week baseline)'
             : 'Weekly total: $weekSum ${_units[_unit]} (${deltaPct >= 0 ? '+' : ''}$deltaPct% vs prior week)',
         badgeText: '$weekSum',
-        supportsOrtho: true,
-        height: 205,
+        height: 76,
         accessibleSummaryRows: [
           for (var i = 0; i < 7; i++)
             (
@@ -773,7 +650,7 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
               value: '${counts[i]} ${_units[_unit]}'
             ),
         ],
-        fallbackChild: Container(
+        child: Container(
           color: const Color(0xFFF4EFFB),
           alignment: Alignment.center,
           child: Text(
@@ -813,11 +690,10 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
       (totals[row['day'] as String] ??= _Totals()).add(row);
     }
 
-    // Build full 365/366-day heatmap cells for the selected year
+    // Compute active days in the selected year
     final jan1 = DateTime(_date.year, 1, 1);
     final dec31 = DateTime(_date.year, 12, 31);
     final totalDaysInYear = dec31.difference(jan1).inDays + 1;
-    final cells = <Map<String, dynamic>>[];
     int activeDaysInYear = 0;
     for (var i = 0; i < totalDaysInYear; i++) {
       final d = jan1.add(Duration(days: i));
@@ -826,33 +702,20 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
       final mins = (t?.display(3) ?? 0) + (t?.display(4) ?? 0);
       final pages = (t?.values[0] ?? 0) + (t?.values[1] ?? 0);
       if (mins > 0 || pages > 0) activeDaysInYear++;
-      cells.add({
-        'date': key,
-        'minutes': mins,
-        'pages': pages,
-      });
     }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _heatmapCtrl.updateSceneData({'cells': cells, 'year': _date.year});
-      }
-    });
 
     final start = monthStart.weekday - 1;
     return Column(children: [
-      Analytics3DStage(
-        controller: _heatmapCtrl,
-        title: '3D Annual Activity Heatmap · ${_date.year}',
+      AnalyticsSummaryStage(
+        title: 'Annual Activity Summary · ${_date.year}',
         subtitle: '$activeDaysInYear active days across $totalDaysInYear days',
         badgeText: '$activeDaysInYear/${totalDaysInYear}d',
-        supportsOrtho: true,
-        height: 185,
+        height: 76,
         accessibleSummaryRows: [
           (label: 'Year', value: '${_date.year} ($totalDaysInYear days)'),
           (label: 'Active Days', value: '$activeDaysInYear'),
         ],
-        fallbackChild: Container(
+        child: Container(
           color: const Color(0xFFF4EFFB),
           alignment: Alignment.center,
           child: Text(

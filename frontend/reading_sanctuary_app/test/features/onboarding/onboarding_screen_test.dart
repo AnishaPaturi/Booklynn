@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_backend.dart';
 import 'package:reading_sanctuary_app/features/onboarding/onboarding_preferences.dart';
 import 'package:reading_sanctuary_app/features/onboarding/onboarding_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,12 +11,7 @@ void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
 
   setUp(() {
-    Sanctuary3DRenderRuntime.forceFallbackInTests = true;
     SharedPreferences.setMockInitialValues({});
-  });
-
-  tearDown(() {
-    Sanctuary3DRenderRuntime.forceFallbackInTests = false;
   });
 
   testWidgets('advances through all 5 onboarding scenes and supports back step',

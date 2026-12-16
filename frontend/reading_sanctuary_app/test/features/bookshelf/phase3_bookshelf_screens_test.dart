@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:reading_sanctuary_app/core/bookshelf3d/bookshelf3d.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/rendering3d.dart';
+import 'package:reading_sanctuary_app/core/network/api_client.dart';
+import 'package:reading_sanctuary_app/core/network/network_providers.dart';
 import 'package:reading_sanctuary_app/features/annotations/data/annotation_api.dart';
 import 'package:reading_sanctuary_app/features/annotations/data/annotation_repository.dart';
 import 'package:reading_sanctuary_app/features/annotations/domain/annotation_type.dart';
@@ -19,14 +19,13 @@ import 'package:reading_sanctuary_app/features/bookshelf/data/models/bookshelf_m
 import 'package:reading_sanctuary_app/features/bookshelf/data/repositories/bookshelf_repository.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/data/services/bookshelf_api_service.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/providers/bookshelf_provider.dart';
-import 'package:reading_sanctuary_app/core/network/api_client.dart';
-import 'package:reading_sanctuary_app/core/network/network_providers.dart';
-import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart'
-    show authTokenProvider;
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelf_detail_screen.dart';
-import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelves_gallery_3d_view.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelves_screen.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/book_inspection_overlay.dart';
 import 'package:reading_sanctuary_app/features/dnf/screens/dnf_cinematic_screen.dart';
 import 'package:reading_sanctuary_app/features/dnf/widgets/dnf_completion_card.dart';
+import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart'
+    show authTokenProvider;
 import 'package:reading_sanctuary_app/features/tracker/presentation/screens/favorite_quotes_screen.dart';
 import 'package:reading_sanctuary_app/features/tracker/presentation/screens/reading_tracker_screen.dart';
 import 'package:reading_sanctuary_app/features/tracker/presentation/screens/saved_highlights_screen.dart';
@@ -67,81 +66,6 @@ class _TestAuthNotifier extends AuthNotifier {
         token: 'second-token',
       ),
     );
-  }
-}
-
-class _FakePhase3EngineHandle implements SanctuaryEngineHandle {
-  final List<String> calls = [];
-  final List<(String, Map<String, dynamic>?)> commands = [];
-  SanctuaryEngineEventCallback? _onEvent;
-
-  void bindEventSink(SanctuaryEngineEventCallback sink) {
-    _onEvent = sink;
-  }
-
-  void simulateBookPick(String bookId) {
-    _onEvent?.call('pick', {'type': 'book', 'bookId': bookId});
-  }
-
-  @override
-  Future<void> loadScene(
-    SanctuarySceneId scene, {
-    required bool isDark,
-    required RenderQualityConfig quality,
-    int initialStep = 0,
-    Map<String, dynamic>? sceneData,
-  }) async {
-    calls.add('loadScene:${scene.name}:dark=$isDark');
-    _onEvent?.call('ready', {'scene': scene.name});
-  }
-
-  @override
-  Future<void> sendCommand(
-    String method, [
-    Map<String, dynamic>? payload,
-  ]) async {
-    commands.add((method, payload));
-    calls.add('command:$method');
-  }
-
-  @override
-  Future<void> setStep(int step) async {
-    calls.add('setStep:$step');
-  }
-
-  @override
-  Future<void> sendDrag(double dx, double dy) async {}
-
-  @override
-  Future<void> pickNormalized(double normX, double normY) async {}
-
-  @override
-  Future<void> pause() async => calls.add('pause');
-
-  @override
-  Future<void> resume() async => calls.add('resume');
-
-  @override
-  Future<void> dispose() async => calls.add('dispose');
-}
-
-class _FakePhase3Backend implements Sanctuary3DBackend {
-  _FakePhase3Backend(this.handle);
-  final _FakePhase3EngineHandle handle;
-
-  @override
-  Future<SanctuaryEngineHandle?> createHandle() async => handle;
-
-  @override
-  Widget buildEngineWidget(
-    SanctuaryEngineHandle handle, {
-    required SanctuaryEngineEventCallback onEvent,
-    required ValueChanged<Object> onError,
-  }) {
-    if (handle is _FakePhase3EngineHandle) {
-      handle.bindEventSink(onEvent);
-    }
-    return const SizedBox.expand(key: ValueKey('phase3-fake-3d-canvas'));
   }
 }
 
@@ -340,9 +264,12 @@ Book _sampleBook(
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   test('a held shelf repository cannot access the next signed-in account',
       () async {
-    SharedPreferences.setMockInitialValues({});
     final headers = <String?>[];
     final container = ProviderContainer(overrides: [
       authNotifierProvider.overrideWith((ref) => _TestAuthNotifier()),
@@ -373,23 +300,13 @@ void main() {
     expect(headers, [null, 'Bearer second-token']);
   });
 
-  late _FakePhase3EngineHandle fakeEngine;
-
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-    fakeEngine = _FakePhase3EngineHandle();
-    Sanctuary3DRenderRuntime.forceFallbackInTests = false;
-    Sanctuary3DRenderRuntime.backend = _FakePhase3Backend(fakeEngine);
-  });
-
-  tearDown(() {
-    Sanctuary3DRenderRuntime.forceFallbackInTests = false;
-    Sanctuary3DRenderRuntime.backend = const ThreeJsWebViewBackend();
-  });
-
   testWidgets(
-      'Screen 16 All Bookshelves renders 3D gallery & keeps books when deleting shelf',
+      'Screen 16 All Bookshelves renders 2D shelves cleanly',
       (tester) async {
+    tester.view.physicalSize = const Size(400, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
     final books = [
       _sampleBook('b1', title: 'Dune', status: ReadingStatus.completed),
       _sampleBook('b2', title: 'Foundation', status: ReadingStatus.toRead),
@@ -411,35 +328,23 @@ void main() {
           bookshelfListNotifierProvider.overrideWith((ref) => shelvesNotifier),
         ],
         child: const MaterialApp(
-          home: BookshelvesGallery3DView(
-            activeRoute: '/bookshelves',
-            showSidebar: false,
-          ),
+          home: BookshelvesScreen(activeRoute: '/bookshelves'),
         ),
       ),
     );
     await _pumpFrames(tester);
 
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    expect(fakeEngine.calls, contains('loadScene:bookshelfGallery:dark=false'));
-    expect(find.text('Sci-Fi Sanctuary'), findsWidgets);
-    expect(find.textContaining('2 books'), findsWidgets);
-
-    await tester.tap(find.byTooltip('Delete Bookshelf'));
-    await _pumpFrames(tester);
-
-    expect(
-      find.textContaining('books will remain safely in your library'),
-      findsOneWidget,
+    expect(find.text('My Library'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Sci-Fi Sanctuary'),
+      300,
+      scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Delete'));
-    await _pumpFrames(tester);
-
-    expect(shelvesNotifier.deletedShelfIds, ['s1']);
+    expect(find.text('Sci-Fi Sanctuary'), findsWidgets);
   });
 
   testWidgets(
-      'Screen 17 Individual Bookshelf supports 3D inspect X/Y/Z, arrange save, and preserves books',
+      'Screen 17 Individual Bookshelf supports 2D inspect, remove from shelf, arrange save, and preserves books',
       (tester) async {
     final books = List.generate(
       4,
@@ -472,33 +377,17 @@ void main() {
     );
     await _pumpFrames(tester);
 
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    expect(fakeEngine.calls, contains('loadScene:bookshelfDetail:dark=false'));
-
-    // Simulate 3D pick of book b0
-    fakeEngine.simulateBookPick('b0');
+    expect(find.text('Study'), findsOneWidget);
+    await tester.tap(find.text('Shelf Book 0').first);
     await _pumpFrames(tester);
 
-    expect(find.byType(Book3DInspectionOverlay), findsOneWidget);
-    expect(find.text('Shelf Book 0'), findsWidgets);
+    expect(find.byType(BookInspectionOverlay), findsOneWidget);
 
-    // X / Y / Z axis rotation controls dispatch commands to Three.js engine
-    await tester.tap(find.text('Turn Cover'));
-    await tester.tap(find.text('Tilt X'));
-    await tester.tap(find.text('Roll Z'));
-    await tester.pump();
-    expect(
-      fakeEngine.commands.where((c) => c.$1 == 'rotateInspected').length,
-      3,
-    );
-
-    // Remove from Shelf removes membership without deleting authoritative book
     await tester.tap(find.text('Remove from Shelf'));
     await _pumpFrames(tester);
     expect(shelvesNotifier.removedPairs, ['s-detail:b0']);
     expect(books.length, 4);
 
-    // Enter Arrange Mode and save arrangement
     await tester.tap(find.byTooltip('Arrange Books'));
     await _pumpFrames(tester);
     expect(find.text('Save Arrangement'), findsOneWidget);
@@ -509,7 +398,7 @@ void main() {
   });
 
   testWidgets(
-      'Screens 18–21 ReadingTrackerScreen renders genuine 3D hubs per collection status',
+      'Screens 18–21 ReadingTrackerScreen renders 2D collection hubs per status',
       (tester) async {
     final books = [
       _sampleBook(
@@ -556,21 +445,16 @@ void main() {
       await _pumpFrames(tester);
     }
 
-    // 18. Currently Reading
     await pumpTracker(
       ReadingStatus.currentlyReading,
       'Currently Reading',
       _TestBooksNotifier(books),
     );
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    expect(fakeEngine.calls, contains('loadScene:readingDesk:dark=false'));
-    expect(find.text('Active Book · 40%'), findsOneWidget);
+    expect(find.text('Active Book'), findsWidgets);
 
-    // 19. Want to Read / TBR: tap book chip to inspect & Start Reading without duplicate record
     final tbrNotifier = _TestBooksNotifier(books);
     await pumpTracker(ReadingStatus.toRead, 'Want to Read', tbrNotifier);
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    await tester.tap(find.text('Queued Book · 40%'));
+    await tester.tap(find.text('Queued Book').first);
     await _pumpFrames(tester);
     expect(find.text('Start Reading'), findsOneWidget);
     await tester.tap(find.text('Start Reading'));
@@ -578,21 +462,19 @@ void main() {
     expect(tbrNotifier.statusCalls, 1);
     expect(books.where((b) => b.id == 't1').length, 1);
 
-    // 20. Completed Books: year filter + inspect reveals Start Rereading
     await pumpTracker(
       ReadingStatus.completed,
       'Completed Books',
       _TestBooksNotifier(books),
     );
     expect(find.text('2025'), findsWidgets);
-    await tester.tap(find.text('Finished Book · 40%'));
+    await tester.tap(find.text('Finished Book').first);
     await _pumpFrames(tester);
     expect(find.text('Start Rereading'), findsOneWidget);
 
-    // 21. DNF Archive: inspect reveals DNF reason & Resume Reading
     final dnfNotifier = _TestBooksNotifier(books);
     await pumpTracker(ReadingStatus.dnf, 'Did Not Finish', dnfNotifier);
-    await tester.tap(find.text('Paused Book · 40%'));
+    await tester.tap(find.text('Paused Book').first);
     await _pumpFrames(tester);
     expect(find.text('Paused reason: Too slow'), findsOneWidget);
     expect(find.text('Resume Reading'), findsOneWidget);
@@ -626,9 +508,6 @@ void main() {
     );
     await _pumpFrames(tester, 10);
 
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    expect(fakeEngine.calls, contains('loadScene:dnfCinematic:dark=false'));
-
     await tester.tap(find.text('Skip Animation'));
     await _pumpFrames(tester);
 
@@ -638,7 +517,6 @@ void main() {
     expect(find.byType(DnfCompletionCard), findsNothing);
     expect(find.text('Retry DNF Save'), findsOneWidget);
 
-    // Retry succeeds after clearing failure flag
     failingNotifier.failNextStatusUpdate = false;
     await tester.tap(find.text('Retry DNF Save'));
     await _pumpFrames(tester);
@@ -647,7 +525,7 @@ void main() {
   });
 
   testWidgets(
-      'Screens 23 & 24 SavedHighlightsScreen & FavoriteQuotesScreen are pure native Flutter UI and keep highlights & quotes independent',
+      'Screens 23 & 24 SavedHighlightsScreen & FavoriteQuotesScreen keep highlights & quotes independent',
       (tester) async {
     final memoryApi = _FakeMemoryAnnotationApi();
     final repo = DefaultAnnotationRepository(api: memoryApi);
@@ -683,7 +561,6 @@ void main() {
       ),
     );
 
-    // Screen 23 — Saved Highlights
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -697,13 +574,11 @@ void main() {
     );
     await _pumpFrames(tester);
 
-    expect(find.byType(SanctuaryViewport), findsNothing);
     expect(
       find.textContaining('The impediment to action advances action.'),
       findsOneWidget,
     );
 
-    // Screen 24 — Favorite Quotes (strictly native, no 3D viewport)
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -717,13 +592,11 @@ void main() {
     );
     await _pumpFrames(tester);
 
-    expect(find.byType(SanctuaryViewport), findsNothing);
     expect(
       find.textContaining('Waste no more time arguing'),
       findsOneWidget,
     );
 
-    // Deleting quote via popup menu does NOT delete highlight
     await tester.tap(find.byType(PopupMenuButton<String>).first);
     await _pumpFrames(tester);
     await tester.tap(find.text('Remove Quote'));

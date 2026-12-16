@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
-import '../../features/bookshelf/data/models/bookshelf_model.dart';
+import 'bookshelf_model.dart';
 
 enum ShelfMaterialPreset {
   naturalOak(
@@ -148,7 +148,7 @@ enum BookArrangementMode {
   manual('manual', 'Manual Arrangement'),
   spineFacing('spine_facing', 'Spine Facing'),
   frontCoverFacing('cover_facing', 'Front-Cover Display'),
-  horizontalStacks('horizontal_stacks', 'Horizontal Stacks');
+  horizontalStacks('horizontal_stacks', 'Compact Grid');
 
   final String key;
   final String label;
@@ -234,9 +234,9 @@ class BookPlacementSpec {
   }
 }
 
-/// Compact, backend-serializable configuration describing a bookshelf's 3D
+/// Compact, backend-serializable configuration describing a bookshelf's
 /// materials, structure, lighting mood, sorting rules, and optional manual
-/// book placement.
+/// book ordering.
 class ShelfArrangementConfig {
   const ShelfArrangementConfig({
     this.material = ShelfMaterialPreset.naturalOak,

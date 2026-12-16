@@ -1,4 +1,3 @@
-import '../../../virtual_books/presentation/book_scene_screen.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -149,9 +148,7 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
             iconSize: 20,
             accentTint: true,
             onTap: () => _openScreen(
-              const BookSceneScreen(
-                  scene: BookScene.writingStudio,
-                  nativeScreen: VoiceWritingScreen()),
+              const VoiceWritingScreen(),
               refreshOnReturn: true,
             ),
           ),
@@ -227,9 +224,7 @@ class _NarrationSourcesScreenState extends State<NarrationSourcesScreen> {
           title: 'Voiceover studio',
           subtitle: 'Edit narration blocks and export a WAV file',
           disabled: _busy,
-          onTap: () => _openScreen(const BookSceneScreen(
-              scene: BookScene.voiceoverStudio,
-              nativeScreen: VoiceoverStudioScreen())),
+          onTap: () => _openScreen(const VoiceoverStudioScreen()),
         ),
       if (_isAndroid)
         _ClaySourceCard(

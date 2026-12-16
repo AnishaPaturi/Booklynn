@@ -5,10 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
-import '../../../core/bookshelf3d/bookshelf3d.dart';
-import '../../../core/rendering3d/rendering3d.dart';
 import '../../../shared/models/book.dart';
 import '../../../shared/services/providers.dart';
 import '../models/dnf_completion_data.dart';
@@ -17,10 +14,8 @@ import '../widgets/dnf_completion_card.dart';
 import '../widgets/dnf_ember_particles.dart';
 
 /// Screen 22 — DNF Cinematic Experience (`/dnf/:id`):
-/// Genuine real-time Three.js 3D retirement sequence with free 3D book
-/// inspection, gentle cover-closing transition, confirmation gate before
-/// backend persistence, failure retry/cancel recovery, reduced-motion mode, and
-/// native fallback preservation.
+/// 2D animated retirement sequence with gentle transitions, confirmation gate
+/// before backend persistence, failure retry/cancel recovery, and reduced-motion mode.
 class DnfCinematicScreen extends ConsumerStatefulWidget {
   final Book book;
   final ReadingStatus? previousStatus;
@@ -71,7 +66,6 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
     with TickerProviderStateMixin {
   late final AnimationController _cinematicController;
   late final AnimationController _pulseController;
-  late final DnfCinematicSceneController _sceneController;
   late final TextEditingController _notesController;
 
   late final Animation<double> _extractionScale;
@@ -105,11 +99,6 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
     _selectedReason = _completionData.dnfReason;
     _notesController =
         TextEditingController(text: _completionData.dnfNotes ?? '');
-
-    _sceneController = DnfCinematicSceneController(
-      bookSpec: VirtualBookSpec.fromBook(widget.book),
-      stage: 0,
-    );
 
     _cinematicController = AnimationController(
       vsync: this,
@@ -153,7 +142,6 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
           (media?.accessibleNavigation ?? false);
       if (reduced) {
         _cinematicController.value = 1.0;
-        _sceneController.setStage(2);
       } else {
         _cinematicController.forward();
       }
@@ -162,14 +150,6 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
 
   void _onTick() {
     final p = _cinematicController.value;
-    if (p >= 0.72) {
-      _sceneController.setStage(2);
-    } else if (p >= 0.30) {
-      _sceneController.setStage(1);
-    } else {
-      _sceneController.setStage(0);
-    }
-
     if (p >= 0.35 && !_hasTriggeredHaptic) {
       _hasTriggeredHaptic = true;
       HapticFeedback.lightImpact();
@@ -193,7 +173,6 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
             dnfNotes: notes.isEmpty ? null : notes,
           );
       if (!mounted) return;
-      _sceneController.setStage(3);
       HapticFeedback.mediumImpact();
       setState(() {
         _confirmedPersisted = true;
@@ -261,92 +240,81 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SanctuaryViewport(
-            controller: _sceneController,
-            preferredQuality: RenderQualityTier.high,
-            fallbackBuilder: (context, status) {
-              return AnimatedBuilder(
-                animation:
-                    Listenable.merge([_cinematicController, _pulseController]),
-                builder: (context, _) {
-                  final bgAlpha = 0.85 * _backgroundDarken.value;
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      BackdropFilter(
-                        filter: ImageFilter.blur(
-                          sigmaX: 12.0 * _backgroundDarken.value,
-                          sigmaY: 12.0 * _backgroundDarken.value,
-                        ),
-                        child: Container(
-                          color: Colors.black.withValues(alpha: bgAlpha),
-                        ),
+          AnimatedBuilder(
+            animation: Listenable.merge([_cinematicController, _pulseController]),
+            builder: (context, _) {
+              final bgAlpha = 0.85 * _backgroundDarken.value;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: 12.0 * _backgroundDarken.value,
+                      sigmaY: 12.0 * _backgroundDarken.value,
+                    ),
+                    child: Container(
+                      color: Colors.black.withValues(alpha: bgAlpha),
+                    ),
+                  ),
+                  Center(
+                    child: Transform.scale(
+                      scale: _extractionScale.value,
+                      child: BurningBookEffect(
+                        book: widget.book,
+                        ignitionProgress: _ignitionProgress.value,
+                        burnProgress: _burnProgress.value,
+                        pulseValue: _pulseController.value,
                       ),
-                      if (status == SanctuaryRenderStatus.fallback)
-                        Center(
-                          child: Transform.scale(
-                            scale: _extractionScale.value,
-                            child: BurningBookEffect(
-                              book: widget.book,
-                              ignitionProgress: _ignitionProgress.value,
-                              burnProgress: _burnProgress.value,
-                              pulseValue: _pulseController.value,
-                            ),
-                          ),
-                        ),
-                      if (_ignitionProgress.value > 0.1)
-                        DnfEmberParticles(
-                          intensity:
-                              _ignitionProgress.value * (1.0 - _burnProgress.value),
-                        ),
-                    ],
-                  );
-                },
+                    ),
+                  ),
+                  if (_ignitionProgress.value > 0.1)
+                    DnfEmberParticles(
+                      intensity:
+                          _ignitionProgress.value * (1.0 - _burnProgress.value),
+                    ),
+                ],
               );
             },
           ),
           SafeArea(
             child: Column(
               children: [
-                PointerInterceptor(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        TextButton.icon(
-                          onPressed: _persisting ? null : _handleExit,
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: Colors.white70,
-                          ),
-                          label: const Text(
-                            'Cancel',
-                            style: TextStyle(color: Colors.white70),
-                          ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      TextButton.icon(
+                        onPressed: _persisting ? null : _handleExit,
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
                         ),
-                        const Spacer(),
-                        if (!_confirmedPersisted)
-                          TextButton(
-                            onPressed: () {
-                              _cinematicController.animateTo(
-                                1.0,
-                                duration: const Duration(milliseconds: 220),
-                              );
-                              _sceneController.setStage(2);
-                            },
-                            child: Text(
-                              'Skip Animation',
-                              style: GoogleFonts.inter(
-                                color: const Color(0xFFFDE69B),
-                                fontWeight: FontWeight.w600,
-                              ),
+                        label: const Text(
+                          'Cancel',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                      const Spacer(),
+                      if (!_confirmedPersisted)
+                        TextButton(
+                          onPressed: () {
+                            _cinematicController.animateTo(
+                              1.0,
+                              duration: const Duration(milliseconds: 220),
+                            );
+                          },
+                          child: Text(
+                            'Skip Animation',
+                            style: GoogleFonts.inter(
+                              color: const Color(0xFFFDE69B),
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
                 ),
                 Padding(
@@ -383,25 +351,22 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
                       child: _confirmedPersisted
-                          ? PointerInterceptor(
-                              child: Center(
-                                child: DnfCompletionCard(
-                                  data: _completionData,
-                                  onBackToShelf: _handleExit,
-                                  onDnfShelf: () {
-                                    if (Navigator.of(context).canPop()) {
-                                      Navigator.of(context).pop();
-                                    }
-                                    context.go('/tracker/dnf');
-                                  },
-                                  onUndo: _handleUndo,
-                                ),
+                          ? Center(
+                              child: DnfCompletionCard(
+                                data: _completionData,
+                                onBackToShelf: _handleExit,
+                                onDnfShelf: () {
+                                  if (Navigator.of(context).canPop()) {
+                                    Navigator.of(context).pop();
+                                  }
+                                  context.go('/tracker/dnf');
+                                },
+                                onUndo: _handleUndo,
                               ),
                             )
-                          : PointerInterceptor(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 460),
-                                child: Container(
+                          : ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 460),
+                              child: Container(
                                   padding: const EdgeInsets.all(18),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFF1D172B)
@@ -533,7 +498,6 @@ class _DnfCinematicScreenState extends ConsumerState<DnfCinematicScreen>
                                   ),
                                 ),
                               ),
-                            ),
                     ),
                   ),
                 ),

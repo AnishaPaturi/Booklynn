@@ -2,12 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
-import '../../../../core/bookshelf3d/virtual_book_spec.dart';
-import '../../../../core/reading3d/reading3d.dart';
-import '../../../../core/rendering3d/rendering3d.dart';
-import '../../../../shared/models/book.dart';
-import '../../../../shared/services/providers.dart' show booksProvider;
+import '../../../../core/preferences/reading_environment_sheet.dart';
 import '../../domain/services/narration_skip.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -44,41 +39,9 @@ class TtsScreen extends ConsumerStatefulWidget {
 }
 
 class _TtsScreenState extends ConsumerState<TtsScreen> {
-  ReadAloudSceneController? _sceneController;
-  SanctuaryRenderStatus _sceneStatus = SanctuaryRenderStatus.initializing;
-
-  VirtualBookSpec _resolveBookSpec(List<Book> books, TtsState ttsState) {
-    final match = books.where((b) => b.id == widget.bookId).firstOrNull;
-    if (match != null) {
-      return VirtualBookSpec.fromBook(match);
-    }
-    final fallbackBook = Book(
-      id: widget.bookId.isNotEmpty
-          ? widget.bookId
-          : (widget.sourceId ?? 'read-aloud'),
-      title: ttsState.bookTitle ?? widget.bookTitle ?? 'Read Aloud',
-      author: 'Personal Library',
-      genre: 'Narration',
-      description: '',
-      status: ReadingStatus.currentlyReading,
-      progress: (ttsState.progressPercentage / 100.0).clamp(0.0, 1.0),
-      pages: 240,
-      formats: const [BookFormat.ebook],
-      addedAt: DateTime.now(),
-      coverColors: const [Color(0xFF5D48AC), Color(0xFF2B234A)],
-    );
-    return VirtualBookSpec.fromBook(fallbackBook);
-  }
-
   @override
   void initState() {
     super.initState();
-    final books = ref.read(booksProvider).valueOrNull ?? const <Book>[];
-    final ttsInitial = ref.read(ttsProvider);
-    _sceneController = ReadAloudSceneController(
-      bookSpec: _resolveBookSpec(books, ttsInitial),
-      environment: ref.read(readingEnvironmentProvider),
-    );
     _loadDisplay();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -198,16 +161,6 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
   @override
   Widget build(BuildContext context) {
     final ttsState = ref.watch(ttsProvider);
-    final books = ref.watch(booksProvider).valueOrNull ?? const <Book>[];
-    final env = ref.watch(readingEnvironmentProvider);
-    final spec = _resolveBookSpec(books, ttsState);
-    _sceneController?.environment = env;
-    _sceneController?.syncPlayback(
-      speaking: ttsState.isSpeaking,
-      progressPct: ttsState.progressPercentage,
-      currentChapter: ttsState.currentChapter,
-      nextBookSpec: spec,
-    );
 
     final player = ref.read(ttsProvider.notifier);
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -260,7 +213,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                 actions: [
                   if (widget.bookId.isNotEmpty && widget.fileId.isNotEmpty)
                     IconButton(
-                      tooltip: 'Open in Hybrid Reader',
+                      tooltip: 'Open in Reader',
                       icon: const Icon(Icons.auto_stories_rounded,
                           color: ClayColors.deepPurple),
                       onPressed: () {
@@ -437,23 +390,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                   ),
                 ],
               ),
-              body: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (_sceneController != null && env.shouldRender3DScene)
-                    Positioned.fill(
-                      child: SanctuaryViewport(
-                        controller: _sceneController!,
-                        preferredQuality: RenderQualityTier.balanced,
-                        onStatusChanged: (status) {
-                          if (mounted) setState(() => _sceneStatus = status);
-                        },
-                        fallbackBuilder: (_, __) => const SizedBox.shrink(),
-                      ),
-                    ),
-                  PointerInterceptor(
-                    intercepting: _sceneStatus == SanctuaryRenderStatus.ready,
-                    child: ttsState.isLoading || _recognizing
+              body: ttsState.isLoading || _recognizing
                   ? const Center(
                       child: CircularProgressIndicator(
                           color: ClayColors.deepPurple),
@@ -559,9 +496,6 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                       : SafeArea(
                           child: Column(
                             children: [
-                              if (_sceneStatus == SanctuaryRenderStatus.ready &&
-                                  env.shouldRender3DScene)
-                                const SizedBox(height: 150),
                               // Linear progress across document
                               LinearProgressIndicator(
                                 semanticsLabel: 'Reading progress',
@@ -579,10 +513,7 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                                   margin: const EdgeInsets.symmetric(
                                       horizontal: 14),
                                   decoration: BoxDecoration(
-                                    color: _sceneStatus ==
-                                                SanctuaryRenderStatus.ready
-                                        ? Colors.white.withValues(alpha: 0.90)
-                                        : Colors.transparent,
+                                    color: Colors.transparent,
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: SingleChildScrollView(
@@ -660,10 +591,8 @@ class _TtsScreenState extends ConsumerState<TtsScreen> {
                             ],
                           ),
                         ),
-                  ),
-                ],
-              ),
-            )));
+            )),
+    );
   }
 
   Future<void> _voiceCommand(TtsNotifier player) async {

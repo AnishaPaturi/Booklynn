@@ -4,8 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reading_sanctuary_app/core/reading3d/reading3d.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/rendering3d.dart';
+import 'package:reading_sanctuary_app/core/preferences/reading_environment.dart';
 import 'package:reading_sanctuary_app/features/annotations/data/annotation_repository.dart';
 import 'package:reading_sanctuary_app/features/annotations/domain/book_annotation.dart';
 import 'package:reading_sanctuary_app/features/annotations/providers/annotation_providers.dart';
@@ -28,75 +27,6 @@ import 'package:reading_sanctuary_app/features/text_to_speech/presentation/widge
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-class _FakePhase4Engine implements SanctuaryEngineHandle {
-  final List<String> calls = [];
-  final List<(String, Map<String, dynamic>?)> commands = [];
-  SanctuaryEngineEventCallback? _onEvent;
-
-  void bindEventSink(SanctuaryEngineEventCallback sink) {
-    _onEvent = sink;
-  }
-
-  @override
-  Future<void> loadScene(
-    SanctuarySceneId scene, {
-    required bool isDark,
-    required RenderQualityConfig quality,
-    int initialStep = 0,
-    Map<String, dynamic>? sceneData,
-  }) async {
-    calls.add('loadScene:${scene.name}:dark=$isDark');
-    _onEvent?.call('ready', {'scene': scene.name});
-  }
-
-  @override
-  Future<void> sendCommand(
-    String method, [
-    Map<String, dynamic>? payload,
-  ]) async {
-    commands.add((method, payload));
-    calls.add('command:$method');
-  }
-
-  @override
-  Future<void> setStep(int step) async {}
-
-  @override
-  Future<void> sendDrag(double dx, double dy) async {}
-
-  @override
-  Future<void> pickNormalized(double normX, double normY) async {}
-
-  @override
-  Future<void> pause() async => calls.add('pause');
-
-  @override
-  Future<void> resume() async => calls.add('resume');
-
-  @override
-  Future<void> dispose() async => calls.add('dispose');
-}
-
-class _FakePhase4Backend implements Sanctuary3DBackend {
-  _FakePhase4Backend(this.handle);
-  final _FakePhase4Engine handle;
-
-  @override
-  Future<SanctuaryEngineHandle?> createHandle() async => handle;
-
-  @override
-  Widget buildEngineWidget(
-    SanctuaryEngineHandle handle, {
-    required SanctuaryEngineEventCallback onEvent,
-    required ValueChanged<Object> onError,
-  }) {
-    if (handle is _FakePhase4Engine) {
-      handle.bindEventSink(onEvent);
-    }
-    return const SizedBox.expand(key: ValueKey('phase4-fake-3d-canvas'));
-  }
-}
 
 class _TestBooksNotifier extends BooksNotifier {
   _TestBooksNotifier(this._books);
@@ -299,18 +229,8 @@ Future<void> _pumpFrames(WidgetTester tester, [int count = 6]) async {
 }
 
 void main() {
-  late _FakePhase4Engine fakeEngine;
-
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    fakeEngine = _FakePhase4Engine();
-    Sanctuary3DRenderRuntime.forceFallbackInTests = false;
-    Sanctuary3DRenderRuntime.backend = _FakePhase4Backend(fakeEngine);
-  });
-
-  tearDown(() {
-    Sanctuary3DRenderRuntime.forceFallbackInTests = false;
-    Sanctuary3DRenderRuntime.backend = const ThreeJsWebViewBackend();
   });
 
   testWidgets(
@@ -341,7 +261,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(SanctuaryViewport), findsNothing);
     expect(find.text('Reading Hub'), findsOneWidget);
     expect(find.text('68%'), findsNothing);
     expect(find.text('Page 0/200 · 0%'), findsOneWidget);
@@ -349,11 +268,11 @@ void main() {
     expect(find.text('Attach EPUB / PDF'), findsOneWidget);
     expect(find.text('Highlights'), findsOneWidget);
     expect(find.text('Favorite Quotes'), findsOneWidget);
-    expect(find.text('3D Journal'), findsOneWidget);
+    expect(find.text('Journal'), findsOneWidget);
   });
 
   testWidgets(
-      'Screen 26 Hybrid 3D Reader renders Layer 1 3D scene behind crisp native document well, flips curved 3D page, and supports Mode C inspection & Distraction-Free',
+      'Screen 26 Reader renders crisp native document well, flips pages, and supports Distraction-Free toggle',
       (tester) async {
     const args = ReaderDocumentArgs(
       bookId: 'book-4',
@@ -397,41 +316,20 @@ void main() {
     );
     await _pumpFrames(tester, 8);
 
-    // Hybrid composition: Layer 1 3D viewport + Layer 2 crisp selectable text
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    expect(fakeEngine.calls, contains('loadScene:hybridReader:dark=false'));
     expect(find.byType(BooklynnInsetReadingWell), findsOneWidget);
     expect(find.textContaining('Only in silence the word'), findsOneWidget);
 
-    // Next page triggers Three.js curved page flip
     await tester.tap(find.byTooltip('Next'));
     await _pumpFrames(tester);
-    expect(fakeEngine.calls, contains('command:flipPage'));
 
-    // Mode C inspection collapses Layer 2 (keeping state) and exposes X/Y/Z controls
-    envNotifier.setVisualMode(ReaderVisualMode.bookInspection);
-    await _pumpFrames(tester);
-    expect(find.text('Turn Cover'), findsOneWidget);
-    expect(find.text('Return to Reading'), findsOneWidget);
-
-    await tester.tap(find.text('Turn Cover'));
-    await _pumpFrames(tester);
-    expect(fakeEngine.calls, contains('command:rotateInspected'));
-
-    // Return to reading restores document surface cleanly
-    await tester.tap(find.text('Return to Reading'));
-    await _pumpFrames(tester);
-    expect(find.textContaining('Only in silence the word'), findsOneWidget);
-
-    // Distraction-Free suspends 3D loop cleanly while preserving content
     envNotifier.setPreset(ReadingEnvironmentPreset.distractionFree);
     await _pumpFrames(tester);
-    expect(find.byType(SanctuaryViewport), findsNothing);
+    expect(envNotifier.state.visualMode, ReaderVisualMode.distractionFree);
     expect(find.textContaining('Only in silence the word'), findsOneWidget);
   });
 
   testWidgets(
-      'Screen 27 Read Aloud renders Full 3D scene synchronized with playback controls & transcript',
+      'Screen 27 Read Aloud renders synchronized playback controls & transcript',
       (tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -451,8 +349,6 @@ void main() {
     );
     await _pumpFrames(tester, 8);
 
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    expect(fakeEngine.calls, contains('loadScene:readAloud:dark=false'));
     expect(find.byType(TtsTextDisplay), findsOneWidget);
     expect(
       find.textContaining('First narrated sentence of the chapter.'),
@@ -461,7 +357,7 @@ void main() {
   });
 
   testWidgets(
-      'Screens 28 & 29 Journal Full-3D Desk & NewJournalEntryScreen pure native editor with unsaved guard',
+      'Screens 28 & 29 JournalScreen & NewJournalEntryScreen work cleanly in 2D with unsaved guard',
       (tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -473,11 +369,8 @@ void main() {
     );
     await _pumpFrames(tester, 8);
 
-    expect(find.byType(SanctuaryViewport), findsOneWidget);
-    expect(fakeEngine.calls, contains('loadScene:journalDesk:dark=false'));
     expect(find.text('Reading Journal'), findsOneWidget);
 
-    // Dedicated native NewJournalEntryScreen runs ZERO 3D viewport
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -488,7 +381,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(SanctuaryViewport), findsNothing);
     expect(find.text('New Journal Entry'), findsOneWidget);
 
     // Required content validation keeps user on editor

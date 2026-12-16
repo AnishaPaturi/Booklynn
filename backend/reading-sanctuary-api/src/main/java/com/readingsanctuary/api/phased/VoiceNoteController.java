@@ -132,7 +132,7 @@ public class VoiceNoteController {
             update voice_notes
                set title = coalesce(?, title),
                    transcript = coalesce(?, transcript),
-                   transcript_status = case when ? is not null then 'MANUAL' else transcript_status end,
+                   transcript_status = case when cast(? as text) is not null then 'MANUAL' else transcript_status end,
                    updated_at = now()
              where id=? and book_id=? and user_id=?
             """, body.title() != null && !body.title().isBlank() ? body.title().trim() : null,

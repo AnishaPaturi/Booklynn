@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pointer_interceptor/pointer_interceptor.dart';
 
-import '../../../../core/bookshelf3d/bookshelf3d.dart';
 import '../../../../core/design/booklynn_tokens.dart';
-import '../../../../core/rendering3d/rendering3d.dart';
 import '../../../../shared/models/book.dart';
 import '../../data/models/bookshelf_model.dart';
+import '../../data/models/shelf_customization.dart';
 import '../providers/bookshelf_provider.dart';
 import '../../utils/bookshelf_layouts.dart';
 import '../../utils/bookshelf_themes.dart';
 import '../widgets/add_books_sheet.dart';
 import '../widgets/book_cover_grid.dart';
+import '../widgets/book_inspection_overlay.dart';
+import '../widgets/shelf_customize_sheet.dart';
 import 'edit_bookshelf_screen.dart';
 
 class BookshelfDetailScreen extends ConsumerStatefulWidget {
@@ -27,30 +27,12 @@ class BookshelfDetailScreen extends ConsumerStatefulWidget {
 
 class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
   final TextEditingController _searchController = TextEditingController();
-  late final BookshelfDetailSceneController _sceneController;
 
   String _searchQuery = '';
   String? _inspectedBookId;
-  int _activeBay = 0;
   bool _arrangeMode = false;
   bool _savingArrangement = false;
   ShelfArrangementConfig? _draftConfig;
-
-  @override
-  void initState() {
-    super.initState();
-    _sceneController = BookshelfDetailSceneController(
-      layout: ShelfLayoutEngine.compute(
-        books: const [],
-        config: const ShelfArrangementConfig(),
-      ),
-      config: const ShelfArrangementConfig(),
-      onBookPicked: (bookId) {
-        if (!mounted) return;
-        setState(() => _inspectedBookId = bookId);
-      },
-    );
-  }
 
   @override
   void dispose() {
@@ -61,30 +43,67 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
   ShelfArrangementConfig _effectiveConfig(BookshelfModel shelf) =>
       _draftConfig ?? ShelfArrangementConfig.fromBookshelfModel(shelf);
 
+  List<Book> _orderedBooks(List<Book> books, ShelfArrangementConfig config) {
+    final list = List<Book>.from(books);
+    if (config.arrangementMode == BookArrangementMode.manual &&
+        config.manualPlacements.isNotEmpty) {
+      final orderMap = <String, int>{
+        for (final p in config.manualPlacements) p.bookId: p.orderIndex,
+      };
+      list.sort((a, b) {
+        final oa = orderMap[a.id] ?? 1 << 20;
+        final ob = orderMap[b.id] ?? 1 << 20;
+        return oa.compareTo(ob);
+      });
+      return list;
+    }
+    switch (config.sortBy) {
+      case ShelfSortCriterion.recent:
+        list.sort((a, b) => b.addedAt.compareTo(a.addedAt));
+      case ShelfSortCriterion.title:
+        list.sort(
+            (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      case ShelfSortCriterion.author:
+        list.sort(
+            (a, b) => a.author.toLowerCase().compareTo(b.author.toLowerCase()));
+      case ShelfSortCriterion.readingStatus:
+        list.sort((a, b) => a.status.index.compareTo(b.status.index));
+      case ShelfSortCriterion.completionDate:
+        list.sort((a, b) => (b.completionDate ?? b.addedAt)
+            .compareTo(a.completionDate ?? a.addedAt));
+      case ShelfSortCriterion.height:
+      case ShelfSortCriterion.thickness:
+        list.sort((a, b) => b.pages.compareTo(a.pages));
+      case ShelfSortCriterion.coverColor:
+        list.sort((a, b) {
+          final ca = a.coverColors.isEmpty ? 0 : a.coverColors.first.toARGB32();
+          final cb = b.coverColors.isEmpty ? 0 : b.coverColors.first.toARGB32();
+          return ca.compareTo(cb);
+        });
+    }
+    return list;
+  }
+
   void _enterArrangeMode(
     BookshelfModel shelf,
     List<Book> shelfBooks,
-    ShelfLayoutResult layout,
   ) {
     final baseCfg = ShelfArrangementConfig.fromBookshelfModel(shelf);
     final placements = baseCfg.manualPlacements.isNotEmpty &&
             baseCfg.arrangementMode == BookArrangementMode.manual
         ? List<BookPlacementSpec>.from(baseCfg.manualPlacements)
         : [
-            for (final placed in layout.placements)
+            for (var i = 0; i < shelfBooks.length; i++)
               BookPlacementSpec(
-                bookId: placed.spec.bookId,
-                compartmentIndex:
-                    placed.bayIndex * layout.compartmentsPerBay +
-                        placed.compartmentIndex,
-                orderIndex: placed.orderIndex,
-                orientation: placed.orientation,
+                bookId: shelfBooks[i].id,
+                compartmentIndex: i ~/ 8,
+                orderIndex: i,
+                orientation: BookDisplayOrientation.upright,
               ),
           ];
 
     setState(() {
       _inspectedBookId = null;
-      _sceneController.inspectBook(null);
       _arrangeMode = true;
       _draftConfig = baseCfg.copyWith(
         arrangementMode: BookArrangementMode.manual,
@@ -178,7 +197,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('3D bookshelf arrangement synced to cloud.'),
+          content: Text('Bookshelf arrangement synced to cloud.'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -255,14 +274,12 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     }).toList();
 
     final config = _effectiveConfig(shelf);
-    final virtualSpecs =
-        filteredBooks.map((b) => VirtualBookSpec.fromBook(b)).toList();
-    final layout = ShelfLayoutEngine.compute(
-      books: virtualSpecs,
-      config: config,
-    );
-    final safeBay = _activeBay.clamp(0, layout.totalBays - 1);
-    _sceneController.syncLayout(layout, config, bayIndex: safeBay);
+    final orderedBooks = _orderedBooks(filteredBooks, config);
+    final layoutStyle = switch (config.arrangementMode) {
+      BookArrangementMode.frontCoverFacing => BookshelfLayoutStyle.gallery,
+      BookArrangementMode.horizontalStacks => BookshelfLayoutStyle.compact,
+      _ => BookshelfLayoutStyle.fromKey(shelf.layoutStyle),
+    };
 
     final inspectedBook = _inspectedBookId == null
         ? null
@@ -273,235 +290,159 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          SanctuaryViewport(
-            controller: _sceneController,
-            enablePicking: true,
-            preferredQuality: RenderQualityTier.high,
-            fallbackBuilder: (context, status) => _ShelfDetailFallback(
-              palette: palette,
-              shelf: shelf,
-              config: config,
-              books: filteredBooks,
-              theme: theme,
-              onInspectBook: (b) => setState(() => _inspectedBookId = b.id),
-              onRemoveBook: (b) async {
-                await ref
-                    .read(bookshelfListNotifierProvider.notifier)
-                    .removeBookFromShelf(shelf.id, b.id);
-              },
-            ),
+          _ShelfDetailBody(
+            palette: palette,
+            shelf: shelf,
+            config: config,
+            layoutStyle: layoutStyle,
+            books: orderedBooks,
+            theme: theme,
+            onInspectBook: (b) => setState(() => _inspectedBookId = b.id),
+            onRemoveBook: (b) async {
+              await ref
+                  .read(bookshelfListNotifierProvider.notifier)
+                  .removeBookFromShelf(shelf.id, b.id);
+            },
           ),
           SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PointerInterceptor(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.surface.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: palette.border),
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Back',
-                            icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                                size: 19),
-                            onPressed: () => context.canPop()
-                                ? context.pop()
-                                : context.go('/bookshelves'),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  shelf.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: BooklynnTypography.display(
-                                    context,
-                                    size: 18,
-                                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surface.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Back',
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                              size: 19),
+                          onPressed: () => context.canPop()
+                              ? context.pop()
+                              : context.go('/bookshelves'),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                shelf.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: BooklynnTypography.display(
+                                  context,
+                                  size: 18,
                                 ),
-                                Text(
-                                  '${shelfBooks.length} books · ${config.material.label}',
-                                  style: BooklynnTypography.body(
-                                    context,
-                                    size: 11.5,
-                                  ),
+                              ),
+                              Text(
+                                '${shelfBooks.length} books · ${config.material.label}',
+                                style: BooklynnTypography.body(
+                                  context,
+                                  size: 11.5,
                                 ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Add books',
-                            icon: const Icon(Icons.library_add_rounded),
-                            onPressed: () => _openAddBooks(shelf),
-                          ),
-                          IconButton(
-                            tooltip: 'Customize 3D shelf',
-                            icon: const Icon(Icons.palette_rounded),
-                            onPressed: () => ShelfCustomizeSheet.show(
-                              context,
-                              initialConfig: config,
-                              hasManualOrder:
-                                  config.manualPlacements.isNotEmpty,
-                              onSave: (next) => _saveConfig(shelf, next),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: _arrangeMode
-                                ? 'Exit Arrange Mode'
-                                : 'Arrange Books',
-                            icon: Icon(
-                              _arrangeMode
-                                  ? Icons.check_circle_rounded
-                                  : Icons.swap_vert_circle_outlined,
-                              color: _arrangeMode ? palette.accent : null,
-                            ),
-                            onPressed: () {
-                              if (_arrangeMode) {
-                                _saveConfig(shelf, config);
-                              } else {
-                                _enterArrangeMode(shelf, filteredBooks, layout);
-                              }
-                            },
-                          ),
-                          PopupMenuButton<String>(
-                            onSelected: (val) {
-                              if (val == 'edit') {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => EditBookshelfScreen(
-                                      existingShelf: shelf,
-                                    ),
-                                  ),
-                                );
-                              } else if (val == 'reset_cam') {
-                                _sceneController.resetCamera();
-                                setState(() => _inspectedBookId = null);
-                              } else if (val == 'delete') {
-                                _confirmDeleteShelf(shelf);
-                              }
-                            },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'edit',
-                                child: Text('Edit Shelf Metadata'),
-                              ),
-                              PopupMenuItem(
-                                value: 'reset_cam',
-                                child: Text('Reset 3D Camera'),
-                              ),
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text('Delete Shelf'),
                               ),
                             ],
                           ),
-                        ],
-                      ),
+                        ),
+                        IconButton(
+                          tooltip: 'Add books',
+                          icon: const Icon(Icons.library_add_rounded),
+                          onPressed: () => _openAddBooks(shelf),
+                        ),
+                        IconButton(
+                          tooltip: 'Customize shelf',
+                          icon: const Icon(Icons.palette_rounded),
+                          onPressed: () => ShelfCustomizeSheet.show(
+                            context,
+                            initialConfig: config,
+                            hasManualOrder: config.manualPlacements.isNotEmpty,
+                            onSave: (next) => _saveConfig(shelf, next),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: _arrangeMode
+                              ? 'Exit Arrange Mode'
+                              : 'Arrange Books',
+                          icon: Icon(
+                            _arrangeMode
+                                ? Icons.check_circle_rounded
+                                : Icons.swap_vert_circle_outlined,
+                            color: _arrangeMode ? palette.accent : null,
+                          ),
+                          onPressed: () {
+                            if (_arrangeMode) {
+                              _saveConfig(shelf, config);
+                            } else {
+                              _enterArrangeMode(shelf, orderedBooks);
+                            }
+                          },
+                        ),
+                        PopupMenuButton<String>(
+                          onSelected: (val) {
+                            if (val == 'edit') {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => EditBookshelfScreen(
+                                    existingShelf: shelf,
+                                  ),
+                                ),
+                              );
+                            } else if (val == 'delete') {
+                              _confirmDeleteShelf(shelf);
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: Text('Edit Shelf Metadata'),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Delete Shelf'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                PointerInterceptor(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: palette.surface.withValues(alpha: 0.90),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: palette.border),
-                            ),
-                            child: TextField(
-                              controller: _searchController,
-                              onChanged: (v) =>
-                                  setState(() => _searchQuery = v.trim()),
-                              decoration: InputDecoration(
-                                hintText: 'Filter books on shelf...',
-                                prefixIcon:
-                                    const Icon(Icons.search_rounded, size: 18),
-                                suffixIcon: _searchQuery.isNotEmpty
-                                    ? IconButton(
-                                        icon: const Icon(Icons.close_rounded,
-                                            size: 16),
-                                        onPressed: () {
-                                          _searchController.clear();
-                                          setState(() => _searchQuery = '');
-                                        },
-                                      )
-                                    : null,
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (layout.totalBays > 1) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: palette.surface.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: palette.border),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Previous bay',
-                                  onPressed: safeBay > 0
-                                      ? () {
-                                          setState(
-                                              () => _activeBay = safeBay - 1);
-                                          _sceneController
-                                              .setActiveBay(safeBay - 1);
-                                        }
-                                      : null,
-                                  icon: const Icon(Icons.chevron_left_rounded),
-                                ),
-                                Text(
-                                  'Bay ${safeBay + 1}/${layout.totalBays}',
-                                  style: BooklynnTypography.label(
-                                    context,
-                                    size: 12,
-                                  ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Next bay',
-                                  onPressed: safeBay < layout.totalBays - 1
-                                      ? () {
-                                          setState(
-                                              () => _activeBay = safeBay + 1);
-                                          _sceneController
-                                              .setActiveBay(safeBay + 1);
-                                        }
-                                      : null,
-                                  icon: const Icon(Icons.chevron_right_rounded),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: palette.surface.withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (v) =>
+                          setState(() => _searchQuery = v.trim()),
+                      decoration: InputDecoration(
+                        hintText: 'Filter books on shelf...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        border: InputBorder.none,
+                      ),
                     ),
                   ),
                 ),
@@ -509,20 +450,14 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                 if (inspectedBook != null && !_arrangeMode)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                    child: Book3DInspectionOverlay(
+                    child: BookInspectionOverlay(
                       book: inspectedBook,
-                      onRotateAxis: (dx, dy, dz) => _sceneController
-                          .rotateInspected(dx: dx, dy: dy, dz: dz),
-                      onClose: () {
-                        _sceneController.inspectBook(null);
-                        setState(() => _inspectedBookId = null);
-                      },
+                      onClose: () => setState(() => _inspectedBookId = null),
                       removeFromShelfLabel: 'Remove from Shelf',
                       onRemoveFromShelf: () async {
                         await ref
                             .read(bookshelfListNotifierProvider.notifier)
                             .removeBookFromShelf(shelf.id, inspectedBook.id);
-                        _sceneController.inspectBook(null);
                         if (mounted) {
                           setState(() => _inspectedBookId = null);
                         }
@@ -530,58 +465,27 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                     ),
                   )
                 else if (_arrangeMode)
-                  PointerInterceptor(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                      child: _ArrangeModeDeck(
-                        palette: palette,
-                        books: filteredBooks,
-                        config: config,
-                        saving: _savingArrangement,
-                        onMove: _moveBookInDraft,
-                        onCycleOrientation: _cycleBookOrientationInDraft,
-                        onSetCompartment: _setBookCompartmentInDraft,
-                        onCancel: () => setState(() {
-                          _arrangeMode = false;
-                          _draftConfig = null;
-                        }),
-                        onReset: () => setState(() {
-                          _draftConfig = config.copyWith(
-                            arrangementMode: BookArrangementMode.automatic,
-                            manualPlacements: const [],
-                          );
-                        }),
-                        onSave: () => _saveConfig(shelf, config),
-                      ),
-                    ),
-                  )
-                else if (filteredBooks.isNotEmpty)
-                  PointerInterceptor(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                      child: SizedBox(
-                        height: 46,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: filteredBooks.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (context, idx) {
-                            final b = filteredBooks[idx];
-                            return ActionChip(
-                              avatar: const Icon(Icons.menu_book_rounded,
-                                  size: 16),
-                              label: Text(b.title),
-                              backgroundColor:
-                                  palette.surface.withValues(alpha: 0.92),
-                              side: BorderSide(color: palette.border),
-                              onPressed: () {
-                                _sceneController.inspectBook(b.id);
-                                setState(() => _inspectedBookId = b.id);
-                              },
-                            );
-                          },
-                        ),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                    child: _ArrangeModeDeck(
+                      palette: palette,
+                      books: orderedBooks,
+                      config: config,
+                      saving: _savingArrangement,
+                      onMove: _moveBookInDraft,
+                      onCycleOrientation: _cycleBookOrientationInDraft,
+                      onSetCompartment: _setBookCompartmentInDraft,
+                      onCancel: () => setState(() {
+                        _arrangeMode = false;
+                        _draftConfig = null;
+                      }),
+                      onReset: () => setState(() {
+                        _draftConfig = config.copyWith(
+                          arrangementMode: BookArrangementMode.automatic,
+                          manualPlacements: const [],
+                        );
+                      }),
+                      onSave: () => _saveConfig(shelf, config),
                     ),
                   ),
               ],
@@ -749,11 +653,12 @@ class _ArrangeModeDeck extends StatelessWidget {
   }
 }
 
-class _ShelfDetailFallback extends StatelessWidget {
-  const _ShelfDetailFallback({
+class _ShelfDetailBody extends StatelessWidget {
+  const _ShelfDetailBody({
     required this.palette,
     required this.shelf,
     required this.config,
+    required this.layoutStyle,
     required this.books,
     required this.theme,
     required this.onInspectBook,
@@ -763,6 +668,7 @@ class _ShelfDetailFallback extends StatelessWidget {
   final BooklynnPalette palette;
   final BookshelfModel shelf;
   final ShelfArrangementConfig config;
+  final BookshelfLayoutStyle layoutStyle;
   final List<Book> books;
   final BookshelfThemeOption theme;
   final ValueChanged<Book> onInspectBook;
@@ -773,11 +679,11 @@ class _ShelfDetailFallback extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(gradient: palette.backgroundGradient),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 128, 16, 120),
+        padding: const EdgeInsets.fromLTRB(16, 134, 16, 120),
         children: [
           BookCoverGrid(
             books: books,
-            layoutStyle: BookshelfLayoutStyle.fromKey(shelf.layoutStyle),
+            layoutStyle: layoutStyle,
             totalCount: books.length,
             shelfWoodColor: config.material.baseColor,
             accentColor: theme.accentColor,

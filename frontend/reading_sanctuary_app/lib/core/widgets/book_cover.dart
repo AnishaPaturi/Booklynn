@@ -295,9 +295,11 @@ class BookCover extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: book.coverColors.isNotEmpty
+              colors: book.coverColors.length >= 2
                   ? book.coverColors
-                  : const [Color(0xFF8873DA), Color(0xFF6550C7)],
+                  : book.coverColors.length == 1
+                      ? [book.coverColors.first, book.coverColors.first]
+                      : const [Color(0xFF8873DA), Color(0xFF6550C7)],
             ),
           ),
           child: Stack(

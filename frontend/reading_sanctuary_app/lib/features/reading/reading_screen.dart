@@ -455,7 +455,7 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
       ),
       (
         icon: Icons.book_rounded,
-        title: '3D Journal',
+        title: 'Journal',
         subtitle: 'Reflected notes',
         route: '/journal',
       ),

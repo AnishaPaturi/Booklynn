@@ -107,7 +107,7 @@ void main() {
       expect(find.textContaining('%'), findsWidgets);
       expect(find.text('Highlights'), findsOneWidget);
       expect(find.text('Favorite Quotes'), findsOneWidget);
-      expect(find.text('3D Journal'), findsOneWidget);
+      expect(find.text('Journal'), findsOneWidget);
       expect(find.textContaining('Currently Reading'), findsOneWidget);
       expect(find.text('Recently Completed'), findsOneWidget);
       expect(find.byType(ClayBottomNav), findsOneWidget);

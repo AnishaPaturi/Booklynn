@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Shared visual design tokens for Booklynn's sanctuary identity, covering
-/// light/dark UI palettes, typography, spacing, animation curves, and 3D PBR
-/// material/lighting presets.
+/// light/dark UI palettes, typography, spacing, and animation curves.
 abstract final class BooklynnPalette {
   const BooklynnPalette._();
 
@@ -233,102 +232,4 @@ abstract final class BooklynnTypography {
       color: color ?? palette.ink,
     );
   }
-}
-
-/// PBR material specification used by the shared 3D material library.
-class SanctuaryMaterialSpec {
-  final Color baseColor;
-  final double roughness;
-  final double metallic;
-  final Color emissiveColor;
-  final double emissiveStrength;
-  final double clearcoat;
-  final double sheen;
-  final bool doubleSided;
-
-  const SanctuaryMaterialSpec({
-    required this.baseColor,
-    this.roughness = 0.7,
-    this.metallic = 0.04,
-    this.emissiveColor = const Color(0xFF000000),
-    this.emissiveStrength = 0.0,
-    this.clearcoat = 0.0,
-    this.sheen = 0.0,
-    this.doubleSided = false,
-  });
-}
-
-abstract final class Booklynn3DMaterials {
-  static const royalBookCloth = SanctuaryMaterialSpec(
-    baseColor: Color(0xFF5C4AC7),
-    roughness: 0.78,
-    metallic: 0.04,
-    sheen: 0.35,
-  );
-
-  static const goldFoil = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFE7B954),
-    roughness: 0.24,
-    metallic: 0.92,
-    clearcoat: 0.25,
-  );
-
-  static const creamPaper = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFF6EFE0),
-    roughness: 0.88,
-    metallic: 0.0,
-    doubleSided: true,
-  );
-
-  static const pageEdge = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFE7DEC9),
-    roughness: 0.90,
-    metallic: 0.0,
-  );
-
-  static const walnutWood = SanctuaryMaterialSpec(
-    baseColor: Color(0xFF6B4836),
-    roughness: 0.62,
-    metallic: 0.04,
-  );
-
-  static const oakWood = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFB5865E),
-    roughness: 0.66,
-    metallic: 0.03,
-  );
-
-  static const brushedBrass = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFD6AE5A),
-    roughness: 0.28,
-    metallic: 0.88,
-  );
-
-  static const warmLampBulb = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFFFE6A8),
-    roughness: 0.35,
-    metallic: 0.0,
-    emissiveColor: Color(0xFFFFD07A),
-    emissiveStrength: 2.2,
-  );
-
-  static const ceramicClay = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFE8DED8),
-    roughness: 0.68,
-    metallic: 0.03,
-    clearcoat: 0.12,
-  );
-
-  static const terracottaClay = SanctuaryMaterialSpec(
-    baseColor: Color(0xFFD98168),
-    roughness: 0.74,
-    metallic: 0.03,
-  );
-
-  static const sageFoliage = SanctuaryMaterialSpec(
-    baseColor: Color(0xFF5FA68E),
-    roughness: 0.65,
-    metallic: 0.02,
-    doubleSided: true,
-  );
 }

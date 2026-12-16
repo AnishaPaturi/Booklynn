@@ -7,9 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:reading_sanctuary_app/core/analytics3d/analytics_3d_stage.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/quality_config.dart';
-import 'package:reading_sanctuary_app/core/rendering3d/sanctuary_backend.dart';
 import 'package:reading_sanctuary_app/features/analytics/application/analytics_providers.dart';
 import 'package:reading_sanctuary_app/features/analytics/application/authoritative_analytics_service.dart';
 import 'package:reading_sanctuary_app/features/analytics/data/models/analytics_overview.dart';
@@ -27,78 +24,12 @@ import 'package:reading_sanctuary_app/features/analytics/data/repositories/analy
 import 'package:reading_sanctuary_app/features/analytics/presentation/screens/analytics_dashboard_screen.dart';
 import 'package:reading_sanctuary_app/features/analytics/presentation/screens/reading_goals_screen.dart';
 import 'package:reading_sanctuary_app/features/analytics/presentation/screens/yearly_wrap_up_screen.dart';
+import 'package:reading_sanctuary_app/features/analytics/presentation/widgets/analytics_summary_stage.dart';
 import 'package:reading_sanctuary_app/features/calendar/data/models/reading_calendar_models.dart';
 import 'package:reading_sanctuary_app/features/calendar/presentation/screens/reading_calendar_screen.dart';
 import 'package:reading_sanctuary_app/features/reading_activity/reading_activity_screen.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
-
-class _FakeEngineHandle implements SanctuaryEngineHandle {
-  final List<SanctuarySceneId> loadedScenes = [];
-  final List<(String, Map<String, dynamic>?)> commands = [];
-
-  @override
-  Future<void> dispose() async {}
-
-  @override
-  Future<void> loadScene(
-    SanctuarySceneId scene, {
-    required bool isDark,
-    required RenderQualityConfig quality,
-    int initialStep = 0,
-    Map<String, dynamic>? sceneData,
-  }) async {
-    loadedScenes.add(scene);
-  }
-
-  @override
-  Future<void> pause() async {}
-
-  @override
-  Future<void> pickNormalized(double normX, double normY) async {}
-
-  @override
-  Future<void> resume() async {}
-
-  @override
-  Future<void> sendCommand(String method, [Map<String, dynamic>? payload]) async {
-    commands.add((method, payload));
-  }
-
-  @override
-  Future<void> sendDrag(double dx, double dy) async {}
-
-  @override
-  Future<void> setStep(int step) async {}
-}
-
-class _FakeBackend implements Sanctuary3DBackend {
-  _FakeBackend({this.failWebgl = false});
-  final bool failWebgl;
-  final List<_FakeEngineHandle> handles = [];
-
-  @override
-  Widget buildEngineWidget(
-    SanctuaryEngineHandle handle, {
-    required SanctuaryEngineEventCallback onEvent,
-    required ValueChanged<Object> onError,
-  }) {
-    if (failWebgl) {
-      Future.microtask(() => onError(StateError('Simulated WebGL unavailable')));
-      return const SizedBox.shrink();
-    }
-    Future.microtask(() => onEvent('ready', {}));
-    return const SizedBox.expand(key: ValueKey('fake-webgl-surface'));
-  }
-
-  @override
-  Future<SanctuaryEngineHandle?> createHandle() async {
-    if (failWebgl) return null;
-    final h = _FakeEngineHandle();
-    handles.add(h);
-    return h;
-  }
-}
 
 Future<void> _pumpFrames(WidgetTester tester, {int count = 6}) async {
   for (var i = 0; i < count; i++) {
@@ -131,7 +62,6 @@ Book _sampleBook(
 
 void main() {
   tearDown(() {
-    Sanctuary3DRenderRuntime.backend = const ThreeJsWebViewBackend();
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -231,56 +161,56 @@ void main() {
       expect(overview.currentlyReadingBooks, 5);
       expect(overview.tbrBooks, 62);
       expect(overview.pagesAdvanced, 4200);
-      expect(overview.activeReadingDays, 0); // No longer conflates pagesAdvanced!
-      expect(overview.booksCompletedThisYear, 0); // No longer conflates lifetime completed!
+      expect(overview.activeReadingDays, 0);
+      expect(overview.booksCompletedThisYear, 0);
     });
   });
 
   group('Phase F Historical Data Reconciliation & Dataset Scales', () {
     test('reconciles 0, 10, 100, 267, and 1000 books without fabricating dates', () {
-      // 0 books
       final emptyLedger = AuthoritativeAnalyticsService.reconcileLibrary(const []);
       expect(emptyLedger.totalLibraryBooks, 0);
       expect(emptyLedger.completedBooksTotal, 0);
 
-      // 10 books
-      final ten = [for (var i = 0; i < 10; i++) _sampleBook(i, completionDate: DateTime(2025, (i % 12) + 1, 5))];
+      final ten = [
+        for (var i = 0; i < 10; i++)
+          _sampleBook(i, completionDate: DateTime(2025, (i % 12) + 1, 5))
+      ];
       final tenLedger = AuthoritativeAnalyticsService.reconcileLibrary(ten);
       expect(tenLedger.totalLibraryBooks, 10);
       expect(tenLedger.completedByYear[2025], 10);
 
-      // 267 historical mixed books (some dated across years, some undated imports, some TBR, some DNF, some deleted)
       final books267 = <Book>[
         for (var i = 0; i < 120; i++)
-          _sampleBook(i, status: ReadingStatus.completed, completionDate: DateTime(2024 + (i % 3), (i % 12) + 1, 10)),
+          _sampleBook(i,
+              status: ReadingStatus.completed,
+              completionDate: DateTime(2024 + (i % 3), (i % 12) + 1, 10)),
         for (var i = 120; i < 200; i++)
           _sampleBook(i, status: ReadingStatus.completed, completionDate: null),
         for (var i = 200; i < 250; i++)
           _sampleBook(i, status: ReadingStatus.wantToRead),
         for (var i = 250; i < 267; i++)
           _sampleBook(i, status: ReadingStatus.currentlyReading),
-        // Soft-deleted books must never inflate counts
         _sampleBook(999, status: ReadingStatus.deleted),
       ];
       final ledger267 = AuthoritativeAnalyticsService.reconcileLibrary(books267);
       expect(ledger267.totalLibraryBooks, 267);
       expect(ledger267.completedBooksTotal, 200);
       expect(ledger267.datedCompletedBooks, 120);
-      expect(ledger267.undatedCompletedBooks, 80); // Transparently preserved, not vanished or assigned fake dates!
+      expect(ledger267.undatedCompletedBooks, 80);
       expect(ledger267.tbrBooks, 50);
       expect(ledger267.currentlyReadingBooks, 17);
       expect(ledger267.availableYears, containsAll([2026, 2025, 2024]));
 
-      // 1000-book scale check
       final books1000 = [
         for (var i = 0; i < 1000; i++)
-          _sampleBook(i, completionDate: DateTime(2022 + (i % 5), (i % 12) + 1, 15)),
+          _sampleBook(i,
+              completionDate: DateTime(2022 + (i % 5), (i % 12) + 1, 15)),
       ];
       final ledger1000 = AuthoritativeAnalyticsService.reconcileLibrary(books1000);
       expect(ledger1000.totalLibraryBooks, 1000);
       expect(ledger1000.completedBooksTotal, 1000);
 
-      // Zero baseline percentage guard
       expect(AuthoritativeAnalyticsService.safePercentDelta(40, 0), isNull);
       expect(AuthoritativeAnalyticsService.safePercentDelta(60, 40), 50.0);
     });
@@ -333,12 +263,9 @@ void main() {
     });
   });
 
-  group('Phase F Genuine 3D Screens & Fallback Rendering', () {
-    testWidgets('AnalyticsDashboardScreen loads 3D Reading Museum and toggles ortho inspect + data table',
+  group('Phase F 2D Analytics Screens', () {
+    testWidgets('AnalyticsDashboardScreen renders 2D summary stage and data table toggle',
         (tester) async {
-      final backend = _FakeBackend();
-      Sanctuary3DRenderRuntime.backend = backend;
-
       final fakeRepo = _FakeTestAnalyticsRepo();
       await tester.pumpWidget(ProviderScope(
         overrides: [
@@ -352,15 +279,8 @@ void main() {
       ));
 
       await _pumpFrames(tester);
-      expect(backend.handles, isNotEmpty);
-      expect(backend.handles.first.loadedScenes, contains(SanctuarySceneId.analyticsMuseum));
-      expect(find.byType(Analytics3DStage), findsOneWidget);
+      expect(find.byType(AnalyticsSummaryStage), findsOneWidget);
       expect(find.textContaining('Historical Library Reconciliation'), findsOneWidget);
-
-      await tester.ensureVisible(find.byTooltip('Front orthographic inspect'));
-      await tester.tap(find.byTooltip('Front orthographic inspect'));
-      await _pumpFrames(tester, count: 2);
-      expect(backend.handles.first.commands.any((c) => c.$1 == 'setOrthoInspection'), isTrue);
 
       await tester.ensureVisible(find.byTooltip('Accessible data table'));
       await tester.tap(find.byTooltip('Accessible data table'));
@@ -368,9 +288,7 @@ void main() {
       expect(find.text('Verified Figures'), findsOneWidget);
     });
 
-    testWidgets('ReadingGoalsScreen renders 3D Achievement Gallery when goals exist', (tester) async {
-      final backend = _FakeBackend();
-      Sanctuary3DRenderRuntime.backend = backend;
+    testWidgets('ReadingGoalsScreen renders Goal Progress Summary when goals exist', (tester) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           analyticsRepositoryProvider.overrideWithValue(_FakeTestAnalyticsRepo()),
@@ -379,14 +297,11 @@ void main() {
       ));
 
       await _pumpFrames(tester);
-      expect(backend.handles.any((h) => h.loadedScenes.contains(SanctuarySceneId.goalsGallery)), isTrue);
-      expect(find.text('3D Goal Achievement Gallery'), findsOneWidget);
+      expect(find.text('Goal Progress Summary'), findsOneWidget);
     });
 
-    testWidgets('ReadingActivityScreen switches across Observatory, 24h Clock, Weekly Towers, Annual Heatmap',
+    testWidgets('ReadingActivityScreen switches across Daily, Weekly, Calendar, Observatory',
         (tester) async {
-      final backend = _FakeBackend();
-      Sanctuary3DRenderRuntime.backend = backend;
       await tester.pumpWidget(ProviderScope(
         overrides: [
           analyticsRepositoryProvider.overrideWithValue(_FakeTestAnalyticsRepo()),
@@ -395,38 +310,23 @@ void main() {
       ));
 
       await _pumpFrames(tester);
-      expect(backend.handles.any((h) => h.loadedScenes.contains(SanctuarySceneId.dailyClock)), isTrue);
+      expect(find.textContaining('Daily Reading Summary'), findsOneWidget);
 
       await tester.tap(find.text('Weekly'));
       await _pumpFrames(tester);
-      expect(backend.handles.any((h) => h.loadedScenes.contains(SanctuarySceneId.weeklyTowers)), isTrue);
+      expect(find.text('Weekly Activity Summary'), findsOneWidget);
+      expect(find.text('Weekly total: 0 PDF pages'), findsOneWidget);
 
       await tester.tap(find.text('Calendar'));
       await _pumpFrames(tester);
-      expect(backend.handles.any((h) => h.loadedScenes.contains(SanctuarySceneId.annualHeatmap)), isTrue);
+      expect(find.textContaining('Annual Activity Summary'), findsOneWidget);
 
       await tester.tap(find.text('Observatory'));
       await _pumpFrames(tester);
-      expect(backend.handles.any((h) => h.loadedScenes.contains(SanctuarySceneId.activityObservatory)), isTrue);
+      expect(find.text('Reading Activity Observatory'), findsWidgets);
     });
 
-    testWidgets('Analytics3DStage renders native fallback gracefully when WebGL fails', (tester) async {
-      Sanctuary3DRenderRuntime.backend = _FakeBackend(failWebgl: true);
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          analyticsRepositoryProvider.overrideWithValue(_FakeTestAnalyticsRepo()),
-        ],
-        child: const MaterialApp(home: ReadingActivityScreen(initialView: 1)),
-      ));
-
-      await _pumpFrames(tester);
-      expect(find.text('Weekly total: 0 PDF pages'), findsOneWidget);
-    });
-
-    testWidgets('ReadingCalendarScreen loads 3D calendar sculpture', (tester) async {
-      final backend = _FakeBackend();
-      Sanctuary3DRenderRuntime.backend = backend;
-
+    testWidgets('ReadingCalendarScreen renders Monthly Activity Summary', (tester) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           analyticsRepositoryProvider.overrideWithValue(_FakeTestAnalyticsRepo()),
@@ -434,13 +334,10 @@ void main() {
         child: const MaterialApp(home: ReadingCalendarScreen()),
       ));
       await _pumpFrames(tester);
-      expect(backend.handles.any((h) => h.loadedScenes.contains(SanctuarySceneId.calendarSculpture)), isTrue);
+      expect(find.text('Monthly Activity Summary'), findsOneWidget);
     });
 
-    testWidgets('YearlyWrapUpScreen loads 3D exhibition scene', (tester) async {
-      final backend = _FakeBackend();
-      Sanctuary3DRenderRuntime.backend = backend;
-
+    testWidgets('YearlyWrapUpScreen renders Annual Summary stage', (tester) async {
       await tester.pumpWidget(ProviderScope(
         overrides: [
           analyticsRepositoryProvider.overrideWithValue(_FakeTestAnalyticsRepo()),
@@ -448,7 +345,7 @@ void main() {
         child: const MaterialApp(home: YearlyWrapUpScreen(year: 2026)),
       ));
       await _pumpFrames(tester);
-      expect(backend.handles.any((h) => h.loadedScenes.contains(SanctuarySceneId.yearlyWrapUp)), isTrue);
+      expect(find.text('Annual Summary · 2026'), findsOneWidget);
     });
   });
 }

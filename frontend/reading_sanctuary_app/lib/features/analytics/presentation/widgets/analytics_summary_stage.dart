@@ -1,42 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../design/booklynn_tokens.dart';
-import '../rendering3d/sanctuary_viewport.dart';
-import 'analytics_scene_controller.dart';
+import '../../../../core/design/booklynn_tokens.dart';
 
-/// Shared real-time 3D exhibition stage for Phase F screens (`40..47`),
-/// pairing the genuine WebGL2 Three.js viewport with quantitative inspection
-/// controls (`Ortho` flat comparison toggle, camera reset, accessible table
-/// toggle, and native fallback surface).
-class Analytics3DStage extends StatefulWidget {
-  const Analytics3DStage({
+/// Shared 2D analytics stage card for statistics, goals, calendar, and
+/// reading-activity screens, pairing clean 2D visual summaries with an
+/// accessible verified figures table toggle.
+class AnalyticsSummaryStage extends StatefulWidget {
+  const AnalyticsSummaryStage({
     super.key,
-    required this.controller,
     required this.title,
     required this.subtitle,
-    required this.fallbackChild,
-    this.height = 240,
-    this.supportsOrtho = true,
+    required this.child,
+    this.height = 170,
     this.badgeText,
     this.accessibleSummaryRows = const [],
   });
 
-  final Analytics3DSceneController controller;
   final String title;
   final String subtitle;
-  final Widget fallbackChild;
+  final Widget child;
   final double height;
-  final bool supportsOrtho;
   final String? badgeText;
   final List<({String label, String value})> accessibleSummaryRows;
 
   @override
-  State<Analytics3DStage> createState() => _Analytics3DStageState();
+  State<AnalyticsSummaryStage> createState() => _AnalyticsSummaryStageState();
 }
 
-class _Analytics3DStageState extends State<Analytics3DStage> {
-  bool _ortho = false;
+class _AnalyticsSummaryStageState extends State<AnalyticsSummaryStage> {
   bool _showDataTable = false;
 
   @override
@@ -61,7 +53,6 @@ class _Analytics3DStageState extends State<Analytics3DStage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Top control bar
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
             child: Row(
@@ -107,23 +98,6 @@ class _Analytics3DStageState extends State<Analytics3DStage> {
                       ),
                     ),
                   ),
-                if (widget.supportsOrtho)
-                  IconButton(
-                    tooltip: _ortho
-                        ? 'Switch to 3D perspective'
-                        : 'Front orthographic inspect',
-                    icon: Icon(
-                      _ortho
-                          ? Icons.view_in_ar_rounded
-                          : Icons.straighten_rounded,
-                      size: 19,
-                      color: _ortho ? palette.accent : palette.inkMuted,
-                    ),
-                    onPressed: () {
-                      setState(() => _ortho = !_ortho);
-                      widget.controller.setOrthoInspection(_ortho);
-                    },
-                  ),
                 if (widget.accessibleSummaryRows.isNotEmpty)
                   IconButton(
                     tooltip: _showDataTable
@@ -137,72 +111,13 @@ class _Analytics3DStageState extends State<Analytics3DStage> {
                     onPressed: () =>
                         setState(() => _showDataTable = !_showDataTable),
                   ),
-                IconButton(
-                  tooltip: 'Reset 3D camera',
-                  icon: Icon(
-                    Icons.center_focus_strong_rounded,
-                    size: 19,
-                    color: palette.inkMuted,
-                  ),
-                  onPressed: () {
-                    setState(() => _ortho = false);
-                    widget.controller.resetCamera();
-                  },
-                ),
               ],
             ),
           ),
-
-          // Live Three.js WebGL2 Viewport + Native Fallback
           SizedBox(
             height: widget.height,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                SanctuaryViewport(
-                  controller: widget.controller,
-                  enablePicking: true,
-                  fallbackBuilder: (context, status) => widget.fallbackChild,
-                ),
-                Positioned(
-                  left: 12,
-                  bottom: 10,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (isDark ? Colors.black : Colors.white)
-                          .withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: palette.border.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.touch_app_rounded,
-                            size: 13, color: palette.accent),
-                        const SizedBox(width: 5),
-                        Text(
-                          _ortho
-                              ? 'Front inspection · Drag or tap item'
-                              : '3D Orbit · Drag, pinch or tap element',
-                          style: GoogleFonts.inter(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: palette.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            child: widget.child,
           ),
-
-          // Accessible Quantitative Data Table (opt-in overlay, screen-reader ready)
           if (_showDataTable && widget.accessibleSummaryRows.isNotEmpty)
             Container(
               width: double.infinity,

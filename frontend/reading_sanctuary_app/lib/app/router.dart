@@ -1,6 +1,5 @@
 import '../core/network/api_config.dart';
 import '../features/audiobook/presentation/pages/audiobook_import_page.dart';
-import '../features/virtual_books/presentation/book_scene_screen.dart';
 import '../features/notifications/booklynn_notifications.dart';
 import '../features/reading_activity/reading_activity_screen.dart';
 import 'package:flutter/material.dart';
@@ -314,33 +313,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
               path: '/home',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.home, nativeScreen: HomeScreen()))),
+              pageBuilder: (c, s) => _page(s, const HomeScreen())),
           GoRoute(
               path: '/dashboard',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.home, nativeScreen: HomeScreen()))),
+              pageBuilder: (c, s) => _page(s, const HomeScreen())),
           GoRoute(
               path: '/calendar',
               pageBuilder: (c, s) => _page(s, const ReadingCalendarScreen())),
           GoRoute(
               path: '/library',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.library,
-                      nativeScreen: LibraryScreen()))),
+              pageBuilder: (c, s) => _page(s, const LibraryScreen())),
           GoRoute(
               path: '/audiobooks',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.audioLibrary,
-                      nativeScreen: AudiobookLibraryPage()))),
+              pageBuilder: (c, s) => _page(s, const AudiobookLibraryPage())),
           GoRoute(
               path: '/audiobooks/read-aloud',
               pageBuilder: (c, s) => _page(s, const NarrationSourcesScreen())),
@@ -385,32 +370,19 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/library/deleted',
-            pageBuilder: (c, s) => _page(
-                s,
-                const BookSceneScreen(
-                    scene: BookScene.archive,
-                    nativeScreen: DeletedBooksScreen())),
+            pageBuilder: (c, s) => _page(s, const DeletedBooksScreen()),
           ),
           GoRoute(
             path: '/library/discover',
-            pageBuilder: (c, s) => _page(
-                s,
-                const BookSceneScreen(
-                    scene: BookScene.deviceBooks,
-                    nativeScreen: DiscoverBooksScreen())),
+            pageBuilder: (c, s) => _page(s, const DiscoverBooksScreen()),
           ),
           GoRoute(
             path: '/library/add',
             pageBuilder: (c, s) => _page(
               s,
-              BookSceneScreen(
-                scene: BookScene.studio,
-                shelfId: s.uri.queryParameters['shelfId'],
-                startInControls: s.uri.queryParameters['autoPick'] == 'true',
-                nativeScreen: AddBookScreen(
-                  targetShelfId: s.uri.queryParameters['shelfId'],
-                  autoPick: s.uri.queryParameters['autoPick'] == 'true',
-                ),
+              AddBookScreen(
+                targetShelfId: s.uri.queryParameters['shelfId'],
+                autoPick: s.uri.queryParameters['autoPick'] == 'true',
               ),
             ),
           ),
@@ -429,41 +401,24 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/add-book',
             pageBuilder: (c, s) => _page(
               s,
-              BookSceneScreen(
-                scene: BookScene.studio,
-                shelfId: s.uri.queryParameters['shelfId'],
-                startInControls: s.uri.queryParameters['autoPick'] == 'true',
-                nativeScreen: AddBookScreen(
-                  targetShelfId: s.uri.queryParameters['shelfId'],
-                  autoPick: s.uri.queryParameters['autoPick'] == 'true',
-                ),
+              AddBookScreen(
+                targetShelfId: s.uri.queryParameters['shelfId'],
+                autoPick: s.uri.queryParameters['autoPick'] == 'true',
               ),
             ),
           ),
           GoRoute(
               path: '/favorites',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.favorites,
-                      nativeScreen: FavoritesScreen()))),
+              pageBuilder: (c, s) => _page(s, const FavoritesScreen())),
           GoRoute(
               path: '/discover',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.discover,
-                      nativeScreen: DiscoverScreen()))),
+              pageBuilder: (c, s) => _page(s, const DiscoverScreen())),
           GoRoute(
               path: '/reading',
               pageBuilder: (c, s) => _page(s, const ReadingScreen())),
           GoRoute(
               path: '/profile',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.profile,
-                      nativeScreen: ProfileScreen()))),
+              pageBuilder: (c, s) => _page(s, const ProfileScreen())),
           GoRoute(
               path: '/sync/settings',
               pageBuilder: (c, s) => _page(s, const SyncSettingsScreen())),
@@ -472,11 +427,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               pageBuilder: (c, s) => _page(s, const SettingsScreen())),
           GoRoute(
               path: '/notifications',
-              pageBuilder: (c, s) => _page(
-                  s,
-                  const BookSceneScreen(
-                      scene: BookScene.correspondence,
-                      nativeScreen: NotificationsScreen()))),
+              pageBuilder: (c, s) => _page(s, const NotificationsScreen())),
           GoRoute(
               path: '/journal',
               pageBuilder: (c, s) => _page(s, const JournalScreen())),

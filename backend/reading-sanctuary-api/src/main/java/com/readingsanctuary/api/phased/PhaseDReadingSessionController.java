@@ -242,14 +242,20 @@ public class PhaseDReadingSessionController {
         BigDecimal endPct = body != null && body.endProgress() != null
                 ? BigDecimal.valueOf(Math.max(0, Math.min(100, body.endProgress())))
                 : null;
+        Integer nextPagesRead = body != null && body.pagesRead() != null && body.pagesRead() >= 0
+                ? body.pagesRead()
+                : null;
+        Integer nextChaptersCompleted = body != null && body.chaptersCompleted() != null && body.chaptersCompleted() >= 0
+                ? body.chaptersCompleted()
+                : null;
         db.update("""
             update reading_sessions_detail
                set active_seconds = active_seconds + ?,
                    end_location = coalesce(?, end_location),
                    end_chapter = coalesce(?, end_chapter),
                    end_progress = coalesce(?, end_progress),
-                   pages_read = case when ? is not null and ? >= 0 then ? else pages_read end,
-                   chapters_completed = case when ? is not null and ? >= 0 then ? else chapters_completed end,
+                   pages_read = coalesce(?, pages_read),
+                   chapters_completed = coalesce(?, chapters_completed),
                    note = coalesce(?, note),
                    session_status = 'COMPLETED',
                    ended_at = now(),
@@ -259,8 +265,8 @@ public class PhaseDReadingSessionController {
                 body != null ? body.endLocation() : null,
                 body != null ? body.endChapter() : null,
                 endPct,
-                body != null ? body.pagesRead() : null, body != null ? body.pagesRead() : null, body != null ? body.pagesRead() : null,
-                body != null ? body.chaptersCompleted() : null, body != null ? body.chaptersCompleted() : null, body != null ? body.chaptersCompleted() : null,
+                nextPagesRead,
+                nextChaptersCompleted,
                 body != null ? body.note() : null,
                 sessionId, userId);
 
