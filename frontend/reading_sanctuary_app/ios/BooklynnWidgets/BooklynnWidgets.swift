@@ -298,7 +298,7 @@ struct BooklynnEntry: TimelineEntry {
       goalsWeeklyCurrent: max(0, d?.integer(forKey: "goals_weekly_current") ?? 0),
       goalsWeeklyTarget: max(0, d?.integer(forKey: "goals_weekly_target") ?? 0),
       goalsLabel: d?.string(forKey: "goals_label") ?? "Reading Goals",
-      activeDates: dates
+      activeDates: checkInDates
     )
   }
 
@@ -1525,11 +1525,10 @@ struct BooklynnWidgetView: View {
         if family == .systemLarge {
           LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
             ForEach(recentDays, id: \.1) { item in
-              let dayNum = cal.component(.day, from: item.0)
               ZStack {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                   .fill(item.2 ? WidgetConfig.purpleMid : WidgetConfig.lilacTrack.opacity(0.6))
-                Text("\(dayNum)")
+                Text("\(cal.component(.day, from: item.0))")
                   .font(.system(size: 10.5, weight: .bold, design: .rounded))
                   .foregroundColor(item.2 ? .white : WidgetConfig.inkSecondary)
               }
@@ -1539,13 +1538,12 @@ struct BooklynnWidgetView: View {
         } else {
           HStack(spacing: 4) {
             ForEach(recentDays, id: \.1) { item in
-              let dayNum = cal.component(.day, from: item.0)
               VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                   .fill(item.2 ? WidgetConfig.purpleMid : WidgetConfig.lilacTrack.opacity(0.65))
                   .frame(height: 22)
                   .overlay(
-                    Text("\(dayNum)")
+                    Text("\(cal.component(.day, from: item.0))")
                       .font(.system(size: 9.5, weight: .bold, design: .rounded))
                       .foregroundColor(item.2 ? .white : WidgetConfig.inkSecondary)
                   )
