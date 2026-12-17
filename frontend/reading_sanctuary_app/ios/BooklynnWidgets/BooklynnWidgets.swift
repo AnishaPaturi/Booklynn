@@ -113,6 +113,16 @@ struct BooklynnEntry: TimelineEntry {
   let streak: Int
   let checkedInToday: Bool
   let transcript: String
+  let todayPagesRead: Int
+  let todayChaptersListened: Int
+  let todayReadingMinutes: Int
+  let todayListeningMinutes: Int
+  let goalsAnnualCurrent: Int
+  let goalsAnnualTarget: Int
+  let goalsWeeklyCurrent: Int
+  let goalsWeeklyTarget: Int
+  let goalsLabel: String
+  let activeDates: Set<String>
 
   var progress: Double {
     guard duration > 0 else { return 0 }
@@ -278,7 +288,17 @@ struct BooklynnEntry: TimelineEntry {
       hasReaderPageCache: !readerFileId.isEmpty && BooklynnReaderCache.hasAdjacentPages(fileId: readerFileId, page: max(1, readerPage)),
       streak: computedStreak,
       checkedInToday: computedToday,
-      transcript: d?.string(forKey: "latest_transcript") ?? ""
+      transcript: d?.string(forKey: "latest_transcript") ?? "",
+      todayPagesRead: max(0, d?.integer(forKey: "today_pages_read") ?? 0),
+      todayChaptersListened: max(0, d?.integer(forKey: "today_chapters_listened") ?? 0),
+      todayReadingMinutes: max(0, d?.integer(forKey: "today_reading_minutes") ?? 0),
+      todayListeningMinutes: max(0, d?.integer(forKey: "today_listening_minutes") ?? 0),
+      goalsAnnualCurrent: max(0, d?.integer(forKey: "goals_annual_current") ?? 0),
+      goalsAnnualTarget: max(0, d?.integer(forKey: "goals_annual_target") ?? 0),
+      goalsWeeklyCurrent: max(0, d?.integer(forKey: "goals_weekly_current") ?? 0),
+      goalsWeeklyTarget: max(0, d?.integer(forKey: "goals_weekly_target") ?? 0),
+      goalsLabel: d?.string(forKey: "goals_label") ?? "Reading Goals",
+      activeDates: dates
     )
   }
 
@@ -364,57 +384,57 @@ struct BooklynnProvider: TimelineProvider {
 // MARK: - Widget variants
 
 enum BooklynnWidgetType: String {
-  case compact = "AudiobookCompactWidget"
-  case expanded = "AudiobookExpandedWidget"
   case nowPlaying = "AudiobookNowPlayingWidget"
   case shelf = "AudiobookShelfWidget"
-  case wideShelf = "AudiobookWideShelfWidget"
   case reader = "ReaderWidget"
   case streak = "ReadingStreakWidget"
   case transcript = "TranscriptWidget"
+  case todayActivity = "TodayActivityWidget"
+  case goals = "ReadingGoalsWidget"
+  case calendar = "ReadingCalendarWidget"
 
   var name: String {
     switch self {
-    case .compact: return "Booklynn Now Playing (Compact)"
-    case .expanded: return "Booklynn Now Playing (Controls)"
     case .nowPlaying: return "Booklynn Now Playing"
     case .shelf: return "Booklynn Listening Shelf"
-    case .wideShelf: return "Booklynn Listening Shelf (Wide)"
     case .reader: return "Booklynn PDF & EPUB Reader"
     case .streak: return "Booklynn Reading Streak"
     case .transcript: return "Booklynn Voice Notes"
+    case .todayActivity: return "Booklynn Today's Activity"
+    case .goals: return "Booklynn Reading Goals"
+    case .calendar: return "Booklynn Reading Calendar"
     }
   }
 
   var description: String {
     switch self {
-    case .compact: return "Quick play and pause for your current audiobook."
-    case .expanded: return "Audiobook player with skip controls and progress."
-    case .nowPlaying: return "Displays your currently playing Booklynn audiobook."
+    case .nowPlaying: return "Displays your currently playing Booklynn audiobook with controls."
     case .shelf: return "Jump back into your recent audiobooks."
-    case .wideShelf: return "Wide shelf of your current audiobooks."
     case .reader: return "Read PDF and EPUB books directly from your Home Screen."
     case .streak: return "Track your daily Booklynn reading streak."
     case .transcript: return "Latest voice note and quick dictation shortcut."
+    case .todayActivity: return "Pages read, chapters listened, and reading/listening time today."
+    case .goals: return "Track your annual and weekly reading goals."
+    case .calendar: return "Monthly active reading calendar and current streak."
     }
   }
 
   var families: [WidgetFamily] {
     switch self {
-    case .compact:
+    case .nowPlaying:
       return [.systemSmall, .systemMedium]
-    case .expanded, .nowPlaying:
-      return [.systemMedium]
     case .shelf:
-      return [.systemSmall, .systemMedium]
-    case .wideShelf:
-      return [.systemMedium, .systemLarge]
+      return [.systemSmall, .systemMedium, .systemLarge]
     case .reader:
       return [.systemMedium, .systemLarge]
     case .streak:
       return [.systemSmall]
     case .transcript:
       return [.systemMedium, .systemLarge]
+    case .todayActivity, .goals:
+      return [.systemSmall, .systemMedium]
+    case .calendar:
+      return [.systemSmall, .systemMedium, .systemLarge]
     }
   }
 }
@@ -601,9 +621,9 @@ struct BooklynnWidgetView: View {
       return "/home"
     }
     switch type {
-    case .compact, .expanded, .nowPlaying:
+    case .nowPlaying:
       return entry.route.isEmpty ? "/audiobooks" : entry.route
-    case .shelf, .wideShelf:
+    case .shelf:
       return "/audiobooks"
     case .reader:
       return entry.readerBrowsing ? "/library" : (entry.readerRoute.isEmpty ? "/library" : entry.readerRoute)
@@ -611,6 +631,12 @@ struct BooklynnWidgetView: View {
       return "/tracker/reading"
     case .transcript:
       return "/voice-recorder"
+    case .todayActivity:
+      return "/tracker/reading"
+    case .goals:
+      return "/tracker/goals"
+    case .calendar:
+      return "/tracker/calendar"
     }
   }
 
@@ -618,22 +644,22 @@ struct BooklynnWidgetView: View {
   private var content: some View {
     Group {
       switch type {
-      case .compact:
-        compactPlayer
-      case .expanded:
-        expandedPlayer
       case .nowPlaying:
         nowPlayingView
       case .shelf:
-        shelfView(wide: false)
-      case .wideShelf:
-        shelfView(wide: true)
+        shelfView(wide: family == .systemLarge)
       case .reader:
         readerView
       case .streak:
         streakView
       case .transcript:
         transcriptView
+      case .todayActivity:
+        todayActivityView
+      case .goals:
+        readingGoalsView
+      case .calendar:
+        readingCalendarView
       }
     }
     .foregroundColor(WidgetConfig.inkPrimary)
@@ -1353,7 +1379,7 @@ struct BooklynnWidgetView: View {
           return entry.transcript.isEmpty ? "Tap Start dictation to record a voice note." : entry.transcript
         }()
 
-        Text(bodyText)
+      Text(bodyText)
           .font(.system(size: 12.5, weight: .regular, design: .rounded))
           .foregroundColor(WidgetConfig.inkPrimary)
           .lineSpacing(2.5)
@@ -1363,6 +1389,215 @@ struct BooklynnWidgetView: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+  }
+
+  // MARK: - 6. Today's Activity
+
+  @ViewBuilder
+  private var todayActivityView: some View {
+    if !entry.signedIn {
+      signedOutView(message: "Sign in to view today's activity.")
+    } else {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 6) {
+          BooklynnSparklesView()
+          Text("Today's activity")
+            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+            .foregroundColor(WidgetConfig.inkPrimary)
+            .lineLimit(1)
+          Spacer(minLength: 0)
+        }
+
+        if family == .systemSmall {
+          VStack(alignment: .leading, spacing: 6) {
+            metricRow(label: "Pages read", value: "\(entry.todayPagesRead)")
+            metricRow(label: "Chapters", value: "\(entry.todayChaptersListened)")
+            metricRow(label: "Reading", value: "\(entry.todayReadingMinutes)m")
+            metricRow(label: "Listening", value: "\(entry.todayListeningMinutes)m")
+          }
+        } else {
+          HStack(spacing: 8) {
+            statTile(label: "Pages", value: "\(entry.todayPagesRead)")
+            statTile(label: "Chapters", value: "\(entry.todayChaptersListened)")
+            statTile(label: "Read", value: "\(entry.todayReadingMinutes)m")
+            statTile(label: "Listen", value: "\(entry.todayListeningMinutes)m")
+          }
+        }
+        Spacer(minLength: 0)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+  }
+
+  // MARK: - 7. Reading Goals
+
+  @ViewBuilder
+  private var readingGoalsView: some View {
+    if !entry.signedIn {
+      signedOutView(message: "Sign in to track your goals.")
+    } else {
+      let annualTarget = max(1, entry.goalsAnnualTarget)
+      let weeklyTarget = max(1, entry.goalsWeeklyTarget)
+      let annualProgress = entry.goalsAnnualTarget > 0 ? min(1.0, Double(entry.goalsAnnualCurrent) / Double(annualTarget)) : 0.0
+      let weeklyProgress = entry.goalsWeeklyTarget > 0 ? min(1.0, Double(entry.goalsWeeklyCurrent) / Double(weeklyTarget)) : 0.0
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 6) {
+          BooklynnSparklesView()
+          Text(entry.goalsLabel)
+            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+            .foregroundColor(WidgetConfig.inkPrimary)
+            .lineLimit(1)
+          Spacer(minLength: 0)
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+          HStack {
+            Text("Annual books")
+              .font(.system(size: 11, weight: .semibold, design: .rounded))
+              .foregroundColor(WidgetConfig.inkSecondary)
+            Spacer()
+            Text(entry.goalsAnnualTarget > 0 ? "\(entry.goalsAnnualCurrent) / \(entry.goalsAnnualTarget)" : "Not set")
+              .font(.system(size: 11, weight: .bold, design: .rounded))
+              .foregroundColor(WidgetConfig.inkPrimary)
+          }
+          BooklynnProgressBar(value: annualProgress)
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+          HStack {
+            Text("Weekly goal")
+              .font(.system(size: 11, weight: .semibold, design: .rounded))
+              .foregroundColor(WidgetConfig.inkSecondary)
+            Spacer()
+            Text(entry.goalsWeeklyTarget > 0 ? "\(entry.goalsWeeklyCurrent) / \(entry.goalsWeeklyTarget)" : "Not set")
+              .font(.system(size: 11, weight: .bold, design: .rounded))
+              .foregroundColor(WidgetConfig.inkPrimary)
+          }
+          BooklynnProgressBar(value: weeklyProgress)
+        }
+
+        Spacer(minLength: 0)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+  }
+
+  // MARK: - 8. Reading Calendar
+
+  @ViewBuilder
+  private var readingCalendarView: some View {
+    if !entry.signedIn {
+      signedOutView(message: "Sign in to view your calendar.")
+    } else {
+      let cal = Calendar.current
+      let now = Date()
+      let monthTitle: String = {
+        let f = DateFormatter()
+        f.dateFormat = "MMMM"
+        return f.string(from: now)
+      }()
+      let keyFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .iso8601)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+      }()
+      let dayCount = family == .systemLarge ? 28 : 7
+      let recentDays = (0..<dayCount).compactMap { offset -> (Date, String, Bool)? in
+        guard let d = cal.date(byAdding: .day, value: -(dayCount - 1 - offset), to: now) else { return nil }
+        let key = keyFormatter.string(from: d)
+        return (d, key, entry.activeDates.contains(key))
+      }
+
+      VStack(alignment: .leading, spacing: 8) {
+        HStack {
+          BooklynnSparklesView()
+          Text(monthTitle)
+            .font(.system(size: 13.5, weight: .bold, design: .rounded))
+            .foregroundColor(WidgetConfig.inkPrimary)
+          Spacer(minLength: 0)
+          Text("\(entry.streak)d streak")
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .foregroundColor(WidgetConfig.purpleMid)
+        }
+
+        if family == .systemLarge {
+          LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
+            ForEach(recentDays, id: \.1) { item in
+              let dayNum = cal.component(.day, from: item.0)
+              ZStack {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                  .fill(item.2 ? WidgetConfig.purpleMid : WidgetConfig.lilacTrack.opacity(0.6))
+                Text("\(dayNum)")
+                  .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                  .foregroundColor(item.2 ? .white : WidgetConfig.inkSecondary)
+              }
+              .frame(height: 26)
+            }
+          }
+        } else {
+          HStack(spacing: 4) {
+            ForEach(recentDays, id: \.1) { item in
+              let dayNum = cal.component(.day, from: item.0)
+              VStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                  .fill(item.2 ? WidgetConfig.purpleMid : WidgetConfig.lilacTrack.opacity(0.65))
+                  .frame(height: 22)
+                  .overlay(
+                    Text("\(dayNum)")
+                      .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                      .foregroundColor(item.2 ? .white : WidgetConfig.inkSecondary)
+                  )
+              }
+              .frame(maxWidth: .infinity)
+            }
+          }
+        }
+
+        Spacer(minLength: 0)
+        ClayChipPillStyle(
+          title: entry.checkedInToday ? "Active today" : "Open calendar",
+          fontSize: 10.5,
+          height: 28,
+          completed: entry.checkedInToday
+        )
+        .frame(maxWidth: .infinity)
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+  }
+
+  private func metricRow(label: String, value: String) -> some View {
+    HStack {
+      Text(label)
+        .font(.system(size: 11, weight: .medium, design: .rounded))
+        .foregroundColor(WidgetConfig.inkSecondary)
+      Spacer()
+      Text(value)
+        .font(.system(size: 12, weight: .bold, design: .rounded))
+        .foregroundColor(WidgetConfig.inkPrimary)
+    }
+  }
+
+  private func statTile(label: String, value: String) -> some View {
+    VStack(spacing: 4) {
+      Text(value)
+        .font(.system(size: 16, weight: .bold, design: .rounded))
+        .foregroundColor(WidgetConfig.inkPrimary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+      Text(label)
+        .font(.system(size: 10, weight: .semibold, design: .rounded))
+        .foregroundColor(WidgetConfig.inkSecondary)
+        .lineLimit(1)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .padding(8)
+    .background(
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fill(Color.white.opacity(0.75))
+    )
   }
 
   // MARK: - Shared Helpers
@@ -1447,24 +1682,12 @@ private func makeBooklynnWidgetConfiguration(type: BooklynnWidgetType) -> some W
   .supportedFamilies(type.families)
 }
 
-struct AudiobookCompactWidget: Widget {
-  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .compact) }
-}
-
-struct AudiobookExpandedWidget: Widget {
-  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .expanded) }
-}
-
 struct AudiobookNowPlayingWidget: Widget {
   var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .nowPlaying) }
 }
 
 struct AudiobookShelfWidget: Widget {
   var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .shelf) }
-}
-
-struct AudiobookWideShelfWidget: Widget {
-  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .wideShelf) }
 }
 
 struct ReaderWidget: Widget {
@@ -1479,18 +1702,30 @@ struct TranscriptWidget: Widget {
   var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .transcript) }
 }
 
+struct TodayActivityWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .todayActivity) }
+}
+
+struct ReadingGoalsWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .goals) }
+}
+
+struct ReadingCalendarWidget: Widget {
+  var body: some WidgetConfiguration { makeBooklynnWidgetConfiguration(type: .calendar) }
+}
+
 // MARK: - All eight widgets
 
 @main
 struct BooklynnWidgetsBundle: WidgetBundle {
   var body: some Widget {
-    AudiobookCompactWidget()
-    AudiobookExpandedWidget()
     AudiobookNowPlayingWidget()
     AudiobookShelfWidget()
-    AudiobookWideShelfWidget()
     ReaderWidget()
     ReadingStreakWidget()
     TranscriptWidget()
+    TodayActivityWidget()
+    ReadingGoalsWidget()
+    ReadingCalendarWidget()
   }
 }

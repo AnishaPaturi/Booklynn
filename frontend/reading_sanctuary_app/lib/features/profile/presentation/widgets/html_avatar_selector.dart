@@ -751,8 +751,11 @@ class _HtmlAvatarSelectorWidgetState
           },
           child: SizedBox(
             height: 224,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
                   onPressed: () => _stepSelection(-1),
@@ -804,14 +807,19 @@ class _HtmlAvatarSelectorWidgetState
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    active.name,
-                                    style: GoogleFonts.nunito(
-                                      color: Colors.white,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
+                                  Expanded(
+                                    child: Text(
+                                      active.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.nunito(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
                                   ),
+                                  const SizedBox(width: 4),
                                   Text(
                                     '${localIdx + 1}/${list.length}',
                                     style: GoogleFonts.inter(
@@ -849,6 +857,7 @@ class _HtmlAvatarSelectorWidgetState
                   icon: const Icon(Icons.chevron_right_rounded, size: 28),
                 ),
               ],
+            ),
             ),
           ),
         ),

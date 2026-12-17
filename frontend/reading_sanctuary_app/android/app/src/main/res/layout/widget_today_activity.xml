@@ -1,0 +1,47 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="14dp"
+    android:background="@drawable/widget_clay_card_warm">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Today's activity"
+        android:textColor="#251C42"
+        android:textStyle="bold"
+        android:textSize="13.5sp"
+        android:fontFamily="sans-serif-rounded"
+        android:layout_marginBottom="8dp" />
+
+    <TextView
+        android:id="@+id/widget_today_pages"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="0 pages read"
+        android:textColor="#2C234B"
+        android:textStyle="bold"
+        android:textSize="13sp"
+        android:fontFamily="sans-serif-rounded"
+        android:layout_marginBottom="3dp" />
+
+    <TextView
+        android:id="@+id/widget_today_chapters"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="0 chapters listened"
+        android:textColor="#51446F"
+        android:textSize="11.5sp"
+        android:fontFamily="sans-serif-rounded"
+        android:layout_marginBottom="3dp" />
+
+    <TextView
+        android:id="@+id/widget_today_minutes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="0m reading · 0m listening"
+        android:textColor="#51446F"
+        android:textSize="11.5sp"
+        android:fontFamily="sans-serif-rounded" />
+</LinearLayout>

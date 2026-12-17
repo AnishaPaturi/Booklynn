@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/services/ios_widget_service.dart';
 import '../../../shared/models/book.dart';
 import '../../../shared/services/providers.dart';
 import '../../reader/presentation/providers/reader_provider.dart';
@@ -75,7 +78,23 @@ final dailyActivityProvider = FutureProvider<DailyActivityResponse>((ref) async 
   final repo = ref.watch(analyticsRepositoryProvider);
   final period = ref.watch(activityPeriodProvider);
   final year = ref.watch(selectedAnalyticsYearProvider);
-  return repo.getActivity(period: period, year: year);
+  final res = await repo.getActivity(period: period, year: year);
+  final todayKey = DateTime.now().toIso8601String().split('T').first;
+  final todayItem = res.dailyBreakdown
+      .where((item) => item.date == todayKey)
+      .firstOrNull;
+  unawaited(
+    IOSWidgetService.updateTodayActivity(
+      pagesRead: todayItem?.pagesRead ?? 0,
+      chaptersListened:
+          todayItem != null && todayItem.listeningMinutes > 0 ? 1 : 0,
+      readingMinutes: todayItem?.readingMinutes ?? res.totalReadingMinutes,
+      listeningMinutes:
+          todayItem?.listeningMinutes ??
+          (res.totalAudiobookMinutes + res.totalTtsMinutes),
+    ),
+  );
+  return res;
 });
 
 final annualActivityHeatmapProvider =
@@ -161,7 +180,42 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
   @override
   Future<List<ReadingGoalResponse>> build() async {
     final repo = ref.read(analyticsRepositoryProvider);
-    return repo.getGoals();
+    final goals = await repo.getGoals();
+    await _syncGoalWidgets(repo, goals);
+    return goals;
+  }
+
+  Future<void> _syncGoalWidgets(
+    AnalyticsRepository repo,
+    List<ReadingGoalResponse> goals,
+  ) async {
+    ReadingGoalResponse? annual;
+    ReadingGoalResponse? weekly;
+    for (final g in goals) {
+      if (!g.active) continue;
+      if (g.periodType == GoalPeriod.YEARLY && annual == null) annual = g;
+      if ((g.periodType == GoalPeriod.MONTHLY ||
+              g.periodType == GoalPeriod.DAILY) &&
+          weekly == null) weekly = g;
+    }
+    int annualCurrent = 0;
+    int weeklyCurrent = 0;
+    try {
+      if (annual != null) {
+        annualCurrent = (await repo.getGoalProgress(annual.id)).currentValue;
+      }
+      if (weekly != null) {
+        weeklyCurrent = (await repo.getGoalProgress(weekly.id)).currentValue;
+      }
+    } catch (_) {}
+    unawaited(
+      IOSWidgetService.updateGoals(
+        annualCurrent: annualCurrent,
+        annualTarget: annual?.targetValue ?? 0,
+        weeklyCurrent: weeklyCurrent,
+        weeklyTarget: weekly?.targetValue ?? 0,
+      ),
+    );
   }
 
   Future<void> createGoal(ReadingGoalRequest request) async {

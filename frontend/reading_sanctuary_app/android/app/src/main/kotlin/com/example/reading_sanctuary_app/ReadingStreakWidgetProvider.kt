@@ -28,6 +28,7 @@ class ReadingStreakWidgetProvider : AppWidgetProvider() {
                 .putStringSet(FROZEN_KEY, mergedFrozen)
                 .apply()
             BooklynnWidgetData.refresh(context, ReadingStreakWidgetProvider::class.java)
+            BooklynnWidgetData.refresh(context, ReadingCalendarWidgetProvider::class.java)
         }
 
         fun checkIn(context: Context) {
@@ -37,6 +38,7 @@ class ReadingStreakWidgetProvider : AppWidgetProvider() {
             if (today in activeDays) return
             BooklynnWidgetData.preferences(context).edit().putStringSet(KEY, activeDays + today).apply()
             BooklynnWidgetData.refresh(context, ReadingStreakWidgetProvider::class.java)
+            BooklynnWidgetData.refresh(context, ReadingCalendarWidgetProvider::class.java)
         }
     }
 

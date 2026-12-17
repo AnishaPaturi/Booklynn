@@ -50,9 +50,7 @@ internal object LauncherAudioCommands {
 
     fun refreshViews(context: Context) {
         for (provider in listOf(AudiobookShelfWidgetProvider::class.java,
-                                AudiobookWideShelfWidgetProvider::class.java,
-                                AudiobookCompactPlaybackWidgetProvider::class.java,
-                                AudiobookExpandedPlaybackWidgetProvider::class.java)) {
+                                AudiobookNowPlayingWidgetProvider::class.java)) {
             BooklynnWidgetData.refresh(context, provider)
         }
     }

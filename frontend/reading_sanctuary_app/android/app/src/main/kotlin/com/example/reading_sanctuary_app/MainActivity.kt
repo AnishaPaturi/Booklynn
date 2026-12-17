@@ -171,6 +171,9 @@ class MainActivity : AudioServiceActivity() {
                     BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
                     BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
                     BooklynnWidgetData.refresh(this, ReadingStreakWidgetProvider::class.java)
+                    BooklynnWidgetData.refresh(this, TodayActivityWidgetProvider::class.java)
+                    BooklynnWidgetData.refresh(this, ReadingGoalsWidgetProvider::class.java)
+                    BooklynnWidgetData.refresh(this, ReadingCalendarWidgetProvider::class.java)
                     result.success(null)
                 }
                 "takeExternalFile" -> {
@@ -201,6 +204,27 @@ class MainActivity : AudioServiceActivity() {
                     val dates = call.argument<List<String>>("dates").orEmpty()
                     val frozen = call.argument<List<String>>("frozenDates").orEmpty()
                     ReadingStreakWidgetProvider.syncDates(this, dates, frozen)
+                    result.success(null)
+                }
+                "syncTodayActivity" -> {
+                    prefs.edit()
+                        .putInt("today_pages_read", call.argument<Int>("pagesRead") ?: 0)
+                        .putInt("today_chapters_listened", call.argument<Int>("chaptersListened") ?: 0)
+                        .putInt("today_reading_minutes", call.argument<Int>("readingMinutes") ?: 0)
+                        .putInt("today_listening_minutes", call.argument<Int>("listeningMinutes") ?: 0)
+                        .apply()
+                    BooklynnWidgetData.refresh(this, TodayActivityWidgetProvider::class.java)
+                    result.success(null)
+                }
+                "syncGoals" -> {
+                    prefs.edit()
+                        .putInt("goals_annual_current", call.argument<Int>("annualCurrent") ?: 0)
+                        .putInt("goals_annual_target", call.argument<Int>("annualTarget") ?: 0)
+                        .putInt("goals_weekly_current", call.argument<Int>("weeklyCurrent") ?: 0)
+                        .putInt("goals_weekly_target", call.argument<Int>("weeklyTarget") ?: 0)
+                        .putString("goals_label", call.argument<String>("label") ?: "Reading goals")
+                        .apply()
+                    BooklynnWidgetData.refresh(this, ReadingGoalsWidgetProvider::class.java)
                     result.success(null)
                 }
                 "audioMetadata" -> {

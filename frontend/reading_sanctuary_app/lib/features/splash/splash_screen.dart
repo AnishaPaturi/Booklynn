@@ -121,8 +121,20 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
     final completedOnboarding =
         await OnboardingPreferences.hasCompletedOnboarding();
+    final draft = await OnboardingPreferences.loadDraft();
     if (!mounted || _navigated) return;
     _navigated = true;
+    if (!completedOnboarding && draft != null && draft.stepIndex > 0) {
+      context.go(
+        Uri(
+          path: '/onboarding',
+          queryParameters: {
+            if (redirect != null && redirect.isNotEmpty) 'redirect': redirect,
+          },
+        ).toString(),
+      );
+      return;
+    }
     context.go(
       Uri(
         path: '/landing',

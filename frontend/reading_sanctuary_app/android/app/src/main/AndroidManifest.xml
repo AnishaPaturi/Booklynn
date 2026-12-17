@@ -133,17 +133,21 @@
             android:name="flutterEmbedding"
             android:value="2" />
     <receiver android:name=".LauncherAudioReceiver" android:exported="false" />
-        <receiver android:name=".AudiobookWideShelfWidgetProvider" android:label="Booklynn Shelf (4 × 2)" android:exported="false">
+        <receiver android:name=".AudiobookNowPlayingWidgetProvider" android:label="Booklynn Now Playing" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/audiobook_wide_shelf_widget_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/audiobook_now_playing_widget_info" />
         </receiver>
-        <receiver android:name=".AudiobookCompactPlaybackWidgetProvider" android:label="Booklynn Now Playing (4 × 1)" android:exported="false">
+        <receiver android:name=".TodayActivityWidgetProvider" android:label="Booklynn Today's Activity" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/audiobook_compact_widget_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_activity_widget_info" />
         </receiver>
-        <receiver android:name=".AudiobookExpandedPlaybackWidgetProvider" android:label="Booklynn Now Playing (4 × 2)" android:exported="false">
+        <receiver android:name=".ReadingGoalsWidgetProvider" android:label="Booklynn Reading Goals" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/audiobook_expanded_widget_info" />
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reading_goals_widget_info" />
+        </receiver>
+        <receiver android:name=".ReadingCalendarWidgetProvider" android:label="Booklynn Reading Calendar" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reading_calendar_widget_info" />
         </receiver>
         <receiver android:name=".ReadingStreakWidgetProvider" android:label="Booklynn Reading Streak" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

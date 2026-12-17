@@ -491,3 +491,68 @@ class WidgetDictationActivity : Activity() {
         override fun notImplemented() = showError(null)
     }
 }
+
+class TodayActivityWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val prefs = BooklynnWidgetData.preferences(context)
+        val signedIn = BooklynnWidgetData.signedIn(context)
+        val pages = if (signedIn) prefs.getInt("today_pages_read", 0) else 0
+        val chapters = if (signedIn) prefs.getInt("today_chapters_listened", 0) else 0
+        val readingMin = if (signedIn) prefs.getInt("today_reading_minutes", 0) else 0
+        val listeningMin = if (signedIn) prefs.getInt("today_listening_minutes", 0) else 0
+        ids.forEach { id ->
+            val views = RemoteViews(context.packageName, R.layout.widget_today_activity)
+            views.setTextViewText(R.id.widget_today_pages, "$pages pages read")
+            views.setTextViewText(R.id.widget_today_chapters, "$chapters chapters listened")
+            views.setTextViewText(R.id.widget_today_minutes, "${readingMin}m reading · ${listeningMin}m listening")
+            manager.updateAppWidget(id, views)
+        }
+    }
+}
+
+class ReadingGoalsWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val prefs = BooklynnWidgetData.preferences(context)
+        val signedIn = BooklynnWidgetData.signedIn(context)
+        val label = prefs.getString("goals_label", "Reading goals") ?: "Reading goals"
+        val annualCur = if (signedIn) prefs.getInt("goals_annual_current", 0) else 0
+        val annualTarget = if (signedIn) prefs.getInt("goals_annual_target", 0) else 0
+        val weeklyCur = if (signedIn) prefs.getInt("goals_weekly_current", 0) else 0
+        val weeklyTarget = if (signedIn) prefs.getInt("goals_weekly_target", 0) else 0
+        val annualPct = if (annualTarget > 0) ((annualCur * 100) / annualTarget).coerceIn(0, 100) else 0
+        val weeklyPct = if (weeklyTarget > 0) ((weeklyCur * 100) / weeklyTarget).coerceIn(0, 100) else 0
+        ids.forEach { id ->
+            val views = RemoteViews(context.packageName, R.layout.widget_reading_goals)
+            views.setTextViewText(R.id.widget_goals_title, label)
+            views.setTextViewText(R.id.widget_goals_annual_text, if (annualTarget > 0) "Annual: $annualCur / $annualTarget books" else "Annual goal: Not set")
+            views.setProgressBar(R.id.widget_goals_annual_bar, 100, annualPct, false)
+            views.setTextViewText(R.id.widget_goals_weekly_text, if (weeklyTarget > 0) "Weekly: $weeklyCur / $weeklyTarget" else "Weekly goal: Not set")
+            views.setProgressBar(R.id.widget_goals_weekly_bar, 100, weeklyPct, false)
+            manager.updateAppWidget(id, views)
+        }
+    }
+}
+
+class ReadingCalendarWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val signedIn = BooklynnWidgetData.signedIn(context)
+        val activeDates = if (signedIn) ReadingStreakWidgetProvider.dates(context) else emptySet()
+        val cal = java.util.Calendar.getInstance()
+        val monthName = java.text.SimpleDateFormat("MMMM", java.util.Locale.US).format(cal.time)
+        val monthPrefix = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(cal.time)
+        val monthCount = activeDates.count { it.startsWith(monthPrefix) }
+        val df = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val last7 = (0 until 7).map { offset ->
+            val c = java.util.Calendar.getInstance()
+            c.add(java.util.Calendar.DAY_OF_YEAR, -(6 - offset))
+            if (df.format(c.time) in activeDates) "●" else "○"
+        }.joinToString("  ")
+        ids.forEach { id ->
+            val views = RemoteViews(context.packageName, R.layout.widget_reading_calendar)
+            views.setTextViewText(R.id.widget_calendar_month, "$monthName reading calendar")
+            views.setTextViewText(R.id.widget_calendar_summary, "$monthCount active days this month")
+            views.setTextViewText(R.id.widget_calendar_week_strip, "7d: $last7")
+            manager.updateAppWidget(id, views)
+        }
+    }
+}

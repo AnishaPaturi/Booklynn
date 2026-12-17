@@ -1,8 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import '../../../../core/account_preferences.dart';
 import '../../../../core/design/booklynn_tokens.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../onboarding/onboarding_preferences.dart';
+import '../../../profile/presentation/widgets/html_avatar_selector.dart';
 import '../providers/auth_provider.dart';
 import '../theme/auth_palette.dart';
 import '../widgets/auth_scaffold.dart';
@@ -38,6 +45,29 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   String? _selectedGender;
   bool _submitting = false;
   String? _inlineError;
+  OnboardingDraft? _onboardingDraft;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOnboardingDraft();
+  }
+
+  Future<void> _loadOnboardingDraft() async {
+    final draft = await OnboardingPreferences.loadDraft();
+    if (!mounted || draft == null) return;
+    setState(() {
+      _onboardingDraft = draft;
+      if (_usernameController.text.trim().isEmpty) {
+        final suggested = draft.handle.trim().isNotEmpty
+            ? draft.handle.trim()
+            : draft.displayName.trim();
+        if (suggested.isNotEmpty) {
+          _usernameController.text = suggested;
+        }
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -126,12 +156,91 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   }
 
   Future<void> _finish() async {
+    await _persistOnboardingDraftToAccount();
     final onAuthenticated = widget.onAuthenticated;
     if (onAuthenticated != null) {
       await onAuthenticated();
     } else if (mounted) {
       GoRouter.maybeOf(context)?.go(_postAuthDestination);
     }
+  }
+
+  Future<void> _persistOnboardingDraftToAccount() async {
+    final draft = _onboardingDraft;
+    if (draft == null) return;
+    try {
+      final prefs = await AccountPreferences.getInstance();
+      await prefs.setString('booklynn_avatar_id', draft.avatarId);
+      await prefs.setString('booklynn_avatar_aura', draft.auraId);
+      if (draft.avatarCustomB64 != null && draft.avatarCustomB64!.isNotEmpty) {
+        await prefs.setString(
+          'booklynn_avatar_custom_b64',
+          draft.avatarCustomB64!,
+        );
+      }
+      if (draft.bio.trim().isNotEmpty) {
+        await prefs.setString('booklynn_profile_bio', draft.bio.trim());
+      }
+      await prefs.setBool(
+        'booklynn_onboarding_reminders',
+        draft.remindersEnabled,
+      );
+      await prefs.setString('booklynn_reminder_time', draft.reminderTime);
+      ref.invalidate(selectedAvatarSelectionProvider);
+
+      final token = ref.read(authNotifierProvider).user?.token;
+      if (token != null && token.isNotEmpty) {
+        final headers = {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        };
+        try {
+          await http.put(
+            Uri.parse('${ApiConfig.baseUrl}/setup'),
+            headers: headers,
+            body: jsonEncode({
+              'revision': 0,
+              'step': 24,
+              'complete': true,
+              'data': draft.toJson(),
+            }),
+          );
+        } catch (_) {}
+        if (draft.annualGoal > 0) {
+          final year = DateTime.now().year;
+          try {
+            await http.post(
+              Uri.parse('${ApiConfig.baseUrl}/analytics/goals'),
+              headers: headers,
+              body: jsonEncode({
+                'goalType': 'BOOKS_COMPLETED',
+                'targetValue': draft.annualGoal,
+                'periodType': 'YEARLY',
+                'startDate': '$year-01-01',
+                'endDate': '$year-12-31',
+              }),
+            );
+          } catch (_) {}
+        }
+        if (draft.firstBookTitle.trim().isNotEmpty) {
+          try {
+            await http.post(
+              Uri.parse('${ApiConfig.baseUrl}/books'),
+              headers: headers,
+              body: jsonEncode({
+                'title': draft.firstBookTitle.trim(),
+                'author': draft.firstBookAuthor.trim().isEmpty
+                    ? 'Unknown Author'
+                    : draft.firstBookAuthor.trim(),
+                'readingStatus': draft.firstBookStatus,
+              }),
+            );
+          } catch (_) {}
+        }
+      }
+      await OnboardingPreferences.markCompleted();
+      await OnboardingPreferences.clearDraft();
+    } catch (_) {}
   }
 
   @override
@@ -146,6 +255,34 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_onboardingDraft != null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: palette.accentSoft.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.auto_awesome_rounded,
+                      size: 18, color: palette.accentDeep),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Sanctuary ready · ${_onboardingDraft!.annualGoal} books/yr · ${_onboardingDraft!.timber} shelf',
+                      style: GoogleFonts.inter(
+                        color: palette.ink,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (_inlineError != null) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

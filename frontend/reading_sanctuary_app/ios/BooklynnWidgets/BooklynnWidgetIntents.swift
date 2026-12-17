@@ -14,7 +14,7 @@ enum BooklynnWidgetGroup {
   private static let commandLock = NSLock()
 
   static var defaults: UserDefaults? {
-    UserDefaults(suiteName: appGroupId)
+    UserDefaults(suiteName: appGroupId) ?? UserDefaults.standard
   }
 
   static var containerURL: URL? {
@@ -79,11 +79,8 @@ enum BooklynnWidgetGroup {
   static func reloadAudioWidgets() {
     if #available(iOS 14.0, *) {
       for kind in [
-        "AudiobookCompactWidget",
-        "AudiobookExpandedWidget",
         "AudiobookNowPlayingWidget",
         "AudiobookShelfWidget",
-        "AudiobookWideShelfWidget",
       ] {
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
       }

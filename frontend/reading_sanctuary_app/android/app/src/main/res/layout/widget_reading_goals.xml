@@ -1,0 +1,55 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="14dp"
+    android:background="@drawable/widget_clay_card_warm">
+
+    <TextView
+        android:id="@+id/widget_goals_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Reading goals"
+        android:textColor="#251C42"
+        android:textStyle="bold"
+        android:textSize="13.5sp"
+        android:fontFamily="sans-serif-rounded"
+        android:layout_marginBottom="8dp" />
+
+    <TextView
+        android:id="@+id/widget_goals_annual_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Annual: 0 / 0"
+        android:textColor="#51446F"
+        android:textSize="11.5sp"
+        android:fontFamily="sans-serif-rounded"
+        android:layout_marginBottom="3dp" />
+
+    <ProgressBar
+        android:id="@+id/widget_goals_annual_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:max="100"
+        android:progress="0"
+        android:layout_marginBottom="8dp" />
+
+    <TextView
+        android:id="@+id/widget_goals_weekly_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Weekly: 0 / 0"
+        android:textColor="#51446F"
+        android:textSize="11.5sp"
+        android:fontFamily="sans-serif-rounded"
+        android:layout_marginBottom="3dp" />
+
+    <ProgressBar
+        android:id="@+id/widget_goals_weekly_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:max="100"
+        android:progress="0" />
+</LinearLayout>

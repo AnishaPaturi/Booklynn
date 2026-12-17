@@ -16,14 +16,14 @@ class IOSWidgetService {
       MethodChannel('booklynn/launcher_widgets');
 
   static const List<String> widgetKinds = [
-    'AudiobookCompactWidget',
-    'AudiobookExpandedWidget',
     'AudiobookNowPlayingWidget',
     'AudiobookShelfWidget',
-    'AudiobookWideShelfWidget',
     'ReaderWidget',
     'ReadingStreakWidget',
     'TranscriptWidget',
+    'TodayActivityWidget',
+    'ReadingGoalsWidget',
+    'ReadingCalendarWidget',
   ];
 
   static bool get supported =>
@@ -131,11 +131,8 @@ class IOSWidgetService {
         );
       }
       await _reloadKinds([
-        'AudiobookCompactWidget',
-        'AudiobookExpandedWidget',
         'AudiobookNowPlayingWidget',
         'AudiobookShelfWidget',
-        'AudiobookWideShelfWidget',
       ]);
     } catch (e) {
       debugPrint('IOSWidgetService nowPlaying error: $e');
@@ -199,7 +196,6 @@ class IOSWidgetService {
 
       await _reloadKinds([
         'AudiobookShelfWidget',
-        'AudiobookWideShelfWidget',
       ]);
     } catch (e) {
       debugPrint('IOSWidgetService shelf error: $e');
@@ -523,9 +519,105 @@ class IOSWidgetService {
           frozenDates,
         );
       }
-      await _reloadKinds(['ReadingStreakWidget']);
+      await _reloadKinds(['ReadingStreakWidget', 'ReadingCalendarWidget']);
     } catch (e) {
       debugPrint('IOSWidgetService streak error: $e');
+    }
+  }
+
+  static Future<void> updateTodayActivity({
+    required int pagesRead,
+    required int chaptersListened,
+    required int readingMinutes,
+    required int listeningMinutes,
+  }) async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _bridgeChannel.invokeMethod<void>('syncTodayActivity', {
+          'pagesRead': pagesRead,
+          'chaptersListened': chaptersListened,
+          'readingMinutes': readingMinutes,
+          'listeningMinutes': listeningMinutes,
+        });
+      } on MissingPluginException {
+        // Ignore in headless tests.
+      } on PlatformException {
+        // Ignore bridge errors.
+      }
+      return;
+    }
+    if (!supported) return;
+    try {
+      await initialize();
+      await HomeWidget.saveWidgetData<bool>('signed_in', true);
+      await HomeWidget.saveWidgetData<int>('today_pages_read', pagesRead);
+      await HomeWidget.saveWidgetData<int>(
+        'today_chapters_listened',
+        chaptersListened,
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'today_reading_minutes',
+        readingMinutes,
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'today_listening_minutes',
+        listeningMinutes,
+      );
+      await _reloadKinds(['TodayActivityWidget']);
+    } catch (e) {
+      debugPrint('IOSWidgetService todayActivity error: $e');
+    }
+  }
+
+  static Future<void> updateGoals({
+    required int annualCurrent,
+    required int annualTarget,
+    required int weeklyCurrent,
+    required int weeklyTarget,
+    String label = 'Reading Goals',
+  }) async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _bridgeChannel.invokeMethod<void>('syncGoals', {
+          'annualCurrent': annualCurrent,
+          'annualTarget': annualTarget,
+          'weeklyCurrent': weeklyCurrent,
+          'weeklyTarget': weeklyTarget,
+          'label': label,
+        });
+      } on MissingPluginException {
+        // Ignore in headless tests.
+      } on PlatformException {
+        // Ignore bridge errors.
+      }
+      return;
+    }
+    if (!supported) return;
+    try {
+      await initialize();
+      await HomeWidget.saveWidgetData<bool>('signed_in', true);
+      await HomeWidget.saveWidgetData<int>(
+        'goals_annual_current',
+        annualCurrent,
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'goals_annual_target',
+        annualTarget,
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'goals_weekly_current',
+        weeklyCurrent,
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'goals_weekly_target',
+        weeklyTarget,
+      );
+      await HomeWidget.saveWidgetData<String>('goals_label', label);
+      await _reloadKinds(['ReadingGoalsWidget']);
+    } catch (e) {
+      debugPrint('IOSWidgetService goals error: $e');
     }
   }
 
@@ -585,6 +677,15 @@ class IOSWidgetService {
         'reading_frozen_dates',
         'latest_transcript',
         'widget_playback_commands',
+        'today_pages_read',
+        'today_chapters_listened',
+        'today_reading_minutes',
+        'today_listening_minutes',
+        'goals_annual_current',
+        'goals_annual_target',
+        'goals_weekly_current',
+        'goals_weekly_target',
+        'goals_label',
         for (var i = 0; i < 3; i++) ...[
           'shelf_${i}_id',
           'shelf_${i}_title',

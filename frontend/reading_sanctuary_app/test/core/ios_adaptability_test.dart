@@ -184,9 +184,8 @@ void main() {
     expect(
       updatedKinds,
       containsAll([
-        'AudiobookCompactWidget',
-        'AudiobookExpandedWidget',
         'AudiobookNowPlayingWidget',
+        'AudiobookShelfWidget',
       ]),
     );
 
@@ -234,6 +233,24 @@ void main() {
 
     await IOSWidgetService.updateTranscript(transcript: 'Note one.');
     expect(savedData['latest_transcript'], 'Note one.');
+
+    await IOSWidgetService.updateTodayActivity(
+      pagesRead: 42,
+      chaptersListened: 3,
+      readingMinutes: 55,
+      listeningMinutes: 25,
+    );
+    expect(savedData['today_pages_read'], 42);
+    expect(updatedKinds, contains('TodayActivityWidget'));
+
+    await IOSWidgetService.updateGoals(
+      annualCurrent: 12,
+      annualTarget: 24,
+      weeklyCurrent: 3,
+      weeklyTarget: 5,
+    );
+    expect(savedData['goals_annual_target'], 24);
+    expect(updatedKinds, contains('ReadingGoalsWidget'));
 
     await IOSWidgetService.clearAll();
     expect(savedData['signed_in'], isFalse);
