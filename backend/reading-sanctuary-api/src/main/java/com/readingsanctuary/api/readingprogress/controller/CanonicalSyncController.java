@@ -1,0 +1,199 @@
+package com.readingsanctuary.api.readingprogress.controller;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.readingsanctuary.api.storage.db.DomainDatabaseRouter;
+
+/**
+ * Unified 5-mode canonical reading position sync (PDF, EPUB, AUDIOBOOK, TTS, AI_MULTI_VOICE)
+ * plus edition alignment metadata & manual timestamp offset overrides.
+ */
+@RestController
+@RequestMapping("/api/v1/sync/canonical")
+public class CanonicalSyncController {
+
+    private final JdbcTemplate db;
+    private final DomainDatabaseRouter domainRouter;
+
+    public CanonicalSyncController(JdbcTemplate db, DomainDatabaseRouter domainRouter) {
+        this.db = db;
+        this.domainRouter = domainRouter;
+    }
+
+    public record CanonicalPositionRequest(
+            String editionId,
+            UUID readingSessionId,
+            String chapterId,
+            Integer chapterIndex,
+            String paragraphId,
+            String sentenceId,
+            Integer wordOffset,
+            String textAnchor,
+            Integer pdfPage,
+            String pdfCoordsJson,
+            String epubCfi,
+            Long audioTimestampMs,
+            String ttsSegmentId,
+            String multivoiceSegmentId,
+            BigDecimal overallPercentage,
+            Boolean intentionalBackward,
+            String lastActiveMode,
+            String deviceId,
+            BigDecimal alignmentConfidence,
+            String compatibilityStatus,
+            Long expectedVersion
+    ) {}
+
+    @GetMapping("/{bookId}")
+    public Map<String, Object> getPosition(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        var rows = db.queryForList("""
+            SELECT id, user_id, book_id, edition_id, reading_session_id, chapter_id, chapter_index,
+                   paragraph_id, sentence_id, word_offset, text_anchor, pdf_page, pdf_coords_json::text as pdf_coords_json,
+                   epub_cfi, audio_timestamp_ms, tts_segment_id, multivoice_segment_id,
+                   overall_percentage, furthest_percentage, last_active_mode, device_id,
+                   alignment_confidence, compatibility_status, version, updated_at
+              FROM canonical_reading_positions
+             WHERE user_id = ? AND book_id = ?
+            """, userId, bookId);
+        if (rows.isEmpty()) {
+            return Map.of("bookId", bookId, "exists", false, "overallPercentage", 0, "furthestPercentage", 0, "version", 0);
+        }
+        var out = new LinkedHashMap<>(rows.getFirst());
+        out.put("exists", true);
+        return out;
+    }
+
+    @PutMapping("/{bookId}")
+    @Transactional
+    public Map<String, Object> upsertPosition(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID bookId,
+            @RequestBody CanonicalPositionRequest req) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        var existingRows = db.queryForList(
+                "SELECT overall_percentage, furthest_percentage, version FROM canonical_reading_positions WHERE user_id = ? AND book_id = ?",
+                userId, bookId);
+
+        BigDecimal incomingPct = req.overallPercentage() != null ? req.overallPercentage() : BigDecimal.ZERO;
+        BigDecimal furthest = incomingPct;
+        long nextVersion = 1L;
+        if (!existingRows.isEmpty()) {
+            var existing = existingRows.getFirst();
+            long curVer = ((Number) existing.get("version")).longValue();
+            if (req.expectedVersion() != null && req.expectedVersion() < curVer) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Stale canonical position version");
+            }
+            BigDecimal prevFurthest = (BigDecimal) existing.get("furthest_percentage");
+            if (prevFurthest != null && prevFurthest.compareTo(furthest) > 0) {
+                furthest = prevFurthest;
+            }
+            nextVersion = curVer + 1L;
+        }
+
+        String mode = req.lastActiveMode() != null ? req.lastActiveMode().toUpperCase(Locale.ROOT) : "EPUB";
+        int chapterIdx = req.chapterIndex() != null ? req.chapterIndex() : 0;
+        int wordOffset = req.wordOffset() != null ? req.wordOffset() : 0;
+        long audioMs = req.audioTimestampMs() != null ? req.audioTimestampMs() : 0L;
+        BigDecimal conf = req.alignmentConfidence() != null ? req.alignmentConfidence() : BigDecimal.ONE;
+        String compat = req.compatibilityStatus() != null ? req.compatibilityStatus() : "ALIGNED";
+        String coordsJson = req.pdfCoordsJson() != null ? req.pdfCoordsJson() : "{}";
+
+        db.update("""
+            INSERT INTO canonical_reading_positions (
+                user_id, book_id, edition_id, reading_session_id, chapter_id, chapter_index,
+                paragraph_id, sentence_id, word_offset, text_anchor, pdf_page, pdf_coords_json,
+                epub_cfi, audio_timestamp_ms, tts_segment_id, multivoice_segment_id,
+                overall_percentage, furthest_percentage, last_active_mode, device_id,
+                alignment_confidence, compatibility_status, version, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, book_id) DO UPDATE SET
+                edition_id = COALESCE(EXCLUDED.edition_id, canonical_reading_positions.edition_id),
+                reading_session_id = COALESCE(EXCLUDED.reading_session_id, canonical_reading_positions.reading_session_id),
+                chapter_id = COALESCE(EXCLUDED.chapter_id, canonical_reading_positions.chapter_id),
+                chapter_index = EXCLUDED.chapter_index,
+                paragraph_id = COALESCE(EXCLUDED.paragraph_id, canonical_reading_positions.paragraph_id),
+                sentence_id = COALESCE(EXCLUDED.sentence_id, canonical_reading_positions.sentence_id),
+                word_offset = EXCLUDED.word_offset,
+                text_anchor = COALESCE(EXCLUDED.text_anchor, canonical_reading_positions.text_anchor),
+                pdf_page = COALESCE(EXCLUDED.pdf_page, canonical_reading_positions.pdf_page),
+                pdf_coords_json = COALESCE(EXCLUDED.pdf_coords_json, canonical_reading_positions.pdf_coords_json),
+                epub_cfi = COALESCE(EXCLUDED.epub_cfi, canonical_reading_positions.epub_cfi),
+                audio_timestamp_ms = EXCLUDED.audio_timestamp_ms,
+                tts_segment_id = COALESCE(EXCLUDED.tts_segment_id, canonical_reading_positions.tts_segment_id),
+                multivoice_segment_id = COALESCE(EXCLUDED.multivoice_segment_id, canonical_reading_positions.multivoice_segment_id),
+                overall_percentage = EXCLUDED.overall_percentage,
+                furthest_percentage = GREATEST(canonical_reading_positions.furthest_percentage, EXCLUDED.furthest_percentage),
+                last_active_mode = EXCLUDED.last_active_mode,
+                device_id = COALESCE(EXCLUDED.device_id, canonical_reading_positions.device_id),
+                alignment_confidence = EXCLUDED.alignment_confidence,
+                compatibility_status = EXCLUDED.compatibility_status,
+                version = EXCLUDED.version,
+                updated_at = CURRENT_TIMESTAMP
+            """, userId, bookId, req.editionId(), req.readingSessionId(), req.chapterId(), chapterIdx,
+                req.paragraphId(), req.sentenceId(), wordOffset, req.textAnchor(), req.pdfPage(), coordsJson,
+                req.epubCfi(), audioMs, req.ttsSegmentId(), req.multivoiceSegmentId(),
+                incomingPct, furthest, mode, req.deviceId(), conf, compat, nextVersion);
+
+        domainRouter.mirrorAsync("reading_progress", """
+            INSERT INTO canonical_reading_positions (
+                user_id, book_id, edition_id, chapter_id, chapter_index, text_anchor, pdf_page, epub_cfi,
+                audio_timestamp_ms, overall_percentage, furthest_percentage, last_active_mode,
+                alignment_confidence, compatibility_status, version, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, book_id) DO UPDATE SET
+                chapter_index = EXCLUDED.chapter_index,
+                text_anchor = EXCLUDED.text_anchor,
+                pdf_page = EXCLUDED.pdf_page,
+                epub_cfi = EXCLUDED.epub_cfi,
+                audio_timestamp_ms = EXCLUDED.audio_timestamp_ms,
+                overall_percentage = EXCLUDED.overall_percentage,
+                furthest_percentage = GREATEST(canonical_reading_positions.furthest_percentage, EXCLUDED.furthest_percentage),
+                last_active_mode = EXCLUDED.last_active_mode,
+                version = EXCLUDED.version,
+                updated_at = CURRENT_TIMESTAMP
+            """, userId, bookId, req.editionId(), req.chapterId(), chapterIdx, req.textAnchor(),
+                req.pdfPage(), req.epubCfi(), audioMs, incomingPct, furthest, mode, conf, compat, nextVersion);
+
+        return getPosition(jwt, bookId);
+    }
+
+    @GetMapping("/{bookId}/alignment")
+    public List<Map<String, Object>> getAlignments(@PathVariable UUID bookId) {
+        return db.queryForList("""
+            SELECT source_format, target_format, alignment_status, confidence, anchors_json::text as anchors_json, manual_offset_ms, updated_at
+              FROM edition_alignment_maps
+             WHERE book_id = ?
+            """, bookId);
+    }
+
+    public record AlignmentRequest(String sourceFormat, String targetFormat, String status, BigDecimal confidence, String anchorsJson, Long manualOffsetMs) {}
+
+    @PutMapping("/{bookId}/alignment")
+    public Map<String, Object> saveAlignment(@PathVariable UUID bookId, @RequestBody AlignmentRequest req) {
+        db.update("""
+            INSERT INTO edition_alignment_maps (book_id, source_format, target_format, alignment_status, confidence, anchors_json, manual_offset_ms, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (book_id, source_format, target_format) DO UPDATE SET
+                alignment_status = EXCLUDED.alignment_status,
+                confidence = EXCLUDED.confidence,
+                anchors_json = EXCLUDED.anchors_json,
+                manual_offset_ms = EXCLUDED.manual_offset_ms,
+                updated_at = CURRENT_TIMESTAMP
+            """, bookId, req.sourceFormat(), req.targetFormat(),
+                Objects.requireNonNullElse(req.status(), "READY"),
+                Objects.requireNonNullElse(req.confidence(), BigDecimal.ONE),
+                Objects.requireNonNullElse(req.anchorsJson(), "[]"),
+                Objects.requireNonNullElse(req.manualOffsetMs(), 0L));
+        return Map.of("saved", true, "bookId", bookId);
+    }
+}

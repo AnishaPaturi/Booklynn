@@ -51,6 +51,12 @@ public class BookUploadController {
         return chunkedUploads.start(UUID.fromString(jwt.getSubject()), request.fileName(), request.size());
     }
 
+    @GetMapping("/upload-chunks/{id}")
+    public ChunkedBookUploadService.UploadStatus uploadStatus(@PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return chunkedUploads.status(UUID.fromString(jwt.getSubject()), id);
+    }
+
     @PostMapping(value = "/upload-chunks/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Void> appendUpload(@PathVariable UUID id, @RequestParam long offset,
             @RequestParam("file") MultipartFile file, @AuthenticationPrincipal Jwt jwt) throws IOException {

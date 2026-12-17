@@ -62,7 +62,7 @@ public class LocalFileStorageService {
             } finally {
                 Files.deleteIfExists(destination);
             }
-        } else if (databaseFiles != null && databaseFiles.isAvailable()) {
+        } else if (databaseFiles != null && databaseFiles.isAvailable() && Files.size(destination) <= 45L * 1024 * 1024) {
             try {
                 databaseFiles.put("assets/" + storageKey, destination);
             } finally {

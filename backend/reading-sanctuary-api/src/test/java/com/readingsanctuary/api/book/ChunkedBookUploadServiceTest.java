@@ -19,12 +19,12 @@ class ChunkedBookUploadServiceTest {
     void acceptsTheTwoAudiobookSizesRejectedByThePreviousLimit() throws Exception {
         var service = new ChunkedBookUploadService(mock(BookUploadService.class));
         var user = UUID.randomUUID();
-        for (long size : new long[]{761113568, 913537965}) {
+        for (long size : new long[]{761113568, 913537965, 1073741825L}) {
             var id = service.start(user, "audiobook.m4b", size).uploadId();
             service.cancel(user, id);
         }
         assertThrows(ResponseStatusException.class,
-                () -> service.start(user, "too-large.m4b", 1073741825L));
+                () -> service.start(user, "too-large.m4b", 2147483649L));
     }
 
     @Test

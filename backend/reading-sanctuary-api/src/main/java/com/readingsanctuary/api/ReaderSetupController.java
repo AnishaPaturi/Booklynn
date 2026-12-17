@@ -61,7 +61,7 @@ public class ReaderSetupController {
             case 15 -> title.isEmpty()?17:16;
             default -> old.step()+1;
         };
-        if(step<1 || step>23 || step>next || (state.complete() && (old.step()!=23 || step!=23)))
+        if(step<1 || step>24 || step>next || (state.complete() && (old.step()<23 || step<23 || step>24)))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String name=a.getOrDefault("username","").trim();
         if(!name.isEmpty() && !available(jwt,name)) throw new ResponseStatusException(HttpStatus.CONFLICT);

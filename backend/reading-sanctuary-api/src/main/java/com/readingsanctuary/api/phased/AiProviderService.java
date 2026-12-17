@@ -27,15 +27,32 @@ public class AiProviderService {
     }
 
     private String url() {
-        return firstNonBlank(System.getenv("AI_CHAT_URL"), System.getenv("FIGURE_CHAT_URL"));
+        String explicit = firstNonBlank(System.getenv("AI_CHAT_URL"), System.getenv("FIGURE_CHAT_URL"));
+        if (explicit != null) return explicit;
+        if (hasGeminiKey()) {
+            return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+        }
+        return null;
     }
 
     private String key() {
-        return firstNonBlank(System.getenv("AI_CHAT_KEY"), System.getenv("FIGURE_CHAT_KEY"));
+        String explicit = firstNonBlank(System.getenv("AI_CHAT_KEY"), System.getenv("FIGURE_CHAT_KEY"));
+        if (explicit != null) return explicit;
+        return firstNonBlank(System.getenv("GEMINI_API_KEY"), null);
     }
 
     public String model() {
-        return firstNonBlank(System.getenv("AI_CHAT_MODEL"), System.getenv("FIGURE_CHAT_MODEL"));
+        String explicit = firstNonBlank(System.getenv("AI_CHAT_MODEL"), System.getenv("FIGURE_CHAT_MODEL"));
+        if (explicit != null) return explicit;
+        if (hasGeminiKey()) {
+            return "gemini-2.5-flash";
+        }
+        return null;
+    }
+
+    private boolean hasGeminiKey() {
+        String g = System.getenv("GEMINI_API_KEY");
+        return g != null && !g.isBlank();
     }
 
     public boolean isConfigured() {

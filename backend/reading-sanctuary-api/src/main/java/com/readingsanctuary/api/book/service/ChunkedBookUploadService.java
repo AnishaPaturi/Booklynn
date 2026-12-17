@@ -22,10 +22,10 @@ import com.readingsanctuary.api.book.dto.BookUploadResponse;
 
 @Service
 public class ChunkedBookUploadService {
-    public static final int CHUNK_BYTES = 8 * 1024 * 1024;
-    private static final long MAX_BYTES = 1024L * 1024 * 1024;
-    private static final Duration EXPIRATION = Duration.ofHours(2);
-    private static final int MAX_SESSIONS = 2;
+    public static final int CHUNK_BYTES = 4 * 1024 * 1024;
+    private static final long MAX_BYTES = 2L * 1024 * 1024 * 1024;
+    private static final Duration EXPIRATION = Duration.ofHours(24);
+    private static final int MAX_SESSIONS = 64;
 
     private final BookUploadService uploads;
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
@@ -36,7 +36,7 @@ public class ChunkedBookUploadService {
 
     public synchronized Started start(UUID user, String name, long size) throws IOException {
         if (size <= 0 || size > MAX_BYTES) {
-            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Book files must be at most 1 GiB");
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Book files must be at most 2 GiB");
         }
         if (name == null || name.isBlank() || name.length() > 255) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid book filename");
@@ -131,6 +131,15 @@ public class ChunkedBookUploadService {
     }
 
     public record Started(UUID uploadId, int chunkBytes) {}
+
+    public record UploadStatus(UUID uploadId, String fileName, long totalSize, long receivedBytes, int chunkBytes) {}
+
+    public UploadStatus status(UUID user, UUID id) {
+        Session session = session(user, id);
+        synchronized (session) {
+            return new UploadStatus(session.id, session.name, session.size, session.offset, CHUNK_BYTES);
+        }
+    }
 
     private static final class Session {
         final UUID id;
