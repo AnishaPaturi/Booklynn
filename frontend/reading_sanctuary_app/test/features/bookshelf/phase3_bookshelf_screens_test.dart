@@ -22,7 +22,6 @@ import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bo
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/providers/bookshelf_provider.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelf_detail_screen.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelves_screen.dart';
-import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/book_inspection_overlay.dart';
 import 'package:reading_sanctuary_app/features/dnf/screens/dnf_cinematic_screen.dart';
 import 'package:reading_sanctuary_app/features/dnf/widgets/dnf_completion_card.dart';
 import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart'
