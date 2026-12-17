@@ -8,6 +8,7 @@ import 'reader_provider.dart' show authTokenProvider;
 import '../../data/reading_progress_api.dart';
 import '../../data/reading_progress_repository.dart';
 import '../../domain/reading_progress.dart';
+import '../../application/canonical_sync_service.dart';
 
 final readingProgressApiProvider = Provider<ReadingProgressApi>((ref) {
   final apiClient = ref.watch(apiClientProvider);
@@ -269,6 +270,27 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
         return snapshot;
       }),
     );
+
+    if (snapshot.bookFileId.isNotEmpty) {
+      final mode = switch (state.format.toUpperCase()) {
+        'PDF' => SyncReadingMode.pdf,
+        'MP3' || 'M4A' || 'M4B' => SyncReadingMode.audiobook,
+        'TTS' => SyncReadingMode.tts,
+        _ => SyncReadingMode.epub,
+      };
+      unawaited(
+        CanonicalSyncService().updatePosition(
+          CanonicalReadingPosition(
+            bookId: snapshot.bookFileId,
+            pdfPage: state.currentPage,
+            epubCfi: state.epubCfi,
+            audioTimestampMs: state.audioPositionMs ?? 0,
+            overallPercentage: state.progressPercentage,
+            lastActiveMode: mode,
+          ),
+        ),
+      );
+    }
   }
 
   void scheduleSave() {

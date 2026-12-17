@@ -179,7 +179,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ref.watch(booksProvider).when(
+    return ref.watch(catalogBooksProvider).when(
           loading: () => const Scaffold(
             backgroundColor: ClayColors.background,
             body: Center(
@@ -273,6 +273,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 localAudioMatches.length == 1 ? localAudioMatches.single : null;
             final hasAttachedAudio =
                 attachments.any((file) => file.format.isAudio);
+            final hasReadableDoc = attachments.any((file) => !file.format.isAudio);
             final formats = [
               (
                 'PDF',
@@ -290,6 +291,18 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 'Audiobook',
                 Icons.headphones_rounded,
                 hasAttachedAudio || localAudio != null,
+                null,
+              ),
+              (
+                'Standard TTS',
+                Icons.record_voice_over_rounded,
+                hasReadableDoc,
+                null,
+              ),
+              (
+                'AI Multi-Voice',
+                Icons.spatial_audio_rounded,
+                hasReadableDoc,
                 null,
               ),
               for (final documentFormat in [
@@ -377,6 +390,24 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                   }
                   if (format == 2) {
                     playAudiobook();
+                  } else if (format == 4) {
+                    context.push(
+                      '/multi-voice/${Uri.encodeComponent(b.id)}?title=${Uri.encodeQueryComponent(b.title)}&author=${Uri.encodeQueryComponent(b.author)}',
+                    );
+                  } else if (format == 3) {
+                    final docFile = b.files.where((f) => !f.format.isAudio).firstOrNull;
+                    if (docFile != null) {
+                      context.pushNamed(
+                        'readAloud',
+                        pathParameters: {'bookId': docFile.ownerBookId ?? b.id},
+                        queryParameters: {
+                          'file': docFile.id,
+                          'title': b.title,
+                          'author': b.author,
+                          'format': docFile.format.label,
+                        },
+                      );
+                    }
                   } else if (selectedDocument != null) {
                     openBookInFormat(context, b, format: selectedDocument);
                   } else {
@@ -720,6 +751,52 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                             ),
                                                           ),
                                                         ),
+                                                        InkWell(
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(999),
+                                                          onTap: () =>
+                                                              context.push(
+                                                            '/series-details?title=${Uri.encodeQueryComponent(b.series ?? b.title)}&author=${Uri.encodeQueryComponent(b.author)}&isbn=${Uri.encodeQueryComponent(b.isbn ?? '')}',
+                                                          ),
+                                                          child: Container(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                                    horizontal:
+                                                                        10,
+                                                                    vertical: 4),
+                                                            decoration:
+                                                                BoxDecoration(
+                                                              color: const Color(
+                                                                  0xFFEDE7FB),
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          999),
+                                                              border: Border.all(
+                                                                  color: const Color(
+                                                                      0xFFCBBEF0)),
+                                                            ),
+                                                            child: Text(
+                                                              (b.series != null &&
+                                                                      b.series!
+                                                                          .trim()
+                                                                          .isNotEmpty)
+                                                                  ? 'Series: ${b.series}'
+                                                                  : 'Check Series',
+                                                              style: GoogleFonts
+                                                                  .inter(
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: const Color(
+                                                                    0xFF472C9E),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
                                                         if (b.recommendation !=
                                                                 null &&
                                                             b.recommendation!
@@ -848,29 +925,25 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           ),
                                         ),
                                         const SizedBox(height: 10),
-                                        Row(
+                                        Wrap(
+                                          spacing: 10,
+                                          runSpacing: 10,
                                           children: [
                                             for (var i = 0;
                                                 i < formats.length;
                                                 i++)
-                                              Expanded(
-                                                child: Padding(
-                                                  padding: EdgeInsets.only(
-                                                      right:
-                                                          i < formats.length - 1
-                                                              ? 10
-                                                              : 0),
-                                                  child: _ClayFormatTile(
-                                                    label: formats[i].$1,
-                                                    icon: formats[i].$2,
-                                                    available: formats[i].$3,
-                                                    selected: format == i,
-                                                    index: i,
-                                                    onTap: formats[i].$3
-                                                        ? () => setState(() =>
-                                                            _selectedFormat = i)
-                                                        : null,
-                                                  ),
+                                              SizedBox(
+                                                width: 108,
+                                                child: _ClayFormatTile(
+                                                  label: formats[i].$1,
+                                                  icon: formats[i].$2,
+                                                  available: formats[i].$3,
+                                                  selected: format == i,
+                                                  index: i,
+                                                  onTap: formats[i].$3
+                                                      ? () => setState(() =>
+                                                          _selectedFormat = i)
+                                                      : null,
                                                 ),
                                               ),
                                           ],

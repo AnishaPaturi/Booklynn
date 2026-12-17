@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,9 +11,12 @@ import '../providers/bookshelf_provider.dart';
 import '../../utils/bookshelf_layouts.dart';
 import '../../utils/bookshelf_themes.dart';
 import '../widgets/add_books_sheet.dart';
+import '../widgets/book_3d_viewer_modal.dart';
 import '../widgets/book_cover_grid.dart';
 import '../widgets/book_inspection_overlay.dart';
+import '../widgets/figurine_studio_modal.dart';
 import '../widgets/shelf_customize_sheet.dart';
+import '../widgets/spine_artwork.dart';
 import 'edit_bookshelf_screen.dart';
 
 class BookshelfDetailScreen extends ConsumerStatefulWidget {
@@ -33,6 +37,9 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
   bool _arrangeMode = false;
   bool _savingArrangement = false;
   ShelfArrangementConfig? _draftConfig;
+  final List<ShelfArrangementConfig> _undoStack = [];
+  final List<ShelfArrangementConfig> _redoStack = [];
+  final List<FigurineSpec> _figurines = [];
 
   @override
   void dispose() {
@@ -110,6 +117,95 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
         manualPlacements: placements,
       );
     });
+  }
+
+  void _pushDraft(ShelfArrangementConfig next) {
+    if (_draftConfig != null) {
+      _undoStack.add(_draftConfig!);
+    }
+    _redoStack.clear();
+    setState(() => _draftConfig = next);
+  }
+
+  void _undoDraft() {
+    if (_undoStack.isEmpty) return;
+    if (_draftConfig != null) _redoStack.add(_draftConfig!);
+    setState(() => _draftConfig = _undoStack.removeLast());
+  }
+
+  void _redoDraft() {
+    if (_redoStack.isEmpty) return;
+    if (_draftConfig != null) _undoStack.add(_draftConfig!);
+    setState(() => _draftConfig = _redoStack.removeLast());
+  }
+
+  void _shuffleDraft(List<Book> shelfBooks) {
+    final cfg = _draftConfig;
+    if (cfg == null) return;
+    final ids = shelfBooks.map((b) => b.id).toList()..shuffle(math.Random());
+    _pushDraft(cfg.copyWith(
+      manualPlacements: [
+        for (var i = 0; i < ids.length; i++)
+          BookPlacementSpec(
+            bookId: ids[i],
+            compartmentIndex: i ~/ 8,
+            orderIndex: i,
+            orientation: cfg.manualPlacements
+                    .where((p) => p.bookId == ids[i])
+                    .firstOrNull
+                    ?.orientation ??
+                BookDisplayOrientation.upright,
+          ),
+      ],
+    ));
+  }
+
+  void _sortDraftByHeight(List<Book> shelfBooks) {
+    final cfg = _draftConfig;
+    if (cfg == null) return;
+    final sorted = List<Book>.from(shelfBooks)
+      ..sort((a, b) => b.pages.compareTo(a.pages));
+    _pushDraft(cfg.copyWith(
+      manualPlacements: [
+        for (var i = 0; i < sorted.length; i++)
+          BookPlacementSpec(
+            bookId: sorted[i].id,
+            compartmentIndex: i ~/ 8,
+            orderIndex: i,
+            orientation: cfg.manualPlacements
+                    .where((p) => p.bookId == sorted[i].id)
+                    .firstOrNull
+                    ?.orientation ??
+                BookDisplayOrientation.upright,
+          ),
+      ],
+    ));
+  }
+
+  void _sortDraftByColor(List<Book> shelfBooks) {
+    final cfg = _draftConfig;
+    if (cfg == null) return;
+    final sorted = List<Book>.from(shelfBooks)
+      ..sort((a, b) {
+        final ca = a.coverColors.isEmpty ? 0 : a.coverColors.first.toARGB32();
+        final cb = b.coverColors.isEmpty ? 0 : b.coverColors.first.toARGB32();
+        return ca.compareTo(cb);
+      });
+    _pushDraft(cfg.copyWith(
+      manualPlacements: [
+        for (var i = 0; i < sorted.length; i++)
+          BookPlacementSpec(
+            bookId: sorted[i].id,
+            compartmentIndex: i ~/ 8,
+            orderIndex: i,
+            orientation: cfg.manualPlacements
+                    .where((p) => p.bookId == sorted[i].id)
+                    .firstOrNull
+                    ?.orientation ??
+                BookDisplayOrientation.upright,
+          ),
+      ],
+    ));
   }
 
   void _moveBookInDraft(String bookId, int delta) {
@@ -297,7 +393,13 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
             layoutStyle: layoutStyle,
             books: orderedBooks,
             theme: theme,
-            onInspectBook: (b) => setState(() => _inspectedBookId = b.id),
+            onInspectBook: (b) {
+              if (_arrangeMode) {
+                setState(() => _inspectedBookId = b.id);
+              } else {
+                Book3dViewerModal.show(context, book: b);
+              }
+            },
             onRemoveBook: (b) async {
               await ref
                   .read(bookshelfListNotifierProvider.notifier)
@@ -388,8 +490,33 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                           },
                         ),
                         PopupMenuButton<String>(
-                          onSelected: (val) {
-                            if (val == 'edit') {
+                          onSelected: (val) async {
+                            if (val == 'figurine') {
+                              final created = await FigurineStudioModal.show(
+                                context,
+                                shelfId: shelf.id,
+                                tierCount: math.max(1, (shelfBooks.length / 8).ceil()),
+                              );
+                              if (created != null && mounted) {
+                                setState(() => _figurines.add(created));
+                              }
+                            } else if (val == 'shuffle') {
+                              if (!_arrangeMode) _enterArrangeMode(shelf, orderedBooks);
+                              _shuffleDraft(orderedBooks);
+                            } else if (val == 'height') {
+                              if (!_arrangeMode) _enterArrangeMode(shelf, orderedBooks);
+                              _sortDraftByHeight(orderedBooks);
+                            } else if (val == 'color') {
+                              if (!_arrangeMode) _enterArrangeMode(shelf, orderedBooks);
+                              _sortDraftByColor(orderedBooks);
+                            } else if (val == 'undo') {
+                              _undoDraft();
+                            } else if (val == 'redo') {
+                              _redoDraft();
+                            } else if (val == 'spine' && orderedBooks.isNotEmpty) {
+                              await showSpineArtworkDialog(
+                                  context, ref, orderedBooks.first);
+                            } else if (val == 'edit') {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => EditBookshelfScreen(
@@ -402,6 +529,34 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                             }
                           },
                           itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'figurine',
+                              child: Text('Add 3D Figurine'),
+                            ),
+                            PopupMenuItem(
+                              value: 'spine',
+                              child: Text('R02 Spine Artwork'),
+                            ),
+                            PopupMenuItem(
+                              value: 'shuffle',
+                              child: Text('Shuffle Books'),
+                            ),
+                            PopupMenuItem(
+                              value: 'height',
+                              child: Text('Sort By Height'),
+                            ),
+                            PopupMenuItem(
+                              value: 'color',
+                              child: Text('Sort By Color'),
+                            ),
+                            PopupMenuItem(
+                              value: 'undo',
+                              child: Text('Undo Arrange'),
+                            ),
+                            PopupMenuItem(
+                              value: 'redo',
+                              child: Text('Redo Arrange'),
+                            ),
                             PopupMenuItem(
                               value: 'edit',
                               child: Text('Edit Shelf Metadata'),
@@ -446,6 +601,38 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                     ),
                   ),
                 ),
+                if (_figurines.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                    child: SizedBox(
+                      height: 82,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          for (final fig in _figurines)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 10),
+                              child: InkWell(
+                                onTap: () async {
+                                  final updated = await FigurineStudioModal.show(
+                                    context,
+                                    shelfId: shelf.id,
+                                    initial: fig,
+                                  );
+                                  if (updated != null && mounted) {
+                                    setState(() {
+                                      final i = _figurines.indexOf(fig);
+                                      if (i >= 0) _figurines[i] = updated;
+                                    });
+                                  }
+                                },
+                                child: RiggedFigurineWidget(spec: fig, size: 74),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 const Spacer(),
                 if (inspectedBook != null && !_arrangeMode)
                   Padding(

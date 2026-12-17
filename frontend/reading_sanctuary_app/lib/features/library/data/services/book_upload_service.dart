@@ -194,9 +194,9 @@ class BookUploadService {
         request.files.add(
             http.MultipartFile.fromBytes('file', bytes, filename: 'chunk'));
         final response =
-            await _httpClient.send(request).timeout(ApiConfig.timeout);
+            await _httpClient.send(request).timeout(ApiConfig.uploadTimeout);
         final body =
-            await response.stream.bytesToString().timeout(ApiConfig.timeout);
+            await response.stream.bytesToString().timeout(ApiConfig.uploadTimeout);
         if (response.statusCode != 204) {
           String? detail;
           try {

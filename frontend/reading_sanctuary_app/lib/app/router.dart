@@ -12,6 +12,7 @@ import '../features/audiobook/presentation/screens/audiobook_screen.dart';
 import '../features/audiobook/presentation/pages/audiobook_library_page.dart';
 import '../features/text_to_speech/presentation/screens/narration_sources_screen.dart';
 import '../features/text_to_speech/presentation/screens/tts_screen.dart';
+import '../features/text_to_speech/presentation/screens/ai_multi_voice_screen.dart';
 import '../features/audiobook/presentation/pages/audiobook_details_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_player_page.dart';
 import '../features/audiobook/presentation/pages/audiobook_bookmarks_page.dart';
@@ -27,6 +28,8 @@ import '../features/bookshelf/presentation/screens/deleted_books_screen.dart';
 import '../features/book_details/book_details_screen.dart';
 import '../features/book_discovery/presentation/screens/discover_books_screen.dart';
 import '../features/discover/presentation/discover_screen.dart';
+import '../features/discover/presentation/screens/ai_discover_screen.dart';
+import '../features/discover/presentation/screens/series_details_screen.dart';
 import '../features/favorites/presentation/screens/favorites_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/journal/presentation/journal_screen.dart';
@@ -270,6 +273,19 @@ final routerProvider = Provider<GoRouter>((ref) {
             },
           ),
           GoRoute(
+            path: '/multi-voice/:bookId',
+            name: 'multiVoice',
+            builder: (context, state) {
+              final query = state.uri.queryParameters;
+              return AiMultiVoiceScreen(
+                key: state.pageKey,
+                bookId: state.pathParameters['bookId']!,
+                bookTitle: query['title'] ?? 'Book',
+                author: query['author'] ?? '',
+              );
+            },
+          ),
+          GoRoute(
             path: '/listen/:bookId/:fileId',
             name: 'listen',
             builder: (context, state) {
@@ -375,6 +391,21 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/library/discover',
             pageBuilder: (c, s) => _page(s, const DiscoverBooksScreen()),
+          ),
+          GoRoute(
+            path: '/discover-online',
+            pageBuilder: (c, s) => _page(s, const AiDiscoverScreen()),
+          ),
+          GoRoute(
+            path: '/series-details',
+            pageBuilder: (c, s) => _page(
+              s,
+              SeriesDetailsScreen(
+                title: s.uri.queryParameters['title'] ?? 'Series',
+                author: s.uri.queryParameters['author'] ?? '',
+                isbn: s.uri.queryParameters['isbn'],
+              ),
+            ),
           ),
           GoRoute(
             path: '/library/add',

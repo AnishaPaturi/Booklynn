@@ -7,7 +7,8 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'spine_crop_dialog.dart';
+import '../widgets/spine_crop_dialog.dart';
+import '../../application/r02_spine_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
@@ -70,6 +71,17 @@ class _SpineDialogState extends State<_SpineDialog> {
         if (widget.book.isbn?.isNotEmpty == true) widget.book.isbn!,
         'book spine',
       ].join(' ');
+
+  Future<void> _generateDesignedFallback() => _run(() async {
+        final service = R02SpineService();
+        final bytes = await service.generateDesignedSpine(widget.book);
+        if (!mounted) return;
+        setState(() {
+          _art = bytes;
+          _notice =
+              'Stage D Designed Spine ready (clearly labeled as designed artwork; replace with genuine edition photo anytime).';
+        });
+      });
 
   Future<void> _searchWeb() => _run(() async {
         final launched = await launchUrl(
@@ -210,6 +222,9 @@ class _SpineDialogState extends State<_SpineDialog> {
                   OutlinedButton(
                       onPressed: _busy ? null : _pick,
                       child: const Text('Choose photo')),
+                  OutlinedButton(
+                      onPressed: _busy ? null : _generateDesignedFallback,
+                      child: const Text('Designed spine')),
                 ]),
                 if (_busy) const LinearProgressIndicator(),
                 if (_notice != null) Text(_notice!),

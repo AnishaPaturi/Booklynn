@@ -219,7 +219,7 @@ void main() {
       // The preferences tab and its section heading both use this label.
       expect(find.text('Preferences'), findsNWidgets(2));
       expect(find.textContaining('Night'), findsOneWidget);
-      expect(find.textContaining('Sync'), findsOneWidget);
+      expect(find.textContaining('Sync'), findsWidgets);
       expect(find.text('Help & Support'), findsOneWidget);
       expect(find.text('FAQ'), findsOneWidget);
       expect(find.text('Contact Us'), findsOneWidget);

@@ -18,6 +18,7 @@ import 'package:reading_sanctuary_app/features/authentication/presentation/provi
 import 'package:reading_sanctuary_app/features/book_discovery/providers/book_discovery_providers.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_sidebar.dart';
 import 'package:reading_sanctuary_app/features/library/widgets/clay_decorations.dart';
+import 'category_settings_detail_screen.dart';
 import '../providers/general_settings_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -1281,6 +1282,54 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               setup: true,
             ),
           ),
+        ],
+        const SizedBox(height: 18),
+        Text(
+          'All Settings Categories (16)',
+          style: GoogleFonts.inter(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: ClayColors.textDark,
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (final cat in booklynnAll16Settings)
+          if (_matchesQuery([cat.title, cat.subtitle, ...cat.toggles]))
+            Card(
+              color: Colors.white,
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: const Color(0xFFEDE7FB),
+                  child: Icon(cat.icon, color: ClayColors.deepPurple, size: 20),
+                ),
+                title: Text(
+                  cat.title,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF281B45),
+                  ),
+                ),
+                subtitle: Text(
+                  cat.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(fontSize: 12),
+                ),
+                trailing:
+                    const Icon(Icons.chevron_right_rounded, size: 20),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        CategorySettingsDetailScreen(category: cat),
+                  ),
+                ),
+              ),
+            ),
+        if (ref.watch(authNotifierProvider).isAuthenticated) ...[
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'library_logic.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import '../audiobook/presentation/widgets/audiobook_cover.dart';
@@ -72,6 +73,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
   String _searchQuery = '';
 
   LibrarySortOption _sortOption = LibrarySortOption.recentlyAdded;
@@ -96,13 +98,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
   }
 
   void _onSearchChanged(String value) {
-    setState(() => _searchQuery = value);
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) {
+        setState(() => _searchQuery = value);
+      }
+    });
   }
 
   void _openAddBooksSheet() {
@@ -377,6 +385,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                               ),
                             ),
 
+                            // Live Library Totals Strip (prevents zeroed summary mismatches)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isWide ? 28 : 16,
+                                vertical: 4,
+                              ),
+                              child: _buildLibraryStatsStrip(
+                                  allBooks, filteredBooks),
+                            ),
+
                             // Quick Filter Chips Row (Reading Status Quick Filter)
                             Padding(
                               padding: EdgeInsets.symmetric(
@@ -567,11 +585,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   void _openLibraryBook(BuildContext context, Book book) {
-    final audio = ref.read(standaloneLibraryAudiobooksProvider)[book.id];
-    final route = audio == null
-        ? '/book/${Uri.encodeComponent(book.id)}'
-        : '/audiobooks/${Uri.encodeComponent(audio.id)}';
-    context.push(route);
+    context.push('/book/${Uri.encodeComponent(book.id)}');
   }
 
   Widget _libraryCover(Book book, double radius) {
@@ -617,7 +631,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 if (!brief && book.id.startsWith('local-audio:')) 'Audiobook',
                 if (!brief)
                   ...book.files.map((file) => file.format.label).toSet(),
-              ].join(' ? '),
+              ].join(' · '),
               maxLines: brief ? 1 : 2,
               overflow: TextOverflow.ellipsis),
           onTap: () => _openLibraryBook(context, book),
@@ -777,6 +791,45 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       onTap: () => context.push('/library/deleted'),
     );
 
+    final aiDiscoverBtn = Container(
+      height: 40,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFF3D5), Color(0xFFFFE4A8)],
+        ),
+        border: Border.all(color: const Color(0xFFF3CF82), width: 1.2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x208C6A22),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: OutlinedButton.icon(
+        onPressed: () => context.push('/discover-online'),
+        icon: const Icon(Icons.auto_awesome_rounded,
+            size: 17, color: Color(0xFF6B4810)),
+        label: Text(
+          'AI Discover',
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF4A3106),
+          ),
+        ),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          side: BorderSide.none,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          shape: const StadiumBorder(),
+        ),
+      ),
+    );
+
     if (isWide) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -789,6 +842,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               addBooksBtn,
+              aiDiscoverBtn,
               discoverBooksBtn,
               manualBtn,
               trashBtn,
@@ -809,6 +863,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             addBooksBtn,
+            aiDiscoverBtn,
             discoverBooksBtn,
           ],
         ),
@@ -887,30 +942,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         ),
         const SizedBox(width: 8),
 
-        // Sort Dropdown Button
-        PopupMenuButton<LibrarySortOption>(
-          initialValue: _sortOption,
-          tooltip: 'Sort By',
-          onSelected: (option) => setState(() => _sortOption = option),
-          itemBuilder: (context) => [
-            for (final opt in LibrarySortOption.values)
-              PopupMenuItem(
-                value: opt,
-                child: Row(
-                  children: [
-                    if (_sortOption == opt)
-                      const Icon(Icons.check,
-                          size: 16, color: ClayColors.deepPurple)
-                    else
-                      const SizedBox(width: 16),
-                    const SizedBox(width: 8),
-                    Text(opt.label,
-                        style: GoogleFonts.inter(
-                            fontSize: 13, fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
-          ],
+        // Sort Bottom Sheet Button
+        GestureDetector(
+          onTap: () => _openSortSheet(context),
           child: Container(
             height: 42,
             padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -1158,6 +1192,146 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   style: TextStyle(color: Colors.white)),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLibraryStatsStrip(List<Book> allBooks, List<Book> filteredBooks) {
+    final active =
+        allBooks.where((b) => b.status != ReadingStatus.deleted).toList();
+    final readingCount =
+        active.where((b) => b.status == ReadingStatus.currentlyReading).length;
+    final tbrCount = active
+        .where((b) =>
+            b.status == ReadingStatus.wantToRead ||
+            b.status == ReadingStatus.toRead)
+        .length;
+    final completedCount =
+        active.where((b) => b.status == ReadingStatus.completed).length;
+
+    Widget statChip(String label, int value, Color tint) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: tint.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: tint.withValues(alpha: 0.25)),
+        ),
+        child: Text(
+          '$label: $value',
+          style: GoogleFonts.inter(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: const Color(0xFF2E1E52),
+          ),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          statChip('Total', active.length, ClayColors.deepPurple),
+          const SizedBox(width: 8),
+          statChip('Reading', readingCount, const Color(0xFF5D53BA)),
+          const SizedBox(width: 8),
+          statChip('TBR', tbrCount, const Color(0xFFD68232)),
+          const SizedBox(width: 8),
+          statChip('Completed', completedCount, const Color(0xFF3A8F6B)),
+          if (filteredBooks.length != active.length) ...[
+            const SizedBox(width: 8),
+            statChip('Showing', filteredBooks.length, const Color(0xFF6B5E89)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _openSortSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFFF6F2FD),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBBEF0),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                child: Row(
+                  children: [
+                    Text(
+                      'Sort Library',
+                      style: GoogleFonts.nunito(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF281B45),
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      _sortOption.label,
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: ClayColors.deepPurple,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final opt in LibrarySortOption.values)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(
+                          _sortOption == opt
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          color: _sortOption == opt
+                              ? ClayColors.deepPurple
+                              : const Color(0xFF8B7DA8),
+                          size: 20,
+                        ),
+                        title: Text(
+                          opt.label,
+                          style: GoogleFonts.inter(
+                            fontSize: 13.5,
+                            fontWeight: _sortOption == opt
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: const Color(0xFF281B45),
+                          ),
+                        ),
+                        onTap: () {
+                          setState(() => _sortOption = opt);
+                          Navigator.of(ctx).pop();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

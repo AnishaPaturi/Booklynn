@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/network/network_providers.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -56,6 +58,8 @@ class _NewJournalEntryScreenState extends ConsumerState<NewJournalEntryScreen> {
   String? _saveError;
   bool _dirty = false;
   bool _savedCompleted = false;
+  bool _isReread = false;
+  bool _syncingAi = false;
   JournalDraft? _recoverableDraft;
   JournalEntry? _editingEntry;
 
@@ -148,6 +152,78 @@ class _NewJournalEntryScreenState extends ConsumerState<NewJournalEntryScreen> {
       _recoverableDraft = null;
       _dirty = true;
     });
+  }
+
+  Future<void> _runAiSync() async {
+    if (_syncingAi) return;
+    setState(() => _syncingAi = true);
+    try {
+      final books = ref.read(booksProvider).valueOrNull ?? const <Book>[];
+      final book = books
+          .where((b) =>
+              b.id == _selectedBookId || b.title == _selectedBookTitle)
+          .firstOrNull;
+      final res =
+          await ref.read(apiClientProvider).post('/ai-gateway/voice/grammar-organize', body: {
+        'action': 'ORGANIZE',
+        'transcript':
+            'Book: $_selectedBookTitle (${book?.author ?? ""}). Highlights & reflection:\n${_contentController.text}',
+        'bookTitle': _selectedBookTitle,
+        'consentGranted': true,
+      });
+      final generated = (res is Map<String, dynamic>
+              ? (res['processedText'] ?? res['summary'])?.toString()
+              : null) ??
+          '';
+      if (!mounted || generated.isEmpty) return;
+      final apply = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('AI Journal Sync Preview'),
+          content: SingleChildScrollView(child: Text(generated)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Keep Current')),
+            FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Apply Summary')),
+          ],
+        ),
+      );
+      if (apply == true && mounted) {
+        setState(() {
+          _contentController.text = generated;
+          _dirty = true;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('AI Sync unavailable: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncingAi = false);
+    }
+  }
+
+  Future<void> _exportAndShare() async {
+    final summary = '''
+# ${_titleController.text.trim().isEmpty ? 'Reading Journal' : _titleController.text.trim()}
+Book: $_selectedBookTitle
+Mood: $_selectedMood | Rating: ${_rating.toStringAsFixed(1)}/5${_isReread ? ' | Reread' : ''}
+Tags: ${_tags.join(', ')}
+
+${_contentController.text.trim()}
+''';
+    await Clipboard.setData(ClipboardData(text: summary));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Journal card formatted & copied for Share / Export.'),
+      ),
+    );
   }
 
   Future<bool> _saveEntry() async {
@@ -307,6 +383,22 @@ class _NewJournalEntryScreenState extends ConsumerState<NewJournalEntryScreen> {
             style: BooklynnTypography.display(context, size: 18),
           ),
           actions: [
+            IconButton(
+              tooltip: 'AI Sync Summary',
+              onPressed: _syncingAi ? null : _runAiSync,
+              icon: _syncingAi
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome_rounded),
+            ),
+            IconButton(
+              tooltip: 'Export & Share',
+              onPressed: _exportAndShare,
+              icon: const Icon(Icons.ios_share_rounded),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton(

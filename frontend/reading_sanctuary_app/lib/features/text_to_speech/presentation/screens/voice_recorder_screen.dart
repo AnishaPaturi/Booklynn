@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/network/network_providers.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -383,6 +385,100 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     );
   }
 
+  Future<void> _runAiTool(
+      Map<String, String> recording, String action) async {
+    final original = recording['rawText'] ?? recording['text'] ?? '';
+    if (original.trim().isEmpty) return;
+
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('AI ${action[0]}${action.substring(1).toLowerCase()}'),
+        content: const Text(
+          'Allow Booklynn to process this transcript with backend Gemini AI? Your original audio and raw transcript are preserved safely.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Allow')),
+        ],
+      ),
+    );
+    if (allowed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final client =
+          ProviderScope.containerOf(context).read(apiClientProvider);
+      final res =
+          await client.post('/ai-gateway/voice/grammar-organize', body: {
+        'action': action,
+        'transcript': recording['text'] ?? original,
+        'bookTitle': recording['bookTitle'] ?? '',
+        'consentGranted': true,
+      });
+      final proposed = (res is Map<String, dynamic>
+              ? (res['processedText'] ?? res['summary'])?.toString()
+              : null) ??
+          '';
+      if (!mounted || proposed.isEmpty) return;
+
+      final accept = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Proposed ${action.toLowerCase()} update'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(proposed, style: const TextStyle(fontSize: 14)),
+                const SizedBox(height: 10),
+                const Text(
+                  'Your original audio & raw transcript remain preserved.',
+                  style: TextStyle(fontSize: 11, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Keep Current')),
+            FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Accept')),
+          ],
+        ),
+      );
+      if (accept == true && mounted) {
+        final prefs = await AccountPreferences.getInstance();
+        recording['rawText'] ??= original;
+        recording['text'] = proposed;
+        await prefs.setStringList(
+          _key,
+          [for (final item in _recordings) jsonEncode(item)],
+        );
+        if (mounted) {
+          setState(() {
+            if (identical(_recordings.firstOrNull, recording)) {
+              _transcript = proposed;
+            }
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _notice = 'AI processing unavailable: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _play(String path) async {
     try {
       if (_playing == path) {
@@ -655,6 +751,12 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
                     () => _copyTranscript(text)),
                 _clayIcon('Share transcript', Icons.share_rounded,
                     () => _shareTranscript(text)),
+                _clayIcon('AI Grammar', Icons.spellcheck_rounded,
+                    _busy ? null : () => _runAiTool(recording, 'GRAMMAR')),
+                _clayIcon('AI Organize', Icons.auto_awesome_rounded,
+                    _busy ? null : () => _runAiTool(recording, 'ORGANIZE')),
+                _clayIcon('AI Summarize', Icons.summarize_rounded,
+                    _busy ? null : () => _runAiTool(recording, 'SUMMARIZE')),
               ],
             ],
           ),

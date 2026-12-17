@@ -7,6 +7,7 @@ import '../../../../core/design/booklynn_tokens.dart';
 import '../../../../core/preferences/booklynn_preferences.dart';
 import '../../../../core/widgets/book_cover.dart';
 import 'package:flutter/material.dart';
+import '../widgets/html_avatar_selector.dart';
 import '../../../analytics/application/authoritative_analytics_service.dart';
 import '../../../reading_activity/reading_activity_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1246,6 +1247,55 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   maxLength: 160,
                   maxLines: 2,
                   decoration: const InputDecoration(labelText: 'Short bio')),
+              TextButton.icon(
+                icon: const Icon(Icons.auto_awesome_rounded),
+                label: const Text('Choose Archetype Avatar & Aura'),
+                onPressed: () async {
+                  final sel =
+                      ref.read(selectedAvatarSelectionProvider).valueOrNull ??
+                          const SelectedAvatarSelection();
+                  await showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (sheetCtx) => Container(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.of(sheetCtx).size.height * 0.88,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF6F2FD),
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(24)),
+                      ),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: HtmlAvatarSelectorWidget(
+                          initialAvatarId: sel.avatarId,
+                          initialAuraId: sel.auraId,
+                          initialCustomBytes: sel.customImageBytes,
+                          onConfirm: (archetype, aura, customBytes) async {
+                            await preferences.setString(
+                                'booklynn_avatar_id', archetype.id);
+                            await preferences.setString(
+                                'booklynn_avatar_aura', aura.id);
+                            if (customBytes != null) {
+                              final encoded = base64Encode(customBytes);
+                              await preferences.setString(
+                                  'booklynn_avatar_custom_b64', encoded);
+                              avatar = encoded;
+                            } else {
+                              await preferences
+                                  .remove('booklynn_avatar_custom_b64');
+                            }
+                            ref.invalidate(selectedAvatarSelectionProvider);
+                            if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                          },
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               TextButton.icon(
                 icon: const Icon(Icons.photo_outlined),
                 label: Text(avatar == null
