@@ -12,6 +12,15 @@ on:
       - 'frontend/reading_sanctuary_app/**'
       - '.github/workflows/ios-build.yml'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'GitHub macOS runner label'
+        required: false
+        default: 'macos-15-intel'
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-latest
 
 permissions:
   contents: write
@@ -19,7 +28,7 @@ permissions:
 jobs:
   build-ios:
     name: Build iOS App (No Codesign)
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
 
     steps:
       - name: Checkout Codebase
