@@ -15,7 +15,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../reading_activity/movable_activity_counters.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/services/ios_widget_service.dart';
 import '../../core/sync/providers/sync_providers.dart';
@@ -75,6 +74,7 @@ class _AppShellState extends ConsumerState<AppShell>
     '/audiobooks/settings',
     '/audiobooks/history',
     '/audiobooks/bookmarks',
+    '/voice-recorder',
   };
 
   final _navigationScaffold = GlobalKey<ScaffoldState>();
@@ -862,19 +862,7 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
           Expanded(
             key: const ValueKey('route-content'),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                widget.child,
-                if (!immersiveReader &&
-                    MediaQuery.viewInsetsOf(context).bottom == 0 &&
-                    !location.startsWith('/reading-activity'))
-                  Positioned.fill(
-                    bottom: showBar ? 0 : 84,
-                    child: const MovableActivityCounters(),
-                  ),
-              ],
-            ),
+            child: widget.child,
           ),
           if (!immersiveReader && segments.firstOrNull != 'read-aloud')
             const MiniAudioPlayer(),

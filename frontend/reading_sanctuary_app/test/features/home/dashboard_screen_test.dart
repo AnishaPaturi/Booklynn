@@ -95,15 +95,21 @@ void main() {
     expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
     expect(find.textContaining('Reading Room'), findsOneWidget);
 
-    // Verify 3D Bottom Navigation bar on mobile
+    // Verify 3D Bottom Navigation bar on mobile with 6 approved destinations
     expect(find.byType(ClayBottomNav), findsOneWidget);
     final bar = find.byType(ClayBottomNav);
-    final tabs = ['Library', 'Bookshelves', 'Home', 'Audiobooks', 'Profile'];
+    final tabs = [
+      'Home',
+      'Library',
+      'Bookshelves',
+      'Audio',
+      'Voice Recorder',
+      'Profile',
+    ];
     final positions = tabs.map((tab) => tester.getCenter(
       find.descendant(of: bar, matching: find.byTooltip(tab)),
     ).dx).toList();
     expect(positions, orderedEquals([...positions]..sort()));
-    expect(positions[2], closeTo(tester.getCenter(bar).dx, 1));
 
 
     // Open drawer
@@ -112,7 +118,7 @@ void main() {
 
     // Verify drawer contents
     expect(find.text('Hello, Reader!'), findsOneWidget);
-    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Home'), findsWidgets);
     expect(find.text('Profile'), findsWidgets);
   });
 

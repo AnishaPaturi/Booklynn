@@ -1,0 +1,67 @@
+workflows:
+  ios-sideloadly:
+    name: Booklynn iOS Unsigned IPA (Sideloadly)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      flutter: 3.47.6
+      xcode: latest
+      cocoapods: default
+      vars:
+        BOOKLYNN_BUNDLE_ID: com.booklynn.app
+        API_BASE_URL: https://accomplished-clarity-production-b8bf7f4b.up.railway.app
+        BOOKLYNN_IOS_CLOUD_LIBRARY: "true"
+    scripts:
+      - name: Prepare Flutter environment
+        script: |
+          cd frontend/reading_sanctuary_app
+          printf 'GOOGLE_IOS_CLIENT_ID=%s\nGOOGLE_SERVER_CLIENT_ID=%s\n' \
+            "${BOOKLYNN_GOOGLE_IOS_CLIENT_ID:-}" "${BOOKLYNN_GOOGLE_SERVER_CLIENT_ID:-}" > .env
+          flutter pub get
+      - name: Run Flutter static analysis and tests
+        script: |
+          cd frontend/reading_sanctuary_app
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Build unsigned iOS release
+        script: |
+          cd frontend/reading_sanctuary_app
+          flutter build ios --release --no-codesign \
+            --dart-define=API_BASE_URL="$API_BASE_URL" \
+            --dart-define=BOOKLYNN_IOS_CLOUD_LIBRARY="$BOOKLYNN_IOS_CLOUD_LIBRARY"
+      - name: Package IPA for Sideloadly
+        script: |
+          cd frontend/reading_sanctuary_app/build/ios/iphoneos
+          mkdir -p Payload
+          rm -rf Payload/Runner.app
+          cp -R Runner.app Payload/
+          ditto -c -k --keepParent Payload booklynn-ios-unsigned.ipa
+    artifacts:
+      - frontend/reading_sanctuary_app/build/ios/iphoneos/booklynn-ios-unsigned.ipa
+
+  android-release:
+    name: Booklynn Android Release APK
+    instance_type: linux_x2
+    max_build_duration: 45
+    environment:
+      flutter: 3.47.6
+      java: 17
+      vars:
+        API_BASE_URL: https://accomplished-clarity-production-b8bf7f4b.up.railway.app
+    scripts:
+      - name: Prepare Flutter environment
+        script: |
+          cd frontend/reading_sanctuary_app
+          printf 'GOOGLE_SERVER_CLIENT_ID=%s\n' "${BOOKLYNN_GOOGLE_SERVER_CLIENT_ID:-}" > .env
+          flutter pub get
+      - name: Run static analysis and tests
+        script: |
+          cd frontend/reading_sanctuary_app
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Build Android release APK
+        script: |
+          cd frontend/reading_sanctuary_app
+          flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
+    artifacts:
+      - frontend/reading_sanctuary_app/build/app/outputs/flutter-apk/app-release.apk

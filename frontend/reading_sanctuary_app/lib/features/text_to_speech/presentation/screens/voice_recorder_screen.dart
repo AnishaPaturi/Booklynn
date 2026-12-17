@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
+import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import '../../../audiobook/utils/audiobook_duration_utils.dart';
 
 class VoiceRecorderScreen extends StatefulWidget {
@@ -457,6 +458,12 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       },
       child: Scaffold(
         backgroundColor: _canvas,
+        bottomNavigationBar: MediaQuery.sizeOf(context).width >= 850
+            ? null
+            : const SafeArea(
+                top: false,
+                child: ClayBottomNav(activeRoute: '/voice-recorder'),
+              ),
         body: SafeArea(
           bottom: false,
           child: Center(

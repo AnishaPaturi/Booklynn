@@ -83,7 +83,8 @@ abstract final class ClayColors {
   static const Color textLight = Colors.white;
 }
 
-/// Floating 3D Purple Bottom Navigation Bar (as seen on every reference screen)
+/// Floating 3D Purple Bottom Navigation Bar with the 6 primary destinations:
+/// Home, Library, Bookshelves, Audio, Voice Recorder, and Profile.
 class ClayBottomNav extends StatelessWidget {
   final String activeRoute;
 
@@ -91,16 +92,19 @@ class ClayBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Container(
-      height: 60,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      height: 66,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [Color(0xFF8174EC), Color(0xFF6C5CE7), Color(0xFF5041BB)],
         ),
-        borderRadius: BorderRadius.circular(999), // Fully pill-shaped
+        borderRadius: BorderRadius.circular(999),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF5E4BCE).withValues(alpha: 0.38),
@@ -117,37 +121,65 @@ class ClayBottomNav extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _NavItem(
-            icon: Icons.auto_stories_rounded,
-            route: '/library',
-            activeRoute: activeRoute,
-            tooltip: AppLocalizations.of(context)?.navLibrary ?? 'Library',
+          Expanded(
+            child: _NavItem(
+              icon: Icons.home_rounded,
+              label: l10n?.navHome ?? 'Home',
+              route: '/home',
+              activeRoute: activeRoute,
+              tooltip: l10n?.navHome ?? 'Home',
+              reducedMotion: reducedMotion,
+            ),
           ),
-          _NavItem(
-            icon: Icons.shelves,
-            route: '/bookshelves',
-            activeRoute: activeRoute,
-            tooltip:
-                AppLocalizations.of(context)?.navBookshelves ?? 'Bookshelves',
+          Expanded(
+            child: _NavItem(
+              icon: Icons.auto_stories_rounded,
+              label: l10n?.navLibrary ?? 'Library',
+              route: '/library',
+              activeRoute: activeRoute,
+              tooltip: l10n?.navLibrary ?? 'Library',
+              reducedMotion: reducedMotion,
+            ),
           ),
-          _NavItem(
-            icon: Icons.home_rounded,
-            route: '/home',
-            activeRoute: activeRoute,
-            tooltip: AppLocalizations.of(context)?.navHome ?? 'Home',
+          Expanded(
+            child: _NavItem(
+              icon: Icons.shelves,
+              label: 'Shelves',
+              route: '/bookshelves',
+              activeRoute: activeRoute,
+              tooltip: l10n?.navBookshelves ?? 'Bookshelves',
+              reducedMotion: reducedMotion,
+            ),
           ),
-          _NavItem(
-            icon: Icons.headphones_rounded,
-            route: '/audiobooks',
-            activeRoute: activeRoute,
-            tooltip:
-                AppLocalizations.of(context)?.navAudiobooks ?? 'Audiobooks',
+          Expanded(
+            child: _NavItem(
+              icon: Icons.headphones_rounded,
+              label: 'Audio',
+              route: '/audiobooks',
+              activeRoute: activeRoute,
+              tooltip: 'Audio',
+              reducedMotion: reducedMotion,
+            ),
           ),
-          _NavItem(
-            icon: Icons.person_rounded,
-            route: '/profile',
-            activeRoute: activeRoute,
-            tooltip: AppLocalizations.of(context)?.navProfile ?? 'Profile',
+          Expanded(
+            child: _NavItem(
+              icon: Icons.mic_rounded,
+              label: 'Voice',
+              route: '/voice-recorder',
+              activeRoute: activeRoute,
+              tooltip: 'Voice Recorder',
+              reducedMotion: reducedMotion,
+            ),
+          ),
+          Expanded(
+            child: _NavItem(
+              icon: Icons.person_rounded,
+              label: l10n?.navProfile ?? 'Profile',
+              route: '/profile',
+              activeRoute: activeRoute,
+              tooltip: l10n?.navProfile ?? 'Profile',
+              reducedMotion: reducedMotion,
+            ),
           ),
         ],
       ),
@@ -155,69 +187,128 @@ class ClayBottomNav extends StatelessWidget {
   }
 }
 
-class _NavItem extends StatelessWidget {
+class _NavItem extends StatefulWidget {
   final IconData icon;
+  final String label;
   final String route;
   final String activeRoute;
   final String tooltip;
+  final bool reducedMotion;
 
   const _NavItem({
     required this.icon,
+    required this.label,
     required this.route,
     required this.activeRoute,
     required this.tooltip,
+    required this.reducedMotion,
   });
 
   @override
+  State<_NavItem> createState() => _NavItemState();
+}
+
+class _NavItemState extends State<_NavItem> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final isHome = route == '/home';
-    final isSelected = activeRoute == route ||
-        (route == '/home' && activeRoute == '/dashboard') ||
-        (route == '/bookshelves' && activeRoute.startsWith('/bookshelf/')) ||
-        (route == '/settings' && activeRoute == '/sync/settings');
+    final isSelected = widget.activeRoute == widget.route ||
+        (widget.route == '/home' && widget.activeRoute == '/dashboard') ||
+        (widget.route == '/bookshelves' &&
+            widget.activeRoute.startsWith('/bookshelf/')) ||
+        (widget.route == '/audiobooks' &&
+            (widget.activeRoute.startsWith('/audiobooks') ||
+                widget.activeRoute.startsWith('/listen') ||
+                widget.activeRoute.startsWith('/read-aloud')));
 
     return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: () {
-          if (activeRoute != route) {
-            context.go(route);
-          }
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          width: isHome ? 54 : 40,
-          height: isHome ? 48 : 36,
-          decoration: BoxDecoration(
-            color: isSelected
-                ? const Color(0xFFFF9E7D)
-                : isHome
-                    ? Colors.white.withValues(alpha: 0.20)
-                    : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: const Color(0xFFFF9E7D).withValues(alpha: 0.5),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
+      message: widget.tooltip,
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: widget.tooltip,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTap: () {
+            if (widget.activeRoute != widget.route) {
+              context.go(widget.route);
+            }
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+            child: AnimatedScale(
+              scale: _pressed && !widget.reducedMotion ? 0.96 : 1.0,
+              duration: widget.reducedMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 90),
+              child: AnimatedOpacity(
+                opacity: _pressed ? 0.8 : 1.0,
+                duration: widget.reducedMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 90),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: widget.reducedMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? const Color(0xFFFF9E7D)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: const Color(0xFFFF9E7D)
+                                      .withValues(alpha: 0.5),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        size: 20,
+                        shadows: const [
+                          Shadow(
+                            color: Color(0x66403482),
+                            offset: Offset(0, 2),
+                            blurRadius: 4,
+                          ),
+                        ],
+                        color: isSelected
+                            ? const Color(0xFF2B234A)
+                            : Colors.white.withValues(alpha: 0.88),
+                      ),
                     ),
-                  ]
-                : null,
-          ),
-          child: Center(
-            child: Icon(
-              icon,
-              size: isHome ? 29 : 23,
-              shadows: const [
-                Shadow(
-                    color: Color(0x66403482),
-                    offset: Offset(0, 2),
-                    blurRadius: 4),
-              ],
-              color: isSelected
-                  ? const Color(0xFF2B234A)
-                  : Colors.white.withValues(alpha: 0.85),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? const Color(0xFFFFE5DA)
+                              : Colors.white.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -613,15 +704,16 @@ class _ClayHeartButtonState extends State<ClayHeartButton> {
   }
 }
 
-/// 3D Pill Action Button
-class ClayPillButton extends StatelessWidget {
+/// 3D Pill Action Button with restrained tactile pressed-state feedback.
+class ClayPillButton extends StatefulWidget {
   final String text;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Color color;
   final Color textColor;
   final IconData? icon;
   final double height;
   final double fontSize;
+  final bool loading;
 
   const ClayPillButton({
     super.key,
@@ -632,66 +724,109 @@ class ClayPillButton extends StatelessWidget {
     this.icon,
     this.height = 42,
     this.fontSize = 13.5,
+    this.loading = false,
   });
 
   @override
+  State<ClayPillButton> createState() => _ClayPillButtonState();
+}
+
+class _ClayPillButtonState extends State<ClayPillButton> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final disabled = widget.onTap == null || widget.loading;
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final effectiveColor =
+        disabled ? widget.color.withValues(alpha: 0.55) : widget.color;
+
     return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: height,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color.lerp(color, Colors.white, 0.16)!,
-              color,
-              Color.lerp(color, ClayColors.textDark, 0.14)!,
-            ],
-          ),
-          borderRadius: BorderRadius.circular(height / 2),
-          boxShadow: [
-            BoxShadow(
-              color: color.withValues(alpha: 0.4),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-            BoxShadow(
-              color: Colors.white.withValues(alpha: 0.35),
-              blurRadius: 2,
-              offset: const Offset(0, -1),
-            ),
-          ],
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.2),
-            width: 0.8,
-          ),
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, color: textColor, size: 16),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(
-                    fontSize: fontSize,
-                    fontWeight: FontWeight.w700,
-                    color: textColor,
+      behavior: HitTestBehavior.opaque,
+      onTapDown: disabled ? null : (_) => setState(() => _pressed = true),
+      onTapUp: disabled ? null : (_) => setState(() => _pressed = false),
+      onTapCancel: disabled ? null : () => setState(() => _pressed = false),
+      onTap: disabled ? null : widget.onTap,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: widget.height < 44 ? 44 : widget.height),
+        child: AnimatedScale(
+          scale: _pressed && !reducedMotion ? 0.98 : 1.0,
+          duration: reducedMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 95),
+          child: AnimatedOpacity(
+            opacity: _pressed ? 0.85 : 1.0,
+            duration: reducedMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 95),
+            child: Container(
+              height: widget.height,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.lerp(effectiveColor, Colors.white, 0.16)!,
+                    effectiveColor,
+                    Color.lerp(effectiveColor, ClayColors.textDark, 0.14)!,
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(widget.height / 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: effectiveColor.withValues(alpha: 0.4),
+                    blurRadius: 8,
+                    offset: const Offset(0, 4),
                   ),
+                  BoxShadow(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    blurRadius: 2,
+                    offset: const Offset(0, -1),
+                  ),
+                ],
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  width: 0.8,
                 ),
               ),
-            ],
+              child: Material(
+                type: MaterialType.transparency,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (widget.loading) ...[
+                      SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(widget.textColor),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ] else if (widget.icon != null) ...[
+                      Icon(widget.icon, color: widget.textColor, size: 16),
+                      const SizedBox(width: 4),
+                    ],
+                    Flexible(
+                      child: Text(
+                        widget.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: widget.fontSize,
+                          fontWeight: FontWeight.w700,
+                          color: widget.textColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),

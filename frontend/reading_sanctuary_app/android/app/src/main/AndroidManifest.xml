@@ -100,7 +100,6 @@
         </receiver>
 
         <!-- Audiobook Now Playing Widget -->
-            android:theme="@android:style/Theme.Material.Light.Dialog" android:excludeFromRecents="true" />
         <activity android:name=".WidgetDictationActivity" android:exported="false" android:enableOnBackInvokedCallback="true"
             android:theme="@android:style/Theme.Material.Light.Dialog" android:excludeFromRecents="true" />
         <service android:name=".ReaderWidgetShelfService"

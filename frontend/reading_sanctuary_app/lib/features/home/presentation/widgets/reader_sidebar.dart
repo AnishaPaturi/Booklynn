@@ -203,6 +203,16 @@ class ReaderSidebar extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     _SidebarNavItem(
+                      icon: Icons.explore_rounded,
+                      label: 'Discover',
+                      isActive: activeRoute == '/discover',
+                      onTap: () {
+                        onItemTapped?.call();
+                        context.go('/discover');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _SidebarNavItem(
                       icon: Icons.insights_outlined,
                       label: 'Reading Activity',
                       isActive: activeRoute.startsWith('/reading-activity'),
@@ -276,6 +286,16 @@ class ReaderSidebar extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     _SidebarNavItem(
+                      icon: Icons.notifications_rounded,
+                      label: 'Notifications',
+                      isActive: activeRoute == '/notifications',
+                      onTap: () {
+                        onItemTapped?.call();
+                        context.push('/notifications');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _SidebarNavItem(
                       icon: Icons.settings_rounded,
                       label: AppLocalizations.of(context)?.settingsTitle ??
                           'Settings',
@@ -284,6 +304,16 @@ class ReaderSidebar extends ConsumerWidget {
                       onTap: () {
                         onItemTapped?.call();
                         context.go('/settings');
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _SidebarNavItem(
+                      icon: Icons.help_outline_rounded,
+                      label: 'Help',
+                      isActive: activeRoute == '/help',
+                      onTap: () {
+                        onItemTapped?.call();
+                        context.push('/help');
                       },
                     ),
                   ],

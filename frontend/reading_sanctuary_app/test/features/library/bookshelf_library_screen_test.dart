@@ -263,7 +263,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('Library'), findsOneWidget);
+    expect(find.text('Library'), findsWidgets);
     expect(find.text('Add Books'), findsOneWidget);
     expect(find.text('Scan Book Folders'), findsOneWidget);
     expect(find.text('Sort'), findsOneWidget);
