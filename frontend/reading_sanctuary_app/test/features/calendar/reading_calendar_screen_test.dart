@@ -189,7 +189,8 @@ void main() {
     expect(find.byType(ClayBottomNav), findsOneWidget);
     expect(find.byIcon(Icons.home_rounded), findsOneWidget);
     expect(find.byTooltip('Bookshelves'), findsOneWidget);
-    expect(find.byTooltip('Audiobooks'), findsOneWidget);
+    expect(find.byTooltip('Audio'), findsOneWidget);
+    expect(find.byTooltip('Voice Recorder'), findsOneWidget);
     expect(find.byIcon(Icons.auto_stories_rounded), findsOneWidget);
     expect(find.byIcon(Icons.person_rounded), findsOneWidget);
   });

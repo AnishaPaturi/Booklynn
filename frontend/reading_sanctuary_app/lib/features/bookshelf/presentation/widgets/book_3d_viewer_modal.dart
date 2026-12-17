@@ -19,12 +19,14 @@ class Book3dViewerModal extends ConsumerStatefulWidget {
   final Book book;
   final Uint8List? backCoverBytes;
   final bool isHardcover;
+  final VoidCallback? onRemoveFromShelf;
 
   const Book3dViewerModal({
     super.key,
     required this.book,
     this.backCoverBytes,
     this.isHardcover = true,
+    this.onRemoveFromShelf,
   });
 
   static Future<void> show(
@@ -32,6 +34,7 @@ class Book3dViewerModal extends ConsumerStatefulWidget {
     required Book book,
     Uint8List? backCoverBytes,
     bool isHardcover = true,
+    VoidCallback? onRemoveFromShelf,
   }) {
     return showDialog<void>(
       context: context,
@@ -40,6 +43,7 @@ class Book3dViewerModal extends ConsumerStatefulWidget {
         book: book,
         backCoverBytes: backCoverBytes,
         isHardcover: isHardcover,
+        onRemoveFromShelf: onRemoveFromShelf,
       ),
     );
   }
@@ -211,6 +215,18 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
                     icon: const Icon(Icons.center_focus_strong_rounded,
                         color: Colors.white),
                   ),
+                  if (widget.onRemoveFromShelf != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Remove from Shelf',
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        widget.onRemoveFromShelf?.call();
+                      },
+                      icon: const Icon(Icons.bookmark_remove_outlined,
+                          color: Colors.white),
+                    ),
+                  ],
                 ],
               ),
             ),

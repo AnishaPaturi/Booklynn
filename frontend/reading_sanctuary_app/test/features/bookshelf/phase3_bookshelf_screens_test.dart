@@ -18,6 +18,7 @@ import 'package:reading_sanctuary_app/features/authentication/presentation/provi
 import 'package:reading_sanctuary_app/features/bookshelf/data/models/bookshelf_model.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/data/repositories/bookshelf_repository.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/data/services/bookshelf_api_service.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/book_3d_viewer_modal.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/providers/bookshelf_provider.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelf_detail_screen.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/screens/bookshelves_screen.dart';
@@ -381,9 +382,9 @@ void main() {
     await tester.tap(find.text('Shelf Book 0').first);
     await _pumpFrames(tester);
 
-    expect(find.byType(BookInspectionOverlay), findsOneWidget);
+    expect(find.byType(Book3dViewerModal), findsOneWidget);
 
-    await tester.tap(find.text('Remove from Shelf'));
+    await tester.tap(find.byTooltip('Remove from Shelf'));
     await _pumpFrames(tester);
     expect(shelvesNotifier.removedPairs, ['s-detail:b0']);
     expect(books.length, 4);

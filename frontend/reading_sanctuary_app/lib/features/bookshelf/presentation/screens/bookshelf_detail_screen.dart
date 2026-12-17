@@ -397,7 +397,15 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
               if (_arrangeMode) {
                 setState(() => _inspectedBookId = b.id);
               } else {
-                Book3dViewerModal.show(context, book: b);
+                Book3dViewerModal.show(
+                  context,
+                  book: b,
+                  onRemoveFromShelf: () {
+                    ref
+                        .read(bookshelfListNotifierProvider.notifier)
+                        .removeBookFromShelf(shelf.id, b.id);
+                  },
+                );
               }
             },
             onRemoveBook: (b) async {
