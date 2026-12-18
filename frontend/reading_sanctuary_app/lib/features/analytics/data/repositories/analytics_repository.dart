@@ -196,26 +196,31 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
 
   Future<void> _syncDeviceStreak(StreakResponse response) async {
     if (kIsWeb) return;
+    final payload = <String, dynamic>{
+      'streak': response.currentStreakDays,
+      'longestStreak': response.longestStreakDays,
+      'checkedInToday': response.isTodayComplete,
+      'dates': response.activeDatesThisYear,
+      'frozenDates': response.frozenDays,
+      'lastActiveDate': response.lastActiveDate ?? '',
+      'totalActiveDays': response.totalActiveDaysThisYear,
+    };
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       await IOSWidgetService.updateStreak(
         streak: response.currentStreakDays,
         checkedInToday: response.isTodayComplete,
         activeDates: response.activeDatesThisYear,
         frozenDates: response.frozenDays,
+        longestStreak: response.longestStreakDays,
+        lastActiveDate: response.lastActiveDate,
+        totalActiveDays: response.totalActiveDaysThisYear,
       );
       return;
     }
     if (defaultTargetPlatform == TargetPlatform.android) {
       try {
-        await const MethodChannel('booklynn/launcher_widgets').invokeMethod<void>(
-          'syncStreak',
-          {
-            'streak': response.currentStreakDays,
-            'checkedInToday': response.isTodayComplete,
-            'dates': response.activeDatesThisYear,
-            'frozenDates': response.frozenDays,
-          },
-        );
+        await const MethodChannel('booklynn/launcher_widgets')
+            .invokeMethod<void>('syncStreak', payload);
       } on MissingPluginException {
         // Ignore in headless tests.
       } on PlatformException {

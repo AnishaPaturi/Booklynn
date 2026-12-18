@@ -165,8 +165,29 @@ class MainActivity : AudioServiceActivity() {
             val prefs = BooklynnWidgetData.preferences(this)
             when (call.method) {
                 "refreshAfterSignOut" -> {
-                    prefs.edit().remove("widget_audio_status").remove("listening_catalog")
-                        .remove("pdf_catalog").apply()
+                    val snapshotKeys = BooklynnWidgetData.snapshotKeys + listOf(
+                        "widget_audio_status", "listening_catalog", "pdf_catalog",
+                        "latest_transcript", "widget_hide_transcript_previews",
+                        "widget_snapshot_theme", "widget_recordings",
+                        "reading_longest_streak", "streak_last_active_date", "streak_total_active_days",
+                        "now_playing_narrator", "now_playing_chapter_title",
+                        "now_playing_chapter_number", "now_playing_chapter_count",
+                        "now_playing_buffering", "now_playing_error",
+                    )
+                    // Clear every account-scoped widget store on sign-out.
+                    val base = applicationContext
+                    base.getSharedPreferences("booklynn_launcher_widgets_" +
+                        (BooklynnWidgetData.accountId(this) ?: "signed-out"), Context.MODE_PRIVATE)
+                        .edit().clear().commit()
+                    val prefsDir = java.io.File(applicationInfo.dataDir, "shared_prefs")
+                    prefsDir.listFiles()?.filter {
+                        it.name.startsWith("booklynn_launcher_widgets_")
+                    }?.forEach { file ->
+                        val name = file.name.removeSuffix(".xml")
+                        base.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+                    }
+                    prefs.edit().apply { snapshotKeys.forEach { remove(it) } }.apply()
+                    java.io.File(filesDir, "widget_bookshelves").deleteRecursively()
                     LauncherAudioCommands.refreshViews(this)
                     BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
                     BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
@@ -174,6 +195,7 @@ class MainActivity : AudioServiceActivity() {
                     BooklynnWidgetData.refresh(this, TodayActivityWidgetProvider::class.java)
                     BooklynnWidgetData.refresh(this, ReadingGoalsWidgetProvider::class.java)
                     BooklynnWidgetData.refresh(this, ReadingCalendarWidgetProvider::class.java)
+                    BooklynnWidgetData.refresh(this, PersonalBookshelfWidgetProvider::class.java)
                     result.success(null)
                 }
                 "takeExternalFile" -> {
@@ -204,7 +226,86 @@ class MainActivity : AudioServiceActivity() {
                     val dates = call.argument<List<String>>("dates").orEmpty()
                     val frozen = call.argument<List<String>>("frozenDates").orEmpty()
                     ReadingStreakWidgetProvider.syncDates(this, dates, frozen)
+                    ReadingStreakWidgetProvider.syncExtras(
+                        this,
+                        streak = call.argument<Int>("streak"),
+                        checkedInToday = call.argument<Boolean>("checkedInToday"),
+                        longest = call.argument<Int>("longestStreak"),
+                        lastActiveDate = call.argument<String>("lastActiveDate"),
+                        totalActiveDays = call.argument<Int>("totalActiveDays"),
+                    )
                     result.success(null)
+                }
+                "saveWidgetSnapshot" -> {
+                    val kind = call.argument<String>("kind").orEmpty()
+                    val json = call.argument<String>("json").orEmpty()
+                    val allowed = setOf(
+                        "now_playing", "shelf", "reader", "streak", "voice",
+                        "today", "goals", "calendar", "bookshelf",
+                    )
+                    if (kind in allowed && json.isNotBlank()) {
+                        val envelope = runCatching { org.json.JSONObject(json) }.getOrNull()
+                        val owner = BooklynnWidgetData.accountId(this)
+                        val snapshotOwner = envelope?.optString("accountId").orEmpty()
+                        // Reject stale snapshots from a different account.
+                        if (envelope != null &&
+                            (snapshotOwner.isBlank() || owner == null || owner == snapshotOwner)) {
+                            val theme = envelope.optString("theme", "light")
+                            prefs.edit()
+                                .putString("widget_snapshot_$kind", json)
+                                .putString("widget_snapshot_theme", theme)
+                                .apply()
+                            when (kind) {
+                                "now_playing", "shelf" -> LauncherAudioCommands.refreshViews(this)
+                                "reader" -> {
+                                    BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
+                                    BooklynnWidgetData.refresh(this, AudiobookShelfWidgetProvider::class.java)
+                                }
+                                "streak" -> {
+                                    BooklynnWidgetData.refresh(this, ReadingStreakWidgetProvider::class.java)
+                                    BooklynnWidgetData.refresh(this, ReadingCalendarWidgetProvider::class.java)
+                                }
+                                "voice" -> BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
+                                "today" -> {
+                                    BooklynnWidgetData.refresh(this, TodayActivityWidgetProvider::class.java)
+                                    BooklynnWidgetData.refresh(this, ReadingCalendarWidgetProvider::class.java)
+                                    BooklynnWidgetData.refresh(this, ReadingStreakWidgetProvider::class.java)
+                                }
+                                "goals" -> {
+                                    BooklynnWidgetData.refresh(this, ReadingGoalsWidgetProvider::class.java)
+                                    BooklynnWidgetData.refresh(this, TodayActivityWidgetProvider::class.java)
+                                }
+                                "calendar" -> {
+                                    BooklynnWidgetData.refresh(this, ReadingCalendarWidgetProvider::class.java)
+                                    BooklynnWidgetData.refresh(this, ReadingStreakWidgetProvider::class.java)
+                                }
+                                "bookshelf" -> BooklynnWidgetData.refresh(this, PersonalBookshelfWidgetProvider::class.java)
+                            }
+                        }
+                    }
+                    result.success(null)
+                }
+                "saveBookshelfImage" -> {
+                    val fileName = call.argument<String>("fileName").orEmpty()
+                    val base64 = call.argument<String>("base64").orEmpty()
+                    val bytes = runCatching {
+                        android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                    }.getOrNull()
+                    if (fileName.isBlank() || bytes == null || bytes.isEmpty()) {
+                        result.success("")
+                    } else {
+                        val safeName = fileName.map { ch ->
+                            if (ch.isLetterOrDigit() || ch == '-' || ch == '_') ch else '_'
+                        }.joinToString("").take(80)
+                        val dir = java.io.File(filesDir, "widget_bookshelves")
+                        dir.mkdirs()
+                        val target = java.io.File(dir, "$safeName.png")
+                        val ok = runCatching {
+                            target.outputStream().use { it.write(bytes) }
+                            true
+                        }.getOrDefault(false)
+                        result.success(if (ok) target.absolutePath else "")
+                    }
                 }
                 "syncTodayActivity" -> {
                     prefs.edit()
@@ -262,7 +363,11 @@ class MainActivity : AudioServiceActivity() {
                 }
                 "widgetRecordings" -> result.success(prefs.getString("widget_recordings", "[]"))
                 "latestTranscript" -> {
-                    prefs.edit().putString("latest_transcript", call.argument<String>("text").orEmpty().takeLast(1200)).apply()
+                    prefs.edit()
+                        .putString("latest_transcript", call.argument<String>("text").orEmpty().takeLast(1200))
+                        .putBoolean("widget_hide_transcript_previews", call.argument<Boolean>("hidePreviews") ?: false)
+                        .putString("widget_account_id", BooklynnWidgetData.accountId(this).orEmpty())
+                        .apply()
                     BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
                     result.success(null)
                 }

@@ -453,6 +453,7 @@ class AudiobookPlaybackService {
       title: _currentBook!.title,
       subtitle: currentChapter?.title ?? _currentBook!.author,
       author: _currentBook!.author,
+      narrator: _currentBook!.narrator,
       audiobookId: _currentBook!.id,
       cover: _currentBook!.coverPath,
       playing: player?.playing == true &&
@@ -461,6 +462,12 @@ class AudiobookPlaybackService {
       duration: player?.duration?.inMilliseconds ?? 0,
       route: '/audiobooks/${Uri.encodeComponent(_currentBook!.id)}/player',
       speed: player?.speed ?? 1.0,
+      chapterTitle: currentChapter?.title,
+      chapterNumber: _chapters.isEmpty ? 0 : currentChapterIndex + 1,
+      chapterCount: _chapters.length,
+      buffering: player?.processingState == ProcessingState.buffering ||
+          player?.processingState == ProcessingState.loading,
+      errorMessage: null,
     );
   }
 

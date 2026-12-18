@@ -27,6 +27,12 @@ import java.io.File
 import java.util.concurrent.Executors
 
 internal object BooklynnWidgetData {
+    val snapshotKeys = listOf(
+        "widget_snapshot_now_playing", "widget_snapshot_shelf", "widget_snapshot_reader",
+        "widget_snapshot_streak", "widget_snapshot_voice", "widget_snapshot_today",
+        "widget_snapshot_goals", "widget_snapshot_calendar", "widget_snapshot_bookshelf",
+    )
+
     fun accountId(context: Context): String? {
         val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("flutter.booklynn_secure_session", false) &&
@@ -104,15 +110,15 @@ class PdfReaderWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_pdf_font_larger, View.GONE)
             views.setTextViewText(R.id.widget_choose, when {
                 !browsing -> "‹  ${book?.optString("title").orEmpty()}"
-                catalog.any { it.optBoolean("current") } -> "Currently reading"
-                else -> "Your books"
+                catalog.isNotEmpty() -> "Currently reading · ${catalog.size}"
+                else -> "Currently reading"
             })
             views.setOnClickPendingIntent(R.id.widget_choose, command(context, id, "shelf"))
 
             if (book == null || owner == null) {
                 views.setTextViewText(R.id.widget_reader_empty,
-                    if (owner == null) "Sign in to Booklynn to see your books."
-                    else "Your PDF and EPUB books will appear here after import.")
+                    if (owner == null) "Sign in to Booklynn to see your Currently Reading books."
+                    else "Books marked Currently Reading will appear here.")
                 manager.updateAppWidget(id, views)
                 manager.notifyAppWidgetViewDataChanged(id, R.id.widget_reader_shelf)
                 return
@@ -147,7 +153,7 @@ class PdfReaderWidgetProvider : AppWidgetProvider() {
                     descriptor.use {
                         PdfRenderer(it).use { doc ->
                             check(doc.pageCount > 0)
-                            val font = prefs.getInt("pdf_font:$id", 16).coerceIn(12, 28)
+                            val font = prefs.getInt("pdf_font:$id", 14).coerceIn(11, 22)
                             val options = manager.getAppWidgetOptions(id)
                             val widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
                             val heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 250)
@@ -326,9 +332,9 @@ class PdfReaderWidgetProvider : AppWidgetProvider() {
                     "shelf" -> prefs.edit().remove("pdf_path:$id").apply()
                     "font" -> {
                         if (owner == null) return@execute
-                        val nextFont = prefs.getInt("pdf_font:$id", 16) +
-                            intent.getIntExtra("step", 0).coerceIn(-1, 1) * 2
-                        prefs.edit().putInt("pdf_font:$id", nextFont.coerceIn(12, 28)).apply()
+                        val nextFont = prefs.getInt("pdf_font:$id", 14) +
+                            intent.getIntExtra("step", 0).coerceIn(-1, 1)
+                        prefs.edit().putInt("pdf_font:$id", nextFont.coerceIn(11, 22)).apply()
                     }
                     "select" -> {
                         val file = intent.getStringExtra("reader_file_id")
@@ -359,200 +365,3 @@ class PdfReaderWidgetProvider : AppWidgetProvider() {
     }
 }
 
-class TranscriptWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val signedIn = BooklynnWidgetData.signedIn(context)
-        val text = if (signedIn)
-            BooklynnWidgetData.preferences(context).getString("latest_transcript", "").orEmpty()
-        else "Sign in to Booklynn to dictate."
-        ids.forEach { id ->
-            val views = RemoteViews(context.packageName, R.layout.widget_transcript)
-            views.setTextViewText(R.id.widget_transcript_text, text.ifBlank { "Tap the microphone to dictate." })
-            views.setOnClickPendingIntent(R.id.widget_mic, BooklynnWidgetData.intent(context, WidgetDictationActivity::class.java, id))
-            manager.updateAppWidget(id, views)
-        }
-    }
-}
-
-class WidgetDictationActivity : Activity() {
-    private lateinit var recorder: VoiceRecorder
-    private lateinit var text: TextView
-    private lateinit var stop: Button
-    private var active = false
-    private var started = false
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (!BooklynnWidgetData.signedIn(this)) {
-            finish()
-            return
-        }
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
-            ) {
-                if (active) finishRecording() else finish()
-            }
-        }
-        title = "Booklynn dictation"
-        text = TextView(this).apply { setText("Listening…"); maxLines = 8 }
-        stop = Button(this).apply {
-            setText("Stop and save")
-            isEnabled = false
-            setOnClickListener { finishRecording() }
-        }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val padding = (20 * resources.displayMetrics.density).toInt()
-            setPadding(padding, padding, padding, padding)
-            addView(text)
-            addView(stop)
-        }
-        setContentView(layout)
-        recorder = VoiceRecorder(this) { event, value ->
-            if (event == "transcript") {
-                val data = value as? Map<*, *>
-                val transcript = data?.get("text") as? String ?: ""
-                text.text = transcript.ifBlank { data?.get("notice") as? String ?: "Listening…" }
-                publish(transcript)
-            } else if (event == "recordingInterrupted") {
-                finishRecording()
-            }
-        }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
-        else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, results)
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) begin()
-        else showError("Microphone permission is needed to dictate.")
-    }
-
-    private fun begin() {
-        if (started) return
-        started = true
-        recorder.start(callback { _ ->
-            active = true
-            stop.isEnabled = true
-        })
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        if (active) finishRecording() else super.onBackPressed()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        if (active) finishRecording()
-    }
-
-    override fun onDestroy() {
-        if (::recorder.isInitialized) recorder.close()
-        super.onDestroy()
-    }
-
-    private fun finishRecording() {
-        if (!active) return
-        active = false
-        stop.isEnabled = false
-        recorder.stop(callback { value ->
-            val data = value as? Map<*, *> ?: return@callback
-            val transcript = data["text"] as? String ?: ""
-            val path = data["path"] as? String ?: return@callback
-            val date = java.time.Instant.now().toString()
-            val prefs = BooklynnWidgetData.preferences(this)
-            val rows = BooklynnWidgetData.list(this, "widget_recordings").put(
-                JSONObject().put("path", path).put("text", transcript).put("date", date)
-            )
-            prefs.edit().putString("widget_recordings", rows.toString()).commit()
-            publish(transcript)
-            finish()
-        })
-    }
-
-    private fun publish(value: String) {
-        BooklynnWidgetData.preferences(this).edit()
-            .putString("latest_transcript", value.takeLast(1200)).apply()
-        BooklynnWidgetData.refresh(this, TranscriptWidgetProvider::class.java)
-    }
-
-    private fun showError(message: String?) {
-        text.text = message ?: "Could not start dictation."
-        stop.setText("Close")
-        stop.isEnabled = true
-        stop.setOnClickListener { finish() }
-    }
-
-    private fun callback(onSuccess: (Any?) -> Unit) = object : MethodChannel.Result {
-        override fun success(result: Any?) = onSuccess(result)
-        override fun error(code: String, message: String?, details: Any?) = showError(message)
-        override fun notImplemented() = showError(null)
-    }
-}
-
-class TodayActivityWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val prefs = BooklynnWidgetData.preferences(context)
-        val signedIn = BooklynnWidgetData.signedIn(context)
-        val pages = if (signedIn) prefs.getInt("today_pages_read", 0) else 0
-        val chapters = if (signedIn) prefs.getInt("today_chapters_listened", 0) else 0
-        val readingMin = if (signedIn) prefs.getInt("today_reading_minutes", 0) else 0
-        val listeningMin = if (signedIn) prefs.getInt("today_listening_minutes", 0) else 0
-        ids.forEach { id ->
-            val views = RemoteViews(context.packageName, R.layout.widget_today_activity)
-            views.setTextViewText(R.id.widget_today_pages, "$pages pages read")
-            views.setTextViewText(R.id.widget_today_chapters, "$chapters chapters listened")
-            views.setTextViewText(R.id.widget_today_minutes, "${readingMin}m reading · ${listeningMin}m listening")
-            manager.updateAppWidget(id, views)
-        }
-    }
-}
-
-class ReadingGoalsWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val prefs = BooklynnWidgetData.preferences(context)
-        val signedIn = BooklynnWidgetData.signedIn(context)
-        val label = prefs.getString("goals_label", "Reading goals") ?: "Reading goals"
-        val annualCur = if (signedIn) prefs.getInt("goals_annual_current", 0) else 0
-        val annualTarget = if (signedIn) prefs.getInt("goals_annual_target", 0) else 0
-        val weeklyCur = if (signedIn) prefs.getInt("goals_weekly_current", 0) else 0
-        val weeklyTarget = if (signedIn) prefs.getInt("goals_weekly_target", 0) else 0
-        val annualPct = if (annualTarget > 0) ((annualCur * 100) / annualTarget).coerceIn(0, 100) else 0
-        val weeklyPct = if (weeklyTarget > 0) ((weeklyCur * 100) / weeklyTarget).coerceIn(0, 100) else 0
-        ids.forEach { id ->
-            val views = RemoteViews(context.packageName, R.layout.widget_reading_goals)
-            views.setTextViewText(R.id.widget_goals_title, label)
-            views.setTextViewText(R.id.widget_goals_annual_text, if (annualTarget > 0) "Annual: $annualCur / $annualTarget books" else "Annual goal: Not set")
-            views.setProgressBar(R.id.widget_goals_annual_bar, 100, annualPct, false)
-            views.setTextViewText(R.id.widget_goals_weekly_text, if (weeklyTarget > 0) "Weekly: $weeklyCur / $weeklyTarget" else "Weekly goal: Not set")
-            views.setProgressBar(R.id.widget_goals_weekly_bar, 100, weeklyPct, false)
-            manager.updateAppWidget(id, views)
-        }
-    }
-}
-
-class ReadingCalendarWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val signedIn = BooklynnWidgetData.signedIn(context)
-        val activeDates = if (signedIn) ReadingStreakWidgetProvider.dates(context) else emptySet()
-        val cal = java.util.Calendar.getInstance()
-        val monthName = java.text.SimpleDateFormat("MMMM", java.util.Locale.US).format(cal.time)
-        val monthPrefix = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(cal.time)
-        val monthCount = activeDates.count { it.startsWith(monthPrefix) }
-        val df = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-        val last7 = (0 until 7).map { offset ->
-            val c = java.util.Calendar.getInstance()
-            c.add(java.util.Calendar.DAY_OF_YEAR, -(6 - offset))
-            if (df.format(c.time) in activeDates) "●" else "○"
-        }.joinToString("  ")
-        ids.forEach { id ->
-            val views = RemoteViews(context.packageName, R.layout.widget_reading_calendar)
-            views.setTextViewText(R.id.widget_calendar_month, "$monthName reading calendar")
-            views.setTextViewText(R.id.widget_calendar_summary, "$monthCount active days this month")
-            views.setTextViewText(R.id.widget_calendar_week_strip, "7d: $last7")
-            manager.updateAppWidget(id, views)
-        }
-    }
-}

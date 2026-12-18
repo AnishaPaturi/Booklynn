@@ -41,9 +41,9 @@ internal object LauncherAudioCommands {
         }
     }
 
-    fun send(context: Context, route: String, command: String) {
+    fun send(context: Context, route: String, command: String, value: String = "") {
         if (commands.size >= 12) commands.removeFirst()
-        commands.addLast(mapOf("route" to route, "command" to command))
+        commands.addLast(mapOf("route" to route, "command" to command, "value" to value))
         connect(context)
         channel?.invokeMethod("available", null)
     }
@@ -55,11 +55,12 @@ internal object LauncherAudioCommands {
         }
     }
 
-    fun click(context: Context, id: Int, route: String, command: String): PendingIntent {
+    fun click(context: Context, id: Int, route: String, command: String, value: Int = 0): PendingIntent {
         val intent = Intent(context, LauncherAudioReceiver::class.java).setAction("booklynn.widget.audio")
             .setData(Uri.Builder().scheme("booklynn").authority("audio-widget")
                 .appendPath(id.toString()).appendPath(command).appendQueryParameter("route", route).build())
             .putExtra("route", route).putExtra("command", command)
+            .putExtra("value", value)
         return PendingIntent.getBroadcast(context, id, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
@@ -75,9 +76,19 @@ internal object LauncherAudioCommands {
 
     fun state(context: Context): org.json.JSONObject = runCatching {
         if (!BooklynnWidgetData.signedIn(context)) return@runCatching org.json.JSONObject()
-        org.json.JSONObject(BooklynnWidgetData.preferences(context).getString("widget_audio_status", "{}") ?: "{}")
+        val prefs = BooklynnWidgetData.preferences(context)
+        val raw = prefs.getString("widget_audio_status", "{}") ?: "{}"
+        val legacy = org.json.JSONObject(raw)
+        val snapshot = WidgetSnapshots.payload(context, "now_playing")
+        if (snapshot != null && (legacy.length() == 0 || legacy.optString("route").isBlank())) {
+            val merged = org.json.JSONObject(snapshot.toString())
+            if (!merged.has("playing")) merged.put("playing", merged.optBoolean("isPlaying", false))
+            if (!hasPlaybackState && legacy.length() == 0) merged.put("playing", merged.optBoolean("isPlaying", false))
+            return@runCatching merged
+        }
+        legacy
     }.getOrDefault(org.json.JSONObject()).apply {
-        if (!hasPlaybackState) put("playing", false)
+        if (!hasPlaybackState && !has("isPlaying")) put("playing", false)
     }
 }
 
@@ -87,15 +98,22 @@ class LauncherAudioReceiver : BroadcastReceiver() {
         val route = intent.getStringExtra("route") ?: return
         val command = intent.getStringExtra("command") ?: return
         val catalog = BooklynnWidgetData.list(context, "listening_catalog")
+        val snapshotShelf = WidgetSnapshots.payload(context, "shelf")?.optJSONArray("books")
         val current = LauncherAudioCommands.state(context).optString("route")
-        if (route != current && (0 until catalog.length()).none {
+        val inSnapshotShelf = snapshotShelf != null && (0 until snapshotShelf.length()).any {
+            snapshotShelf.optJSONObject(it)?.optString("route") == route
+        }
+        if (route != current && !inSnapshotShelf && (0 until catalog.length()).none {
                 catalog.optJSONObject(it)?.optString("route") == route
             }) return
-        if (command !in setOf("toggle", "rewind", "forward") ||
+        val allowed = setOf(
+            "toggle", "rewind", "forward", "previousChapter", "nextChapter", "speedUp", "speedDown",
+        )
+        if (command !in allowed ||
             !(route.startsWith("/audiobooks/") || route.startsWith("/listen/"))) return
         val pending = goAsync()
         try {
-            LauncherAudioCommands.send(context, route, command)
+            LauncherAudioCommands.send(context, route, command, intent.getIntExtra("value", 0).toString())
         } finally {
             Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, 5000)
         }

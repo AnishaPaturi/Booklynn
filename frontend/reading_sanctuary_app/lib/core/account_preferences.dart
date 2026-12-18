@@ -9,11 +9,12 @@ import '../features/authentication/data/services/session_storage.dart';
 /// The account is captured when a store opens so pending writes cannot be
 /// redirected into a different account's keys.
 class AccountPreferences {
-  AccountPreferences(this._prefs, String? accountId, {bool scoped = true})
+  AccountPreferences(this._prefs, this.accountId, {bool scoped = true})
       : _prefix =
             scoped ? 'booklynn.account.${accountId ?? 'signed-out'}.' : '';
 
   final SharedPreferences _prefs;
+  final String? accountId;
   final String _prefix;
 
   static bool get isScoped => kIsWeb || Platform.isAndroid || Platform.isIOS;

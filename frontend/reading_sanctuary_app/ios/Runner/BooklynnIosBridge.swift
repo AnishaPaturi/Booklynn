@@ -765,10 +765,27 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       if let checkedToday = args?["checkedInToday"] as? Bool {
         shared?.set(checkedToday, forKey: "streak_checked_in_today")
       }
+      if let resolvedOwner {
+        shared?.set(resolvedOwner, forKey: "widget_account_id")
+      }
+      if let longest = (args?["longestStreak"] as? NSNumber)?.intValue {
+        shared?.set(max(0, longest), forKey: "reading_longest_streak")
+      } else if let streak = (args?["streak"] as? NSNumber)?.intValue {
+        shared?.set(max(0, streak), forKey: "reading_longest_streak")
+      }
+      if let lastActive = args?["lastActiveDate"] as? String, !lastActive.isEmpty {
+        shared?.set(lastActive, forKey: "streak_last_active_date")
+        if shared?.object(forKey: "reading_longest_streak") == nil {
+          shared?.set(max(0, (args?["streak"] as? NSNumber)?.intValue ?? 0), forKey: "reading_longest_streak")
+        }
+      }
+      if let totalActive = (args?["totalActiveDays"] as? NSNumber)?.intValue {
+        shared?.set(max(0, totalActive), forKey: "streak_total_active_days")
+      }
       shared?.set(syncedDate, forKey: "streak_synced_date")
       shared?.set(true, forKey: "signed_in")
       shared?.synchronize()
-      reloadWidgets(kinds: ["ReadingStreakWidget"])
+      reloadWidgets(kinds: ["ReadingStreakWidget", "ReadingCalendarWidget"])
       result(nil)
     case "audioMetadata":
       guard let path = args?["path"] as? String, !path.isEmpty else {
@@ -783,12 +800,77 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       if let owner {
         defaults.set(pdfsJson, forKey: scopedKey("booklynn_pdf_catalog", accountId: owner))
         defaults.set(listeningJson, forKey: scopedKey("booklynn_listening_catalog", accountId: owner))
+        shared?.set(owner, forKey: "widget_account_id")
       }
       updateSharedCatalogs(pdfsJson: pdfsJson, listeningJson: listeningJson, authToken: authToken)
       result(nil)
     case "refreshPdf":
       reloadWidgets(kinds: ["ReaderWidget"])
       result(nil)
+    case "saveWidgetSnapshot":
+      guard let kind = args?["kind"] as? String,
+            let json = args?["json"] as? String,
+            let shared = shared else {
+        result(nil)
+        return
+      }
+      let allowedKinds: Set<String> = [
+        "now_playing", "shelf", "reader", "streak", "voice", "today", "goals", "calendar", "bookshelf",
+      ]
+      guard allowedKinds.contains(kind), !json.isEmpty else {
+        result(nil)
+        return
+      }
+      shared.set(json, forKey: "widget_snapshot_\(kind)")
+      if let jsonData = json.data(using: .utf8),
+         let envelope = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
+        if let theme = envelope["theme"] as? String {
+          shared.set(theme, forKey: "widget_snapshot_theme")
+        }
+        if let ownerId = envelope["accountId"] as? String, !ownerId.isEmpty {
+          shared.set(ownerId, forKey: "widget_account_id")
+        }
+      }
+      if kind == "bookshelf" {
+        shared.removeObject(forKey: "reader_cover")
+      }
+      shared.synchronize()
+      let kindMap: [String: [String]] = [
+        "now_playing": ["AudiobookNowPlayingWidget", "AudiobookShelfWidget"],
+        "shelf": ["AudiobookShelfWidget"],
+        "reader": ["ReaderWidget"],
+        "streak": ["ReadingStreakWidget", "ReadingCalendarWidget"],
+        "voice": ["TranscriptWidget"],
+        "today": ["TodayActivityWidget", "ReadingCalendarWidget", "ReadingStreakWidget"],
+        "goals": ["ReadingGoalsWidget", "TodayActivityWidget"],
+        "calendar": ["ReadingCalendarWidget", "ReadingStreakWidget"],
+        "bookshelf": ["PersonalBookshelfWidget"],
+      ]
+      reloadWidgets(kinds: kindMap[kind])
+      result(nil)
+    case "saveBookshelfImage":
+      guard let fileName = args?["fileName"] as? String,
+            let base64 = args?["base64"] as? String,
+            let container = BooklynnWidgetGroup.containerURL else {
+        result("")
+        return
+      }
+      let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+      let safeName = String(fileName.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+      guard !safeName.isEmpty,
+            let decoded = Data(base64Encoded: base64), !decoded.isEmpty else {
+        result("")
+        return
+      }
+      let dir = container.appendingPathComponent("widget_bookshelves", isDirectory: true)
+      do {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fileURL = dir.appendingPathComponent("\(safeName).png")
+        try decoded.write(to: fileURL, options: .atomic)
+        result("widget_bookshelves/\(safeName).png")
+      } catch {
+        result("")
+      }
     case "widgetRecordings":
       guard let owner else {
         result("[]")
@@ -799,8 +881,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       let text = String(((args?["text"] as? String) ?? "").suffix(1200))
       if let owner {
         defaults.set(text, forKey: scopedKey("booklynn_latest_transcript", accountId: owner))
+        shared?.set(owner, forKey: "widget_account_id")
       }
       shared?.set(text, forKey: "latest_transcript")
+      shared?.set((args?["hidePreviews"] as? Bool) ?? false, forKey: "widget_hide_transcript_previews")
       shared?.set(true, forKey: "signed_in")
       shared?.synchronize()
       reloadWidgets(kinds: ["TranscriptWidget"])
@@ -856,9 +940,13 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       let cachedText = BooklynnReaderCache.loadPageText(fileId: fileId, page: page)
       let cachedImage = BooklynnReaderCache.loadPageImage(fileId: fileId, page: page)
       let effectiveText = (cachedText?.isEmpty == false) ? (cachedText ?? text) : text
+      if let owner {
+        shared.set(owner, forKey: "widget_account_id")
+      }
 
       shared.set(true, forKey: "signed_in")
       shared.set(false, forKey: "reader_browsing")
+      shared.set(0, forKey: "reader_char_offset")
       if !bookId.isEmpty { shared.set(bookId, forKey: "reader_book_id") }
       shared.set(fileId, forKey: "reader_file_id")
       shared.set(true, forKey: "reader_downloaded")
@@ -890,7 +978,8 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         format: format,
         spineIndex: BooklynnReaderCache.loadSpineIndex(fileId: fileId, page: page),
         textAnchor: effectiveText.isEmpty ? nil : String(effectiveText.prefix(110)),
-        updatedAtMs: updatedAtMs
+        updatedAtMs: updatedAtMs,
+        charOffset: 0
       )
       BooklynnReaderCache.updateCatalogEntry(
         defaults: shared,
@@ -1027,10 +1116,41 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         "reading_check_in_dates",
         "reading_frozen_dates",
         "latest_transcript",
+        "widget_hide_transcript_previews",
         "widget_playback_commands",
+        "widget_account_id",
+        "widget_snapshot_theme",
+        "now_playing_narrator",
+        "now_playing_speed_value",
+        "now_playing_chapter_title",
+        "now_playing_chapter_number",
+        "now_playing_chapter_count",
+        "now_playing_buffering",
+        "now_playing_error",
+        "skip_backward_ms",
+        "skip_forward_ms",
+        "reading_longest_streak",
+        "streak_last_active_date",
+        "streak_total_active_days",
+        "reader_char_offset",
+        "calendar_year",
+        "calendar_month",
+        "calendar_selected_date",
+        "widget_snapshot_now_playing",
+        "widget_snapshot_shelf",
+        "widget_snapshot_reader",
+        "widget_snapshot_streak",
+        "widget_snapshot_voice",
+        "widget_snapshot_today",
+        "widget_snapshot_goals",
+        "widget_snapshot_calendar",
+        "widget_snapshot_bookshelf",
       ]
       for key in keys {
         shared.removeObject(forKey: key)
+      }
+      for page in 1...4 {
+        shared.removeObject(forKey: "pages_read_week_\(page)")
       }
       for i in 0..<3 {
         shared.removeObject(forKey: "shelf_\(i)_id")
@@ -1044,6 +1164,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     if let container = BooklynnWidgetGroup.containerURL {
       try? FileManager.default.removeItem(at: container.appendingPathComponent("widget_covers", isDirectory: true))
       try? FileManager.default.removeItem(at: container.appendingPathComponent("widget_reader_pages", isDirectory: true))
+      try? FileManager.default.removeItem(at: container.appendingPathComponent("widget_bookshelves", isDirectory: true))
     }
     reloadWidgets(kinds: nil)
   }
