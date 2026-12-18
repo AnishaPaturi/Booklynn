@@ -1148,6 +1148,15 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           ),
           const SizedBox(height: 28),
 
+          if (state.errorMessage != null) ...[
+            Text(
+              state.errorMessage!,
+              style: GoogleFonts.inter(
+                  fontSize: 13, color: const Color(0xFFC81E1E)),
+            ),
+            const SizedBox(height: 14),
+          ],
+
           // Add to Bookshelf Button
           ClayButton(
             label: 'Add to My Bookshelf',

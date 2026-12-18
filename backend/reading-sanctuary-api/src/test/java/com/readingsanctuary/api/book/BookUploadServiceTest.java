@@ -18,6 +18,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.Mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -324,7 +325,6 @@ class BookUploadServiceTest {
 
         when(userRepository.findById(userId)).thenReturn(Optional.of(testUser));
         when(fileRepository.findFirstByBook_CreatedBy_IdAndChecksum(eq(userId), any())).thenReturn(Optional.empty());
-        when(pendingRepository.existsByUser_IdAndChecksum(eq(userId), any())).thenReturn(false);
         when(storageService.storePending(any(), eq("docx"))).thenReturn("pending/uuid.docx");
         when(storageService.getPath("pending/uuid.docx")).thenReturn(Path.of("temp.docx"));
         when(extractionService.extractMetadata(any(), eq("manuscript.docx"), eq("docx"))).thenReturn(
@@ -367,19 +367,58 @@ class BookUploadServiceTest {
     }
 
     @Test
-    void uploadAndExtract_DuplicateChecksumInPending_ThrowsConflict() {
+    void uploadAndExtract_RetryAfterLostResponse_ReusesPendingUpload() {
         byte[] pdfBytes = new byte[]{ 0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34 };
         MockMultipartFile file = new MockMultipartFile(
                 "file", "concurrent.pdf", "application/pdf", pdfBytes
         );
+        UUID uploadId = UUID.randomUUID();
+        PendingBookUpload pending = new PendingBookUpload();
+        pending.setId(uploadId);
+        pending.setUser(testUser);
+        pending.setFileName("concurrent.pdf");
+        pending.setFileFormat("PDF");
+        pending.setTitle("Recovered Title");
+        pending.setAuthor("Recovered Author");
+        pending.setPages(123);
+        pending.setExpiresAt(OffsetDateTime.now().plusHours(1));
 
         when(userRepository.findById(userId)).thenReturn(Optional.of(testUser));
         when(fileRepository.findFirstByBook_CreatedBy_IdAndChecksum(eq(userId), any())).thenReturn(Optional.empty());
-        when(pendingRepository.existsByUser_IdAndChecksum(eq(userId), any())).thenReturn(true);
+        when(pendingRepository.findFirstByUser_IdAndChecksum(eq(userId), any())).thenReturn(Optional.of(pending));
 
-        assertThatThrownBy(() -> uploadService.uploadAndExtract(file, userId))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("already pending review");
+        BookUploadResponse response = uploadService.uploadAndExtract(file, userId);
+        assertThat(response.uploadId()).isEqualTo(uploadId.toString());
+        assertThat(response.title()).isEqualTo("Recovered Title");
+        assertThat(response.author()).isEqualTo("Recovered Author");
+        assertThat(response.pages()).isEqualTo(123);
+        verifyNoInteractions(storageService, extractionService);
+    }
+
+    @Test
+    void uploadAndExtract_ExpiredPendingUpload_CanBeUploadedAgain() throws IOException {
+        MockMultipartFile file = new MockMultipartFile("file", "retry.pdf", "application/pdf",
+                new byte[]{ 0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34 });
+        PendingBookUpload expired = new PendingBookUpload();
+        expired.setStorageKey("pending/expired.pdf");
+        expired.setExpiresAt(OffsetDateTime.now().minusMinutes(1));
+        UUID newId = UUID.randomUUID();
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(testUser));
+        when(pendingRepository.findFirstByUser_IdAndChecksum(eq(userId), any())).thenReturn(Optional.of(expired));
+        when(storageService.storePending(file, "pdf")).thenReturn("pending/retry.pdf");
+        when(storageService.getPath("pending/retry.pdf")).thenReturn(Path.of("temp.pdf"));
+        when(extractionService.extractMetadata(any(), eq("retry.pdf"), eq("pdf"))).thenReturn(
+                new ExtractedBookMetadata("Retried Book", null, null, null, null, null, null, "en", null));
+        when(pendingRepository.save(any(PendingBookUpload.class))).thenAnswer(call -> {
+            PendingBookUpload pending = call.getArgument(0);
+            pending.setId(newId);
+            return pending;
+        });
+        assertThat(uploadService.uploadAndExtract(file, userId).uploadId()).isEqualTo(newId.toString());
+        verify(storageService).delete("pending/expired.pdf");
+        verify(pendingRepository).delete(expired);
+        verify(pendingRepository).flush();
     }
 
     @Test

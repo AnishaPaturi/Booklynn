@@ -157,12 +157,21 @@ public class BookUploadService {
                 );
             }
 
-            // 2. Prevent concurrent duplicate uploads for the same user
-            if (pendingRepository.existsByUser_IdAndChecksum(userId, checksum)) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "An upload session for this file is already pending review in your library."
-                );
+            // Stage one is repeatable: a cancelled client or a lost HTTP response
+            // can leave an otherwise valid upload waiting for review. Return that
+            // same user's prepared metadata instead of blocking retries for 24h.
+            Optional<PendingBookUpload> existingPending =
+                    pendingRepository.findFirstByUser_IdAndChecksum(userId, checksum);
+            if (existingPending.isPresent()) {
+                PendingBookUpload pending = existingPending.get();
+                if (pending.getExpiresAt().isAfter(OffsetDateTime.now())) {
+                    return toUploadResponse(pending);
+                }
+                // Expired sessions should not block a new upload until the
+                // scheduled cleanup job happens to run.
+                storageService.delete(pending.getStorageKey());
+                pendingRepository.delete(pending);
+                pendingRepository.flush();
             }
 
             // Store file into pending storage
@@ -197,22 +206,7 @@ public class BookUploadService {
             pending.setCreatedAt(OffsetDateTime.now());
             pending.setExpiresAt(OffsetDateTime.now().plusHours(24));
 
-            PendingBookUpload saved = pendingRepository.save(pending);
-
-            return new BookUploadResponse(
-                    saved.getId().toString(),
-                    saved.getFileName(),
-                    saved.getFileFormat(),
-                    saved.getTitle(),
-                    saved.getAuthor(),
-                    saved.getGenre(),
-                    saved.getDescription(),
-                    saved.getIsbn(),
-                    saved.getPages(),
-                    saved.getDurationSeconds(),
-                    saved.getLanguage(),
-                    saved.getCoverBase64()
-            );
+            return toUploadResponse(pendingRepository.save(pending));
 
         } catch (DataIntegrityViolationException e) {
             if (pendingKey != null) {
@@ -241,6 +235,22 @@ public class BookUploadService {
             log.error("Failed to process uploaded book file: {}", e.getMessage(), e);
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to process uploaded book file: " + e.getMessage());
         }
+    }
+
+    private BookUploadResponse toUploadResponse(PendingBookUpload pending) {
+        return new BookUploadResponse(
+                pending.getId().toString(),
+                pending.getFileName(),
+                pending.getFileFormat(),
+                pending.getTitle(),
+                pending.getAuthor(),
+                pending.getGenre(),
+                pending.getDescription(),
+                pending.getIsbn(),
+                pending.getPages(),
+                pending.getDurationSeconds(),
+                pending.getLanguage(),
+                pending.getCoverBase64());
     }
 
     /**

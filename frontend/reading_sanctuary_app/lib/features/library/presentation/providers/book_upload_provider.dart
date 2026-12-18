@@ -1,15 +1,17 @@
-import '../../../../shared/services/providers.dart';
 import 'dart:async';
-import '../../../../core/network/api_exception.dart';
-import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
-import '../../data/services/local_book_import_service.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
+
+import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/models/book.dart';
+import '../../../../shared/services/providers.dart';
 import '../../data/models/book_metadata.dart';
 import '../../data/models/selected_book_file.dart';
 import '../../data/services/book_file_picker_service.dart';
 import '../../data/services/book_upload_service.dart';
+import '../../data/services/local_book_import_service.dart';
 
 enum BookUploadStatus {
   idle,
@@ -48,6 +50,7 @@ class BookUploadState {
     String? uploadId,
     BookMetadata? metadata,
     String? errorMessage,
+    bool clearError = false,
     Book? savedBook,
   }) {
     return BookUploadState(
@@ -56,7 +59,7 @@ class BookUploadState {
       uploadProgress: uploadProgress ?? this.uploadProgress,
       uploadId: uploadId ?? this.uploadId,
       metadata: metadata ?? this.metadata,
-      errorMessage: errorMessage ?? this.errorMessage,
+      errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
       savedBook: savedBook ?? this.savedBook,
     );
   }
@@ -67,8 +70,9 @@ final bookFilePickerServiceProvider = Provider<BookFilePickerService>((ref) {
 });
 
 final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
-  final isAuthenticated =
-      ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
+  final isAuthenticated = ref.watch(
+    authNotifierProvider.select((state) => state.isAuthenticated),
+  );
   if (!isAuthenticated && usesMobileLocalLibrary) {
     return LocalBookImportService();
   }
@@ -91,6 +95,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
   final BookFilePickerService _pickerService;
   final BookUploadService _uploadService;
   final Ref _ref;
+  int _operation = 0;
+
+  bool _isCurrent(int operation) => mounted && _operation == operation;
 
   BookUploadNotifier({
     required BookFilePickerService pickerService,
@@ -102,17 +109,37 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
         super(const BookUploadState());
 
   Future<void> pickAndScanBook() async {
+    if (state.status == BookUploadStatus.selecting ||
+        state.status == BookUploadStatus.uploading ||
+        state.status == BookUploadStatus.extracting ||
+        state.status == BookUploadStatus.saving) {
+      return;
+    }
+    final previous = state;
+    final operation = ++_operation;
     try {
       state = state.copyWith(
-          status: BookUploadStatus.selecting, errorMessage: null);
+        status: BookUploadStatus.selecting,
+        clearError: true,
+      );
 
       final file = await _pickerService.pickBookFile();
+      if (!_isCurrent(operation)) return;
       if (file == null) {
-        state = state.copyWith(status: BookUploadStatus.idle);
+        state = previous.status == BookUploadStatus.readyForReview
+            ? previous
+            : const BookUploadState();
         return;
       }
 
-      state = state.copyWith(
+      final previousUploadId = previous.uploadId;
+      if (_uploadService is LocalBookImportService &&
+          previousUploadId != null) {
+        unawaited(
+          _uploadService.discard(previousUploadId),
+        );
+      }
+      state = BookUploadState(
         status: BookUploadStatus.uploading,
         selectedFile: file,
         uploadProgress: 0.1,
@@ -121,11 +148,11 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
       final metadata = await _uploadService.uploadBook(
         file,
         onProgress: (sent, total) {
-          if (total > 0) {
+          if (_isCurrent(operation) && total > 0) {
             final progress = (sent / total).clamp(0.1, 0.95);
             state = state.copyWith(
               uploadProgress: progress,
-              status: progress >= 0.9
+              status: sent >= total
                   ? BookUploadStatus.extracting
                   : BookUploadStatus.uploading,
             );
@@ -133,6 +160,13 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
         },
       );
 
+      if (!_isCurrent(operation)) {
+        final service = _uploadService;
+        if (service is LocalBookImportService && metadata.uploadId != null) {
+          await service.discard(metadata.uploadId!);
+        }
+        return;
+      }
       state = state.copyWith(
         status: BookUploadStatus.readyForReview,
         uploadProgress: 1.0,
@@ -140,6 +174,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
         metadata: metadata,
       );
     } catch (e) {
+      if (!_isCurrent(operation)) return;
       state = state.copyWith(
         status: BookUploadStatus.error,
         errorMessage: e is ApiException
@@ -157,6 +192,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     required String readingStatus,
     String? existingBookId,
   }) async {
+    if (state.status == BookUploadStatus.saving) return null;
     final uploadId = state.uploadId;
     final metadata = state.metadata;
 
@@ -168,9 +204,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
       return null;
     }
 
+    final operation = ++_operation;
     try {
-      state =
-          state.copyWith(status: BookUploadStatus.saving, errorMessage: null);
+      state = state.copyWith(status: BookUploadStatus.saving, clearError: true);
 
       final confirmedBook = await _uploadService.confirmBook(
         uploadId: uploadId,
@@ -178,6 +214,8 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
         readingStatus: readingStatus,
         existingBookId: existingBookId,
       );
+
+      if (!_isCurrent(operation)) return null;
 
       // The backend has already saved the book.
       // Refresh the server-backed Library state.
@@ -191,8 +229,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
 
       return confirmedBook;
     } catch (e) {
+      if (!_isCurrent(operation)) return null;
       state = state.copyWith(
-        status: BookUploadStatus.error,
+        status: BookUploadStatus.readyForReview,
         errorMessage: e is ApiException
             ? e.message
             : e.toString().replaceFirst(RegExp(r'^Exception:\s*'), ''),
@@ -202,6 +241,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
   }
 
   void reset() {
+    ++_operation;
     final service = _uploadService;
     final id = state.uploadId;
     if (service is LocalBookImportService && id != null) {
