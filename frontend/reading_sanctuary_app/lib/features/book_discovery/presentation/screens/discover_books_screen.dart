@@ -78,21 +78,35 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
         useBackgroundSnapshot: useBackgroundSnapshot,
       );
 
+  bool _pickingFolder = false;
+
   Future<void> _addFolder({bool preferRemovable = false}) async {
-    final folderManager = ref.read(folderManagerServiceProvider);
-    final runImport = ref.read(folderImportJobProvider);
-    final added = await folderManager.pickAndRegisterFolder(
-      preferRemovable: preferRemovable,
-    );
-    if (added != null && mounted) {
+    if (_pickingFolder) return;
+    _pickingFolder = true;
+    try {
+      final folderManager = ref.read(folderManagerServiceProvider);
+      if (!folderManager.isInitialized) await folderManager.initialize();
+      if (!mounted) return;
+      final added = await folderManager.pickAndRegisterFolder(
+        preferRemovable: preferRemovable,
+      );
+      if (added == null || !mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Registered folder: ${added.name}'),
           backgroundColor: ClayColors.deepPurple,
         ),
       );
+      await _runScan();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to scan folder: $error')),
+        );
+      }
+    } finally {
+      _pickingFolder = false;
     }
-    if (added != null) await runImport();
   }
 
   Future<void> _removeFolder(String folderId) async {
