@@ -11,6 +11,7 @@ class BookMetadata {
   final int? durationSeconds;
   final String? language;
   final String? coverBase64;
+  final String? checksum;
 
   const BookMetadata({
     this.uploadId,
@@ -25,6 +26,7 @@ class BookMetadata {
     this.durationSeconds,
     this.language,
     this.coverBase64,
+    this.checksum,
   });
 
   bool get hasCover => coverBase64 != null && coverBase64!.trim().isNotEmpty;
@@ -42,6 +44,7 @@ class BookMetadata {
         'durationSeconds': durationSeconds,
         'language': language,
         'coverBase64': coverBase64,
+        if (checksum != null) 'checksum': checksum,
       };
 
   factory BookMetadata.fromJson(Map<String, dynamic> json) {
@@ -55,9 +58,12 @@ class BookMetadata {
       description: json['description']?.toString(),
       isbn: json['isbn']?.toString(),
       pages: json['pages'] is num ? (json['pages'] as num).toInt() : null,
-      durationSeconds: json['durationSeconds'] is num ? (json['durationSeconds'] as num).toInt() : null,
+      durationSeconds: json['durationSeconds'] is num
+          ? (json['durationSeconds'] as num).toInt()
+          : null,
       language: json['language']?.toString(),
       coverBase64: json['coverBase64']?.toString(),
+      checksum: json['checksum']?.toString(),
     );
   }
 
@@ -74,6 +80,7 @@ class BookMetadata {
     int? durationSeconds,
     String? language,
     String? coverBase64,
+    String? checksum,
   }) {
     return BookMetadata(
       uploadId: uploadId ?? this.uploadId,
@@ -88,6 +95,7 @@ class BookMetadata {
       durationSeconds: durationSeconds ?? this.durationSeconds,
       language: language ?? this.language,
       coverBase64: coverBase64 ?? this.coverBase64,
+      checksum: checksum ?? this.checksum,
     );
   }
 }

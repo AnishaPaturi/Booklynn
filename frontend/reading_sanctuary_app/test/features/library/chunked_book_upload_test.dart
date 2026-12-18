@@ -39,6 +39,7 @@ void main() {
     const fileSize = 33 * blockSize;
     var chunks = 0;
     var startAttempts = 0;
+    var polls = 0;
     String? requestId;
     final client = MockClient((request) async {
       expect(request.headers['authorization'], 'Bearer fixture');
@@ -55,13 +56,20 @@ void main() {
           return http.Response(
               '{"uploadId":"staged","chunkBytes":8388608}', 200);
         case '/books/upload-chunks/staged':
+          if (request.method == 'GET') {
+            polls++;
+            expect(chunks, 5);
+            return http.Response(
+                '{"state":"READY","result":{"uploadId":"prepared","title":"Fixture"}}',
+                200);
+          }
           expect(request.bodyBytes.length, lessThan(9 * blockSize));
           chunks++;
           return http.Response('', 204);
         case '/books/upload-chunks/staged/finish':
           expect(chunks, 5);
-          return http.Response(
-              '{"uploadId":"prepared","title":"Fixture"}', 200);
+          expect(request.url.queryParameters['async'], 'true');
+          return http.Response('{"state":"PROCESSING"}', 202);
         default:
           fail('Unexpected route ${request.url.path}');
       }
@@ -80,6 +88,8 @@ void main() {
     ));
     expect(result.uploadId, 'prepared');
     expect(startAttempts, 2);
+    expect(polls, 1);
+    expect(result.checksum, hasLength(64));
   });
 
   for (final committed in [false, true]) {
@@ -149,4 +159,51 @@ void main() {
       expect(progress.last, fileSize);
     });
   }
+
+  test('recovers preparation metadata by checksum after the session disappears',
+      () async {
+    const blockSize = 1024 * 1024;
+    const fileSize = 33 * blockSize;
+    var chunks = 0;
+    String? reconciledChecksum;
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/books/upload-chunks':
+          return http.Response(
+              '{"uploadId":"staged","chunkBytes":8388608}', 200);
+        case '/books/upload-chunks/staged':
+          chunks++;
+          return http.Response('', 204);
+        case '/books/upload-chunks/staged/finish':
+          expect(chunks, 5);
+          return http.Response('{"detail":"Upload session not found"}', 404);
+        case '/books/reconcile':
+          reconciledChecksum = request.url.queryParameters['checksum'];
+          expect(reconciledChecksum, hasLength(64));
+          return http.Response(
+              '{"status":"PENDING_CONFIRMATION","uploadId":"prepared"}', 200);
+        case '/books/uploads/prepared/metadata':
+          return http.Response(
+              '{"uploadId":"prepared","title":"Recovered book"}', 200);
+        default:
+          fail('Unexpected route ${request.url.path}');
+      }
+    });
+    final result = await BookUploadService(
+            apiClient: ApiClient(
+              client: client,
+              baseUrl: 'https://booklynn.example',
+              tokenProvider: () => 'fixture',
+            ),
+            httpClient: client)
+        .uploadBook(SelectedBookFile(
+      name: 'fixture.m4b',
+      extension: 'm4b',
+      size: fileSize,
+      readStream: Stream.fromIterable(List.filled(33, Uint8List(blockSize))),
+    ));
+    expect(result.uploadId, 'prepared');
+    expect(result.title, 'Recovered book');
+    expect(result.checksum, reconciledChecksum);
+  });
 }

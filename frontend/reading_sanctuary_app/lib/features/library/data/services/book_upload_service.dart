@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -59,7 +60,7 @@ class BookUploadService {
       error is http.ClientException ||
       error is NetworkException ||
       error is ApiException &&
-          const [408, 502, 503, 504].contains(error.statusCode);
+          const [408, 500, 502, 503, 504].contains(error.statusCode);
 
   /// Replay only requests which have a repeatable source and an idempotent
   /// server operation. Reset the owned connection after an interrupted send.
@@ -382,9 +383,12 @@ class BookUploadService {
     try {
       _checkTransfer(generation, token);
       final buffer = Uint8List(chunkSize);
+      final digest = _UploadDigest();
+      final hasher = sha256.startChunkedConversion(digest);
       var used = 0;
       await for (final block in stream) {
         _checkTransfer(generation, token);
+        hasher.add(block);
         var cursor = 0;
         while (cursor < block.length) {
           final count = (block.length - cursor).clamp(0, chunkSize - used);
@@ -401,15 +405,22 @@ class BookUploadService {
       if (sent != file.size) {
         throw const BadRequestException('Could not read the entire book file.');
       }
+      hasher.close();
+      final checksum = digest.value.toString();
       _checkTransfer(generation, token);
-      final response = await _apiClient.post('$endpoint/finish',
-          timeout: ApiConfig.uploadTimeout);
-      _checkTransfer(generation, token);
-      if (response is! Map<String, dynamic>) {
-        throw const ServerException(
-            'The server could not prepare the uploaded book.');
+      try {
+        final prepared = await _finishChunks(endpoint, generation, token);
+        return prepared.copyWith(checksum: prepared.checksum ?? checksum);
+      } catch (error) {
+        _checkTransfer(generation, token);
+        // After all bytes have been sent, a dropped response or server
+        // restart does not necessarily mean the database write failed.
+        if (_transient(error) || error is NotFoundException) {
+          final recovered = await _recoverPrepared(checksum, generation, token);
+          if (recovered != null) return recovered;
+        }
+        rethrow;
       }
-      return _preparedMetadata(response);
     } catch (error) {
       if (_apiClient.tokenProvider() == token) {
         unawaited(_apiClient
@@ -423,6 +434,72 @@ class BookUploadService {
       }
       throw NetworkException(
           'Large book upload failed: ${error.runtimeType}. Please retry.');
+    }
+  }
+
+  Future<BookMetadata?> _recoverPrepared(
+      String checksum, int generation, String token) async {
+    try {
+      final reconciled = await reconcileUpload(checksum: checksum);
+      _checkTransfer(generation, token);
+      if (reconciled.status != ReconcileStatus.pendingConfirmation ||
+          reconciled.uploadId == null) return null;
+      final metadata = await _apiClient.get(
+          '/books/uploads/${Uri.encodeComponent(reconciled.uploadId!)}/metadata');
+      _checkTransfer(generation, token);
+      if (metadata is Map<String, dynamic>) {
+        return _preparedMetadata(metadata).copyWith(checksum: checksum);
+      }
+    } catch (_) {
+      _checkTransfer(generation, token);
+    }
+    return null;
+  }
+
+  /// Request background preparation so a long database write cannot time out
+  /// at the hosting gateway. Older deployed servers ignore the query parameter
+  /// and return prepared metadata immediately; both response shapes work.
+  Future<BookMetadata> _finishChunks(
+      String endpoint, int generation, String token) async {
+    final elapsed = Stopwatch()..start();
+    var response = await _retryTransfer(
+      () => _apiClient.post('$endpoint/finish',
+          queryParameters: {'async': 'true'}, timeout: ApiConfig.uploadTimeout),
+      generation,
+      token,
+    );
+    while (true) {
+      _checkTransfer(generation, token);
+      if (response is! Map<String, dynamic>) {
+        throw const ServerException(
+            'The server could not prepare the uploaded book.');
+      }
+      final state = response['state'];
+      if (state == null) return _preparedMetadata(response);
+      if (state == 'READY') {
+        final result = response['result'];
+        if (result is Map<String, dynamic>) return _preparedMetadata(result);
+        throw const ServerException(
+            'The server did not return the prepared book.');
+      }
+      if (state == 'FAILED') {
+        final status = response['errorStatus'];
+        throw ApiException(
+          message: response['errorMessage']?.toString() ??
+              'The server could not prepare the book. Please retry.',
+          statusCode: status is int ? status : 500,
+        );
+      }
+      if (state != 'PROCESSING') {
+        throw const ServerException('The large book upload is incomplete.');
+      }
+      if (elapsed.elapsed >= ApiConfig.uploadTimeout) {
+        throw const NetworkException(
+            'The server is still preparing this book. Retry sync or import directly on this device.');
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+      response = await _retryTransfer(
+          () => _apiClient.get(endpoint), generation, token);
     }
   }
 
@@ -446,17 +523,47 @@ class BookUploadService {
       if (existingBookId != null) 'existingBookId': existingBookId,
     };
 
-    final response = await _apiClient.post(
-      '/books/confirm',
-      body: payload,
-      timeout: ApiConfig.uploadTimeout,
-    );
-
-    if (response is Map<String, dynamic>) {
-      return Book.fromJson(response);
+    final token = _apiClient.tokenProvider();
+    try {
+      final response = await _apiClient.post(
+        '/books/confirm',
+        body: payload,
+        timeout: ApiConfig.uploadTimeout,
+      );
+      if (_apiClient.tokenProvider() != token) {
+        throw const UnauthorizedException(
+            'Account changed while saving the book.');
+      }
+      if (response is Map<String, dynamic>) return Book.fromJson(response);
+      throw const ServerException(
+          'Invalid server response when confirming book');
+    } catch (error) {
+      final checksum = metadata.checksum;
+      // Confirmation may have committed even if its reply was lost. The
+      // account-scoped checksum lookup prevents a duplicate or wasted upload.
+      if (checksum != null &&
+          checksum.isNotEmpty &&
+          token != null &&
+          token == _apiClient.tokenProvider() &&
+          (_transient(error) ||
+              error is NotFoundException ||
+              error is ConflictException)) {
+        try {
+          final recovered = await reconcileUpload(checksum: checksum);
+          final saved = recovered.book;
+          if (_apiClient.tokenProvider() == token &&
+              recovered.status == ReconcileStatus.alreadyConfirmed &&
+              saved != null &&
+              saved.status != ReadingStatus.deleted &&
+              (existingBookId == null || saved.id == existingBookId)) {
+            return saved;
+          }
+        } catch (_) {
+          // Preserve the original confirmation error.
+        }
+      }
+      rethrow;
     }
-
-    throw Exception('Invalid server response when confirming book');
   }
 
   /// Reconciles client import state with the server after network interruptions or lost responses.
@@ -480,6 +587,16 @@ class BookUploadService {
 
     return const ReconcileResponse(status: ReconcileStatus.notFound);
   }
+}
+
+class _UploadDigest implements Sink<Digest> {
+  late Digest value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
 }
 
 /// Reports bytes consumed by the HTTP transport, not server persistence.

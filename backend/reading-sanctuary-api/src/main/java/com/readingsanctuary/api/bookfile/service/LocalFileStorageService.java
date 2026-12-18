@@ -52,22 +52,27 @@ public class LocalFileStorageService {
             throw new IOException("Invalid storage path");
         }
 
-        try (InputStream inputStream = file.getInputStream()) {
-            Files.copy(inputStream, destination, StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        if (objects != null) {
-            try {
+        try {
+            try (InputStream inputStream = file.getInputStream()) {
+                Files.copy(inputStream, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (Files.size(destination) != file.getSize()) {
+                throw new IOException("Incomplete uploaded file");
+            }
+            if (objects != null) {
                 objects.put("assets/" + storageKey, destination);
-            } finally {
                 Files.deleteIfExists(destination);
-            }
-        } else if (databaseFiles != null && databaseFiles.isAvailable() && Files.size(destination) <= 45L * 1024 * 1024) {
-            try {
+            } else if (databaseFiles != null && databaseFiles.isAvailable()) {
                 databaseFiles.put("assets/" + storageKey, destination);
-            } finally {
                 Files.deleteIfExists(destination);
             }
+        } catch (IOException | RuntimeException error) {
+            try {
+                Files.deleteIfExists(destination);
+            } catch (IOException cleanup) {
+                error.addSuppressed(cleanup);
+            }
+            throw error;
         }
         return storageKey;
     }

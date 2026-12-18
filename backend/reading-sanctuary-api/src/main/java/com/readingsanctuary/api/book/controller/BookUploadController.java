@@ -65,9 +65,15 @@ public class BookUploadController {
     }
 
     @PostMapping("/upload-chunks/{id}/finish")
-    public BookUploadResponse finishUpload(@PathVariable UUID id,
+    public ResponseEntity<?> finishUpload(@PathVariable UUID id,
+            @RequestParam(name = "async", defaultValue = "false") boolean async,
             @AuthenticationPrincipal Jwt jwt) throws IOException {
-        return chunkedUploads.finish(UUID.fromString(jwt.getSubject()), id);
+        UUID userId = UUID.fromString(jwt.getSubject());
+        if (async) {
+            return ResponseEntity.accepted().body(chunkedUploads.finishAsync(userId, id));
+        }
+        // Preserve the original synchronous contract for older builds.
+        return ResponseEntity.ok(chunkedUploads.finish(userId, id));
     }
 
     @DeleteMapping("/upload-chunks/{id}")
@@ -123,6 +129,13 @@ public class BookUploadController {
 
         BookUploadResponse response = bookUploadService.uploadAndExtract(file, userId);
         return ResponseEntity.ok(response);
+    }
+
+    /** Retrieve already-persisted preparation metadata after a lost reply. */
+    @GetMapping("/uploads/{id}/metadata")
+    public BookUploadResponse preparedMetadata(@PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return bookUploadService.preparedUploadResponse(UUID.fromString(jwt.getSubject()), id.toString());
     }
 
     /**

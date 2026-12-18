@@ -56,24 +56,27 @@ public class BookStorageService {
             throw new IOException("Invalid storage path destination");
         }
 
-        try (InputStream in = file.getInputStream()) {
-            Files.copy(in, destination, StandardCopyOption.REPLACE_EXISTING);
-        }
-
-        if (objects != null) {
-            try {
+        try {
+            try (InputStream in = file.getInputStream()) {
+                Files.copy(in, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (Files.size(destination) != file.getSize()) {
+                throw new IOException("Incomplete uploaded book");
+            }
+            if (objects != null) {
                 objects.put(key, destination);
-            } catch (IOException ex) {
-                Files.deleteIfExists(destination);
-                throw ex;
-            }
-        } else if (databaseFiles != null && databaseFiles.isAvailable()) {
-            try {
+            } else if (databaseFiles != null && databaseFiles.isAvailable()) {
                 databaseFiles.put(key, destination);
-            } catch (IOException ex) {
-                Files.deleteIfExists(destination);
-                throw ex;
             }
+        } catch (IOException | RuntimeException error) {
+            // JDBC connection failures are runtime exceptions. Failed retries
+            // must not leave entire temporary audiobooks on the Railway disk.
+            try {
+                Files.deleteIfExists(destination);
+            } catch (IOException cleanup) {
+                error.addSuppressed(cleanup);
+            }
+            throw error;
         }
         return key;
     }

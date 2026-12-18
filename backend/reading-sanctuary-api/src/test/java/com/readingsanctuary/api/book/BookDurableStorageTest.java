@@ -5,6 +5,11 @@ import static org.mockito.Mockito.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.Random;
+import java.util.UUID;
+import com.readingsanctuary.api.bookfile.service.LocalFileStorageService;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -75,5 +80,65 @@ class BookDurableStorageTest {
         }
         replacement.deleteAccountFile(key);
         assertFalse(dbStorage.exists(key));
+    }
+    @Test
+    void databaseBatchesStoreEveryChunkAndPreserveCrossChunkRangesOnPromotion() throws Exception {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        var jdbc = new JdbcTemplate(ds);
+        jdbc.execute("CREATE TABLE book_file_assets (storage_key varchar(1000) PRIMARY KEY, byte_size bigint NOT NULL)");
+        jdbc.execute("CREATE TABLE book_file_chunks (storage_key varchar(1000) NOT NULL REFERENCES book_file_assets(storage_key) ON DELETE CASCADE, chunk_index integer NOT NULL, content bytea NOT NULL, PRIMARY KEY (storage_key, chunk_index))");
+        var storage = new DatabaseFileStorage(jdbc);
+        int chunkSize = 1024 * 1024;
+        byte[] content = new byte[9 * chunkSize + 17];
+        new Random(42).nextBytes(content);
+        Path source = Files.write(temp.resolve("multi.epub"), content);
+        storage.put("pending/multi.epub", source);
+        assertEquals(10, jdbc.queryForObject(
+                "SELECT count(*) FROM book_file_chunks WHERE storage_key = 'pending/multi.epub'", Integer.class));
+        storage.move("pending/multi.epub", "books/multi.epub");
+        assertFalse(storage.exists("pending/multi.epub"));
+        assertEquals(10, jdbc.queryForObject(
+                "SELECT count(*) FROM book_file_chunks WHERE storage_key = 'books/multi.epub'", Integer.class));
+        try (var input = storage.find("books/multi.epub").getInputStream()) {
+            assertArrayEquals(content, input.readAllBytes());
+        }
+        try (var slice = storage.findRange("books/multi.epub", chunkSize - 5, 15).getInputStream()) {
+            assertArrayEquals(Arrays.copyOfRange(content, chunkSize - 5, chunkSize + 10), slice.readAllBytes());
+        }
+        jdbc.update("UPDATE book_file_chunks SET content = ? WHERE storage_key = ? AND chunk_index = 0",
+                new byte[]{1, 2}, "books/multi.epub");
+        try (var input = storage.find("books/multi.epub").getInputStream()) {
+            assertThrows(IOException.class, input::readAllBytes);
+        }
+        storage.delete("books/multi.epub");
+    }
+
+    @Test
+    void directAttachmentOver45MegabytesUsesDurableDatabaseStorage() throws Exception {
+        var database = mock(DatabaseFileStorage.class);
+        when(database.isAvailable()).thenReturn(true);
+        var service = new LocalFileStorageService(temp.resolve("direct").toString());
+        ReflectionTestUtils.setField(service, "databaseFiles", database);
+        // Previously this size silently stayed on the ephemeral deployment disk.
+        var content = new byte[46 * 1024 * 1024];
+        var file = new MockMultipartFile("file", "large.m4b", "audio/mp4", content);
+        String key = service.store(file, "m4b");
+        verify(database).put(eq("assets/" + key), eq(temp.resolve("direct").resolve(key)));
+        assertFalse(Files.exists(temp.resolve("direct").resolve(key)));
+    }
+    @Test
+    void failedDatabaseWriteDoesNotAccumulateTemporaryBooks() throws Exception {
+        var database = mock(DatabaseFileStorage.class);
+        when(database.isAvailable()).thenReturn(true);
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("database disconnected"))
+                .when(database).put(anyString(), any(Path.class));
+        Path root = temp.resolve("failed");
+        var books = new BookStorageService(root.toString());
+        ReflectionTestUtils.setField(books, "databaseFiles", database);
+        assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
+                () -> books.storePending(new MockMultipartFile("file", new byte[]{1, 2}), "epub"));
+        try (var files = Files.list(root.resolve("pending"))) {
+            assertEquals(0, files.count());
+        }
     }
 }

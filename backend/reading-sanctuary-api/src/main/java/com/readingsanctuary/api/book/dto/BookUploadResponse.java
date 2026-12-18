@@ -12,5 +12,6 @@ public record BookUploadResponse(
     Integer pages,
     Integer durationSeconds,
     String language,
-    String coverBase64
+    String coverBase64,
+    String checksum
 ) {}

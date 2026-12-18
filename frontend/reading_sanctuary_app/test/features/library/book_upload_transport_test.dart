@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:reading_sanctuary_app/core/network/api_client.dart';
 import 'package:reading_sanctuary_app/core/network/api_exception.dart';
 import 'package:reading_sanctuary_app/features/library/data/models/selected_book_file.dart';
+import 'package:reading_sanctuary_app/features/library/data/models/book_metadata.dart';
 import 'package:reading_sanctuary_app/features/library/data/services/book_upload_service.dart';
 
 void main() {
@@ -156,4 +157,30 @@ void main() {
       );
     },
   );
+
+  test('lost confirmation response recovers the already-saved cloud book',
+      () async {
+    final client = MockClient((request) async {
+      expect(request.headers['authorization'], 'Bearer fixture');
+      switch (request.url.path) {
+        case '/api/v1/books/confirm':
+          throw http.ClientException('Connection closed after saving');
+        case '/api/v1/books/reconcile':
+          expect(request.url.queryParameters['checksum'], 'file-checksum');
+          return http.Response(
+              '{"status":"ALREADY_CONFIRMED","book":{"id":"saved-book","title":"Saved book"}}',
+              200);
+        default:
+          fail('Unexpected route ${request.url.path}');
+      }
+    });
+    final saved = await service(client).confirmBook(
+      uploadId: 'pending',
+      metadata:
+          const BookMetadata(title: 'Saved book', checksum: 'file-checksum'),
+      readingStatus: 'WANT_TO_READ',
+    );
+    expect(saved.id, 'saved-book');
+    expect(saved.title, 'Saved book');
+  });
 }

@@ -237,6 +237,14 @@ public class BookUploadService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public BookUploadResponse preparedUploadResponse(UUID userId, String uploadId) {
+        PendingBookUpload pending = pendingRepository.findByIdAndUser_Id(UUID.fromString(uploadId), userId)
+                .filter(value -> value.getExpiresAt().isAfter(OffsetDateTime.now()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Prepared upload not found"));
+        return toUploadResponse(pending);
+    }
+
     private BookUploadResponse toUploadResponse(PendingBookUpload pending) {
         return new BookUploadResponse(
                 pending.getId().toString(),
@@ -250,7 +258,8 @@ public class BookUploadService {
                 pending.getPages(),
                 pending.getDurationSeconds(),
                 pending.getLanguage(),
-                pending.getCoverBase64());
+                pending.getCoverBase64(),
+                pending.getChecksum());
     }
 
     /**
@@ -1048,7 +1057,7 @@ public class BookUploadService {
             try {
                 UUID uid = UUID.fromString(uploadId);
                 Optional<PendingBookUpload> pending = pendingRepository.findByIdAndUser_Id(uid, userId);
-                if (pending.isPresent()) {
+                if (pending.isPresent() && pending.get().getExpiresAt().isAfter(OffsetDateTime.now())) {
                     return new ReconcileUploadResponse(
                             "PENDING_CONFIRMATION",
                             pending.get().getChecksum(),
@@ -1062,7 +1071,8 @@ public class BookUploadService {
         // 3. Fallback check for pending upload by checksum
         if (checksum != null && !checksum.isBlank()) {
             Optional<PendingBookUpload> pendingByChecksum = pendingRepository.findFirstByUser_IdAndChecksum(userId, checksum);
-            if (pendingByChecksum.isPresent()) {
+            if (pendingByChecksum.isPresent()
+                    && pendingByChecksum.get().getExpiresAt().isAfter(OffsetDateTime.now())) {
                 return new ReconcileUploadResponse(
                         "PENDING_CONFIRMATION",
                         checksum,

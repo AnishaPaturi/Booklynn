@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -22,6 +23,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class DatabaseFileStorage {
 
     static final int CHUNK_SIZE = 1024 * 1024;
+    // Bound memory usage and network round trips to remote PostgreSQL.
+    private static final int BATCH_CHUNKS = 8;
+    private static final String INSERT_CHUNK =
+            "INSERT INTO book_file_chunks (storage_key, chunk_index, content) VALUES (?, ?, ?)";
 
     private final JdbcTemplate database;
 
@@ -34,51 +39,52 @@ public class DatabaseFileStorage {
         return database != null;
     }
 
-    @Transactional
+    @Transactional(rollbackFor = IOException.class)
     public void put(String key, Path path) throws IOException {
         requireDatabase();
         long size = Files.size(path);
-        database.update("DELETE FROM book_file_assets WHERE storage_key = ?", key);
-        database.update("INSERT INTO book_file_assets (storage_key, byte_size) VALUES (?, ?)", key, size);
-        byte[] buffer = new byte[CHUNK_SIZE];
+        initializeAsset(key, size);
+        var batch = new ArrayList<Object[]>(BATCH_CHUNKS);
         int chunkIndex = 0;
+        long total = 0;
         try (InputStream in = Files.newInputStream(path)) {
-            int offset = 0;
             while (true) {
-                int read = in.read(buffer, offset, buffer.length - offset);
-                if (read == -1) {
-                    if (offset > 0) {
-                        byte[] tail = Arrays.copyOf(buffer, offset);
-                        database.update(
-                                "INSERT INTO book_file_chunks (storage_key, chunk_index, content) VALUES (?, ?, ?)",
-                                key, chunkIndex++, tail);
-                    }
-                    break;
-                }
-                offset += read;
-                if (offset == buffer.length) {
-                    database.update(
-                            "INSERT INTO book_file_chunks (storage_key, chunk_index, content) VALUES (?, ?, ?)",
-                            key, chunkIndex++, buffer);
-                    offset = 0;
-                }
+                byte[] chunk = in.readNBytes(CHUNK_SIZE);
+                if (chunk.length == 0) break;
+                total += chunk.length;
+                if (total > size) throw new IOException("Book file changed while storing");
+                batch.add(new Object[]{key, chunkIndex++, chunk});
+                if (batch.size() == BATCH_CHUNKS) flushChunks(batch);
             }
+            if (total != size) throw new IOException("Book file changed while storing");
+            flushChunks(batch);
         }
     }
 
-    @Transactional
+    @Transactional(rollbackFor = IOException.class)
     public void put(String key, byte[] bytes) throws IOException {
         requireDatabase();
-        database.update("DELETE FROM book_file_assets WHERE storage_key = ?", key);
-        database.update("INSERT INTO book_file_assets (storage_key, byte_size) VALUES (?, ?)", key, (long) bytes.length);
+        initializeAsset(key, bytes.length);
+        var batch = new ArrayList<Object[]>(BATCH_CHUNKS);
         int chunkIndex = 0;
-        for (int start = 0; start < bytes.length; start += CHUNK_SIZE) {
-            int end = Math.min(bytes.length, start + CHUNK_SIZE);
-            byte[] slice = Arrays.copyOfRange(bytes, start, end);
-            database.update(
-                    "INSERT INTO book_file_chunks (storage_key, chunk_index, content) VALUES (?, ?, ?)",
-                    key, chunkIndex++, slice);
+        for (int start = 0; start < bytes.length;) {
+            int end = start + Math.min(CHUNK_SIZE, bytes.length - start);
+            batch.add(new Object[]{key, chunkIndex++, Arrays.copyOfRange(bytes, start, end)});
+            if (batch.size() == BATCH_CHUNKS) flushChunks(batch);
+            start = end;
         }
+        flushChunks(batch);
+    }
+
+    private void initializeAsset(String key, long size) {
+        database.update("DELETE FROM book_file_assets WHERE storage_key = ?", key);
+        database.update("INSERT INTO book_file_assets (storage_key, byte_size) VALUES (?, ?)", key, size);
+    }
+
+    private void flushChunks(List<Object[]> batch) {
+        if (batch.isEmpty()) return;
+        database.batchUpdate(INSERT_CHUNK, batch);
+        batch.clear();
     }
 
     public boolean exists(String key) {
@@ -90,7 +96,7 @@ public class DatabaseFileStorage {
         return !rows.isEmpty();
     }
 
-    @Transactional
+    @Transactional(rollbackFor = IOException.class)
     public void move(String sourceKey, String targetKey) throws IOException {
         requireDatabase();
         if (sourceKey.equals(targetKey)) return;
@@ -101,8 +107,11 @@ public class DatabaseFileStorage {
         database.update(
                 "INSERT INTO book_file_assets (storage_key, byte_size) SELECT ?, byte_size FROM book_file_assets WHERE storage_key = ?",
                 targetKey, sourceKey);
+        // The target parent now exists. Move the existing child rows instead
+        // of copying their bytea payloads into new rows. PostgreSQL can retain
+        // unchanged TOAST values and avoids a second full write of the file.
         database.update(
-                "INSERT INTO book_file_chunks (storage_key, chunk_index, content) SELECT ?, chunk_index, content FROM book_file_chunks WHERE storage_key = ?",
+                "UPDATE book_file_chunks SET storage_key = ? WHERE storage_key = ?",
                 targetKey, sourceKey);
         database.update("DELETE FROM book_file_assets WHERE storage_key = ?", sourceKey);
     }
@@ -228,13 +237,18 @@ public class DatabaseFileStorage {
                     throw new IOException("Missing file chunk " + chunkIndex + " for " + key);
                 }
                 currentChunk = rows.getFirst();
+                long requiredThrough = Math.min(endExclusive,
+                        ((long) chunkIndex + 1) * CHUNK_SIZE);
+                if (currentChunk.length < requiredThrough - (long) chunkIndex * CHUNK_SIZE) {
+                    throw new IOException("Truncated stored file chunk " + chunkIndex);
+                }
                 loadedChunkIndex = chunkIndex;
             }
 
             int offsetInChunk = (int) (position % CHUNK_SIZE);
             int remainingInChunk = currentChunk.length - offsetInChunk;
             if (remainingInChunk <= 0) {
-                return -1;
+                throw new IOException("Truncated stored file chunk " + chunkIndex);
             }
             int remainingInRange = (int) Math.min(Integer.MAX_VALUE, endExclusive - position);
             int toCopy = Math.min(len, Math.min(remainingInChunk, remainingInRange));

@@ -619,7 +619,8 @@ class HttpBookRepository implements BookRepository {
                     author: book.author,
                     genre: book.genre,
                     description: book.description,
-                    pages: book.pages > 0 ? book.pages : null),
+                    pages: book.pages > 0 ? book.pages : null,
+                    checksum: checksum),
                 readingStatus: _statusToBackend(book.status),
                 existingBookId: remoteBookId,
               );

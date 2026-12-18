@@ -717,6 +717,7 @@ class BookUploadServiceTest {
         pending.setId(uploadId);
         pending.setUser(testUser);
         pending.setChecksum(checksum);
+        pending.setExpiresAt(java.time.OffsetDateTime.now().plusHours(1));
 
         when(fileRepository.findByUserIdAndChecksumWithBook(userId, checksum)).thenReturn(Optional.empty());
         when(pendingRepository.findByIdAndUser_Id(uploadId, userId)).thenReturn(Optional.of(pending));
@@ -727,6 +728,24 @@ class BookUploadServiceTest {
         assertThat(response.checksum()).isEqualTo(checksum);
         assertThat(response.uploadId()).isEqualTo(uploadId.toString());
         assertThat(response.book()).isNull();
+    }
+
+    @Test
+    void reconcileUpload_ExpiredUploadDoesNotPreventRetry() {
+        String checksum = "expired-checksum";
+        UUID uploadId = UUID.randomUUID();
+        PendingBookUpload pending = new PendingBookUpload();
+        pending.setId(uploadId);
+        pending.setUser(testUser);
+        pending.setChecksum(checksum);
+        pending.setExpiresAt(java.time.OffsetDateTime.now().minusMinutes(1));
+
+        when(fileRepository.findByUserIdAndChecksumWithBook(userId, checksum)).thenReturn(Optional.empty());
+        when(pendingRepository.findByIdAndUser_Id(uploadId, userId)).thenReturn(Optional.of(pending));
+        when(pendingRepository.findFirstByUser_IdAndChecksum(userId, checksum)).thenReturn(Optional.of(pending));
+
+        assertThat(uploadService.reconcileUpload(userId, checksum, uploadId.toString()).status())
+                .isEqualTo("NOT_FOUND");
     }
 
     @Test
