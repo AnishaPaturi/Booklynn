@@ -52,7 +52,7 @@ public class SecurityConfig {
             "X-Requested-With",
             "*"
         ));
-        config.setExposedHeaders(List.of("Authorization", "Content-Disposition", "Content-Type", "Accept"));
+        config.setExposedHeaders(List.of("Authorization", "Content-Disposition", "Content-Type", "Accept", "Content-Range", "Accept-Ranges", "Content-Length"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
