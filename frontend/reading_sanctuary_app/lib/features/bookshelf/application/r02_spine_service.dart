@@ -9,6 +9,7 @@ import 'package:http_parser/http_parser.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../shared/models/book.dart';
+import 'cover_palette_service.dart';
 
 class R02SpineDiscoveryCandidate {
   final String sourceLabel;
@@ -16,6 +17,7 @@ class R02SpineDiscoveryCandidate {
   final double confidence;
   final bool editionVerified;
   final bool isCoverOnlyReference;
+  final bool isSharedCatalogue;
   final String? matchedIsbn;
 
   const R02SpineDiscoveryCandidate({
@@ -24,6 +26,7 @@ class R02SpineDiscoveryCandidate {
     required this.confidence,
     required this.editionVerified,
     this.isCoverOnlyReference = false,
+    this.isSharedCatalogue = false,
     this.matchedIsbn,
   });
 }
@@ -42,14 +45,16 @@ class R02SpineResult {
   });
 }
 
-/// R02 Edition-specific Spine Acquisition Pipeline (Stages A–D):
-/// - Stage A: Automatic verified edition/spine discovery
-/// - Stage B: Physical book photograph crop & normalization
-/// - Stage C: Internet screenshot / image crop & normalization
-/// - Stage D: High-quality designed fallback matching Booklynn typography
+/// R02 Edition-specific Spine Acquisition Pipeline:
+/// - Stage A: Shared ISBN catalogue + clean verified Wikimedia spine discovery
+/// - Stage B/C: Physical book photo or screenshot with 4-corner perspective warp (`user_upload`)
+/// - Stage D: Designed spine fallback using cached cover palette (`designed_fallback`)
 class R02SpineService {
   final ApiClient? apiClient;
   final http.Client _http;
+
+  static final Map<String, DateTime> _negativeDiscoveryCache = {};
+  static const Duration _negativeTtl = Duration(minutes: 5);
 
   R02SpineService({this.apiClient, http.Client? httpClient})
       : _http = httpClient ?? http.Client();
@@ -59,6 +64,81 @@ class R02SpineService {
   );
 
   static bool isSyncableBookId(String id) => _uuidPattern.hasMatch(id.trim());
+
+  /// Normalizes and validates an ISBN-10 or ISBN-13 checksum.
+  static String? normalizeValidIsbn(String? raw) {
+    if (raw == null) return null;
+    final clean = raw.replaceAll(RegExp(r'[^0-9Xx]'), '').toUpperCase();
+    if (_isValidIsbn10(clean) || _isValidIsbn13(clean)) {
+      return clean;
+    }
+    return null;
+  }
+
+  static bool _isValidIsbn10(String s) {
+    if (s.length != 10) return false;
+    var sum = 0;
+    for (var i = 0; i < 9; i++) {
+      final code = s.codeUnitAt(i);
+      if (code < 48 || code > 57) return false;
+      sum += (10 - i) * (code - 48);
+    }
+    final last = s[9];
+    final check = last == 'X'
+        ? 10
+        : (last.codeUnitAt(0) >= 48 && last.codeUnitAt(0) <= 57
+            ? last.codeUnitAt(0) - 48
+            : -1);
+    if (check < 0) return false;
+    return (sum + check) % 11 == 0;
+  }
+
+  static bool _isValidIsbn13(String s) {
+    if (s.length != 13) return false;
+    if (!s.startsWith('978') && !s.startsWith('979')) return false;
+    var sum = 0;
+    for (var i = 0; i < 13; i++) {
+      final code = s.codeUnitAt(i);
+      if (code < 48 || code > 57) return false;
+      final d = code - 48;
+      sum += i.isEven ? d : d * 3;
+    }
+    return sum % 10 == 0;
+  }
+
+  /// Filters out digitized page scans, PDF/DJVU archives, and frontispiece scans
+  /// that appear in Wikimedia Commons file search results.
+  static bool isDocumentScan({
+    required String titleOrUrl,
+    String? mimeType,
+    String? description,
+  }) {
+    final mime = (mimeType ?? '').toLowerCase();
+    if (mime == 'application/pdf' ||
+        mime == 'image/vnd.djvu' ||
+        mime == 'image/x.djvu' ||
+        mime == 'image/tiff') {
+      return true;
+    }
+    final text = '$titleOrUrl ${description ?? ''}'.toLowerCase();
+    const scanMarkers = [
+      '.pdf',
+      '.djvu',
+      '.tif',
+      '.tiff',
+      'title page',
+      'frontispiece',
+      'table of contents',
+      'archive.org',
+      'ia_',
+      'bhl_',
+      'scan of',
+      'page_',
+      'fol._',
+      'p._',
+    ];
+    return scanMarkers.any(text.contains);
+  }
 
   static bool _isStrictSpineMatch({
     required String candidateText,
@@ -91,20 +171,69 @@ class R02SpineService {
     return titleOk && authorOk;
   }
 
-  /// Stage A: Searches verified edition spine sources by Title + Author + ISBN.
-  /// Never marks an ISBN or front cover alone as a verified spine.
+  /// Queries the opt-in shared ISBN spine catalogue first (no authentication needed
+  /// for public catalogue reads, passes bearer header if available).
+  Future<List<R02SpineDiscoveryCandidate>> fetchSharedSpinesByIsbn(
+      String? isbn) async {
+    final normalized = normalizeValidIsbn(isbn);
+    final client = apiClient;
+    if (normalized == null || client == null) return const [];
+    try {
+      final res = await client.get('/spines/shared?isbn=$normalized');
+      if (res is! List) return const [];
+      final out = <R02SpineDiscoveryCandidate>[];
+      for (final raw in res) {
+        if (raw is! Map) continue;
+        final id = raw['id']?.toString();
+        if (id == null || id.isEmpty) continue;
+        final verifiedCount = (raw['verified_count'] as num?)?.toInt() ?? 1;
+        out.add(R02SpineDiscoveryCandidate(
+          sourceLabel: 'Community ISBN Catalogue',
+          imageUrl: '${client.baseUrl}/spines/shared/$id/image',
+          confidence: (0.85 + math.min(0.12, verifiedCount * 0.02)).clamp(0.0, 0.99),
+          editionVerified: true,
+          isSharedCatalogue: true,
+          matchedIsbn: normalized,
+        ));
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Stage A: Searches shared ISBN catalogue first, then verified Wikimedia Commons
+  /// spine sources by Title + Author + ISBN (filtering out document scans and caching
+  /// empty searches briefly to prevent repeated fruitless polls).
   Future<List<R02SpineDiscoveryCandidate>> discoverVerifiedSpines(
       Book book) async {
     final out = <R02SpineDiscoveryCandidate>[];
     final seenUrls = <String>{};
     final cleanTitle = book.title.trim();
     final cleanAuthor = book.author.trim();
-    final cleanIsbn = (book.isbn ?? '').replaceAll(RegExp(r'[^0-9Xx]'), '');
+    final validIsbn = normalizeValidIsbn(book.isbn);
+    final cleanIsbn = validIsbn ?? (book.isbn ?? '').replaceAll(RegExp(r'[^0-9Xx]'), '');
+
+    if (validIsbn != null) {
+      final shared = await fetchSharedSpinesByIsbn(validIsbn);
+      for (final c in shared) {
+        if (seenUrls.add(c.imageUrl)) out.add(c);
+      }
+    }
+
+    final cacheKey = '${cleanTitle.toLowerCase()}|${cleanAuthor.toLowerCase()}|$cleanIsbn';
+    final cachedEmptyAt = _negativeDiscoveryCache[cacheKey];
+    if (cachedEmptyAt != null &&
+        DateTime.now().difference(cachedEmptyAt) < _negativeTtl) {
+      return out;
+    }
+
     final queries = <String>[
       '$cleanTitle $cleanAuthor book spine'.trim(),
       if (cleanIsbn.isNotEmpty) '$cleanIsbn book spine',
     ];
 
+    var anySucceeded = false;
     for (final q in queries) {
       if (q.isEmpty) continue;
       try {
@@ -116,7 +245,7 @@ class R02SpineService {
           'gsrnamespace': '6',
           'gsrlimit': '8',
           'prop': 'imageinfo',
-          'iiprop': 'url|extmetadata',
+          'iiprop': 'url|extmetadata|mime',
           'iiurlwidth': '600',
           'origin': '*',
         });
@@ -125,6 +254,7 @@ class R02SpineService {
         }).timeout(const Duration(seconds: 10));
 
         if (resp.statusCode == 200) {
+          anySucceeded = true;
           final data = jsonDecode(resp.body) as Map<String, dynamic>;
           final pages = (data['query']?['pages'] as Map?)?.values ?? const [];
           for (final raw in pages) {
@@ -141,6 +271,14 @@ class R02SpineService {
             }
             final extMeta = info?['extmetadata'] as Map?;
             final desc = extMeta?['ImageDescription']?['value']?.toString() ?? '';
+            final mime = info?['mime']?.toString();
+            if (isDocumentScan(
+              titleOrUrl: '$pageTitle $url',
+              mimeType: mime,
+              description: desc,
+            )) {
+              continue;
+            }
             final strictSpine = _isStrictSpineMatch(
               candidateText: '$pageTitle $desc',
               title: cleanTitle,
@@ -158,8 +296,14 @@ class R02SpineService {
       } catch (_) {}
     }
 
-    // Sort verified spine candidates first
+    if (out.isEmpty && anySucceeded) {
+      _negativeDiscoveryCache[cacheKey] = DateTime.now();
+    }
+
     out.sort((a, b) {
+      if (a.isSharedCatalogue != b.isSharedCatalogue) {
+        return a.isSharedCatalogue ? -1 : 1;
+      }
       if (a.editionVerified != b.editionVerified) {
         return a.editionVerified ? -1 : 1;
       }
@@ -168,21 +312,39 @@ class R02SpineService {
     return out;
   }
 
-  /// Stage D: Renders a clean, crisp designed spine texture matching the book's
-  /// title, author, series, and palette so every book looks sharp on wooden shelves
-  /// and can always be replaced with genuine Stage A–C artwork later.
+  /// Downloads a candidate image, attaching bearer auth if hitting our backend
+  /// shared ISBN catalogue endpoint.
+  Future<Uint8List> downloadCandidateBytes(String imageUrl) async {
+    final headers = <String, String>{};
+    final token = apiClient?.tokenProvider();
+    final baseUrl = apiClient?.baseUrl;
+    if (token != null &&
+        token.isNotEmpty &&
+        baseUrl != null &&
+        imageUrl.startsWith(baseUrl)) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    final response = await _http
+        .get(Uri.parse(imageUrl), headers: headers)
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200 ||
+        response.bodyBytes.length > 6 * 1024 * 1024) {
+      throw StateError('Image unavailable');
+    }
+    return response.bodyBytes;
+  }
+
+  /// Stage D: Renders a crisp designed fallback spine (`designed_fallback`)
+  /// using cached cover palette + Booklynn vertical typography & gold bands.
   Future<Uint8List> generateDesignedSpine(Book book) async {
     const width = 120.0;
     const height = 720.0;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
 
-    final c1 = book.coverColors.isNotEmpty
-        ? book.coverColors.first
-        : const Color(0xFF472C9E);
-    final c2 = book.coverColors.length > 1
-        ? book.coverColors[1]
-        : const Color(0xFF281B45);
+    final palette = await CoverPaletteService.getOrExtractPalette(book);
+    final c1 = palette[0];
+    final c2 = palette.length > 2 ? palette[2] : const Color(0xFF281B45);
 
     final bgPaint = Paint()
       ..shader = ui.Gradient.linear(
@@ -193,13 +355,11 @@ class R02SpineService {
       );
     canvas.drawRect(const Rect.fromLTWH(0, 0, width, height), bgPaint);
 
-    // Subtle cloth foil accent bands at top and bottom
     final goldPaint = Paint()..color = const Color(0xFFE7C26B);
     canvas.drawRect(const Rect.fromLTWH(10, 34, width - 20, 4), goldPaint);
     canvas.drawRect(
         const Rect.fromLTWH(10, height - 44, width - 20, 4), goldPaint);
 
-    // Vertical spine title + author typography
     canvas.save();
     canvas.translate(width / 2, height / 2);
     canvas.rotate(math.pi / 2);
@@ -256,8 +416,7 @@ class R02SpineService {
     }
   }
 
-  /// Persists a cropped spine (or back cover) image to the backend jacket endpoint
-  /// when the user is signed in and the book has a valid backend UUID.
+  /// Persists a private user spine/back crop to the user's own jacket store.
   Future<bool> uploadJacketSide({
     required Book book,
     required Uint8List imageBytes,
@@ -277,6 +436,45 @@ class R02SpineService {
           'file',
           imageBytes,
           filename: '${book.id}_$side.png',
+          contentType: MediaType('image', 'png'),
+        ));
+      final streamed = await _http.send(req).timeout(const Duration(seconds: 20));
+      return streamed.statusCode >= 200 && streamed.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Opt-in community spine sharing keyed by validated ISBN.
+  /// Never uploads unless `optInConfirmed == true` and ISBN validates cleanly.
+  Future<bool> shareSpineToCatalogue({
+    required Book book,
+    required Uint8List imageBytes,
+    required bool optInConfirmed,
+  }) async {
+    if (!optInConfirmed) return false;
+    final normalizedIsbn = normalizeValidIsbn(book.isbn);
+    final client = apiClient;
+    if (normalizedIsbn == null || client == null) return false;
+    final token = client.tokenProvider();
+    if (token == null || token.isEmpty) return false;
+
+    try {
+      final uri = Uri.parse('${client.baseUrl}/spines/shared').replace(
+        queryParameters: {
+          'isbn': normalizedIsbn,
+          'optInConfirmed': 'true',
+          if (book.title.trim().isNotEmpty) 'title': book.title.trim(),
+          if (book.author.trim().isNotEmpty) 'author': book.author.trim(),
+        },
+      );
+      final req = http.MultipartRequest('POST', uri)
+        ..headers['Authorization'] = 'Bearer $token'
+        ..headers['Accept'] = 'application/json'
+        ..files.add(http.MultipartFile.fromBytes(
+          'file',
+          imageBytes,
+          filename: '${normalizedIsbn}_spine.png',
           contentType: MediaType('image', 'png'),
         ));
       final streamed = await _http.send(req).timeout(const Duration(seconds: 20));

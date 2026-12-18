@@ -9,7 +9,9 @@ import '../providers/book_size_provider.dart';
 import 'bookshelf_book_item.dart';
 import 'bookshelf_book_spine.dart';
 import 'bookshelf_decoration.dart';
+import '../../data/models/decor_catalog.dart';
 import 'figurine_studio_modal.dart';
+import 'shelf_decor_tray_sheet.dart';
 
 class ShelfBookDragPayload {
   final Book book;
@@ -256,6 +258,18 @@ class BookshelfSection extends ConsumerWidget {
                   ],
                 ),
               ),
+              IconButton(
+                icon: const Icon(Icons.auto_awesome_outlined, size: 19),
+                color: ClayColors.primaryPurple,
+                tooltip: 'Decorate shelf',
+                onPressed: () => ShelfDecorTraySheet.show(
+                  context,
+                  shelfId: shelfId,
+                  shelfTitle: title,
+                  bookCount: books.length,
+                ),
+                visualDensity: VisualDensity.compact,
+              ),
               if (onAddBooksTap != null)
                 IconButton(
                   icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
@@ -282,12 +296,279 @@ class BookshelfSection extends ConsumerWidget {
     WidgetRef ref,
     BookSizeSettings sizeSettings,
   ) {
-    final hasDecoration = decorationType != null;
-    final figurineCount = figurines.length;
-    final totalItems = books.length + figurineCount + (hasDecoration ? 1 : 0);
+    final placedDecor = ref
+        .watch(shelfDecorProvider)
+        .where((d) => d.shelfId == shelfId)
+        .toList();
+    final decorByGap = <int, List<PlacedShelfDecor>>{};
+    for (final d in placedDecor) {
+      final gap = d.slotIndex.clamp(0, books.length);
+      decorByGap.putIfAbsent(gap, () => []).add(d);
+    }
+
+    final displayEntries = <Widget>[];
     final isSpines = sizeSettings.viewMode == 'spines';
     final isHybrid = sizeSettings.viewMode == 'hybrid';
     final usesWoodenShelfBackdrop = isSpines || isHybrid;
+
+    Widget wrapWithShadow(Widget child, double width) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          child,
+          Container(
+            width: (width * 0.88).clamp(16.0, 96.0),
+            height: 4,
+            margin: const EdgeInsets.only(top: 1),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF3E2B66).withValues(alpha: 0.30),
+                  blurRadius: 6,
+                  spreadRadius: 0.5,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    Widget buildDecorSprite(PlacedShelfDecor placed) {
+      final item = DecorCatalog.byId(placed.assetId);
+      if (item == null) return const SizedBox.shrink();
+      final w = item.baseWidth * placed.scale;
+      final h = item.baseHeight * placed.scale;
+      final sprite = GestureDetector(
+        onTap: () => ShelfDecorTraySheet.show(
+          context,
+          shelfId: shelfId,
+          shelfTitle: title,
+          bookCount: books.length,
+        ),
+        child: Tooltip(
+          message: '${item.label} (hold to move)',
+          child: SizedBox(
+            width: w,
+            height: h,
+            child: Image.asset(
+              item.assetPath,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => const Icon(
+                Icons.spa_rounded,
+                color: ClayColors.primaryPurple,
+              ),
+            ),
+          ),
+        ),
+      );
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: LongPressDraggable<ShelfDecorDragPayload>(
+          data: ShelfDecorDragPayload(
+            existingInstanceId: placed.instanceId,
+            assetId: placed.assetId,
+            sourceShelfId: shelfId,
+          ),
+          feedback: Material(
+            color: Colors.transparent,
+            child: Opacity(opacity: 0.88, child: sprite),
+          ),
+          childWhenDragging: Opacity(opacity: 0.35, child: sprite),
+          child: wrapWithShadow(sprite, w),
+        ),
+      );
+    }
+
+    void addDecorGap(int gapIndex) {
+      final itemsAtGap = decorByGap[gapIndex];
+      if (itemsAtGap == null) return;
+      for (final d in itemsAtGap) {
+        displayEntries.add(buildDecorSprite(d));
+      }
+    }
+
+    addDecorGap(0);
+
+    for (var index = 0; index < books.length; index++) {
+      final book = books[index];
+      final factor = sizeSettings.factorFor(book.id);
+      final isSelected = sizeSettings.selectedBookId == book.id;
+
+      // Hybrid mixes front-facing feature covers (every 4th item) with upright & leaning spines
+      final showAsSpine = isSpines || (isHybrid && index % 4 != 0);
+      final isLeaning = isHybrid && showAsSpine && index % 4 == 3;
+
+      final currentH = bookHeight *
+          factor *
+          (showAsSpine ? BookshelfBookSpine.heightFactorFor(book) : 1);
+      final currentW = (showAsSpine
+              ? BookshelfBookSpine.widthFor(book)
+              : bookWidth) *
+          factor;
+
+      void handleTap() {
+        if (sizeSettings.isResizeModeActive) {
+          ref.read(bookSizeProvider.notifier).selectBook(book.id);
+        } else {
+          onBookTap(book);
+        }
+      }
+
+      Widget baseTile = AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        decoration: isSelected && !showAsSpine
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFFB300), width: 3),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFFB300).withValues(alpha: 0.5),
+                    blurRadius: 10,
+                  ),
+                ],
+              )
+            : null,
+        child: showAsSpine
+            ? BookshelfBookSpine(
+                book: book,
+                width: currentW,
+                height: currentH,
+                isSelected: isSelected,
+                onTap: handleTap,
+                onLongPress: onBookLongPress != null
+                    ? () => onBookLongPress!(book)
+                    : null,
+              )
+            : BookshelfBookItem(
+                book: book,
+                width: currentW,
+                height: currentH,
+                onTap: handleTap,
+                onLongPress: onBookLongPress != null
+                    ? () => onBookLongPress!(book)
+                    : null,
+              ),
+      );
+
+      if (isLeaning) {
+        baseTile = Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: Transform.rotate(
+            angle: -0.075,
+            alignment: Alignment.bottomCenter,
+            child: baseTile,
+          ),
+        );
+      }
+
+      Widget bookTile = wrapWithShadow(baseTile, currentW);
+      final canDrag = onReorderBook != null || onAcceptBookDrop != null;
+      if (canDrag) {
+        final dragPayload = ShelfBookDragPayload(
+          book: book,
+          sourceShelfId: shelfId,
+          sourceIndex: index,
+        );
+        bookTile = DragTarget<ShelfBookDragPayload>(
+          onWillAcceptWithDetails: (details) =>
+              details.data.book.id != book.id ||
+              details.data.sourceShelfId != shelfId,
+          onAcceptWithDetails: (details) {
+            final incoming = details.data;
+            if (incoming.sourceShelfId == shelfId) {
+              onReorderBook?.call(incoming.sourceIndex, index);
+            } else {
+              onAcceptBookDrop?.call(incoming, index);
+            }
+          },
+          builder: (context, hovering, _) {
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (hovering.isNotEmpty)
+                  Container(
+                    width: 4,
+                    height: currentH,
+                    margin: const EdgeInsets.only(right: 4),
+                    decoration: BoxDecoration(
+                      color: ClayColors.royalLilac,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                LongPressDraggable<ShelfBookDragPayload>(
+                  data: dragPayload,
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: Opacity(
+                      opacity: 0.88,
+                      child: Transform.scale(scale: 1.05, child: baseTile),
+                    ),
+                  ),
+                  childWhenDragging: Opacity(opacity: 0.35, child: baseTile),
+                  child: wrapWithShadow(baseTile, currentW),
+                ),
+              ],
+            );
+          },
+        );
+      }
+
+      final innerBookTile = bookTile;
+      bookTile = DragTarget<ShelfDecorDragPayload>(
+        onWillAcceptWithDetails: (_) => true,
+        onAcceptWithDetails: (details) {
+          final p = details.data;
+          if (p.existingInstanceId != null) {
+            ref
+                .read(shelfDecorProvider.notifier)
+                .moveDecor(p.existingInstanceId!, index + 1);
+          } else {
+            ref.read(shelfDecorProvider.notifier).addDecor(
+                  shelfId: shelfId,
+                  assetId: p.assetId,
+                  slotIndex: index + 1,
+                );
+          }
+        },
+        builder: (_, hoveringDecor, __) => Container(
+          padding: EdgeInsets.only(right: hoveringDecor.isNotEmpty ? 12 : 0),
+          child: innerBookTile,
+        ),
+      );
+
+      displayEntries.add(Align(
+        alignment: Alignment.bottomCenter,
+        child: bookTile,
+      ));
+      addDecorGap(index + 1);
+    }
+
+    for (final fig in figurines) {
+      displayEntries.add(Align(
+        alignment: Alignment.bottomCenter,
+        child: GestureDetector(
+          onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
+          child: Tooltip(
+            message: fig.characterName,
+            child: wrapWithShadow(RiggedFigurineWidget(spec: fig, size: 92), 68),
+          ),
+        ),
+      ));
+    }
+
+    if (placedDecor.isEmpty && decorationType != null) {
+      displayEntries.add(Align(
+        alignment: Alignment.bottomCenter,
+        child: wrapWithShadow(
+          BookshelfDecoration(type: decorationType!, scale: 0.95),
+          56,
+        ),
+      ));
+    }
 
     // Maximum shelf container height to accommodate resized books without clipping
     final maxShelfHeight = isSpines && !sizeSettings.isResizeModeActive
@@ -295,204 +576,64 @@ class BookshelfSection extends ConsumerWidget {
               final scaled = bookHeight * sizeSettings.factorFor(book.id);
               return scaled > height ? scaled : height;
             }) +
-            8
-        : (bookHeight * 1.45) + 8;
+            14
+        : (bookHeight * 1.45) + 14;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          height: maxShelfHeight,
-          decoration: usesWoodenShelfBackdrop
-              ? const BoxDecoration(
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xFFF0E5FA),
-                      Color(0xFFFAF8FF),
-                      Color(0xFFE6D8F2)
-                    ],
-                  ),
-                )
-              : null,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            itemCount: totalItems,
-            separatorBuilder: (_, index) => SizedBox(
-              width: isSpines ? 3 : (isHybrid ? 8 : 14),
-            ),
-            itemBuilder: (context, index) {
-              if (index < books.length) {
-                final book = books[index];
-                final factor = sizeSettings.factorFor(book.id);
-                final isSelected = sizeSettings.selectedBookId == book.id;
-
-                // Hybrid mixes front-facing feature covers (every 4th item) with upright & leaning spines
-                final showAsSpine = isSpines || (isHybrid && index % 4 != 0);
-                final isLeaning = isHybrid && showAsSpine && index % 4 == 3;
-
-                final currentH = bookHeight *
-                    factor *
-                    (showAsSpine ? BookshelfBookSpine.heightFactorFor(book) : 1);
-                final currentW = (showAsSpine
-                        ? BookshelfBookSpine.widthFor(book)
-                        : bookWidth) *
-                    factor;
-
-                void handleTap() {
-                  if (sizeSettings.isResizeModeActive) {
-                    ref.read(bookSizeProvider.notifier).selectBook(book.id);
-                  } else {
-                    onBookTap(book);
-                  }
-                }
-
-                Widget baseTile = AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  decoration: isSelected && !showAsSpine
-                      ? BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: const Color(0xFFFFB300), width: 3),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFFFB300)
-                                  .withValues(alpha: 0.5),
-                              blurRadius: 10,
-                            ),
+    return DragTarget<ShelfDecorDragPayload>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) {
+        final p = details.data;
+        if (p.existingInstanceId != null) {
+          ref
+              .read(shelfDecorProvider.notifier)
+              .moveDecor(p.existingInstanceId!, books.length);
+        } else {
+          ref.read(shelfDecorProvider.notifier).addDecor(
+                shelfId: shelfId,
+                assetId: p.assetId,
+                slotIndex: books.length,
+              );
+        }
+      },
+      builder: (context, _, __) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              Container(
+                height: maxShelfHeight,
+                decoration: usesWoodenShelfBackdrop
+                    ? const BoxDecoration(
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(14)),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0xFFF0E5FA),
+                            Color(0xFFFAF8FF),
+                            Color(0xFFE6D8F2),
                           ],
-                        )
-                      : null,
-                  child: showAsSpine
-                      ? BookshelfBookSpine(
-                          book: book,
-                          width: currentW,
-                          height: currentH,
-                          isSelected: isSelected,
-                          onTap: handleTap,
-                          onLongPress: onBookLongPress != null
-                              ? () => onBookLongPress!(book)
-                              : null,
-                        )
-                      : BookshelfBookItem(
-                          book: book,
-                          width: currentW,
-                          height: currentH,
-                          onTap: handleTap,
-                          onLongPress: onBookLongPress != null
-                              ? () => onBookLongPress!(book)
-                              : null,
                         ),
-                );
-
-                if (isLeaning) {
-                  baseTile = Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: Transform.rotate(
-                      angle: -0.075,
-                      alignment: Alignment.bottomCenter,
-                      child: baseTile,
-                    ),
-                  );
-                }
-
-                Widget bookTile = baseTile;
-                final canDrag = onReorderBook != null || onAcceptBookDrop != null;
-                if (canDrag) {
-                  final dragPayload = ShelfBookDragPayload(
-                    book: book,
-                    sourceShelfId: shelfId,
-                    sourceIndex: index,
-                  );
-                  bookTile = DragTarget<ShelfBookDragPayload>(
-                    onWillAcceptWithDetails: (details) =>
-                        details.data.book.id != book.id ||
-                        details.data.sourceShelfId != shelfId,
-                    onAcceptWithDetails: (details) {
-                      final incoming = details.data;
-                      if (incoming.sourceShelfId == shelfId) {
-                        onReorderBook?.call(incoming.sourceIndex, index);
-                      } else {
-                        onAcceptBookDrop?.call(incoming, index);
-                      }
-                    },
-                    builder: (context, hovering, _) {
-                      return Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          if (hovering.isNotEmpty)
-                            Container(
-                              width: 4,
-                              height: currentH,
-                              margin: const EdgeInsets.only(right: 4),
-                              decoration: BoxDecoration(
-                                color: ClayColors.royalLilac,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          LongPressDraggable<ShelfBookDragPayload>(
-                            data: dragPayload,
-                            feedback: Material(
-                              color: Colors.transparent,
-                              child: Opacity(
-                                opacity: 0.88,
-                                child: Transform.scale(
-                                  scale: 1.05,
-                                  child: baseTile,
-                                ),
-                              ),
-                            ),
-                            childWhenDragging: Opacity(
-                              opacity: 0.35,
-                              child: baseTile,
-                            ),
-                            child: baseTile,
-                          ),
-                        ],
-                      );
-                    },
-                  );
-                }
-
-                return Align(
-                  alignment: Alignment.bottomCenter,
-                  child: bookTile,
-                );
-              } else if (index < books.length + figurineCount) {
-                final fig = figurines[index - books.length];
-                return Align(
-                  alignment: Alignment.bottomCenter,
-                  child: GestureDetector(
-                    onTap: onFigurineTap != null
-                        ? () => onFigurineTap!(fig)
-                        : null,
-                    child: Tooltip(
-                      message: fig.characterName,
-                      child: RiggedFigurineWidget(spec: fig, size: 92),
-                    ),
+                      )
+                    : null,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+                  itemCount: displayEntries.length,
+                  separatorBuilder: (_, __) => SizedBox(
+                    width: isSpines ? 3 : (isHybrid ? 8 : 14),
                   ),
-                );
-              } else {
-                return Align(
-                  alignment: Alignment.bottomCenter,
-                  child: BookshelfDecoration(
-                    type: decorationType!,
-                    scale: 0.95,
-                  ),
-                );
-              }
-            },
+                  itemBuilder: (_, idx) => displayEntries[idx],
+                ),
+              ),
+            ],
           ),
-        ),
-
-        // 3D Soft Lilac Tactile Shelf Plank
-        _buildLilacShelfPlank(spines: usesWoodenShelfBackdrop),
-      ],
+          _buildLilacShelfPlank(spines: usesWoodenShelfBackdrop),
+        ],
+      ),
     );
   }
 
@@ -553,38 +694,70 @@ class BookshelfSection extends ConsumerWidget {
   }
 
   Widget _buildLilacShelfPlank({bool spines = false}) {
-    return Container(
-      height: spines ? 12 : 16,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: spines
-              ? const [
-                  Color(0xFFF8DCCB),
-                  Color(0xFFD5AAC6),
-                  Color(0xFFA279AE),
-                ]
-              : const [
-                  Color(0xFFD9C9F7),
-                  Color(0xFFB79FE5),
-                  Color(0xFF9378C8),
-                ],
-          stops: const [0.0, 0.52, 1.0],
-        ),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.65),
-          width: 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF6B53A8).withValues(alpha: 0.28),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+    return CustomPaint(
+      foregroundPainter: _PlankGrainPainter(spines: spines),
+      child: Container(
+        height: spines ? 14 : 16,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: spines
+                ? const [
+                    Color(0xFFF8DCCB),
+                    Color(0xFFD5AAC6),
+                    Color(0xFFA279AE),
+                  ]
+                : const [
+                    Color(0xFFD9C9F7),
+                    Color(0xFFB79FE5),
+                    Color(0xFF9378C8),
+                  ],
+            stops: const [0.0, 0.52, 1.0],
           ),
-        ],
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.65),
+            width: 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF6B53A8).withValues(alpha: 0.28),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _PlankGrainPainter extends CustomPainter {
+  final bool spines;
+  const _PlankGrainPainter({required this.spines});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final topRim = Paint()
+      ..color = Colors.white.withValues(alpha: spines ? 0.55 : 0.45)
+      ..strokeWidth = 1.2;
+    canvas.drawLine(
+      Offset(12, 1.5),
+      Offset(size.width - 12, 1.5),
+      topRim,
+    );
+    final bottomLip = Paint()
+      ..color = const Color(0xFF5D448E).withValues(alpha: 0.24)
+      ..strokeWidth = 1.4;
+    canvas.drawLine(
+      Offset(10, size.height - 1.5),
+      Offset(size.width - 10, size.height - 1.5),
+      bottomLip,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlankGrainPainter oldDelegate) =>
+      oldDelegate.spines != spines;
 }

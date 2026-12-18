@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/design/booklynn_tokens.dart';
 import '../../../../shared/models/book.dart';
+import '../../application/cover_palette_service.dart';
 import '../../data/models/bookshelf_model.dart';
 import '../../data/models/shelf_customization.dart';
 import '../providers/bookshelf_provider.dart';
@@ -16,6 +17,7 @@ import '../widgets/book_cover_grid.dart';
 import '../widgets/book_inspection_overlay.dart';
 import '../widgets/figurine_studio_modal.dart';
 import '../widgets/shelf_customize_sheet.dart';
+import '../widgets/shelf_decor_tray_sheet.dart';
 import '../widgets/spine_artwork.dart';
 import 'edit_bookshelf_screen.dart';
 
@@ -81,11 +83,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
       case ShelfSortCriterion.thickness:
         list.sort((a, b) => b.pages.compareTo(a.pages));
       case ShelfSortCriterion.coverColor:
-        list.sort((a, b) {
-          final ca = a.coverColors.isEmpty ? 0 : a.coverColors.first.toARGB32();
-          final cb = b.coverColors.isEmpty ? 0 : b.coverColors.first.toARGB32();
-          return ca.compareTo(cb);
-        });
+        list.sort(CoverPaletteService.compareForRainbow);
     }
     return list;
   }
@@ -185,11 +183,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     final cfg = _draftConfig;
     if (cfg == null) return;
     final sorted = List<Book>.from(shelfBooks)
-      ..sort((a, b) {
-        final ca = a.coverColors.isEmpty ? 0 : a.coverColors.first.toARGB32();
-        final cb = b.coverColors.isEmpty ? 0 : b.coverColors.first.toARGB32();
-        return ca.compareTo(cb);
-      });
+      ..sort(CoverPaletteService.compareForRainbow);
     _pushDraft(cfg.copyWith(
       manualPlacements: [
         for (var i = 0; i < sorted.length; i++)
@@ -627,7 +621,14 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                         ),
                         PopupMenuButton<String>(
                           onSelected: (val) async {
-                            if (val == 'figurine') {
+                            if (val == 'decor') {
+                              await ShelfDecorTraySheet.show(
+                                context,
+                                shelfId: 'custom:${shelf.id}',
+                                shelfTitle: shelf.name,
+                                bookCount: orderedBooks.length,
+                              );
+                            } else if (val == 'figurine') {
                               await FigurineStudioModal.show(
                                 context,
                                 shelfId: shelf.id,
@@ -662,6 +663,10 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                             }
                           },
                           itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'decor',
+                              child: Text('Decorate Shelf (30)'),
+                            ),
                             PopupMenuItem(
                               value: 'figurine',
                               child: Text('Add 3D Figurine'),

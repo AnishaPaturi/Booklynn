@@ -69,6 +69,7 @@ flutter:
     - assets/images/auth/
     - assets/images/landing/
     - assets/images/dashboard/
+    - assets/images/decor/
     - assets/fonts/Nunito-OFL.txt
 
   fonts:
