@@ -189,7 +189,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
     });
 
     _statusSub = _playerService.playbackStatusStream.listen((status) {
-      final isPlaying = status != AudioPlaybackStatus.completed &&
+      final isPlaying = status == AudioPlaybackStatus.playing &&
           _playerService.player?.playing == true;
       final isLoading = status == AudioPlaybackStatus.loading;
       final isCompleted = status == AudioPlaybackStatus.completed;
@@ -200,11 +200,15 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       state = state.copyWith(
         status: status,
         isPlaying: isPlaying,
-        isLoading: isLoading && !isPlaying,
+        isLoading: isLoading,
         isCompleted: isCompleted,
       );
 
       if (isPlaying && !wasPlaying) {
+        unawaited(savePosition().catchError((Object error) {
+          debugPrint('Could not save initial listening position: ${error.runtimeType}');
+        }));
+        _ref.invalidate(homeReadingProgressProvider);
         final bookId = state.currentTrack?.bookId;
         if (_ref.read(bookRepositoryProvider)
             case final HttpBookRepository repository
@@ -331,6 +335,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       debugPrint('Error loading audiobook: $e');
       state = state.copyWith(
         isLoading: false,
+        isPlaying: false,
         status: AudioPlaybackStatus.error,
         errorMessage: 'Failed to load audio: $e',
       );
@@ -344,7 +349,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
     } catch (error) {
       if (mounted) {
         state = state.copyWith(
-            isPlaying: false, errorMessage: 'Could not start playback: $error');
+            isPlaying: false, isLoading: false, status: AudioPlaybackStatus.error, errorMessage: 'Could not start playback: $error');
       }
     }
   }
