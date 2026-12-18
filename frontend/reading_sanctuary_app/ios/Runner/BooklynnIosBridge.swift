@@ -436,7 +436,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
 
   private func scanFolder(folderId: String, supportedExtensions: Set<String>, result: @escaping FlutterResult) {
     guard let root = resolveFolderBookmark(folderId: folderId) else {
-      result([])
+      result(FlutterError(code: "FOLDER_ACCESS", message: "Folder access expired. Select the folder again.", details: nil))
       return
     }
     let accessing = root.startAccessingSecurityScopedResource()
@@ -446,7 +446,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey],
       options: [.skipsHiddenFiles]
     ) else {
-      result([])
+      result(FlutterError(code: "FOLDER_SCAN", message: "Unable to read the selected folder.", details: nil))
       return
     }
     var files: [[String: Any]] = []
@@ -463,7 +463,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         ? String(fullPath.dropFirst(rootPath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         : url.lastPathComponent
       let encoded = relative.split(separator: "/").map {
-        String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0)
+        String($0).addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#%"))) ?? String($0)
       }.joined(separator: "/")
       let modified = values.contentModificationDate ?? Date(timeIntervalSince1970: 0)
       files.append([
@@ -596,7 +596,11 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       let supported = Set(rawExtensions.map {
         $0.lowercased().replacingOccurrences(of: ".", with: "")
       })
-      scanFolder(folderId: folderId, supportedExtensions: supported, result: result)
+      DispatchQueue.global(qos: .userInitiated).async {
+        self.scanFolder(folderId: folderId, supportedExtensions: supported) { value in
+          DispatchQueue.main.async { result(value) }
+        }
+      }
     case "readFileHeader":
       let uri = (args?["uri"] as? String) ?? ""
       let maxBytes = (args?["length"] as? NSNumber)?.intValue ?? 12
