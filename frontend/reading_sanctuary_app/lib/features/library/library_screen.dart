@@ -355,6 +355,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                           ),
                         ),
                         Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             // Header & Action Bar
                             Padding(
@@ -407,6 +408,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                               padding: EdgeInsets.symmetric(
                                   horizontal: isWide ? 28 : 16),
                               child: Wrap(
+                                alignment: WrapAlignment.start,
                                 spacing: 8,
                                 children: [
                                   OutlinedButton(
@@ -647,7 +649,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     List<String> genres,
   ) {
     final titleRow = Row(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: isWide ? MainAxisSize.min : MainAxisSize.max,
       children: [
         if (!isWide) ...[
           IconButton(
@@ -675,6 +677,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             ],
           ),
         ),
+        if (!isWide) const Spacer(),
         PopupMenuButton<_LibraryLayout>(
           tooltip: 'Library view',
           icon: Icon(_layout.icon, color: ClayColors.deepPurple),
@@ -757,7 +760,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         icon: const Icon(Icons.travel_explore_rounded,
             size: 17, color: Color(0xFF472C9E)),
         label: Text(
-          'Scan Book Folders',
+          'Scan Folders',
           style: GoogleFonts.inter(
             fontSize: 13,
             fontWeight: FontWeight.w700,
@@ -775,7 +778,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     final manualBtn = _ClaySquareToolbarBtn(
       icon: Icons.edit_note_rounded,
-      label: 'Add New Book Manually',
+      label: 'Add Manually',
       colors: const [Color(0xFFEDE7FC), Color(0xFFD9CEF5)],
       iconColor: const Color(0xFF472C9E),
       shadowColor: const Color(0x28533B94),
@@ -830,53 +833,39 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       ),
     );
 
-    if (isWide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          titleRow,
-          const Spacer(),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              addBooksBtn,
-              aiDiscoverBtn,
-              discoverBooksBtn,
-              manualBtn,
-              trashBtn,
-            ],
-          ),
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        titleRow,
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final actions = [
+          addBooksBtn,
+          aiDiscoverBtn,
+          discoverBooksBtn,
+          manualBtn,
+          trashBtn,
+        ];
+        final columns = constraints.maxWidth >= 850 ? 5 : 2;
+        final gap = 8.0;
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            addBooksBtn,
-            aiDiscoverBtn,
-            discoverBooksBtn,
+            titleRow,
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (var i = 0; i < actions.length; i++)
+                  SizedBox(
+                    width: columns == 2 && i == actions.length - 1
+                        ? constraints.maxWidth
+                        : width,
+                    child: actions[i],
+                  ),
+              ],
+            ),
           ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(child: manualBtn),
-            const SizedBox(width: 10),
-            Flexible(child: trashBtn),
-          ],
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -931,7 +920,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                         },
                       )
                     : null,
-                hintText: 'Search title, author, series or format...',
+                hintText: 'Search books',
                 hintStyle: GoogleFonts.inter(
                     fontSize: 12.5, color: const Color(0xFF6B5E89)),
                 border: InputBorder.none,
@@ -1074,23 +1063,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       physics: const BouncingScrollPhysics(),
       child: Row(
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8, bottom: 4),
-            child: FilterChip(
-              label: const Text('Rereading'),
-              selected: _rereadingOnly,
-              onSelected: (selected) => setState(() {
-                _rereadingOnly = selected;
-                _filters = _filters.copyWith(clearReadingStatus: true);
-              }),
-            ),
-          ),
           for (final chip in chips)
             Padding(
               padding: const EdgeInsets.only(right: 8, bottom: 4),
               child: GestureDetector(
                 onTap: () {
-                  final alreadySelected = _filters.readingStatus == chip.$1;
+                  final alreadySelected = (!_rereadingOnly && _filters.readingStatus == chip.$1);
                   final select = !alreadySelected;
                   setState(() {
                     _rereadingOnly = false;
@@ -1111,19 +1089,19 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: _filters.readingStatus == chip.$1
+                      colors: (!_rereadingOnly && _filters.readingStatus == chip.$1)
                           ? const [Color(0xFF47277F), Color(0xFF2D1557)]
                           : chip.$3,
                     ),
                     border: Border.all(
-                      color: _filters.readingStatus == chip.$1
+                      color: (!_rereadingOnly && _filters.readingStatus == chip.$1)
                           ? const Color(0xFF7B57B8)
                           : Colors.white.withValues(alpha: 0.78),
                       width: 1,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: (_filters.readingStatus == chip.$1
+                        color: ((!_rereadingOnly && _filters.readingStatus == chip.$1)
                                 ? const Color(0xFF31185E)
                                 : const Color(0xFF5B459E))
                             .withValues(alpha: 0.18),
@@ -1135,7 +1113,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   child: Text(
                     chip.$2,
                     style: GoogleFonts.inter(
-                      color: _filters.readingStatus == chip.$1
+                      color: (!_rereadingOnly && _filters.readingStatus == chip.$1)
                           ? Colors.white
                           : const Color(0xFF281B45),
                       fontWeight: FontWeight.w700,
@@ -1145,6 +1123,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 ),
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8, bottom: 4),
+            child: FilterChip(
+              label: const Text('Rereading'),
+              selected: _rereadingOnly,
+              onSelected: (selected) => setState(() {
+                _rereadingOnly = selected;
+                _filters = _filters.copyWith(clearReadingStatus: true);
+              }),
+            ),
+          ),
         ],
       ),
     );
@@ -1392,6 +1381,7 @@ class _ClaySquareToolbarBtn extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             onTap: onTap,
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(icon, size: 20, color: iconColor),
