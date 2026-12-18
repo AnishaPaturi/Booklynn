@@ -70,7 +70,6 @@ class _AppShellState extends ConsumerState<AppShell>
     '/favorites',
     '/profile',
     '/settings',
-    '/journal',
     '/library/discover',
     '/audiobooks/settings',
     '/audiobooks/history',
