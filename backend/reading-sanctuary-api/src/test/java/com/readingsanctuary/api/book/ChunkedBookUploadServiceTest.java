@@ -28,6 +28,25 @@ class ChunkedBookUploadServiceTest {
     }
 
     @Test
+    void aLostStartReplyCanBeRetriedWithoutCreatingAnotherSession() throws Exception {
+        var service = new ChunkedBookUploadService(mock(BookUploadService.class));
+        var user = UUID.randomUUID();
+        var requestId = UUID.randomUUID();
+        var started = service.start(user, "book.m4b", 5, requestId);
+        try {
+            assertEquals(requestId, started.uploadId());
+            assertEquals(started, service.start(user, "book.m4b", 5, requestId));
+            assertThrows(ResponseStatusException.class, () -> service.start(
+                    user, "different.m4b", 5, requestId));
+            assertThrows(ResponseStatusException.class, () -> service.start(
+                    user, "book.m4b", 5, UUID.randomUUID()));
+            assertEquals(0, service.status(user, requestId).receivedBytes());
+        } finally {
+            service.cancel(user, requestId);
+        }
+    }
+
+    @Test
     void assemblesBytesInOrderAndUsesTheNormalUploadPipeline() throws Exception {
         var uploads = mock(BookUploadService.class);
         var service = new ChunkedBookUploadService(uploads);

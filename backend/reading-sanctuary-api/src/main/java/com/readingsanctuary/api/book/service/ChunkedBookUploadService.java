@@ -34,7 +34,11 @@ public class ChunkedBookUploadService {
         this.uploads = uploads;
     }
 
-    public synchronized Started start(UUID user, String name, long size) throws IOException {
+    public Started start(UUID user, String name, long size) throws IOException {
+        return start(user, name, size, null);
+    }
+
+    public synchronized Started start(UUID user, String name, long size, UUID requestId) throws IOException {
         if (size <= 0 || size > MAX_BYTES) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Book files must be at most 2 GiB");
         }
@@ -42,13 +46,22 @@ public class ChunkedBookUploadService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid book filename");
         }
         cleanup();
-        if (sessions.containsKey(user)) {
+        Session existing = sessions.get(user);
+        if (existing != null) {
+            // If the first start response was lost, the same authenticated
+            // client's retry must return the same session instead of locking
+            // the account out of large uploads for the next 24 hours.
+            if (requestId != null && existing.id.equals(requestId)
+                    && existing.name.equals(name) && existing.size == size) {
+                existing.touched = Instant.now();
+                return new Started(existing.id, CHUNK_BYTES);
+            }
             throw new ResponseStatusException(HttpStatus.CONFLICT, "A large book upload is already in progress");
         }
         if (sessions.size() >= MAX_SESSIONS) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Large upload slots are busy. Please retry.");
         }
-        UUID uploadId = UUID.randomUUID();
+        UUID uploadId = requestId != null ? requestId : UUID.randomUUID();
         sessions.put(user, new Session(uploadId, name, size, Files.createTempFile("booklynn-upload-", ".part")));
         return new Started(uploadId, CHUNK_BYTES);
     }
@@ -137,6 +150,7 @@ public class ChunkedBookUploadService {
     public UploadStatus status(UUID user, UUID id) {
         Session session = session(user, id);
         synchronized (session) {
+            requireActive(user, session);
             return new UploadStatus(session.id, session.name, session.size, session.offset, CHUNK_BYTES);
         }
     }

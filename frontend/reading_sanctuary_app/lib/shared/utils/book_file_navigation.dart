@@ -11,6 +11,7 @@ Future<T?> openBookInFormat<T>(
   BuildContext context,
   Book book, {
   required BookFileFormat format,
+  bool replace = false,
 }) {
   BookFile? targetFile;
 
@@ -50,7 +51,9 @@ Future<T?> openBookInFormat<T>(
     queryParameters: queryParameters,
   );
 
-  return context.push<T>(uri.toString());
+  return replace
+      ? context.pushReplacement<T>(uri.toString())
+      : context.push<T>(uri.toString());
 }
 
 /// Opens a document, preferring PDF and then EPUB.

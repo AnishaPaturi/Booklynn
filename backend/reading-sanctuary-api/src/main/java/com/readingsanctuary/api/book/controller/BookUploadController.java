@@ -48,7 +48,7 @@ public class BookUploadController {
     @PostMapping("/upload-chunks")
     public ChunkedBookUploadService.Started startUpload(@RequestBody ChunkUploadRequest request,
             @AuthenticationPrincipal Jwt jwt) throws IOException {
-        return chunkedUploads.start(UUID.fromString(jwt.getSubject()), request.fileName(), request.size());
+        return chunkedUploads.start(UUID.fromString(jwt.getSubject()), request.fileName(), request.size(), request.requestId());
     }
 
     @GetMapping("/upload-chunks/{id}")
@@ -77,7 +77,7 @@ public class BookUploadController {
         return ResponseEntity.noContent().build();
     }
 
-    public record ChunkUploadRequest(String fileName, long size) {}
+    public record ChunkUploadRequest(String fileName, long size, UUID requestId) {}
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ProblemDetail> handleUploadFailure(ResponseStatusException exception) {

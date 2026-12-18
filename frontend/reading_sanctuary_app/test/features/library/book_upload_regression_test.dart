@@ -1,4 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reading_sanctuary_app/features/library/data/services/local_book_import_service.dart';
+import 'package:reading_sanctuary_app/features/reader/data/services/reader_file_service.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,6 +78,7 @@ class MockBooksNotifier extends BooksNotifier {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('cancelling upload ignores late progress and metadata', () async {
     final picker = FakePickerService()
       ..fileToReturn = const SelectedBookFile(
@@ -95,6 +103,73 @@ void main() {
     await operation;
     expect(notifier.state.status, BookUploadStatus.idle);
     expect(notifier.state.uploadId, isNull);
+  });
+
+  test('a stalled cloud upload can be replaced with a readable local import',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final directory =
+        await Directory.systemTemp.createTemp('booklynn-fallback');
+    addTearDown(() => directory.delete(recursive: true));
+    final epub = Archive();
+    void add(String name, String contents) {
+      final data = utf8.encode(contents);
+      epub.addFile(ArchiveFile(name, data.length, data));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add('META-INF/container.xml',
+        '<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>');
+    add(
+        'OPS/book.opf',
+        '<package><metadata><title>Offline book</title><creator>Example Author</creator></metadata>'
+            '<manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest>'
+            '<spine><itemref idref="chapter"/></spine></package>');
+    add('OPS/chapter.xhtml',
+        '<html><body><p>Readable offline.</p></body></html>');
+    final originalBytes = ZipEncoder().encode(epub);
+    final original =
+        await File('${directory.path}/book.epub').writeAsBytes(originalBytes);
+    final picker = FakePickerService()
+      ..fileToReturn = SelectedBookFile(
+        name: 'book.epub',
+        extension: 'epub',
+        size: await original.length(),
+        path: original.path,
+      );
+    final cloud = FakeUploadService()
+      ..pendingUpload = Completer<BookMetadata>();
+    final local = LocalBookImportService(directory: () async => directory);
+    final container = ProviderContainer(overrides: [
+      bookFilePickerServiceProvider.overrideWithValue(picker),
+      bookUploadServiceProvider.overrideWithValue(cloud),
+      deviceBookImportServiceProvider.overrideWithValue(local),
+      booksProvider.overrideWith(() => MockBooksNotifier()),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = container.read(bookUploadProvider.notifier);
+    final cloudOperation = notifier.pickAndScanBook();
+    await Future<void>.delayed(Duration.zero);
+    expect(notifier.state.status, BookUploadStatus.uploading);
+    await notifier.importOnDevice();
+    expect(notifier.state.onDevice, isTrue);
+    expect(notifier.state.status, BookUploadStatus.readyForReview);
+    expect(notifier.state.metadata?.title, 'Offline book');
+    expect(notifier.state.metadata?.author, 'Example Author');
+    // A cloud response can arrive late, but must not replace the local review.
+    cloud.pendingUpload!
+        .complete(const BookMetadata(uploadId: 'cloud-session'));
+    await cloudOperation;
+    expect(notifier.state.uploadId, isNot('cloud-session'));
+    final book =
+        (await notifier.confirmAndSaveBook(readingStatus: 'WANT_TO_READ'))!;
+    expect(book.id, startsWith('local_'));
+    await original.delete();
+    final bytes = await ReaderFileService(
+      tokenProvider: () => throw StateError('No cloud request is needed'),
+    ).loadFileBytes(bookId: book.id, fileId: book.files.single.id);
+    expect(bytes, originalBytes);
+    expect(book.files.single.format, BookFileFormat.epub);
   });
 
   test('failed confirmation preserves the selected upload for retry', () async {

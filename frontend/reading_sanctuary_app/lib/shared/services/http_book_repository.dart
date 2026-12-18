@@ -379,7 +379,8 @@ class HttpBookRepository implements BookRepository {
       final client = ApiClient(
           client: transport,
           baseUrl: _apiClient.baseUrl,
-          tokenProvider: () => token);
+          tokenProvider: () =>
+              _apiClient.tokenProvider() == token ? token : null);
       await _syncLegacyAudiobookDeletions(client, prefs, links, token);
       await _syncTrash(client, prefs, token);
       final uploads =
@@ -582,7 +583,7 @@ class HttpBookRepository implements BookRepository {
                 ? key.substring('sha256:'.length)
                 : await FileChecksumService().computeChecksum(source);
             if (checksum == null || checksum.isEmpty) {
-              failure ??= '${book.title}: Android could not read the file.';
+              failure ??= '${book.title}: The device could not read the file.';
               continue;
             }
             final existing = await uploads.reconcileUpload(checksum: checksum);

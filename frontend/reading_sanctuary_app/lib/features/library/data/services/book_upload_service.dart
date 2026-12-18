@@ -4,11 +4,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/network/api_exception.dart';
-import '../../../../core/network/dns_retry.dart';
 import '../../../../shared/models/book.dart';
 import '../models/book_metadata.dart';
 import '../models/reconcile_response.dart';
@@ -27,11 +27,64 @@ void checkBookUploadSize(String fileName, int size) {
 class BookUploadService {
   static const _chunkedThreshold = 32 * 1024 * 1024;
   final ApiClient _apiClient;
-  final http.Client _httpClient;
+  http.Client _httpClient;
+  final bool _ownsTransport;
+  int _transferGeneration = 0;
+  static const _requestTimeout = Duration(minutes: 2);
+
+  /// Stop the active upload rather than only dismissing the progress UI.
+  /// The service creates a fresh transport for the next upload.
+  void cancelUpload() {
+    _transferGeneration++;
+    if (_ownsTransport) {
+      _httpClient.close();
+      _httpClient = http.Client();
+    }
+  }
+
+  void _checkTransfer(int generation, String token) {
+    if (generation != _transferGeneration) {
+      throw const NetworkException('Book upload cancelled.');
+    }
+    if (_apiClient.tokenProvider() != token) {
+      throw const UnauthorizedException(
+          'Upload stopped because the account changed.');
+    }
+  }
+
+  static bool _transient(Object error) =>
+      error is TimeoutException ||
+      error is SocketException ||
+      error is HttpException ||
+      error is http.ClientException ||
+      error is NetworkException ||
+      error is ApiException &&
+          const [408, 502, 503, 504].contains(error.statusCode);
+
+  /// Replay only requests which have a repeatable source and an idempotent
+  /// server operation. Reset the owned connection after an interrupted send.
+  Future<T> _retryTransfer<T>(
+      Future<T> Function() request, int generation, String token) async {
+    for (var attempt = 0;; attempt++) {
+      _checkTransfer(generation, token);
+      try {
+        return await request();
+      } catch (error) {
+        _checkTransfer(generation, token);
+        if (attempt >= 2 || !_transient(error)) rethrow;
+        if (_ownsTransport) {
+          _httpClient.close();
+          _httpClient = http.Client();
+        }
+        await Future<void>.delayed(Duration(milliseconds: 350 * (attempt + 1)));
+      }
+    }
+  }
 
   BookUploadService({required ApiClient apiClient, http.Client? httpClient})
       : _apiClient = apiClient,
-        _httpClient = httpClient ?? http.Client();
+        _httpClient = httpClient ?? http.Client(),
+        _ownsTransport = httpClient == null;
 
   /// Stage 1: Upload a book file (PDF, EPUB, MP3, M4B) and scan metadata.
   Future<BookMetadata> uploadBook(
@@ -47,6 +100,7 @@ class BookUploadService {
       throw const UnauthorizedException('Sign in before uploading a book.');
     }
 
+    final generation = _transferGeneration;
     try {
       // Native pickers normally return a cached local file (including iCloud
       // documents). If that path is no longer readable, use the picker data
@@ -85,21 +139,14 @@ class BookUploadService {
         );
       }
 
-      if (_apiClient.tokenProvider() != token) {
-        throw const UnauthorizedException(
-          'Upload stopped because the account changed.',
-        );
-      }
+      _checkTransfer(generation, token);
       if (file.size > _chunkedThreshold) {
-        return await _uploadInChunks(file, source(), onProgress);
+        return await _uploadInChunks(
+            file, source(), onProgress, generation, token);
       }
 
-      Future<http.StreamedResponse> send() async {
-        if (_apiClient.tokenProvider() != token) {
-          throw const UnauthorizedException(
-            'Upload stopped because the account changed.',
-          );
-        }
+      Future<BookMetadata> send() async {
+        _checkTransfer(generation, token);
         final request = _ProgressMultipartRequest(
           'POST',
           Uri.parse('${_apiClient.baseUrl}/books/upload'),
@@ -118,69 +165,65 @@ class BookUploadService {
             filename: file.name,
           ),
         );
-        return _httpClient.send(request).timeout(ApiConfig.uploadTimeout);
-      }
+        final streamedResponse =
+            await _httpClient.send(request).timeout(_requestTimeout);
+        final responseBody = await streamedResponse.stream
+            .bytesToString()
+            .timeout(_requestTimeout);
 
-      // Retry DNS failures only when we can reopen the file. A picker stream
-      // may be single-subscription and cannot safely be replayed.
-      final streamedResponse =
-          canRetry ? await retryDnsLookup(send) : await send();
-      final responseBody = await streamedResponse.stream
-          .bytesToString()
-          .timeout(ApiConfig.uploadTimeout);
+        _checkTransfer(generation, token);
 
-      if (_apiClient.tokenProvider() != token) {
-        throw const UnauthorizedException(
-          'Upload stopped because the account changed.',
-        );
-      }
-
-      if (streamedResponse.statusCode >= 200 &&
-          streamedResponse.statusCode < 300) {
-        if (responseBody.isEmpty) {
-          throw Exception('Empty server response during book upload scan.');
-        }
-        final Map<String, dynamic> json =
-            jsonDecode(responseBody) as Map<String, dynamic>;
-        return _preparedMetadata(json);
-      } else {
-        String errorMessage =
-            'Upload failed with status ${streamedResponse.statusCode}';
-        try {
-          final decoded = jsonDecode(responseBody);
-          if (decoded is Map<String, dynamic>) {
-            errorMessage = decoded['detail']?.toString() ??
-                decoded['message']?.toString() ??
-                decoded['error']?.toString() ??
-                errorMessage;
+        if (streamedResponse.statusCode >= 200 &&
+            streamedResponse.statusCode < 300) {
+          if (responseBody.isEmpty) {
+            throw Exception('Empty server response during book upload scan.');
           }
-        } catch (_) {
-          if (responseBody.isNotEmpty) errorMessage = responseBody;
-        }
-
-        if (streamedResponse.statusCode == 401) {
-          if (_apiClient.tokenProvider() == token) {
-            _apiClient.onUnauthorized?.call();
-          }
-          throw UnauthorizedException(errorMessage);
-        } else if (streamedResponse.statusCode == 400) {
-          throw BadRequestException(errorMessage);
-        } else if (streamedResponse.statusCode == 403) {
-          throw ForbiddenException(errorMessage);
-        } else if (streamedResponse.statusCode == 409) {
-          throw ConflictException(errorMessage);
-        } else if (streamedResponse.statusCode == 413) {
-          throw PayloadTooLargeException(errorMessage);
-        } else if (streamedResponse.statusCode >= 400 &&
-            streamedResponse.statusCode < 500) {
-          throw ApiException(
-            message: errorMessage,
-            statusCode: streamedResponse.statusCode,
-          );
+          final Map<String, dynamic> json =
+              jsonDecode(responseBody) as Map<String, dynamic>;
+          return _preparedMetadata(json);
         } else {
-          throw ServerException(errorMessage);
+          String errorMessage =
+              'Upload failed with status ${streamedResponse.statusCode}';
+          try {
+            final decoded = jsonDecode(responseBody);
+            if (decoded is Map<String, dynamic>) {
+              errorMessage = decoded['detail']?.toString() ??
+                  decoded['message']?.toString() ??
+                  decoded['error']?.toString() ??
+                  errorMessage;
+            }
+          } catch (_) {
+            if (responseBody.isNotEmpty) errorMessage = responseBody;
+          }
+
+          if (streamedResponse.statusCode == 401) {
+            if (_apiClient.tokenProvider() == token) {
+              _apiClient.onUnauthorized?.call();
+            }
+            throw UnauthorizedException(errorMessage);
+          } else if (streamedResponse.statusCode == 400) {
+            throw BadRequestException(errorMessage);
+          } else if (streamedResponse.statusCode == 403) {
+            throw ForbiddenException(errorMessage);
+          } else if (streamedResponse.statusCode == 409) {
+            throw ConflictException(errorMessage);
+          } else if (streamedResponse.statusCode == 413) {
+            throw PayloadTooLargeException(errorMessage);
+          } else if (streamedResponse.statusCode == 500) {
+            throw ServerException(errorMessage);
+          } else {
+            throw ApiException(
+                message: errorMessage, statusCode: streamedResponse.statusCode);
+          }
         }
       }
+
+      // Stage 1 is checksum-idempotent on the backend. Retry interrupted
+      // sends/responses when we can reopen the source. A single-use stream
+      // still cannot be replayed.
+      return canRetry
+          ? await _retryTransfer(send, generation, token)
+          : await send();
     } on FileSystemException {
       throw const BadRequestException(
         'Cannot read the selected book file. Download it to your device and select it again.',
@@ -230,11 +273,28 @@ class BookUploadService {
     SelectedBookFile file,
     Stream<List<int>> stream,
     void Function(int, int)? onProgress,
+    int generation,
+    String token,
   ) async {
-    final token = _apiClient.tokenProvider();
-    final session = await _apiClient.post('/books/upload-chunks', body: {
-      'fileName': file.name,
-      'size': file.size,
+    final requestId = const Uuid().v4();
+    final session = await _retryTransfer(
+      () => _apiClient.post('/books/upload-chunks', body: {
+        'fileName': file.name,
+        'size': file.size,
+        'requestId': requestId,
+      }),
+      generation,
+      token,
+    ).catchError((Object error) {
+      // The start reply may have been lost. On new servers the request ID is
+      // also the session ID, so clean up only this request, never another
+      // active upload from the same account.
+      if (_apiClient.tokenProvider() == token) {
+        unawaited(_apiClient
+            .delete('/books/upload-chunks/$requestId')
+            .then<void>((_) {}, onError: (Object _) {}));
+      }
+      throw error;
     });
     if (session is! Map ||
         session['uploadId'] is! String ||
@@ -250,54 +310,81 @@ class BookUploadService {
     }
     final endpoint = '/books/upload-chunks/$uploadId';
     var sent = 0;
+    // Keep acknowledged byte counts, not a guess based on a socket write.
+    Future<bool> alreadyReceived(int length) async {
+      _checkTransfer(generation, token);
+      final status = await _apiClient.get(endpoint);
+      _checkTransfer(generation, token);
+      final offset = status is Map ? status['receivedBytes'] : null;
+      if (offset == sent + length) return true;
+      if (offset == sent) return false;
+      throw const ConflictException(
+          'The server upload offset changed. Choose the file again.');
+    }
+
     Future<void> send(Uint8List bytes) async {
       if (sent + bytes.length > file.size) {
         throw const BadRequestException(
             'The book file changed while uploading.');
       }
-      await retryDnsLookup(() async {
-        if (_apiClient.tokenProvider() != token) {
-          throw const UnauthorizedException(
-              'Sync stopped because the account changed.');
-        }
-        final request = http.MultipartRequest(
-          'POST',
-          Uri.parse('${_apiClient.baseUrl}$endpoint'),
-        );
-        if (token != null) request.headers['Authorization'] = 'Bearer $token';
-        if (ApiConfig.iosCloudLibrary) {
-          request.headers[ApiConfig.iosClientHeader] = 'ios';
-        }
-        request.fields['offset'] = sent.toString();
-        request.files.add(
-            http.MultipartFile.fromBytes('file', bytes, filename: 'chunk'));
-        final response =
-            await _httpClient.send(request).timeout(ApiConfig.uploadTimeout);
-        final body =
-            await response.stream.bytesToString().timeout(ApiConfig.uploadTimeout);
-        if (response.statusCode != 204) {
-          String? detail;
-          try {
-            final json = jsonDecode(body);
-            if (json is Map) detail = json['detail']?.toString();
-          } on FormatException {
-            // An intermediary may return HTML for a rejected request.
-          }
-          throw ApiException(
-            message: detail ??
-                'Large book upload failed (HTTP ${response.statusCode}).',
-            statusCode: response.statusCode,
+      await _retryTransfer(() async {
+        _checkTransfer(generation, token);
+        try {
+          final request = http.MultipartRequest(
+            'POST',
+            Uri.parse('${_apiClient.baseUrl}$endpoint'),
           );
+          request.headers['Authorization'] = 'Bearer $token';
+          if (ApiConfig.iosCloudLibrary) {
+            request.headers[ApiConfig.iosClientHeader] = 'ios';
+          }
+          request.fields['offset'] = sent.toString();
+          request.files.add(
+              http.MultipartFile.fromBytes('file', bytes, filename: 'chunk'));
+          final response =
+              await _httpClient.send(request).timeout(_requestTimeout);
+          final body =
+              await response.stream.bytesToString().timeout(_requestTimeout);
+          _checkTransfer(generation, token);
+          if (response.statusCode != 204) {
+            String? detail;
+            try {
+              final json = jsonDecode(body);
+              if (json is Map) detail = json['detail']?.toString();
+            } on FormatException {
+              // An intermediary may return HTML for a rejected request.
+            }
+            throw ApiException(
+              message: detail ??
+                  'Large book upload failed (HTTP ${response.statusCode}).',
+              statusCode: response.statusCode,
+            );
+          }
+        } catch (error) {
+          _checkTransfer(generation, token);
+          // A chunk may have been stored even if the reply was lost.
+          // Reconcile before retransmitting to avoid duplicate bytes.
+          if (_transient(error) ||
+              error is ApiException && error.statusCode == 409) {
+            if (await alreadyReceived(bytes.length)) return;
+            if (error is ApiException && error.statusCode == 409) {
+              throw const NetworkException(
+                  'Chunk acknowledgement was interrupted.');
+            }
+          }
+          rethrow;
         }
-      });
+      }, generation, token);
       sent += bytes.length;
       onProgress?.call(sent, file.size);
     }
 
     try {
+      _checkTransfer(generation, token);
       final buffer = Uint8List(chunkSize);
       var used = 0;
       await for (final block in stream) {
+        _checkTransfer(generation, token);
         var cursor = 0;
         while (cursor < block.length) {
           final count = (block.length - cursor).clamp(0, chunkSize - used);
@@ -312,15 +399,12 @@ class BookUploadService {
       }
       if (used > 0) await send(Uint8List.sublistView(buffer, 0, used));
       if (sent != file.size) {
-        throw const BadRequestException(
-            'Could not read the entire book file.');
+        throw const BadRequestException('Could not read the entire book file.');
       }
-      if (_apiClient.tokenProvider() != token) {
-        throw const UnauthorizedException(
-            'Sync stopped because the account changed.');
-      }
+      _checkTransfer(generation, token);
       final response = await _apiClient.post('$endpoint/finish',
           timeout: ApiConfig.uploadTimeout);
+      _checkTransfer(generation, token);
       if (response is! Map<String, dynamic>) {
         throw const ServerException(
             'The server could not prepare the uploaded book.');
@@ -332,9 +416,13 @@ class BookUploadService {
             .delete(endpoint)
             .then<void>((_) {}, onError: (Object _) {}));
       }
-      if (error is ApiException) rethrow;
-      throw const NetworkException(
-          'The large book upload was interrupted. Please retry sync.');
+      if (error is ApiException || error is FileSystemException) rethrow;
+      if (_transient(error)) {
+        throw NetworkException(
+            'Connection interrupted after uploading ${sent ~/ (1024 * 1024)} MB. Retry or import directly on this device.');
+      }
+      throw NetworkException(
+          'Large book upload failed: ${error.runtimeType}. Please retry.');
     }
   }
 

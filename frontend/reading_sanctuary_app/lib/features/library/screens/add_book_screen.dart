@@ -12,6 +12,7 @@ import '../../../core/network/network_providers.dart';
 import '../../../core/widgets/clay_components.dart';
 import '../../../shared/models/book.dart';
 import '../../../shared/services/providers.dart';
+import '../../../shared/utils/book_file_navigation.dart';
 import '../../authentication/presentation/widgets/clay_button.dart';
 import '../../bookshelf/presentation/providers/bookshelf_provider.dart';
 import '../data/models/book_metadata.dart';
@@ -140,29 +141,19 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   }
 
   void _syncMetadataToControllers(BookMetadata metadata) {
-    if (metadata.title != null && metadata.title!.isNotEmpty) {
-      _titleController.text = metadata.title!;
-    }
-    if (metadata.author != null && metadata.author!.isNotEmpty) {
-      _authorController.text = metadata.author!;
-    }
-    if (metadata.description != null && metadata.description!.isNotEmpty) {
-      _descController.text = readableMetadata(metadata.description!);
-    }
-    if (metadata.pages != null && metadata.pages! > 0) {
-      _pagesController.text = metadata.pages.toString();
-    }
-    if (metadata.durationSeconds != null && metadata.durationSeconds! > 0) {
-      final minutes = (metadata.durationSeconds! / 60).round();
-      _durationController.text = '$minutes mins';
-    }
-    if (metadata.genre != null && metadata.genre!.isNotEmpty) {
-      final match = _commonGenres.firstWhere(
-        (g) => g.toLowerCase() == metadata.genre!.toLowerCase(),
-        orElse: () => _selectedGenre,
-      );
-      _selectedGenre = match;
-    }
+    _titleController.text = metadata.title ?? '';
+    _authorController.text = metadata.author ?? '';
+    _descController.text = readableMetadata(metadata.description ?? '');
+    _pagesController.text =
+        (metadata.pages ?? 0) > 0 ? metadata.pages.toString() : '';
+    _durationController.text = (metadata.durationSeconds ?? 0) > 0
+        ? '${(metadata.durationSeconds! / 60).round()} mins'
+        : '';
+    final genre = metadata.genre;
+    _selectedGenre = _commonGenres.firstWhere(
+      (g) => g.toLowerCase() == genre?.toLowerCase(),
+      orElse: () => 'Fiction',
+    );
   }
 
   String _formatFileSize(int bytes) {
@@ -201,14 +192,13 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     uploadNotifier.updateMetadata(editedMetadata);
 
     String? existingBookId;
-    if (ref.read(bookUploadServiceProvider) is LocalBookImportService) {
-      final books = await ref.read(booksProvider.future);
+    final onDevice = ref.read(bookUploadProvider).onDevice;
+    final activeService = onDevice
+        ? ref.read(deviceBookImportServiceProvider)
+        : ref.read(bookUploadServiceProvider);
+    if (activeService is LocalBookImportService) {
+      final matches = await activeService.matchingBooks(editedMetadata);
       if (!mounted) return;
-      final matches = books
-          .where((book) =>
-              book.id.startsWith('local_') &&
-              LocalBookImportService.matchesMetadata(book, editedMetadata))
-          .toList();
       if (matches.length > 1) {
         existingBookId = await showDialog<String>(
           context: context,
@@ -238,7 +228,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     );
 
     if (confirmedBook != null && mounted) {
-      if (widget.targetShelfId != null && widget.targetShelfId!.isNotEmpty) {
+      if (!onDevice &&
+          widget.targetShelfId != null &&
+          widget.targetShelfId!.isNotEmpty) {
         await ref.read(bookshelfListNotifierProvider.notifier).addBookToShelf(
               widget.targetShelfId!,
               confirmedBook.id,
@@ -247,12 +239,31 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('"${confirmedBook.title}" added to your bookshelf!'),
+          content: Text(onDevice
+              ? (widget.targetShelfId?.isNotEmpty ?? false)
+                  ? '"${confirmedBook.title}" saved to your Library. Add it to the selected shelf after cloud sync.'
+                  : '"${confirmedBook.title}" saved on this iPhone. Cloud sync can finish later.'
+              : '"${confirmedBook.title}" added to your bookshelf!'),
           backgroundColor: const Color(0xFF2E9E67),
           behavior: SnackBarBehavior.floating,
         ),
       );
       ref.read(bookUploadProvider.notifier).reset();
+      if (onDevice && confirmedBook.files.isNotEmpty) {
+        // The imported attachment is already available; do not wait for
+        // the cloud library refresh to open it in the existing reader.
+        final format = BookFileFormat.values
+            .where((item) =>
+                item.extensionName == currentMetadata.format?.toLowerCase())
+            .firstOrNull;
+        final file = confirmedBook.files
+                .where((item) => item.format == format)
+                .firstOrNull ??
+            confirmedBook.files.first;
+        await openBookInFormat(context, confirmedBook,
+            format: file.format, replace: true);
+        return;
+      }
       if (usesMobileLocalLibrary) {
         await showSpineArtworkDialog(context, ref, confirmedBook);
       }
@@ -557,6 +568,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
   // VIEW 1: UPLOAD FIRST STATE
   // ==========================================
   Widget _buildUploadFirstView(BookUploadState state) {
+    final canImportOnDevice =
+        ref.watch(deviceBookImportServiceProvider) != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -655,6 +668,22 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                     ref.read(bookUploadProvider.notifier).pickAndScanBook(),
               ),
 
+              if (canImportOnDevice) ...[
+                const SizedBox(height: 10),
+                TextButton.icon(
+                  onPressed: state.status == BookUploadStatus.selecting
+                      ? null
+                      : () => ref
+                          .read(bookUploadProvider.notifier)
+                          .importOnDevice(),
+                  icon: const Icon(Icons.phone_iphone),
+                  label: const Text('Import directly on this iPhone'),
+                ),
+                const Text(
+                  'Read or listen now. The file can sync to your account later.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
               if (state.errorMessage != null) ...[
                 const SizedBox(height: 16),
                 Container(
@@ -827,8 +856,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               Text(
                 isExtracting
                     ? 'Analyzing Book Metadata...'
-                    : (ref.watch(bookUploadServiceProvider)
-                            is LocalBookImportService
+                    : (state.onDevice ||
+                            ref.watch(bookUploadServiceProvider)
+                                is LocalBookImportService
                         ? 'Saving book to this device…'
                         : 'Uploading Book...'),
                 style: GoogleFonts.inter(
@@ -856,7 +886,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: LinearProgressIndicator(
-                  value: isExtracting ? null : state.uploadProgress,
+                  value: isExtracting || state.uploadProgress == 0
+                      ? null
+                      : state.uploadProgress,
                   minHeight: 10,
                   backgroundColor: const Color(0xFFEADBFA),
                   valueColor: const AlwaysStoppedAnimation<Color>(
@@ -865,6 +897,14 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               ),
               const SizedBox(height: 28),
 
+              if (!state.onDevice &&
+                  ref.watch(deviceBookImportServiceProvider) != null)
+                TextButton.icon(
+                  onPressed: () =>
+                      ref.read(bookUploadProvider.notifier).importOnDevice(),
+                  icon: const Icon(Icons.phone_iphone),
+                  label: const Text('Import on this iPhone instead'),
+                ),
               TextButton(
                 onPressed: () => ref.read(bookUploadProvider.notifier).reset(),
                 child: Text(
@@ -890,6 +930,10 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     final metadata = state.metadata;
     final isSaving = state.status == BookUploadStatus.saving;
     final file = state.selectedFile;
+    final isAudio = BookFileFormat.values.any((format) =>
+        format.isAudio &&
+        format.extensionName ==
+            (file?.extension ?? metadata?.format)?.toLowerCase());
 
     return Form(
       key: _formKey,
@@ -910,8 +954,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 children: [
                   _FormatBadge(
                     label: (metadata?.format ?? file.extension).toUpperCase(),
-                    icon: (file.extension.toLowerCase() == 'mp3' ||
-                            file.extension.toLowerCase() == 'm4b')
+                    icon: isAudio
                         ? Icons.headphones_rounded
                         : Icons.menu_book_rounded,
                   ),
@@ -939,8 +982,9 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () =>
-                        ref.read(bookUploadProvider.notifier).pickAndScanBook(),
+                    onPressed: () => ref
+                        .read(bookUploadProvider.notifier)
+                        .pickAndScanBook(onDevice: state.onDevice),
                     child: Text(
                       'Replace',
                       style: GoogleFonts.inter(
@@ -976,7 +1020,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
           const SizedBox(height: 16),
 
           // Author
-          _buildLabel('Author *'),
+          _buildLabel(state.onDevice ? 'Author (optional)' : 'Author *'),
           TextFormField(
             controller: _authorController,
             textCapitalization: TextCapitalization.words,
@@ -986,7 +1030,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 color: ClayColors.textDark),
             decoration:
                 _inputDecoration('Author name', Icons.person_outline_rounded),
-            validator: (v) => v == null || v.trim().isEmpty
+            validator: (v) => !state.onDevice && (v == null || v.trim().isEmpty)
                 ? 'Please enter author name'
                 : null,
           ),
@@ -1065,23 +1109,18 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildLabel(metadata?.durationSeconds != null
-                        ? 'Duration'
-                        : 'Pages'),
+                    _buildLabel(isAudio ? 'Duration' : 'Pages (optional)'),
                     TextFormField(
-                      controller: metadata?.durationSeconds != null
-                          ? _durationController
-                          : _pagesController,
+                      controller:
+                          isAudio ? _durationController : _pagesController,
                       keyboardType: TextInputType.number,
                       decoration: _inputDecoration(
-                        metadata?.durationSeconds != null ? 'Mins' : 'Pages',
-                        metadata?.durationSeconds != null
-                            ? Icons.timer_rounded
-                            : Icons.menu_book_rounded,
+                        isAudio ? 'Mins' : 'Pages',
+                        isAudio ? Icons.timer_rounded : Icons.menu_book_rounded,
                       ),
                       validator: (v) {
-                        if (metadata?.durationSeconds == null) {
-                          final num = int.tryParse(v?.trim() ?? '');
+                        if (!isAudio && (v?.trim().isNotEmpty ?? false)) {
+                          final num = int.tryParse(v!.trim());
                           if (num == null || num <= 0) return 'Invalid';
                         }
                         return null;
@@ -1159,10 +1198,17 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
 
           // Add to Bookshelf Button
           ClayButton(
-            label: 'Add to My Bookshelf',
+            label: state.onDevice ? 'Save & Open Book' : 'Add to My Bookshelf',
             isLoading: isSaving,
             onPressed: _handleConfirmUpload,
           ),
+          if (!state.onDevice &&
+              ref.watch(deviceBookImportServiceProvider) != null)
+            TextButton(
+              onPressed: () =>
+                  ref.read(bookUploadProvider.notifier).importOnDevice(),
+              child: const Text('Import on this iPhone instead'),
+            ),
           const SizedBox(height: 14),
 
           // Cancel Action

@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 
+import '../../../../core/account_preferences.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../book_discovery/services/local_device_books_service.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/models/book.dart';
 import '../../../../shared/services/providers.dart';
@@ -32,6 +36,7 @@ class BookUploadState {
   final BookMetadata? metadata;
   final String? errorMessage;
   final Book? savedBook;
+  final bool onDevice;
 
   const BookUploadState({
     this.status = BookUploadStatus.idle,
@@ -41,6 +46,7 @@ class BookUploadState {
     this.metadata,
     this.errorMessage,
     this.savedBook,
+    this.onDevice = false,
   });
 
   BookUploadState copyWith({
@@ -52,6 +58,7 @@ class BookUploadState {
     String? errorMessage,
     bool clearError = false,
     Book? savedBook,
+    bool? onDevice,
   }) {
     return BookUploadState(
       status: status ?? this.status,
@@ -61,6 +68,7 @@ class BookUploadState {
       metadata: metadata ?? this.metadata,
       errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
       savedBook: savedBook ?? this.savedBook,
+      onDevice: onDevice ?? this.onDevice,
     );
   }
 }
@@ -80,6 +88,21 @@ final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
   return BookUploadService(apiClient: apiClient);
 });
 
+/// Only cloud-enabled iOS exposes this opt-in local import path. Bind the
+/// fallback's records to the account that started the import.
+final deviceBookImportServiceProvider =
+    Provider<LocalBookImportService?>((ref) {
+  if (!ApiConfig.iosCloudLibrary) return null;
+  final owner =
+      ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  if (owner == null) return null;
+  return LocalBookImportService(
+    books: LocalDeviceBooksService(
+      preferences: () => AccountPreferences.forAccount(owner),
+    ),
+  );
+});
+
 final bookUploadProvider =
     StateNotifierProvider<BookUploadNotifier, BookUploadState>((ref) {
   final pickerService = ref.watch(bookFilePickerServiceProvider);
@@ -87,6 +110,7 @@ final bookUploadProvider =
   return BookUploadNotifier(
     pickerService: pickerService,
     uploadService: uploadService,
+    deviceService: ref.watch(deviceBookImportServiceProvider),
     ref: ref,
   );
 });
@@ -94,6 +118,9 @@ final bookUploadProvider =
 class BookUploadNotifier extends StateNotifier<BookUploadState> {
   final BookFilePickerService _pickerService;
   final BookUploadService _uploadService;
+  final LocalBookImportService? _deviceService;
+  BookUploadService get _activeService =>
+      state.onDevice ? _deviceService ?? _uploadService : _uploadService;
   final Ref _ref;
   int _operation = 0;
 
@@ -102,13 +129,40 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
   BookUploadNotifier({
     required BookFilePickerService pickerService,
     required BookUploadService uploadService,
+    LocalBookImportService? deviceService,
     required Ref ref,
   })  : _pickerService = pickerService,
         _uploadService = uploadService,
+        _deviceService = deviceService,
         _ref = ref,
         super(const BookUploadState());
 
-  Future<void> pickAndScanBook() async {
+  Future<void> pickAndScanBook({bool onDevice = false}) async {
+    await _pickAndScanBook(onDevice: onDevice);
+  }
+
+  /// A stalled request must never prevent a local import. Prefer a replayable
+  /// picker path or bytes; if only a consumed stream remains, pick again.
+  Future<void> importOnDevice() async {
+    if (_deviceService == null ||
+        (state.onDevice && state.status == BookUploadStatus.saving) ||
+        state.status == BookUploadStatus.selecting) return;
+    final selected = state.onDevice ? null : state.selectedFile;
+    // Invalidate any late cloud progress/result before switching services.
+    reset();
+    final operation = _operation;
+    final reusable = selected != null &&
+        (selected.hasBytes ||
+            (selected.hasPath && await File(selected.path!).exists()));
+    if (!_isCurrent(operation)) return;
+    await _pickAndScanBook(
+        onDevice: true, selected: reusable ? selected : null);
+  }
+
+  Future<void> _pickAndScanBook({
+    required bool onDevice,
+    SelectedBookFile? selected,
+  }) async {
     if (state.status == BookUploadStatus.selecting ||
         state.status == BookUploadStatus.uploading ||
         state.status == BookUploadStatus.extracting ||
@@ -116,6 +170,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
       return;
     }
     final previous = state;
+    final previousService = _activeService;
+    final service = onDevice ? _deviceService : _uploadService;
+    if (service == null) return;
     final operation = ++_operation;
     try {
       state = state.copyWith(
@@ -123,7 +180,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
         clearError: true,
       );
 
-      final file = await _pickerService.pickBookFile();
+      final file = selected ?? await _pickerService.pickBookFile();
       if (!_isCurrent(operation)) return;
       if (file == null) {
         state = previous.status == BookUploadStatus.readyForReview
@@ -133,23 +190,24 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
       }
 
       final previousUploadId = previous.uploadId;
-      if (_uploadService is LocalBookImportService &&
+      if (previousService is LocalBookImportService &&
           previousUploadId != null) {
         unawaited(
-          _uploadService.discard(previousUploadId),
+          previousService.discard(previousUploadId),
         );
       }
       state = BookUploadState(
         status: BookUploadStatus.uploading,
         selectedFile: file,
-        uploadProgress: 0.1,
+        uploadProgress: 0,
+        onDevice: onDevice,
       );
 
-      final metadata = await _uploadService.uploadBook(
+      final metadata = await service.uploadBook(
         file,
         onProgress: (sent, total) {
           if (_isCurrent(operation) && total > 0) {
-            final progress = (sent / total).clamp(0.1, 0.95);
+            final progress = (sent / total).clamp(0.0, 0.95);
             state = state.copyWith(
               uploadProgress: progress,
               status: sent >= total
@@ -161,7 +219,6 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
       );
 
       if (!_isCurrent(operation)) {
-        final service = _uploadService;
         if (service is LocalBookImportService && metadata.uploadId != null) {
           await service.discard(metadata.uploadId!);
         }
@@ -208,7 +265,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     try {
       state = state.copyWith(status: BookUploadStatus.saving, clearError: true);
 
-      final confirmedBook = await _uploadService.confirmBook(
+      final confirmedBook = await _activeService.confirmBook(
         uploadId: uploadId,
         metadata: metadata,
         readingStatus: readingStatus,
@@ -220,6 +277,9 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
       // The backend has already saved the book.
       // Refresh the server-backed Library state.
       // Do not create another book using addBook().
+      if (state.onDevice) {
+        _ref.read(booksProvider.notifier).publishLocalImport(confirmedBook);
+      }
       _ref.invalidate(booksProvider);
 
       state = state.copyWith(
@@ -240,9 +300,22 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     }
   }
 
+  @override
+  void dispose() {
+    if (state.status == BookUploadStatus.uploading ||
+        state.status == BookUploadStatus.extracting) {
+      _activeService.cancelUpload();
+    }
+    super.dispose();
+  }
+
   void reset() {
     ++_operation;
-    final service = _uploadService;
+    final service = _activeService;
+    if (state.status == BookUploadStatus.uploading ||
+        state.status == BookUploadStatus.extracting) {
+      service.cancelUpload();
+    }
     final id = state.uploadId;
     if (service is LocalBookImportService && id != null) {
       unawaited(service.discard(id));

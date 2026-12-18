@@ -25,7 +25,7 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
     preferences: preferences,
     localDeviceBooksService: LocalDeviceBooksService(preferences: preferences),
     localOnly: !isAuthenticated,
-    syncLocalImports: usesMobileLocalLibrary,
+    syncLocalImports: usesMobileLocalLibrary || ApiConfig.iosCloudLibrary,
     cloudMetadata: ApiConfig.iosCloudLibrary,
   );
 });
@@ -33,6 +33,12 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
 class BooksNotifier extends AsyncNotifier<List<Book>> {
   @override
   Future<List<Book>> build() => ref.watch(bookRepositoryProvider).getBooks();
+
+  /// Publish the already-persisted local file without blocking on the network.
+  void publishLocalImport(Book book) {
+    final existing = state.valueOrNull ?? const <Book>[];
+    state = AsyncData([book, ...existing.where((item) => item.id != book.id)]);
+  }
 
   Future<void> setStatus(
     String id,

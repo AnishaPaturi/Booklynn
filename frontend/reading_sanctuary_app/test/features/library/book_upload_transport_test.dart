@@ -82,6 +82,20 @@ void main() {
     expect(attempts, 2);
   });
 
+  test('replays a small book when the connection closes before its reply',
+      () async {
+    var attempts = 0;
+    final client = MockClient((request) async {
+      expect(request.body, contains('%PDF-1.4'));
+      if (attempts++ == 0) {
+        throw http.ClientException('Connection closed before full header');
+      }
+      return http.Response('{"uploadId":"prepared"}', 200);
+    });
+    expect((await service(client).uploadBook(file())).uploadId, 'prepared');
+    expect(attempts, 2);
+  });
+
   test(
     'does not send a truncated stream as a complete multipart upload',
     () async {

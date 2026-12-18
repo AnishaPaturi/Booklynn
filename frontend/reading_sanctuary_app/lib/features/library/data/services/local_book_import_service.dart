@@ -22,8 +22,8 @@ import '../models/selected_book_file.dart';
 import 'book_upload_service.dart';
 
 bool get usesMobileLocalLibrary =>
-    !kIsWeb && (Platform.isAndroid ||
-        (Platform.isIOS && !ApiConfig.iosCloudLibrary));
+    !kIsWeb &&
+    (Platform.isAndroid || (Platform.isIOS && !ApiConfig.iosCloudLibrary));
 
 bool get usesAndroidLocalLibrary => !kIsWeb && Platform.isAndroid;
 
@@ -39,6 +39,9 @@ class LocalBookImportService implements BookUploadService {
   final LocalDeviceBooksService _books;
   final Future<Directory> Function() _directory;
   final _pending = <String, (File, BookFileFormat, String)>{};
+
+  @override
+  void cancelUpload() {}
 
   @override
   Future<BookMetadata> uploadBook(
@@ -57,8 +60,9 @@ class LocalBookImportService implements BookUploadService {
     try {
       final source = file.hasPath && await File(file.path!).exists()
           ? File(file.path!).openRead()
-          : file.readStream ??
-              (file.hasBytes ? Stream.value(file.bytes!) : null);
+          : file.hasBytes
+              ? Stream.value(file.bytes!)
+              : file.readStream;
       if (source == null)
         throw const FileSystemException('Cannot read the selected file.');
       var written = 0;
@@ -83,17 +87,19 @@ class LocalBookImportService implements BookUploadService {
       hasher.close();
       final hash = digest.value.toString();
       final audio = format.isAudio
-          ? await AudiobookMetadataService().readMetadata(staged.path)
+          ? await _optionalMetadata(
+              () => AudiobookMetadataService().readMetadata(staged.path))
           : null;
       final title = file.name
           .substring(0, file.name.length - file.extension.length - 1)
           .replaceAll(RegExp(r'[_]+'), ' ')
           .trim();
       final epub = format == BookFileFormat.epub
-          ? await compute(readLocalEpubMetadata, staged.path)
+          ? await _optionalMetadata(
+              () => compute(readLocalEpubMetadata, staged.path))
           : null;
       final pdf = format == BookFileFormat.pdf
-          ? await _readLocalPdf(staged.path)
+          ? await _optionalMetadata(() => _readLocalPdf(staged.path))
           : null;
       _pending[id] = (staged, format, hash);
       return BookMetadata(
@@ -118,10 +124,26 @@ class LocalBookImportService implements BookUploadService {
     }
   }
 
+  // A failure to scan title/cover information must not prevent reading a
+  // successfully copied file. The reader validates the document when opened.
+  static Future<T?> _optionalMetadata<T>(Future<T?> Function() read) async {
+    try {
+      return await read().timeout(const Duration(seconds: 20));
+    } catch (error) {
+      debugPrint('Local book metadata unavailable: ${error.runtimeType}');
+      return null;
+    }
+  }
+
   Future<void> discard(String id) async {
     final staged = _pending.remove(id)?.$1;
     if (staged != null && await staged.exists()) await staged.delete();
   }
+
+  Future<List<Book>> matchingBooks(BookMetadata metadata) async =>
+      (await _books.getAllStoredLocalBooks())
+          .where((book) => matchesMetadata(book, metadata))
+          .toList();
 
   static bool matchesMetadata(Book book, BookMetadata metadata) {
     final identity =
