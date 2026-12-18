@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,6 +15,10 @@ class IOSWidgetService {
   static const String appGroupId = 'group.com.readingsanctuary.audiobooks';
   static const MethodChannel _bridgeChannel =
       MethodChannel('booklynn/launcher_widgets');
+
+  /// Upper bound published to the native widget catalog. The widget pages
+  /// through this list instead of trying to render every book at once.
+  static const int maxReaderCatalogBooks = 24;
 
   static const List<String> widgetKinds = [
     'AudiobookNowPlayingWidget',
@@ -204,6 +209,11 @@ class IOSWidgetService {
 
   static final Map<String, EpubWidgetPageBundle> _epubBundleCache = {};
 
+  // EPUB extraction is CPU/IO heavy. Keep it off the UI path and process at
+  // most one book at a time so a large shelf cannot saturate the device.
+  static final List<_EpubCacheJob> _epubCacheQueue = [];
+  static bool _isCachingEpub = false;
+
   static Future<EpubWidgetPageBundle?> _getOrExtractEpubBundle(
     String localFilePath,
   ) async {
@@ -219,30 +229,57 @@ class IOSWidgetService {
     return extracted;
   }
 
-  static Future<void> ensureEpubWidgetPagesCached({
+  /// Queues full EPUB extraction without blocking catalog publishing.
+  static void ensureEpubWidgetPagesCached({
     required String fileId,
     required String localFilePath,
     int currentPage = 1,
-  }) async {
+  }) {
     if (!supported || fileId.isEmpty || localFilePath.isEmpty) return;
-    try {
-      await initialize();
-      final epub = await _getOrExtractEpubBundle(localFilePath);
-      if (epub == null || epub.pages.isEmpty) return;
-      final clampedPage = currentPage.clamp(1, epub.totalPages);
-      await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
-        'fileId': fileId,
-        'currentPage': clampedPage,
-        'totalPages': epub.totalPages,
-        'pages': epub.pages,
-        'spineIndices': epub.spineIndices,
-        'format': 'EPUB',
-      });
-    } on MissingPluginException {
-      // Ignore when running without native plugin.
-    } on PlatformException {
-      // Ignore EPUB pre-caching failures.
+    final job = _EpubCacheJob(
+      fileId: fileId,
+      localFilePath: localFilePath,
+      currentPage: currentPage,
+    );
+    final existing =
+        _epubCacheQueue.indexWhere((item) => item.fileId == fileId);
+    if (existing >= 0) {
+      _epubCacheQueue[existing] = job;
+    } else {
+      _epubCacheQueue.add(job);
     }
+    _drainEpubCacheQueue();
+  }
+
+  static void _drainEpubCacheQueue() {
+    if (_isCachingEpub || _epubCacheQueue.isEmpty) return;
+    _isCachingEpub = true;
+    final job = _epubCacheQueue.removeAt(0);
+    unawaited(() async {
+      try {
+        await initialize();
+        final epub = await _getOrExtractEpubBundle(job.localFilePath);
+        if (epub == null || epub.pages.isEmpty) return;
+        final clampedPage = job.currentPage.clamp(1, epub.totalPages);
+        await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
+          'fileId': job.fileId,
+          'currentPage': clampedPage,
+          'totalPages': epub.totalPages,
+          'pages': epub.pages,
+          'spineIndices': epub.spineIndices,
+          'format': 'EPUB',
+        });
+      } on MissingPluginException {
+        // Ignore when running without native plugin.
+      } on PlatformException {
+        // Ignore EPUB pre-caching failures.
+      } catch (e) {
+        debugPrint('IOSWidgetService EPUB cache notice: $e');
+      } finally {
+        _isCachingEpub = false;
+        if (_epubCacheQueue.isNotEmpty) _drainEpubCacheQueue();
+      }
+    }());
   }
 
   static Future<void> updateReader({
@@ -276,19 +313,16 @@ class IOSWidgetService {
           epubBundle = await _getOrExtractEpubBundle(localFilePath);
           if (epubBundle != null && epubBundle.pages.isNotEmpty) {
             var matchedPage = 1;
-            final normalizedAnchor = text
-                .toLowerCase()
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
+            final normalizedAnchor =
+                text.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
             if (normalizedAnchor.length >= 16) {
               final prefix = normalizedAnchor.substring(
                 0,
                 normalizedAnchor.length.clamp(0, 32),
               );
               for (final entry in epubBundle.pages.entries) {
-                final candidate = entry.value
-                    .toLowerCase()
-                    .replaceAll(RegExp(r'\s+'), ' ');
+                final candidate =
+                    entry.value.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
                 if (candidate.contains(prefix)) {
                   matchedPage = int.tryParse(entry.key) ?? 1;
                   break;
@@ -298,17 +332,18 @@ class IOSWidgetService {
             if (matchedPage == 1 &&
                 progressPercentage != null &&
                 progressPercentage > 0) {
-              matchedPage = ((progressPercentage / 100.0) *
-                          (epubBundle.totalPages - 1))
-                      .round() +
-                  1;
+              matchedPage =
+                  ((progressPercentage / 100.0) * (epubBundle.totalPages - 1))
+                          .round() +
+                      1;
             } else if (matchedPage == 1 && resolvedPage > 1) {
               matchedPage = resolvedPage;
             }
             resolvedPage = matchedPage.clamp(1, epubBundle.totalPages);
             resolvedTotalPages = epubBundle.totalPages;
             resolvedProgress ??= epubBundle.totalPages > 0
-                ? (resolvedPage * 100.0 / epubBundle.totalPages).clamp(0.0, 100.0)
+                ? (resolvedPage * 100.0 / epubBundle.totalPages)
+                    .clamp(0.0, 100.0)
                 : 0.0;
             final pageText = epubBundle.pages['$resolvedPage'];
             if (pageText != null && pageText.isNotEmpty) {
@@ -458,8 +493,7 @@ class IOSWidgetService {
       final result = <String, Map<String, dynamic>>{};
       for (final entry in raw.entries) {
         if (entry.value is Map) {
-          result[entry.key] =
-              Map<String, dynamic>.from(entry.value as Map);
+          result[entry.key] = Map<String, dynamic>.from(entry.value as Map);
         }
       }
       return result;
@@ -665,11 +699,15 @@ class IOSWidgetService {
         'reader_page',
         'reader_total_pages',
         'reader_progress',
+        'reader_updated_at_ms',
+        'reader_downloaded',
+        'reader_shelf_page',
         'reader_font_size',
         'reader_cover',
         'reader_route',
         'reader_catalog',
         'widget_reader_positions',
+        'widget_reader_cache_ids',
         'reading_streak',
         'streak_checked_in_today',
         'streak_synced_date',
@@ -708,6 +746,18 @@ class IOSWidgetService {
       debugPrint('IOSWidgetService cleanup error: $e');
     }
   }
+}
+
+class _EpubCacheJob {
+  const _EpubCacheJob({
+    required this.fileId,
+    required this.localFilePath,
+    required this.currentPage,
+  });
+
+  final String fileId;
+  final String localFilePath;
+  final int currentPage;
 }
 
 class EpubWidgetPageBundle {
@@ -763,13 +813,13 @@ EpubWidgetPageBundle? extractEpubWidgetPages(String filePath) {
     final baseUri = Uri.parse(safeOpf.startsWith('/') ? safeOpf : '/$safeOpf');
     final allPages = <String>[];
     final allSpines = <int>[];
-    const maxPages = 160;
+    // No artificial truncation: process every readable spine entry in order.
+    // Chunks are storage units (~1500 chars), not visual widget pages.
     var spineIndex = -1;
 
     for (final itemref in opf.descendants
         .whereType<XmlElement>()
         .where((e) => e.name.local == 'itemref')) {
-      if (allPages.length >= maxPages) break;
       if (itemref.getAttribute('linear') == 'no') continue;
       spineIndex++;
       final idref = itemref.getAttribute('idref');
@@ -784,16 +834,16 @@ EpubWidgetPageBundle? extractEpubWidgetPages(String filePath) {
 
       final doc = html_parser.parse(rawHtml);
       final text = (doc.body?.text ?? doc.documentElement?.text ?? '')
-          .replaceAll(RegExp(r'\s+'), ' ')
+          .replaceAll(RegExp(r'[ \t\r\n]+'), ' ')
           .trim();
       if (text.isEmpty) continue;
 
       var start = 0;
-      while (start < text.length && allPages.length < maxPages) {
-        var end = (start + 480).clamp(0, text.length);
+      while (start < text.length) {
+        var end = (start + 1500).clamp(0, text.length);
         if (end < text.length) {
           final boundary = text.lastIndexOf(' ', end);
-          if (boundary > start + 260) end = boundary;
+          if (boundary > start + 900) end = boundary;
         }
         final chunk = text.substring(start, end).trim();
         if (chunk.isNotEmpty) {
