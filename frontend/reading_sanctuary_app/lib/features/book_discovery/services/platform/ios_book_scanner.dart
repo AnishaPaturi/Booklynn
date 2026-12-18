@@ -34,10 +34,10 @@ class IosBookScanner implements PlatformBookScanner {
         status: FolderAccessStatus.active,
       );
     } on MissingPluginException {
-      return null;
+      throw StateError('Native iOS folder picker is unavailable.');
     } on PlatformException catch (error) {
       debugPrint('iOS folder picker failed: ${error.message}');
-      return null;
+      rethrow;
     }
   }
 
@@ -103,9 +103,10 @@ class IosBookScanner implements PlatformBookScanner {
         );
       }
     } on MissingPluginException {
-      return;
+      throw StateError('Native iOS folder scanner is unavailable.');
     } on PlatformException catch (error) {
       debugPrint('iOS folder scan failed: ${error.message}');
+      rethrow;
     }
   }
 
