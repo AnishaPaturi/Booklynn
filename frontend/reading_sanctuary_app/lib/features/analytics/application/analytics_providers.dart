@@ -2,6 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/ios_widget_service.dart';
+import '../../../core/services/widget_data_builders.dart';
+import '../../../core/services/widget_snapshot_service.dart';
+import '../../../app/theme/app_theme.dart';
+import '../../authentication/presentation/providers/auth_provider.dart';
+import '../../reading_activity/activity_store.dart';
 import '../../../shared/models/book.dart';
 import '../../../shared/services/providers.dart';
 import '../../reader/presentation/providers/reader_provider.dart';
@@ -74,26 +79,118 @@ final analyticsOverviewProvider =
   );
 });
 
-final dailyActivityProvider = FutureProvider<DailyActivityResponse>((ref) async {
+Future<void> publishStreakAndCalendarSnapshots(
+  Ref ref,
+  StreakResponse streak, {
+  DailyActivityResponse? activity,
+}) async {
+  try {
+    final now = DateTime.now();
+    final books = ref.read(booksProvider).valueOrNull ?? const <Book>[];
+    final summary = StreakMath.compute(
+      activeDates: streak.activeDatesThisYear,
+      frozenDates: streak.frozenDays,
+      now: now,
+      currentFallback: streak.currentStreakDays,
+      longestFallback: streak.longestStreakDays,
+      activity: activity,
+    );
+    final owner = ref.read(authNotifierProvider).user?.id;
+    final dark = ref.read(themeProvider) == AppThemeChoice.dark;
+    await WidgetSnapshotService.publish(
+      kind: WidgetKinds.streak,
+      accountId: owner,
+      darkTheme: dark,
+      data: {
+        ...summary.toJson(),
+        'today': widgetDateKey(now),
+        'momentumStatus': streak.momentumStatus,
+        'totalActiveDaysThisYear': streak.totalActiveDaysThisYear,
+        'freezesAvailable': streak.freezesAvailable,
+        'freezesUsed': streak.freezesUsed,
+        'availability': 'ok',
+      },
+    );
+    final calendar = buildCalendarData(
+      now: now,
+      activity: activity,
+      activeDates: streak.activeDatesThisYear,
+      books: books,
+      activityLoaded: activity != null,
+    );
+    await WidgetSnapshotService.publish(
+      kind: WidgetKinds.calendar,
+      accountId: owner,
+      darkTheme: dark,
+      data: calendar,
+      availability: calendar['availability'] as String? ?? 'unavailable',
+    );
+  } catch (_) {
+    // Widget refresh must never fail the analytics provider.
+  }
+}
+
+final FutureProvider<DailyActivityResponse> dailyActivityProvider =
+    FutureProvider<DailyActivityResponse>((ref) async {
   final repo = ref.watch(analyticsRepositoryProvider);
   final period = ref.watch(activityPeriodProvider);
   final year = ref.watch(selectedAnalyticsYearProvider);
   final res = await repo.getActivity(period: period, year: year);
-  final todayKey = DateTime.now().toIso8601String().split('T').first;
+  final now = DateTime.now();
+  final todayKey = widgetDateKey(now);
   final todayItem = res.dailyBreakdown
       .where((item) => item.date == todayKey)
       .firstOrNull;
+  List<Map<String, Object?>> localRows = const [];
+  try {
+    final store = ref.read(readingActivityProvider);
+    if (store != null) {
+      localRows = await store.between(now, now);
+    }
+  } catch (_) {}
+  var goals = const <ReadingGoalResponse>[];
+  final progress = <String, GoalProgressResponse>{};
+  try {
+    goals = await repo.getGoals(activeOnly: true);
+    for (final goal in goals) {
+      if (goal.active && goal.periodType == GoalPeriod.DAILY) {
+        try {
+          progress[goal.id] = await repo.getGoalProgress(goal.id);
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  final books = _safeWatchLibraryBooks(ref);
+  final payload = buildTodayActivityData(
+    now: now,
+    activity: res,
+    localRows: localRows,
+    books: books,
+    goals: goals,
+    goalProgress: progress,
+    activityLoaded: true,
+  );
+  final owner = ref.read(authNotifierProvider).user?.id;
+  final dark = ref.read(themeProvider) == AppThemeChoice.dark;
+  unawaited(WidgetSnapshotService.publish(
+    kind: WidgetKinds.today,
+    accountId: owner,
+    darkTheme: dark,
+    data: payload,
+    availability: payload['availability'] as String? ?? 'ok',
+  ));
   unawaited(
     IOSWidgetService.updateTodayActivity(
       pagesRead: todayItem?.pagesRead ?? 0,
-      chaptersListened:
-          todayItem != null && todayItem.listeningMinutes > 0 ? 1 : 0,
-      readingMinutes: todayItem?.readingMinutes ?? res.totalReadingMinutes,
-      listeningMinutes:
-          todayItem?.listeningMinutes ??
-          (res.totalAudiobookMinutes + res.totalTtsMinutes),
+      chaptersListened: payload['chaptersListened'] as int? ?? 0,
+      readingMinutes: payload['readingMinutes'] as int? ?? 0,
+      listeningMinutes: payload['listeningMinutes'] as int? ?? 0,
     ),
   );
+  final streak = ref.read(readingStreakProvider).valueOrNull;
+  if (streak != null) {
+    unawaited(publishStreakAndCalendarSnapshots(ref, streak, activity: res));
+  }
   return res;
 });
 
@@ -103,9 +200,12 @@ final annualActivityHeatmapProvider =
   return repo.getActivity(period: 'YEAR', year: year);
 });
 
-final readingStreakProvider = FutureProvider<StreakResponse>((ref) async {
+final FutureProvider<StreakResponse> readingStreakProvider =
+    FutureProvider<StreakResponse>((ref) async {
   final repo = ref.watch(analyticsRepositoryProvider);
-  return repo.getStreaks();
+  final streak = await repo.getStreaks();
+  unawaited(publishStreakAndCalendarSnapshots(ref, streak));
+  return streak;
 });
 
 final readingPaceProvider = FutureProvider<ReadingPaceResponse>((ref) async {
@@ -198,15 +298,35 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
               g.periodType == GoalPeriod.DAILY) &&
           weekly == null) weekly = g;
     }
-    int annualCurrent = 0;
-    int weeklyCurrent = 0;
+    final progress = <String, GoalProgressResponse>{};
+    for (final goal in goals) {
+      if (!goal.active) continue;
+      try {
+        progress[goal.id] = await repo.getGoalProgress(goal.id);
+      } catch (_) {
+        // Missing progress stays unavailable instead of showing a fake zero.
+      }
+    }
+    final annualCurrent = annual == null
+        ? 0
+        : (progress[annual.id]?.currentValue ?? 0);
+    final weeklyCurrent = weekly == null
+        ? 0
+        : (progress[weekly.id]?.currentValue ?? 0);
     try {
-      if (annual != null) {
-        annualCurrent = (await repo.getGoalProgress(annual.id)).currentValue;
-      }
-      if (weekly != null) {
-        weeklyCurrent = (await repo.getGoalProgress(weekly.id)).currentValue;
-      }
+      final payload = buildGoalsData(
+        goals: goals,
+        progress: progress,
+        now: DateTime.now(),
+      );
+      final owner = ref.read(authNotifierProvider).user?.id;
+      final dark = ref.read(themeProvider) == AppThemeChoice.dark;
+      await WidgetSnapshotService.publish(
+        kind: WidgetKinds.goals,
+        accountId: owner,
+        darkTheme: dark,
+        data: payload,
+      );
     } catch (_) {}
     unawaited(
       IOSWidgetService.updateGoals(
@@ -223,7 +343,9 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
     state = const AsyncLoading();
     try {
       await repo.createGoal(request);
-      state = AsyncData(await repo.getGoals());
+      final goals = await repo.getGoals();
+      state = AsyncData(goals);
+      await _syncGoalWidgets(repo, goals);
       ref.invalidate(analyticsOverviewProvider);
     } catch (e, st) {
       state = AsyncError(e, st);
@@ -235,7 +357,9 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
     state = const AsyncLoading();
     try {
       await repo.updateGoal(goalId, request);
-      state = AsyncData(await repo.getGoals());
+      final goals = await repo.getGoals();
+      state = AsyncData(goals);
+      await _syncGoalWidgets(repo, goals);
       ref.invalidate(analyticsOverviewProvider);
       ref.invalidate(goalProgressProvider(goalId));
     } catch (e, st) {
@@ -248,7 +372,9 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
     state = const AsyncLoading();
     try {
       await repo.deleteGoal(goalId);
-      state = AsyncData(await repo.getGoals());
+      final goals = await repo.getGoals();
+      state = AsyncData(goals);
+      await _syncGoalWidgets(repo, goals);
       ref.invalidate(analyticsOverviewProvider);
     } catch (e, st) {
       state = AsyncError(e, st);

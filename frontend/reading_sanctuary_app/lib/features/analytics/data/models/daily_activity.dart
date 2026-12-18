@@ -5,6 +5,9 @@ class DailyActivityItem {
   final int ttsMinutes;
   final int totalMinutes;
   final int pagesRead;
+  final int chaptersRead;
+  final int chaptersListened;
+  final int booksCompleted;
   final bool active;
 
   const DailyActivityItem({
@@ -14,6 +17,9 @@ class DailyActivityItem {
     required this.ttsMinutes,
     required this.totalMinutes,
     required this.pagesRead,
+    this.chaptersRead = 0,
+    this.chaptersListened = 0,
+    this.booksCompleted = 0,
     this.active = false,
   });
 
@@ -33,6 +39,13 @@ class DailyActivityItem {
       ttsMinutes: ttsMin,
       totalMinutes: total,
       pagesRead: pages,
+      chaptersRead: (json['chaptersRead'] as num?)?.toInt() ??
+          ((json['pagesRead'] ?? json['pagesAdvanced']) == null
+              ? (json['chapters'] as num?)?.toInt() ?? 0
+              : 0),
+      chaptersListened: (json['chaptersListened'] as num?)?.toInt() ??
+          ((json['chaptersCompleted'] as num?)?.toInt() ?? 0),
+      booksCompleted: (json['booksCompleted'] as num?)?.toInt() ?? 0,
       active: json['active'] as bool? ?? (total >= 5 || pages > 0),
     );
   }

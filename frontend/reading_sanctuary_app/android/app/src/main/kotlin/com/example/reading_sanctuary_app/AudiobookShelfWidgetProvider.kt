@@ -37,8 +37,11 @@ class AudiobookWidgetListService : RemoteViewsService() {
         private var books = JSONArray()
         override fun onCreate() {}
         override fun onDestroy() {}
-        override fun onDataSetChanged() { books = BooklynnWidgetData.list(applicationContext, "listening_catalog") }
-        override fun getCount() = minOf(4, books.length())
+        override fun onDataSetChanged() {
+            val snapshotBooks = WidgetSnapshots.payload(applicationContext, "shelf")?.optJSONArray("books")
+            books = snapshotBooks ?: BooklynnWidgetData.list(applicationContext, "listening_catalog")
+        }
+        override fun getCount() = books.length()
         override fun getViewTypeCount() = 1
         override fun getItemId(position: Int) = position.toLong()
         override fun hasStableIds() = false

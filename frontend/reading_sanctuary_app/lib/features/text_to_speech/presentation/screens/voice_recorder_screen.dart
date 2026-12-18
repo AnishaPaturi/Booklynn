@@ -1,6 +1,7 @@
 import 'package:path_provider/path_provider.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import '../../../audiobook/utils/audiobook_duration_utils.dart';
+import '../../../../core/services/widget_data_builders.dart';
+import '../../../../core/services/widget_snapshot_service.dart';
 
 class VoiceRecorderScreen extends StatefulWidget {
   const VoiceRecorderScreen({
@@ -44,6 +47,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   bool _active = false;
   bool _paused = false;
   bool _busy = false;
+  bool _hidePreviews = false;
   String? _handledDictateKey;
 
   bool get _supported =>
@@ -100,6 +104,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   Future<void> _load() async {
     final prefs = await AccountPreferences.getInstance();
     final rows = [...?prefs.getStringList(_key)];
+    _hidePreviews = prefs.getBool('widget_hide_transcript_previews') ?? false;
     if (_supported) {
       try {
         final entries =
@@ -165,22 +170,121 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     final latest = _recordings
         .map((r) => (r['text'] ?? '').trim())
         .firstWhere((t) => t.isNotEmpty, orElse: () => '');
-    if (latest.isNotEmpty) {
+    if (latest.isNotEmpty && !_hidePreviews) {
       unawaited(_syncTranscriptWidget(latest));
     }
+    unawaited(_publishVoiceWidget());
   }
 
   Future<void> _syncTranscriptWidget(String text) async {
     if (!_supported) return;
     try {
       await _launcherWidgets.invokeMethod<void>('latestTranscript', {
-        'text': text,
+        'text': _hidePreviews ? '' : text,
       });
     } on PlatformException {
       // Ignore widget sync failures in non-native environments.
     } on MissingPluginException {
       // Ignore in widget tests without native bridge.
     }
+  }
+
+  Future<void> _publishVoiceWidget() async {
+    if (!_supported) return;
+    final prefs = await AccountPreferences.getInstance();
+    await WidgetSnapshotService.publish(
+      kind: WidgetKinds.voice,
+      accountId: prefs.accountId,
+      data: buildVoiceNotesData(
+        recordings: _recordings,
+        hidePreviews: _hidePreviews,
+        latestTranscript: _hidePreviews ? '' : _transcript,
+      ),
+    );
+  }
+
+  Future<void> _toggleHidePreviews() async {
+    setState(() => _hidePreviews = !_hidePreviews);
+    final prefs = await AccountPreferences.getInstance();
+    await prefs.setBool('widget_hide_transcript_previews', _hidePreviews);
+    if (_hidePreviews) {
+      await _syncTranscriptWidget('');
+    }
+    await _publishVoiceWidget();
+  }
+
+  Future<void> _renameRecording(Map<String, String> recording) async {
+    final controller =
+        TextEditingController(text: recording['title'] ?? 'Voice note');
+    final title = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Rename recording'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 80,
+          decoration: const InputDecoration(hintText: 'Recording title'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Save name'),
+          ),
+        ],
+      ),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
+    if (title == null || title.isEmpty || !mounted) return;
+    final prefs = await AccountPreferences.getInstance();
+    recording['title'] = title;
+    await prefs.setStringList(
+        _key, [for (final item in _recordings) jsonEncode(item)]);
+    if (!mounted) return;
+    setState(() {});
+    await _publishVoiceWidget();
+  }
+
+  Future<void> _deleteRecording(Map<String, String> recording) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete recording?'),
+        content: const Text('This removes the recording and its transcript.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final path = recording['path'];
+    if (path != null && path.isNotEmpty) {
+      try {
+        final file = File(path);
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+    _recordings.remove(recording);
+    final prefs = await AccountPreferences.getInstance();
+    await prefs.setStringList(
+        _key, [for (final item in _recordings) jsonEncode(item)]);
+    if (!mounted) return;
+    setState(() {});
+    final latest = _recordings
+        .map((r) => (r['text'] ?? '').trim())
+        .firstWhere((t) => t.isNotEmpty, orElse: () => '');
+    if (!_hidePreviews) unawaited(_syncTranscriptWidget(latest));
+    await _publishVoiceWidget();
   }
 
   Future<void> _start() async {
@@ -249,9 +353,10 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         _notice = result['notice'];
         _recordings.insert(0, recording);
       });
-      if (recording['text']!.trim().isNotEmpty) {
+      if (recording['text']!.trim().isNotEmpty && !_hidePreviews) {
         unawaited(_syncTranscriptWidget(recording['text']!));
       }
+      unawaited(_publishVoiceWidget());
     } catch (error) {
       if (mounted) {
         setState(() => _notice = error is PlatformException
@@ -379,6 +484,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
           _transcript == previous) {
         _transcript = text;
       }
+      unawaited(_publishVoiceWidget());
     });
     if (identical(_recordings.firstOrNull, recording) &&
         text.trim().isNotEmpty) {
@@ -495,6 +601,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+      unawaited(_publishVoiceWidget());
     }
   }
 
@@ -709,6 +816,14 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
                                   Expanded(
                                       child: Text('Saved recordings',
                                           style: heading)),
+                                  _clayIcon(
+                                      _hidePreviews
+                                          ? 'Show transcript previews on Home Screen'
+                                          : 'Hide transcript previews on Home Screen',
+                                      _hidePreviews
+                                          ? Icons.visibility_off_rounded
+                                          : Icons.visibility_rounded,
+                                      _toggleHidePreviews),
                                   const ExcludeSemantics(
                                     child: Row(
                                       children: [
@@ -777,6 +892,10 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
                       const TextStyle(color: _ink, fontWeight: FontWeight.w600),
                 ),
               ),
+              _clayIcon('Rename recording', Icons.drive_file_rename_outline_rounded,
+                  _busy ? null : () => _renameRecording(recording)),
+              _clayIcon('Delete recording', Icons.delete_outline_rounded,
+                  _busy ? null : () => _deleteRecording(recording)),
               _clayIcon('Edit transcript', Icons.edit_rounded,
                   _active || _busy ? null : () => _editTranscript(recording)),
               if (text.trim().isNotEmpty) ...[

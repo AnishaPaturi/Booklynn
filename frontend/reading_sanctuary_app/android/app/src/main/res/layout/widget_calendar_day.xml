@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_calendar_day"
+    android:layout_width="match_parent"
+    android:layout_height="34dp"
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:lineSpacingExtra="0dp"
+    android:maxLines="2"
+    android:textColor="#251C42"
+    android:textSize="10sp"
+    android:textStyle="bold" />

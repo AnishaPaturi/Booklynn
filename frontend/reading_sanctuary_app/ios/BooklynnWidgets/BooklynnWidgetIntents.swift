@@ -1,5 +1,7 @@
 import CoreFoundation
+import CoreText
 import Foundation
+import UIKit
 import WidgetKit
 #if canImport(AppIntents)
 import AppIntents
@@ -11,6 +13,7 @@ enum BooklynnWidgetGroup {
   static let darwinAudioCommandName = "com.booklynn.app.widget.audioCommand" as CFString
   static let readerPositionNotification = Notification.Name("BooklynnWidgetReaderPosition")
   static let darwinReaderPositionName = "com.booklynn.app.widget.readerPosition" as CFString
+  static let snapshotSchemaVersion = 2
   private static let commandLock = NSLock()
 
   static var defaults: UserDefaults? {
@@ -29,7 +32,64 @@ enum BooklynnWidgetGroup {
     return true
   }
 
-  static func enqueuePlaybackCommand(route: String, command: String) {
+  static func safeIdentifier(_ value: String) -> String {
+    let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+    let mapped = value.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
+    let joined = String(mapped)
+    return joined.count <= 80 ? joined : String(joined.suffix(80))
+  }
+
+  /// Reads a versioned widget snapshot. Rejects foreign accounts and newer
+  /// schema versions so stale background updates can never cross accounts.
+  static func snapshotData(kind: String, defaults d: UserDefaults? = nil) -> [String: Any]? {
+    guard let defaults = d ?? defaults,
+          let raw = defaults.string(forKey: "widget_snapshot_\(kind)"),
+          let json = raw.data(using: .utf8),
+          let envelope = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
+      return nil
+    }
+    let schema = (envelope["schemaVersion"] as? NSNumber)?.intValue ?? 0
+    if schema <= 0 || schema > snapshotSchemaVersion { return nil }
+    let owner = (envelope["accountId"] as? String) ?? ""
+    if let active = defaults.string(forKey: "widget_account_id"),
+       !active.isEmpty, !owner.isEmpty, active != owner {
+      return nil
+    }
+    return envelope
+  }
+
+  static func snapshotEnvelope(kind: String, defaults d: UserDefaults? = nil) -> [String: Any]? {
+    snapshotData(kind: kind, defaults: d)
+  }
+
+  static func snapshotPayload(kind: String, defaults d: UserDefaults? = nil) -> [String: Any]? {
+    snapshotData(kind: kind, defaults: d)?["data"] as? [String: Any]
+  }
+
+  static func writeSnapshotPayload(
+    kind: String,
+    payload: [String: Any],
+    defaults d: UserDefaults?
+  ) {
+    guard let defaults = d else { return }
+    var envelope = snapshotData(kind: kind, defaults: defaults) ?? [
+      "schemaVersion": snapshotSchemaVersion,
+      "kind": kind,
+      "accountId": "",
+      "theme": "light",
+      "availability": "ok",
+    ]
+    envelope["dataVersion"] = Int64(Date().timeIntervalSince1970 * 1000.0)
+    envelope["updatedAtMs"] = Int64(Date().timeIntervalSince1970 * 1000.0)
+    envelope["data"] = payload
+    if let json = try? JSONSerialization.data(withJSONObject: envelope),
+       let str = String(data: json, encoding: .utf8) {
+      defaults.set(str, forKey: "widget_snapshot_\(kind)")
+      defaults.synchronize()
+    }
+  }
+
+  static func enqueuePlaybackCommand(route: String, command: String, value: String = "") {
     guard let defaults else { return }
     commandLock.lock()
     defer { commandLock.unlock() }
@@ -42,7 +102,7 @@ enum BooklynnWidgetGroup {
     if queue.count >= 12 {
       queue.removeFirst(queue.count - 11)
     }
-    queue.append(["route": route, "command": command])
+    queue.append(["route": route, "command": command, "value": value])
     if let encoded = try? JSONSerialization.data(withJSONObject: queue),
        let str = String(data: encoded, encoding: .utf8) {
       defaults.set(str, forKey: "widget_playback_commands")
@@ -77,28 +137,136 @@ enum BooklynnWidgetGroup {
   }
 
   static func reloadAudioWidgets() {
+    reloadWidgets(kinds: [
+      "AudiobookNowPlayingWidget",
+      "AudiobookShelfWidget",
+    ])
+  }
+
+  static func reloadReaderWidget() {
+    reloadWidgets(kinds: ["ReaderWidget"])
+  }
+
+  static func reloadWidgets(kinds: [String]) {
     if #available(iOS 14.0, *) {
-      for kind in [
-        "AudiobookNowPlayingWidget",
-        "AudiobookShelfWidget",
-      ] {
+      for kind in kinds {
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
       }
     }
   }
 
-  static func reloadReaderWidget() {
-    if #available(iOS 14.0, *) {
-      WidgetCenter.shared.reloadTimelines(ofKind: "ReaderWidget")
-    }
+  static func reloadAllWidgets() {
+    reloadWidgets(kinds: [
+      "AudiobookNowPlayingWidget",
+      "AudiobookShelfWidget",
+      "ReaderWidget",
+      "ReadingStreakWidget",
+      "TranscriptWidget",
+      "TodayActivityWidget",
+      "ReadingGoalsWidget",
+      "ReadingCalendarWidget",
+      "PersonalBookshelfWidget",
+    ])
   }
 }
+
+// MARK: - Dynamic text pagination (Currently Reading widget)
+
+enum BooklynnReaderLayout {
+  static let minFont: CGFloat = 11
+  static let maxFont: CGFloat = 22
+
+  static func fontSize(defaults: UserDefaults) -> CGFloat {
+    let saved = defaults.double(forKey: "reader_font_size")
+    return saved > 0 ? min(maxFont, max(minFont, CGFloat(saved))) : 13.5
+  }
+
+  /// Text-area metrics shared by the widget view and the navigation intents.
+  static func metrics(family: String) -> CGSize {
+    if family == "large" {
+      return CGSize(width: 300, height: 268)
+    }
+    return CGSize(width: 300, height: 64)
+  }
+
+  static func screens(text: String, fontSize: CGFloat, size: CGSize) -> [NSRange] {
+    let nsText = text as NSString
+    if nsText.length == 0 { return [] }
+    let font = UIFont(name: "Georgia", size: fontSize)
+      ?? UIFont.systemFont(ofSize: fontSize)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineSpacing = 3.5
+    paragraph.lineBreakMode = .byWordWrapping
+    let attributed = NSAttributedString(
+      string: text,
+      attributes: [.font: font, .paragraphStyle: paragraph]
+    )
+    let framesetter = CTFramesetterCreateWithAttributedString(attributed)
+    let path = CGPath(rect: CGRect(origin: .zero, size: size), transform: nil)
+    var ranges: [NSRange] = []
+    var start = 0
+    var guardCount = 0
+    while start < nsText.length && guardCount < 20000 {
+      guardCount += 1
+      let frame = CTFramesetterCreateFrame(
+        framesetter,
+        CFRange(location: start, length: 0),
+        path,
+        nil
+      )
+      let visible = CTFrameGetVisibleStringRange(frame)
+      if visible.length <= 0 {
+        // Guarantee progress when a single character does not fit.
+        let range = NSRange(location: start, length: min(1, nsText.length - start))
+        ranges.append(range)
+        start = range.location + range.length
+        continue
+      }
+      let range = NSRange(location: visible.location, length: visible.length)
+      ranges.append(range)
+      let next = visible.location + visible.length
+      if next <= start { break }
+      start = next
+    }
+    if ranges.isEmpty {
+      return [NSRange(location: 0, length: nsText.length)]
+    }
+    return ranges
+  }
+
+  static func screenIndex(for offset: Int, screens: [NSRange]) -> Int {
+    if screens.isEmpty { return 0 }
+    let clamped = max(0, offset)
+    var found = 0
+    for (index, range) in screens.enumerated() {
+      if range.location <= clamped { found = index } else { break }
+    }
+    return found
+  }
+
+  static func displayText(text: String, fontSize: CGFloat, size: CGSize, offset: Int) -> String {
+    let nsText = text as NSString
+    if nsText.length == 0 { return "" }
+    let screens = screens(text: text, fontSize: fontSize, size: size)
+    guard !screens.isEmpty else { return text }
+    let index = screenIndex(for: offset, screens: screens)
+    let range = screens[index]
+    let safeRange = NSRange(
+      location: max(0, min(range.location, nsText.length)),
+      length: max(0, min(range.length, max(0, nsText.length - max(0, min(range.location, nsText.length)))))
+    )
+    return nsText.substring(with: safeRange)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
+// MARK: - App Intents (iOS 17+)
 
 #if canImport(AppIntents)
 @available(iOS 17.0, *)
 struct BooklynnAudioControlIntent: AudioPlaybackIntent {
   static var title: LocalizedStringResource = "Control Booklynn Audiobook"
-  static var description = IntentDescription("Play, pause, or skip in your current Booklynn audiobook.")
+  static var description = IntentDescription("Play, pause, skip, change chapters or speed in your Booklynn audiobook.")
 
   @Parameter(title: "Route")
   var route: String
@@ -126,11 +294,15 @@ struct BooklynnAudioControlIntent: AudioPlaybackIntent {
     self.bookAuthor = bookAuthor
   }
 
+  private let speedSteps: [Double] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+
   func perform() async throws -> some IntentResult {
     guard let defaults = BooklynnWidgetGroup.defaults, BooklynnWidgetGroup.isSignedIn else {
       return .result()
     }
-    let allowedCommands: Set<String> = ["toggle", "rewind", "forward"]
+    let allowedCommands: Set<String> = [
+      "toggle", "rewind", "forward", "previousChapter", "nextChapter", "speedUp", "speedDown",
+    ]
     guard allowedCommands.contains(command),
           route.hasPrefix("/audiobooks/") || route.hasPrefix("/listen/") else {
       return .result()
@@ -139,33 +311,73 @@ struct BooklynnAudioControlIntent: AudioPlaybackIntent {
     BooklynnWidgetGroup.enqueuePlaybackCommand(route: route, command: command)
 
     let currentRoute = defaults.string(forKey: "now_playing_route") ?? ""
+    let normalizedRoute = route.components(separatedBy: "?").first ?? route
+    let normalizedCurrent = currentRoute.components(separatedBy: "?").first ?? currentRoute
+    let isCurrent = !currentRoute.isEmpty && normalizedCurrent == normalizedRoute
+    var payload = BooklynnWidgetGroup.snapshotPayload(kind: "now_playing", defaults: defaults) ?? [:]
+
     if command == "toggle" {
-      if currentRoute.components(separatedBy: "?").first == route.components(separatedBy: "?").first && !currentRoute.isEmpty {
+      if isCurrent {
         let wasPlaying = defaults.bool(forKey: "is_playing")
         defaults.set(!wasPlaying, forKey: "is_playing")
+        payload["isPlaying"] = !wasPlaying
       } else {
         defaults.set(route, forKey: "now_playing_route")
         if !bookTitle.isEmpty {
           defaults.set(bookTitle, forKey: "now_playing_title")
+          payload["title"] = bookTitle
         }
         if !bookAuthor.isEmpty {
           defaults.set(bookAuthor, forKey: "now_playing_author")
           defaults.set(bookAuthor, forKey: "now_playing_subtitle")
+          payload["author"] = bookAuthor
         }
         defaults.set(true, forKey: "is_playing")
+        payload["isPlaying"] = true
       }
     } else if command == "rewind" || command == "forward" {
       let currentPos = max(0, defaults.integer(forKey: "position_ms"))
       let duration = max(0, defaults.integer(forKey: "duration_ms"))
-      let delta = command == "forward" ? 30_000 : -15_000
+      let backMs = max(1000, defaults.integer(forKey: "skip_backward_ms") > 0
+        ? defaults.integer(forKey: "skip_backward_ms") : 15_000)
+      let fwdMs = max(1000, defaults.integer(forKey: "skip_forward_ms") > 0
+        ? defaults.integer(forKey: "skip_forward_ms") : 30_000)
+      let delta = command == "forward" ? fwdMs : -backMs
       var nextPos = max(0, currentPos + delta)
       if duration > 0 {
         nextPos = min(duration, nextPos)
       }
       defaults.set(nextPos, forKey: "position_ms")
+      payload["positionMs"] = nextPos
+      payload["remainingMs"] = max(0, duration - nextPos)
+    } else if command == "speedUp" || command == "speedDown" {
+      let current = (payload["speedValue"] as? NSNumber)?.doubleValue
+        ?? defaults.double(forKey: "now_playing_speed_value")
+        ?? 1.0
+      var index = 2
+      for (idx, value) in speedSteps.enumerated() where abs(value - current) < 0.01 {
+        index = idx
+        break
+      }
+      let nextIndex = min(speedSteps.count - 1, max(0, index + (command == "speedUp" ? 1 : -1)))
+      let next = speedSteps[nextIndex]
+      let label = next == next.rounded() ? "\(Int(next))×" : "\(next)×"
+      defaults.set(label, forKey: "now_playing_speed")
+      defaults.set(next, forKey: "now_playing_speed_value")
+      payload["speed"] = label
+      payload["speedValue"] = next
     }
-
+    if payload["speedValue"] == nil {
+      payload["speedValue"] = defaults.double(forKey: "now_playing_speed_value")
+    }
     defaults.synchronize()
+    if !payload.isEmpty {
+      BooklynnWidgetGroup.writeSnapshotPayload(
+        kind: "now_playing",
+        payload: payload,
+        defaults: defaults
+      )
+    }
     NotificationCenter.default.post(name: BooklynnWidgetGroup.audioCommandNotification, object: nil)
     CFNotificationCenterPostNotification(
       CFNotificationCenterGetDarwinNotifyCenter(),
@@ -304,6 +516,7 @@ struct BooklynnReaderSelectBookIntent: AppIntent {
       ? min(100.0, max(0.0, Double(page) * 100.0 / Double(totalPages)))
       : ((savedWidgetPos?["progress"] as? NSNumber)?.doubleValue ?? 0.0)
     let snippet = (match["text"] as? String) ?? ""
+    let changedBook = (defaults.string(forKey: "reader_file_id") ?? "") != fileId
 
     defaults.set(false, forKey: "reader_browsing")
     defaults.set(bookId, forKey: "reader_book_id")
@@ -317,6 +530,16 @@ struct BooklynnReaderSelectBookIntent: AppIntent {
     defaults.set(progress, forKey: "reader_progress")
     defaults.set(effectiveUpdatedAtMs, forKey: "reader_updated_at_ms")
     defaults.set(downloaded, forKey: "reader_downloaded")
+
+    if changedBook {
+      defaults.set(0, forKey: "reader_char_offset")
+    }
+    let savedOffset = (savedWidgetPos?["charOffset"] as? NSNumber)?.intValue ?? 0
+    if changedBook || !preferSaved {
+      defaults.set(0, forKey: "reader_char_offset")
+    } else if savedOffset > 0 {
+      defaults.set(savedOffset, forKey: "reader_char_offset")
+    }
 
     if !downloaded {
       defaults.set("Download in Booklynn to read here.", forKey: "reader_text")
@@ -347,82 +570,20 @@ struct BooklynnReaderTurnIntent: AppIntent {
   @Parameter(title: "Step")
   var step: Int
 
+  @Parameter(title: "Family")
+  var family: String
+
   init() {
     self.step = 1
+    self.family = "medium"
   }
 
-  init(step: Int) {
+  init(step: Int, family: String = "medium") {
     self.step = step
+    self.family = family
   }
 
-  func perform() async throws -> some IntentResult {
-    guard let defaults = BooklynnWidgetGroup.defaults, BooklynnWidgetGroup.isSignedIn else {
-      return .result()
-    }
-    let fileId = defaults.string(forKey: "reader_file_id") ?? ""
-    guard !fileId.isEmpty else { return .result() }
-    let currentPage = max(1, defaults.integer(forKey: "reader_page"))
-    let cachedTotal = BooklynnReaderCache.totalPages(fileId: fileId) ?? 0
-    let totalPages = max(cachedTotal, defaults.integer(forKey: "reader_total_pages"))
-    let delta = step >= 0 ? 1 : -1
-    var targetPage = max(1, currentPage + delta)
-    if totalPages > 0 {
-      targetPage = min(totalPages, targetPage)
-    }
-
-    let cachedText = BooklynnReaderCache.loadPageText(fileId: fileId, page: targetPage)
-    let cachedImage = BooklynnReaderCache.loadPageImage(fileId: fileId, page: targetPage)
-    guard cachedText != nil || cachedImage != nil else {
-      return .result()
-    }
-
-    defaults.set(targetPage, forKey: "reader_page")
-    if totalPages > 0 {
-      defaults.set(totalPages, forKey: "reader_total_pages")
-    }
-    if let cachedText, !cachedText.isEmpty {
-      defaults.set(cachedText, forKey: "reader_text")
-    } else if cachedImage != nil {
-      defaults.set("", forKey: "reader_text")
-    }
-    if let cachedImage {
-      defaults.set(cachedImage, forKey: "reader_page_image")
-    } else {
-      defaults.removeObject(forKey: "reader_page_image")
-    }
-
-    let format = (defaults.string(forKey: "reader_format") ?? "PDF").uppercased()
-    let progress = totalPages > 0
-      ? min(100.0, max(0.0, Double(targetPage) * 100.0 / Double(totalPages)))
-      : 0.0
-    defaults.set(progress, forKey: "reader_progress")
-    let spineIndex = BooklynnReaderCache.loadSpineIndex(fileId: fileId, page: targetPage)
-    let anchor = cachedText.flatMap { text -> String? in
-      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      return trimmed.isEmpty ? nil : String(trimmed.prefix(110))
-    }
-    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-    BooklynnReaderCache.saveWidgetPosition(
-      defaults: defaults,
-      fileId: fileId,
-      page: targetPage,
-      totalPages: totalPages,
-      format: format,
-      spineIndex: spineIndex,
-      textAnchor: anchor,
-      updatedAtMs: nowMs
-    )
-    BooklynnReaderCache.updateCatalogEntry(
-      defaults: defaults,
-      fileId: fileId,
-      page: targetPage,
-      totalPages: totalPages,
-      text: cachedText,
-      updatedAtMs: nowMs
-    )
-    defaults.set(nowMs, forKey: "reader_updated_at_ms")
-
-    defaults.synchronize()
+  private func postReaderPositionChange() {
     NotificationCenter.default.post(name: BooklynnWidgetGroup.readerPositionNotification, object: nil)
     CFNotificationCenterPostNotification(
       CFNotificationCenterGetDarwinNotifyCenter(),
@@ -431,6 +592,116 @@ struct BooklynnReaderTurnIntent: AppIntent {
       nil,
       true
     )
+  }
+
+  func perform() async throws -> some IntentResult {
+    guard let defaults = BooklynnWidgetGroup.defaults, BooklynnWidgetGroup.isSignedIn else {
+      return .result()
+    }
+    let fileId = defaults.string(forKey: "reader_file_id") ?? ""
+    guard !fileId.isEmpty else { return .result() }
+    let direction = step >= 0 ? 1 : -1
+    let fontSize = BooklynnReaderLayout.fontSize(defaults: defaults)
+    let size = BooklynnReaderLayout.metrics(family: family)
+    let cachedTotal = BooklynnReaderCache.totalPages(fileId: fileId) ?? 0
+    let totalPages = max(cachedTotal, defaults.integer(forKey: "reader_total_pages"))
+
+    var page = max(1, defaults.integer(forKey: "reader_page"))
+    var text = BooklynnReaderCache.loadPageText(fileId: fileId, page: page)
+      ?? defaults.string(forKey: "reader_text") ?? ""
+    var offset = max(0, defaults.integer(forKey: "reader_char_offset"))
+    var screens = BooklynnReaderLayout.screens(text: text, fontSize: fontSize, size: size)
+    let currentIndex = BooklynnReaderLayout.screenIndex(for: offset, screens: screens)
+    let targetIndex = currentIndex + direction
+    var movedPage = false
+
+    if targetIndex >= 0 && targetIndex < screens.count {
+      offset = screens[targetIndex].location
+      defaults.set(offset, forKey: "reader_char_offset")
+    } else {
+      // Cross the chunk boundary to the next/previous cached page.
+      var candidatePage = page + direction
+      var foundPage: Int?
+      var foundText: String?
+      var foundImage: String?
+      var guardCount = 0
+      while candidatePage >= 1 && (totalPages == 0 || candidatePage <= totalPages) && guardCount < 6000 {
+        guardCount += 1
+        let candidateText = BooklynnReaderCache.loadPageText(fileId: fileId, page: candidatePage)
+        let candidateImage = BooklynnReaderCache.loadPageImage(fileId: fileId, page: candidatePage)
+        if (candidateText?.isEmpty == false) || candidateImage != nil {
+          foundPage = candidatePage
+          foundText = candidateText
+          foundImage = candidateImage
+          break
+        }
+        candidatePage += direction
+      }
+      guard let targetPage = foundPage else { return .result() }
+      page = targetPage
+      movedPage = true
+      if let foundText, !foundText.isEmpty {
+        text = foundText
+        if direction > 0 {
+          offset = 0
+        } else {
+          let newScreens = BooklynnReaderLayout.screens(text: foundText, fontSize: fontSize, size: size)
+          offset = newScreens.last?.location ?? 0
+        }
+        defaults.set(text, forKey: "reader_text")
+        defaults.removeObject(forKey: "reader_page_image")
+      } else {
+        text = ""
+        offset = 0
+        defaults.set("", forKey: "reader_text")
+        if let foundImage {
+          defaults.set(foundImage, forKey: "reader_page_image")
+        }
+      }
+      defaults.set(page, forKey: "reader_page")
+      if totalPages > 0 { defaults.set(totalPages, forKey: "reader_total_pages") }
+      defaults.set(offset, forKey: "reader_char_offset")
+      screens = BooklynnReaderLayout.screens(text: text, fontSize: fontSize, size: size)
+    }
+
+    let format = (defaults.string(forKey: "reader_format") ?? "PDF").uppercased()
+    let progress = totalPages > 0
+      ? min(100.0, max(0.0, Double(page) * 100.0 / Double(totalPages)))
+      : 0.0
+    defaults.set(progress, forKey: "reader_progress")
+    let spineIndex = BooklynnReaderCache.loadSpineIndex(fileId: fileId, page: page)
+    let displayed = BooklynnReaderLayout.displayText(
+      text: text,
+      fontSize: fontSize,
+      size: size,
+      offset: offset
+    )
+    let anchor = displayed.isEmpty ? nil : String(displayed.prefix(110))
+    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+    if movedPage || targetIndex >= 0 && targetIndex < screens.count {
+      BooklynnReaderCache.saveWidgetPosition(
+        defaults: defaults,
+        fileId: fileId,
+        page: page,
+        totalPages: totalPages,
+        format: format,
+        spineIndex: spineIndex,
+        textAnchor: anchor,
+        updatedAtMs: nowMs,
+        charOffset: offset
+      )
+      BooklynnReaderCache.updateCatalogEntry(
+        defaults: defaults,
+        fileId: fileId,
+        page: page,
+        totalPages: totalPages,
+        text: text,
+        updatedAtMs: nowMs
+      )
+      defaults.set(nowMs, forKey: "reader_updated_at_ms")
+    }
+    defaults.synchronize()
+    postReaderPositionChange()
     BooklynnWidgetGroup.reloadReaderWidget()
     return .result()
   }
@@ -455,20 +726,237 @@ struct BooklynnReaderFontIntent: AppIntent {
     guard let defaults = BooklynnWidgetGroup.defaults, BooklynnWidgetGroup.isSignedIn else {
       return .result()
     }
-    let saved = defaults.double(forKey: "reader_font_size")
-    let current = saved > 0 ? saved : 13.5
-    let next = min(19.0, max(11.0, current + (delta >= 0 ? 1.5 : -1.5)))
-    defaults.set(next, forKey: "reader_font_size")
+    let current = BooklynnReaderLayout.fontSize(defaults: defaults)
+    let next = min(
+      BooklynnReaderLayout.maxFont,
+      max(BooklynnReaderLayout.minFont, current + (delta >= 0 ? 1 : -1))
+    )
+    defaults.set(Double(next), forKey: "reader_font_size")
+    // The stored character offset is the start of the visible screen, so the
+    // reflowed screen begins at the same character position.
     defaults.synchronize()
     BooklynnWidgetGroup.reloadReaderWidget()
     return .result()
   }
 }
+
+// MARK: - Calendar intents
+
+@available(iOS 17.0, *)
+struct BooklynnCalendarNavIntent: AppIntent {
+  static var title: LocalizedStringResource = "Change Calendar Month"
+
+  @Parameter(title: "Step")
+  var step: Int
+
+  @Parameter(title: "Reset")
+  var reset: Bool
+
+  init() {
+    self.step = 1
+    self.reset = false
+  }
+
+  init(step: Int, reset: Bool = false) {
+    self.step = step
+    self.reset = reset
+  }
+
+  func perform() async throws -> some IntentResult {
+    guard let defaults = BooklynnWidgetGroup.defaults, BooklynnWidgetGroup.isSignedIn else {
+      return .result()
+    }
+    let cal = Calendar.current
+    let now = Date()
+    var year = defaults.object(forKey: "calendar_year") != nil
+      ? defaults.integer(forKey: "calendar_year")
+      : cal.component(.year, from: now)
+    var month = defaults.object(forKey: "calendar_month") != nil
+      ? defaults.integer(forKey: "calendar_month")
+      : cal.component(.month, from: now)
+    if reset {
+      year = cal.component(.year, from: now)
+      month = cal.component(.month, from: now)
+    } else {
+      month += step >= 0 ? 1 : -1
+      if month < 1 {
+        month = 12
+        year -= 1
+      } else if month > 12 {
+        month = 1
+        year += 1
+      }
+    }
+    let clampedYear = min(3000, max(1900, year))
+    defaults.set(clampedYear, forKey: "calendar_year")
+    defaults.set(month, forKey: "calendar_month")
+    defaults.set("", forKey: "calendar_selected_date")
+    defaults.synchronize()
+    BooklynnWidgetGroup.reloadWidgets(kinds: ["ReadingCalendarWidget"])
+    return .result()
+  }
+}
+
+@available(iOS 17.0, *)
+struct BooklynnCalendarSelectIntent: AppIntent {
+  static var title: LocalizedStringResource = "Select Calendar Date"
+
+  @Parameter(title: "Date")
+  var date: String
+
+  init() {
+    self.date = ""
+  }
+
+  init(date: String) {
+    self.date = date
+  }
+
+  func perform() async throws -> some IntentResult {
+    guard let defaults = BooklynnWidgetGroup.defaults, BooklynnWidgetGroup.isSignedIn else {
+      return .result()
+    }
+    let allowed = CharacterSet(charactersIn: "0123456789-")
+    guard date.count == 10,
+          date.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+          date.split(separator: "-").count == 3 else {
+      return .result()
+    }
+    defaults.set(date, forKey: "calendar_selected_date")
+    defaults.synchronize()
+    BooklynnWidgetGroup.reloadWidgets(kinds: ["ReadingCalendarWidget"])
+    return .result()
+  }
+}
+
+// MARK: - Configuration entities
+
+@available(iOS 17.0, *)
+struct BooklynnGoalEntity: AppEntity {
+  static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Reading Goal")
+  static var defaultQuery = BooklynnGoalQuery()
+
+  var id: String
+  var name: String
+
+  init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(name)")
+  }
+}
+
+@available(iOS 17.0, *)
+struct BooklynnGoalQuery: EntityQuery {
+  private func goals() -> [BooklynnGoalEntity] {
+    guard let defaults = BooklynnWidgetGroup.defaults,
+          let payload = BooklynnWidgetGroup.snapshotPayload(kind: "goals", defaults: defaults),
+          let items = payload["activeGoals"] as? [[String: Any]] else {
+      return []
+    }
+    var entities = items.compactMap { item -> BooklynnGoalEntity? in
+      let id = (item["id"] as? String) ?? ""
+      if id.isEmpty { return nil }
+      let label = (item["label"] as? String) ?? "Goal"
+      return BooklynnGoalEntity(id: id, name: label)
+    }
+    entities.append(BooklynnGoalEntity(id: "all", name: "All goals"))
+    return entities
+  }
+
+  func entities(for identifiers: [String]) async throws -> [BooklynnGoalEntity] {
+    let all = goals()
+    return identifiers.compactMap { id in all.first(where: { $0.id == id }) }
+  }
+
+  func suggestedEntities() async throws -> [BooklynnGoalEntity] {
+    goals()
+  }
+
+  func defaultResult() async -> BooklynnGoalEntity? {
+    goals().first
+  }
+}
+
+@available(iOS 17.0, *)
+struct BooklynnGoalConfigurationIntent: WidgetConfigurationIntent {
+  static var title: LocalizedStringResource = "Reading Goal"
+  static var description = IntentDescription("Choose which reading goal appears in this widget.")
+
+  @Parameter(title: "Goal")
+  var goal: BooklynnGoalEntity?
+
+  init() {}
+}
+
+@available(iOS 17.0, *)
+struct BooklynnShelfEntity: AppEntity {
+  static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Bookshelf")
+  static var defaultQuery = BooklynnShelfQuery()
+
+  var id: String
+  var name: String
+
+  init(id: String, name: String) {
+    self.id = id
+    self.name = name
+  }
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(name)")
+  }
+}
+
+@available(iOS 17.0, *)
+struct BooklynnShelfQuery: EntityQuery {
+  private func shelves() -> [BooklynnShelfEntity] {
+    guard let defaults = BooklynnWidgetGroup.defaults,
+          let payload = BooklynnWidgetGroup.snapshotPayload(kind: "bookshelf", defaults: defaults),
+          let items = payload["shelves"] as? [[String: Any]] else {
+      return []
+    }
+    return items.compactMap { item in
+      let id = (item["id"] as? String) ?? ""
+      if id.isEmpty { return nil }
+      let name = (item["name"] as? String) ?? "Bookshelf"
+      return BooklynnShelfEntity(id: id, name: name)
+    }
+  }
+
+  func entities(for identifiers: [String]) async throws -> [BooklynnShelfEntity] {
+    let all = shelves()
+    return identifiers.compactMap { id in all.first(where: { $0.id == id }) }
+  }
+
+  func suggestedEntities() async throws -> [BooklynnShelfEntity] {
+    shelves()
+  }
+
+  func defaultResult() async -> BooklynnShelfEntity? {
+    shelves().first
+  }
+}
+
+@available(iOS 17.0, *)
+struct BooklynnShelfConfigurationIntent: WidgetConfigurationIntent {
+  static var title: LocalizedStringResource = "Bookshelf"
+  static var description = IntentDescription("Choose which Booklynn bookshelf appears in this widget.")
+
+  @Parameter(title: "Bookshelf")
+  var shelf: BooklynnShelfEntity?
+
+  init() {}
+}
 #endif
+
+// MARK: - Reader cache (account isolated)
 
 enum BooklynnReaderCache {
   private static let cacheRootName = "widget_reader_pages"
-  private static let metadataVersion = 2
+  private static let metadataVersion = 3
   private static let cachedFileIdsKey = "widget_reader_cache_ids"
 
   static func safeKey(for fileId: String) -> String {
@@ -479,7 +967,21 @@ enum BooklynnReaderCache {
     return String(joined.suffix(64))
   }
 
-  static func cacheDirectoryURL(fileId: String) -> URL? {
+  static func accountSegment(defaults: UserDefaults? = BooklynnWidgetGroup.defaults) -> String {
+    let raw = defaults?.string(forKey: "widget_account_id") ?? ""
+    if raw.isEmpty { return "default" }
+    return safeKey(for: raw)
+  }
+
+  static func cacheDirectoryURL(fileId: String, defaults: UserDefaults? = BooklynnWidgetGroup.defaults) -> URL? {
+    guard let base = BooklynnWidgetGroup.containerURL else { return nil }
+    return base
+      .appendingPathComponent(cacheRootName, isDirectory: true)
+      .appendingPathComponent(accountSegment(defaults: defaults), isDirectory: true)
+      .appendingPathComponent(safeKey(for: fileId), isDirectory: true)
+  }
+
+  static func legacyDirectoryURL(fileId: String) -> URL? {
     guard let base = BooklynnWidgetGroup.containerURL else { return nil }
     return base
       .appendingPathComponent(cacheRootName, isDirectory: true)
@@ -490,7 +992,10 @@ enum BooklynnReaderCache {
     cacheDirectoryURL(fileId: fileId)?.appendingPathComponent("metadata.json")
   }
 
-  /// Kept as an alias so older callers still compile during migration.
+  static func legacyMetadataFileURL(fileId: String) -> URL? {
+    legacyDirectoryURL(fileId: fileId)?.appendingPathComponent("metadata.json")
+  }
+
   static func cacheFileURL(fileId: String) -> URL? {
     metadataFileURL(fileId: fileId)
   }
@@ -512,6 +1017,10 @@ enum BooklynnReaderCache {
       .appendingPathComponent("page_\(max(1, page)).jpg")
   }
 
+  static func imageRelativePath(fileId: String, page: Int) -> String {
+    "\(cacheRootName)/\(accountSegment())/\(safeKey(for: fileId))/page_\(max(1, page)).jpg"
+  }
+
   private static func ensureDirectory(fileId: String) {
     guard let dir = cacheDirectoryURL(fileId: fileId) else { return }
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -521,7 +1030,13 @@ enum BooklynnReaderCache {
     guard let url = metadataFileURL(fileId: fileId),
           let data = try? Data(contentsOf: url),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      return nil
+      // Fall back to the previous non-account-scoped cache location.
+      guard let legacy = legacyMetadataFileURL(fileId: fileId),
+            let data = try? Data(contentsOf: legacy),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        return nil
+      }
+      return obj
     }
     return obj
   }
@@ -540,8 +1055,6 @@ enum BooklynnReaderCache {
     return loadMetadataObject(fileId: fileId)
   }
 
-  /// Converts the old single-JSON cache into one text file per page plus a
-  /// small metadata file. Existing widget positions/images stay valid.
   static func migrateLegacyCacheIfNeeded(fileId: String, format: String? = nil) {
     guard let legacyURL = legacyCacheFileURL(fileId: fileId),
           FileManager.default.fileExists(atPath: legacyURL.path),
@@ -635,23 +1148,14 @@ enum BooklynnReaderCache {
     if let dir = cacheDirectoryURL(fileId: fileId) {
       try? FileManager.default.removeItem(at: dir)
     }
+    if let legacy = legacyDirectoryURL(fileId: fileId) {
+      try? FileManager.default.removeItem(at: legacy)
+    }
     if let legacy = legacyCacheFileURL(fileId: fileId) {
       try? FileManager.default.removeItem(at: legacy)
     }
-    guard let base = BooklynnWidgetGroup.containerURL,
-          let urls = try? FileManager.default.contentsOfDirectory(
-            at: base.appendingPathComponent(cacheRootName, isDirectory: true),
-            includingPropertiesForKeys: nil
-          ) else {
-      return
-    }
-    let prefix = "\(safeKey(for: fileId))_p"
-    for url in urls where url.lastPathComponent.hasPrefix(prefix) {
-      try? FileManager.default.removeItem(at: url)
-    }
   }
 
-  /// Used by sign-out so no cached page text or images survive the wipe.
   static func removeAllCaches() {
     guard let base = BooklynnWidgetGroup.containerURL else { return }
     let root = base.appendingPathComponent(cacheRootName, isDirectory: true)
@@ -677,6 +1181,12 @@ enum BooklynnReaderCache {
        let text = try? String(contentsOf: url, encoding: .utf8),
        !text.isEmpty {
       return text
+    }
+    if let legacyDir = legacyDirectoryURL(fileId: fileId) {
+      let legacyText = legacyDir.appendingPathComponent("page_\(max(1, page)).txt")
+      if let text = try? String(contentsOf: legacyText, encoding: .utf8), !text.isEmpty {
+        return text
+      }
     }
     return (loadLegacyObject(fileId: fileId)?["pages"] as? [String: String])?["\(page)"]
   }
@@ -712,6 +1222,18 @@ enum BooklynnReaderCache {
       return true
     }
     return hasContent(page + 1) || hasContent(page - 1)
+  }
+
+  static func hasContent(fileId: String, page: Int) -> Bool {
+    if let url = pageTextURL(fileId: fileId, page: page),
+       FileManager.default.fileExists(atPath: url.path) {
+      return true
+    }
+    if let path = loadPageImage(fileId: fileId, page: page),
+       BooklynnWidgetGroup.coverFileURL(relativePath: path) != nil {
+      return true
+    }
+    return false
   }
 
   static func hasCompleteCache(fileId: String, totalPages: Int, sourceKey: String? = nil) -> Bool {
@@ -777,7 +1299,8 @@ enum BooklynnReaderCache {
     format: String,
     spineIndex: Int? = nil,
     textAnchor: String? = nil,
-    updatedAtMs: Int64? = nil
+    updatedAtMs: Int64? = nil,
+    charOffset: Int? = nil
   ) {
     var all = allWidgetPositions(defaults: defaults)
     let progress = totalPages > 0
@@ -795,6 +1318,9 @@ enum BooklynnReaderCache {
     }
     if let textAnchor, !textAnchor.isEmpty {
       entry["textAnchor"] = textAnchor
+    }
+    if let charOffset {
+      entry["charOffset"] = charOffset
     }
     all[fileId] = entry
     if let data = try? JSONSerialization.data(withJSONObject: all),

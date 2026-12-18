@@ -25,8 +25,9 @@ internal object ReaderWidgetCatalog {
                 val status = book.optString("status").replace("_", "").lowercase()
                 if (status in setOf("completed", "dnf", "deleted") ||
                     !book.isNull("deletedAt")) continue
+                // Only books explicitly marked Currently Reading qualify.
+                if (status != "currentlyreading") continue
                 val files = book.optJSONArray("files") ?: continue
-                val current = status == "currentlyreading" || !book.isNull("lastOpenedAt")
                 val cover = listOf("customCoverUrl", "coverImageUrl", "coverUrl").firstNotNullOfOrNull {
                     if (book.isNull(it)) null else book.optString(it).takeIf(String::isNotBlank)
                 }
@@ -34,28 +35,42 @@ internal object ReaderWidgetCatalog {
                     val file = files.optJSONObject(fileIndex) ?: continue
                     val format = file.optString("format").uppercase()
                     if (format != "PDF" && format != "EPUB") continue
+                    if (!file.isNull("deletedAt")) continue
                     val id = file.optString("id")
                     val path = sequenceOf(id, file.optString("storageKey")).firstOrNull(::readable) ?: continue
-                    val position = position(context, owner, id)
-                    val started = current || position.optInt("pageNumber") > 1 ||
-                        position.optDouble("progressPercentage", 0.0) > 0
                     records[id] = JSONObject().put("id", id).put("path", path)
                         .put("format", format).put("title", book.optString("title"))
-                        .put("cover", cover).put("current", started)
+                        .put("cover", cover).put("current", true)
                         .put("opened", book.optString("lastOpenedAt"))
                 }
             }
         }
         addLibrary("sanctuary_dynamic_books")
         addLibrary("sanctuary_local_device_books_v1")
-        val catalog = BooklynnWidgetData.list(context, "pdf_catalog")
-        for (index in 0 until catalog.length()) {
-            val entry = catalog.optJSONObject(index) ?: continue
-            val id = entry.optString("id", entry.optString("path"))
-            records[id]?.put("current", true)
+        // The widget snapshot catalogue carries the exact Currently Reading
+        // list published by the app (no arbitrary book cap and no fallback to
+        // other books when nothing is marked Currently Reading).
+        WidgetSnapshots.payload(context, "reader")?.optJSONArray("catalog")?.let { catalog ->
+            for (index in 0 until catalog.length()) {
+                val entry = catalog.optJSONObject(index) ?: continue
+                val id = entry.optString("fileId")
+                if (id.isBlank()) continue
+                val route = entry.optString("route")
+                val existingPath = records[id]?.optString("path")
+                val path = existingPath ?: entry.optString("localPath").takeIf(::readable) ?: ""
+                if (path.isBlank()) continue
+                records[id] = JSONObject()
+                    .put("id", id)
+                    .put("path", path)
+                    .put("format", entry.optString("format", "PDF").uppercase())
+                    .put("title", entry.optString("title"))
+                    .put("cover", entry.optString("cover").ifBlank { records[id]?.optString("cover").orEmpty() })
+                    .put("current", true)
+                    .put("opened", records[id]?.optString("opened").orEmpty())
+                    .put("route", route)
+            }
         }
-        val available = records.values.sortedByDescending { it.optString("opened") }
-        return available.filter { it.optBoolean("current") }.ifEmpty { available }
+        return records.values.sortedByDescending { it.optString("opened") }
     }
 
     private fun readable(path: String): Boolean =

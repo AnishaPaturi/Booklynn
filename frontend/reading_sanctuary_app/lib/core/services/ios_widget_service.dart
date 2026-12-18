@@ -10,6 +10,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:xml/xml.dart';
 
 import '../network/api_config.dart';
+import 'widget_data_builders.dart';
 
 class IOSWidgetService {
   static const String appGroupId = 'group.com.readingsanctuary.audiobooks';
@@ -96,6 +97,7 @@ class IOSWidgetService {
     required String title,
     required String author,
     String? subtitle,
+    String? narrator,
     String? coverPath,
     String? authToken,
     required bool isPlaying,
@@ -104,17 +106,32 @@ class IOSWidgetService {
     required String audiobookId,
     String? route,
     double? speed,
+    String? chapterTitle,
+    int? chapterNumber,
+    int? chapterCount,
+    bool buffering = false,
+    String? errorMessage,
+    int skipBackwardMs = 15000,
+    int skipForwardMs = 30000,
+    String? accountId,
+    bool darkTheme = false,
   }) async {
     if (!supported) return;
     try {
       await initialize();
       final cachedCover = await _cacheCover(coverPath, authToken: authToken);
+      final speedLabel = speed != null ? '$speed×' : '';
+      final remaining = durationMs > positionMs ? durationMs - positionMs : 0;
       await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<String>('now_playing_title', title);
       await HomeWidget.saveWidgetData<String>('now_playing_author', author);
       await HomeWidget.saveWidgetData<String>(
         'now_playing_subtitle',
         (subtitle != null && subtitle.isNotEmpty) ? subtitle : author,
+      );
+      await HomeWidget.saveWidgetData<String>(
+        'now_playing_narrator',
+        narrator ?? '',
       );
       if (coverPath == null || coverPath.isEmpty || cachedCover.isNotEmpty) {
         await HomeWidget.saveWidgetData<String>(
@@ -132,9 +149,64 @@ class IOSWidgetService {
       if (speed != null) {
         await HomeWidget.saveWidgetData<String>(
           'now_playing_speed',
-          '$speed×',
+          speedLabel,
         );
       }
+      await HomeWidget.saveWidgetData<String>(
+        'now_playing_chapter_title',
+        chapterTitle ?? '',
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'now_playing_chapter_number',
+        chapterNumber ?? 0,
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'now_playing_chapter_count',
+        chapterCount ?? 0,
+      );
+      await HomeWidget.saveWidgetData<bool>('now_playing_buffering', buffering);
+      await HomeWidget.saveWidgetData<String>(
+        'now_playing_error',
+        errorMessage ?? '',
+      );
+      await HomeWidget.saveWidgetData<int>('skip_backward_ms', skipBackwardMs);
+      await HomeWidget.saveWidgetData<int>('skip_forward_ms', skipForwardMs);
+      final envelope = jsonEncode(buildWidgetEnvelope(
+        kind: WidgetKinds.nowPlaying,
+        accountId: accountId,
+        dataVersion: DateTime.now().millisecondsSinceEpoch,
+        updatedAt: DateTime.now(),
+        darkTheme: darkTheme,
+        data: {
+          'title': title,
+          'author': author,
+          'narrator': narrator ?? '',
+          'subtitle': (subtitle != null && subtitle.isNotEmpty)
+              ? subtitle
+              : author,
+          'cover': cachedCover,
+          'route': route ?? '',
+          'audiobookId': audiobookId,
+          'isPlaying': isPlaying,
+          'buffering': buffering,
+          'error': errorMessage ?? '',
+          'positionMs': positionMs,
+          'durationMs': durationMs,
+          'remainingMs': remaining,
+          'speed': speedLabel,
+          'speedValue': speed ?? 1.0,
+          'chapterTitle': chapterTitle ?? '',
+          'chapterNumber': chapterNumber ?? 0,
+          'chapterCount': chapterCount ?? 0,
+          'skipBackwardMs': skipBackwardMs,
+          'skipForwardMs': skipForwardMs,
+          'availability': 'ok',
+        },
+      ));
+      await HomeWidget.saveWidgetData<String>(
+        'widget_snapshot_now_playing',
+        envelope,
+      );
       await _reloadKinds([
         'AudiobookNowPlayingWidget',
         'AudiobookShelfWidget',
@@ -510,14 +582,15 @@ class IOSWidgetService {
     List<String>? activeDates,
     List<String>? frozenDates,
     String? accountId,
+    int? longestStreak,
+    String? lastActiveDate,
+    int? totalActiveDays,
   }) async {
     if (!supported) return;
     try {
       await initialize();
       final now = DateTime.now();
-      final syncedDate = '${now.year.toString().padLeft(4, '0')}-'
-          '${now.month.toString().padLeft(2, '0')}-'
-          '${now.day.toString().padLeft(2, '0')}';
+      final syncedDate = widgetDateKey(now);
       try {
         await _bridgeChannel.invokeMethod<void>('syncStreak', {
           'streak': streak,
@@ -526,6 +599,9 @@ class IOSWidgetService {
           if (activeDates != null) 'dates': activeDates,
           if (frozenDates != null) 'frozenDates': frozenDates,
           if (accountId != null && accountId.isNotEmpty) 'accountId': accountId,
+          if (longestStreak != null) 'longestStreak': longestStreak,
+          if (lastActiveDate != null) 'lastActiveDate': lastActiveDate,
+          if (totalActiveDays != null) 'totalActiveDays': totalActiveDays,
         });
         return;
       } on MissingPluginException {
@@ -551,6 +627,24 @@ class IOSWidgetService {
         await HomeWidget.saveWidgetData<List<String>>(
           'reading_frozen_dates',
           frozenDates,
+        );
+      }
+      if (longestStreak != null) {
+        await HomeWidget.saveWidgetData<int>(
+          'reading_longest_streak',
+          longestStreak < 0 ? 0 : longestStreak,
+        );
+      }
+      if (lastActiveDate != null) {
+        await HomeWidget.saveWidgetData<String>(
+          'streak_last_active_date',
+          lastActiveDate,
+        );
+      }
+      if (totalActiveDays != null) {
+        await HomeWidget.saveWidgetData<int>(
+          'streak_total_active_days',
+          totalActiveDays < 0 ? 0 : totalActiveDays,
         );
       }
       await _reloadKinds(['ReadingStreakWidget', 'ReadingCalendarWidget']);
@@ -678,6 +772,19 @@ class IOSWidgetService {
       await initialize();
       _initialized = false;
       for (final key in [
+        for (final kind in WidgetKinds.all) 'widget_snapshot_$kind',
+        'now_playing_narrator',
+        'now_playing_chapter_title',
+        'now_playing_chapter_number',
+        'now_playing_chapter_count',
+        'now_playing_buffering',
+        'now_playing_error',
+        'skip_backward_ms',
+        'skip_forward_ms',
+        'reading_longest_streak',
+        'streak_last_active_date',
+        'streak_total_active_days',
+        'widget_bookshelf_catalog',
         'now_playing_title',
         'now_playing_author',
         'now_playing_subtitle',
