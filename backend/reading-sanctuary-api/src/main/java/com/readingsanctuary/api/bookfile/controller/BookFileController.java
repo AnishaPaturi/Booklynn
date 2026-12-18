@@ -86,6 +86,12 @@ public class BookFileController {
                 HttpRange range = ranges.getFirst();
                 long start = range.getRangeStart(contentLength);
                 long end = range.getRangeEnd(contentLength);
+                if (start < 0 || start >= contentLength || end < start || end >= contentLength) {
+                    return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                            .header(HttpHeaders.CONTENT_RANGE, "bytes */" + contentLength)
+                            .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                            .build();
+                }
                 long sliceLength = end - start + 1;
                 Resource partial = resource instanceof DatabaseFileStorage.SliceableResource sliceable
                         ? sliceable.slice(start, sliceLength)
