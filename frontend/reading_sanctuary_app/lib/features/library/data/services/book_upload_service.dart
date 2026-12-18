@@ -462,7 +462,7 @@ class BookUploadService {
   Future<BookMetadata> _finishChunks(
       String endpoint, int generation, String token) async {
     final elapsed = Stopwatch()..start();
-    var response = await _retryTransfer(
+    Object? response = await _retryTransfer<dynamic>(
       () => _apiClient.post('$endpoint/finish',
           queryParameters: {'async': 'true'}, timeout: ApiConfig.uploadTimeout),
       generation,
@@ -498,7 +498,7 @@ class BookUploadService {
             'The server is still preparing this book. Retry sync or import directly on this device.');
       }
       await Future<void>.delayed(const Duration(seconds: 2));
-      response = await _retryTransfer(
+      response = await _retryTransfer<dynamic>(
           () => _apiClient.get(endpoint), generation, token);
     }
   }

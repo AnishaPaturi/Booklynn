@@ -270,7 +270,8 @@ void main() {
 
     expect(find.text('Library'), findsWidgets);
     expect(find.text('Add Books'), findsOneWidget);
-    expect(find.text('Scan Book Folders'), findsOneWidget);
+    expect(find.text('AI Discover'), findsOneWidget);
+    expect(find.text('Scan Folders'), findsOneWidget);
     expect(find.text('Sort'), findsOneWidget);
     expect(find.text('Filter'), findsOneWidget);
     expect(find.text('All Books'), findsOneWidget);
@@ -298,11 +299,13 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    final manual = find.text('Add New Book Manually');
+    final scanFolders = find.text('Scan Folders');
+    final manual = find.text('Add Manually');
     final deleted = find.text('Deleted');
+    expect(scanFolders, findsOneWidget);
     expect(manual, findsOneWidget);
     expect(deleted, findsOneWidget);
-    expect(tester.getCenter(manual).dy, tester.getCenter(deleted).dy);
+    expect(tester.getCenter(scanFolders).dy, tester.getCenter(manual).dy);
     expect(find.byTooltip('Downloads'), findsNothing);
 
     final search = find.byType(TextField);

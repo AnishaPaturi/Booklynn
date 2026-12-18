@@ -51,9 +51,11 @@ Future<T?> openBookInFormat<T>(
     queryParameters: queryParameters,
   );
 
-  return replace
-      ? context.pushReplacement<T>(uri.toString())
-      : context.push<T>(uri.toString());
+  if (replace) {
+    context.pushReplacement(uri.toString());
+    return Future.value(null);
+  }
+  return context.push<T>(uri.toString());
 }
 
 /// Opens a document, preferring PDF and then EPUB.
