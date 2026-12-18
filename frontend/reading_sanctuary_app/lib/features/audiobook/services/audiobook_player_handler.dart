@@ -185,7 +185,13 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
     _currentTrackIndex =
         initialTrackIndex.clamp(0, tracks.isEmpty ? 0 : tracks.length - 1);
 
-    if (tracks.isEmpty) return;
+    if (tracks.isEmpty) {
+      await _player.stop();
+      _releaseBrowserUrls();
+      queue.add(const <MediaItem>[]);
+      mediaItem.add(null);
+      throw StateError('This audiobook has no playable audio tracks.');
+    }
     if (_browserUrls.isNotEmpty) {
       await _player.stop();
       _releaseBrowserUrls();
@@ -223,11 +229,17 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
 
     queue.add(mediaItems);
 
-    await _player.setAudioSources(
-      audioSources,
-      initialIndex: _currentTrackIndex,
-      initialPosition: initialPosition,
-    );
+    try {
+      await _player.setAudioSources(
+        audioSources,
+        initialIndex: _currentTrackIndex,
+        initialPosition: initialPosition,
+      ).timeout(const Duration(seconds: 60));
+    } on TimeoutException {
+      await _player.stop();
+      _releaseBrowserUrls();
+      throw TimeoutException('Audio could not load within 60 seconds. Check your connection and retry.');
+    }
 
     await _player.setSpeed(initialSpeed);
 
