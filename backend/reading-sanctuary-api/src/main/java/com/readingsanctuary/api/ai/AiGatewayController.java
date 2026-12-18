@@ -80,6 +80,28 @@ public class AiGatewayController {
                 Boolean.TRUE.equals(req.persist()));
     }
 
+    public record DiscoverRecommendRequest(
+            String query,
+            String mode,
+            Boolean spoilerFree,
+            Boolean includeNovellas,
+            String seriesPreference,
+            List<String> ownedTitles) {}
+
+    @PostMapping("/discover/recommend")
+    public Map<String, Object> recommendBooks(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestBody DiscoverRecommendRequest req) {
+        return gateway.recommendBooks(
+                UUID.fromString(jwt.getSubject()),
+                req.query(),
+                req.mode(),
+                req.spoilerFree() == null || req.spoilerFree(),
+                req.includeNovellas() == null || req.includeNovellas(),
+                req.seriesPreference(),
+                req.ownedTitles());
+    }
+
     @GetMapping("/elevenlabs/voices")
     public Map<String, Object> elevenLabsVoices() {
         List<Map<String, Object>> voices = gateway.listElevenLabsVoices();

@@ -20,6 +20,8 @@ class Book3dViewerModal extends ConsumerStatefulWidget {
   final Uint8List? backCoverBytes;
   final bool isHardcover;
   final VoidCallback? onRemoveFromShelf;
+  final Future<void> Function()? onEditSpine;
+  final Future<void> Function()? onMoveToShelf;
 
   const Book3dViewerModal({
     super.key,
@@ -27,6 +29,8 @@ class Book3dViewerModal extends ConsumerStatefulWidget {
     this.backCoverBytes,
     this.isHardcover = true,
     this.onRemoveFromShelf,
+    this.onEditSpine,
+    this.onMoveToShelf,
   });
 
   static Future<void> show(
@@ -35,6 +39,8 @@ class Book3dViewerModal extends ConsumerStatefulWidget {
     Uint8List? backCoverBytes,
     bool isHardcover = true,
     VoidCallback? onRemoveFromShelf,
+    Future<void> Function()? onEditSpine,
+    Future<void> Function()? onMoveToShelf,
   }) {
     return showDialog<void>(
       context: context,
@@ -44,6 +50,8 @@ class Book3dViewerModal extends ConsumerStatefulWidget {
         backCoverBytes: backCoverBytes,
         isHardcover: isHardcover,
         onRemoveFromShelf: onRemoveFromShelf,
+        onEditSpine: onEditSpine,
+        onMoveToShelf: onMoveToShelf,
       ),
     );
   }
@@ -87,26 +95,27 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
         ? widget.book.coverColors[1]
         : const Color(0xFF281B45);
 
-    // Normalize rotY into [-pi, pi] for deterministic 3D face visibility sorting
+    // Normalize rotY into [-pi, pi] for deterministic 3D face visibility sorting.
+    // In Flutter's screen coordinate space (+Z into screen), smaller z is closer to camera.
     final ny = ((_rotY + math.pi) % (2 * math.pi)) - math.pi;
     final cosY = math.cos(ny);
     final sinY = math.sin(ny);
 
     final faces = <({double z, Widget widget})>[
-      // Front Cover (z = +thickness/2)
-      if (cosY >= -0.05)
+      // Front Cover (z = -thickness/2)
+      if (cosY >= -0.08)
         (
-          z: (thickness / 2) * cosY,
+          z: -(thickness / 2) * cosY,
           widget: Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()..translate(0.0, 0.0, -thickness / 2),
             child: _buildCoverFace(width, height, primaryColor),
           ),
         ),
-      // Back Cover (z = -thickness/2)
-      if (cosY <= 0.05)
+      // Back Cover (z = +thickness/2)
+      if (cosY <= 0.08)
         (
-          z: -(thickness / 2) * cosY,
+          z: (thickness / 2) * cosY,
           widget: Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()
@@ -117,7 +126,7 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
           ),
         ),
       // Spine (x = -width/2)
-      if (sinY >= -0.05)
+      if (sinY <= 0.08)
         (
           z: (width / 2) * sinY,
           widget: Transform(
@@ -135,7 +144,7 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
           ),
         ),
       // Fore-edge Page Block (x = +width/2)
-      if (sinY <= 0.05)
+      if (sinY >= -0.08)
         (
           z: -(width / 2) * sinY,
           widget: Transform(
@@ -151,9 +160,9 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
           ),
         ),
       // Top Page Edge (y = -height/2)
-      if (_rotX < 0)
+      if (_rotX > 0)
         (
-          z: (height / 2) * math.sin(-_rotX),
+          z: -(height / 2) * math.sin(_rotX),
           widget: Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()
@@ -167,7 +176,7 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
           ),
         ),
       // Bottom Page Edge (y = +height/2)
-      if (_rotX > 0)
+      if (_rotX < 0)
         (
           z: (height / 2) * math.sin(_rotX),
           widget: Transform(
@@ -184,7 +193,8 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
         ),
     ];
 
-    faces.sort((a, b) => a.z.compareTo(b.z));
+    // Sort furthest (+z) first, closest (-z) last.
+    faces.sort((a, b) => b.z.compareTo(a.z));
 
     return Material(
       type: MaterialType.transparency,
@@ -215,6 +225,28 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
                     icon: const Icon(Icons.center_focus_strong_rounded,
                         color: Colors.white),
                   ),
+                  if (widget.onEditSpine != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'R02 Spine Artwork',
+                      onPressed: () async {
+                        await widget.onEditSpine?.call();
+                      },
+                      icon: const Icon(Icons.auto_awesome_mosaic_rounded,
+                          color: Colors.white),
+                    ),
+                  ],
+                  if (widget.onMoveToShelf != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Move to Shelf',
+                      onPressed: () async {
+                        await widget.onMoveToShelf?.call();
+                      },
+                      icon: const Icon(Icons.drive_file_move_rounded,
+                          color: Colors.white),
+                    ),
+                  ],
                   if (widget.onRemoveFromShelf != null) ...[
                     const SizedBox(width: 4),
                     IconButton(

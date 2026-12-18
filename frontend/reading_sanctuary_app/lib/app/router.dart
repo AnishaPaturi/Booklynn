@@ -394,7 +394,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/discover-online',
-            pageBuilder: (c, s) => _page(s, const AiDiscoverScreen()),
+            pageBuilder: (c, s) => _page(
+              s,
+              AiDiscoverScreen(
+                initialQuery: s.uri.queryParameters['q'],
+                initialMode: s.uri.queryParameters['mode'] ?? 'TITLE_AUTHOR',
+              ),
+            ),
           ),
           GoRoute(
             path: '/series-details',

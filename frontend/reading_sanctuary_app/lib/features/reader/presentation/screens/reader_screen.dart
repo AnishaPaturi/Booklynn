@@ -48,7 +48,9 @@ import '../../domain/services/reader_navigation_history.dart';
 import '../providers/reader_provider.dart';
 import '../providers/reader_settings_provider.dart';
 import '../providers/reading_progress_provider.dart';
+import '../../application/reader_music_service.dart';
 import '../widgets/booklynn_reader_chrome.dart';
+import '../widgets/reader_music_sheet.dart';
 import '../widgets/dictionary_lookup_sheet.dart';
 import '../widgets/docx_reader_view.dart';
 import '../widgets/epub_reader_view.dart';
@@ -1772,6 +1774,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   @override
   Widget build(BuildContext context) {
     final env = ref.watch(readingEnvironmentProvider);
+    final isMusicPlaying =
+        ref.watch(readerMusicProvider.select((s) => s.isPlaying));
     final showOrnaments = env.visualMode != ReaderVisualMode.distractionFree &&
         env.preset != ReadingEnvironmentPreset.distractionFree;
 
@@ -1926,8 +1930,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                             intercepting: fileType == ReaderFileType.epub,
                             child: BooklynnReaderHeader(
                               isBookmarked: isCurrentBookmarked,
+                              isMusicPlaying: isMusicPlaying,
                               onToggleBookmark: () =>
                                   _handleToggleBookmark(bookmarks),
+                              onOpenMusic: () => ReaderMusicSheet.show(context),
                               onOpenSettings: _openSettingsPanel,
                               onOpenTableOfContents: () =>
                                   _scaffoldKey.currentState?.openDrawer(),
@@ -2171,6 +2177,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               TextButton.styleFrom(foregroundColor: foreground),
                           child: const Text('History'),
                         ),
+                        IconButton(
+                          tooltip: 'Reading Music',
+                          color: foreground,
+                          onPressed: () => ReaderMusicSheet.show(context),
+                          icon: Icon(
+                            ref.watch(readerMusicProvider
+                                    .select((s) => s.isPlaying))
+                                ? Icons.music_note_rounded
+                                : Icons.library_music_outlined,
+                          ),
+                        ),
                         Expanded(
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
@@ -2261,6 +2278,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   Future<void> _exitReader() async {
     final navigator = Navigator.of(context);
     await _teardownSessionAndSave();
+    unawaited(ref.read(readerMusicProvider.notifier).stop());
     if (mounted) {
       ref.invalidate(booksProvider);
       ref.invalidate(homeReadingProgressProvider);

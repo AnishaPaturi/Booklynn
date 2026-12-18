@@ -324,6 +324,164 @@ public class AiGatewayService {
         );
     }
 
+    public Map<String, Object> recommendBooks(
+            UUID userId,
+            String query,
+            String mode,
+            boolean spoilerFree,
+            boolean includeNovellas,
+            String seriesPreference,
+            List<String> ownedTitles) {
+        String cleanQuery = query != null ? query.trim() : "";
+        if (cleanQuery.isEmpty()) {
+            return Map.of("status", "EMPTY", "aiUsed", false, "books", List.of());
+        }
+        String safeMode = mode != null ? mode.toUpperCase(Locale.ROOT) : "NATURAL";
+
+        List<Map<String, Object>> verifiedBooks = new ArrayList<>();
+        boolean aiUsed = false;
+        String message = null;
+
+        if (isGeminiConfigured()) {
+            String systemPrompt = """
+                You are Booklynn's literary discovery engine. Given a reader's natural-language description,
+                similar-book request, mood, or trope query, suggest 6 to 8 real, published books.
+                NEVER invent fictional books or fake authors.
+                Respect spoilerFree, includeNovellas, and seriesPreference (ANY, COMPLETED, STANDALONE).
+                Return strict JSON:
+                {
+                  "recommendations": [
+                    {
+                      "title": string,
+                      "author": string,
+                      "seriesName": string | null,
+                      "seriesPosition": number | null,
+                      "matchReason": string (concise, spoiler-free if requested)
+                    }
+                  ]
+                }
+                """;
+            String userPrompt = "Mode: " + safeMode
+                    + "\nQuery: " + cleanQuery
+                    + "\nSpoiler-free: " + spoilerFree
+                    + "\nInclude novellas: " + includeNovellas
+                    + "\nSeries preference: " + Objects.requireNonNullElse(seriesPreference, "ANY")
+                    + (ownedTitles != null && !ownedTitles.isEmpty()
+                        ? "\nAlready owned (avoid repeating unless directly named): " + String.join(", ", ownedTitles.stream().limit(15).toList())
+                        : "");
+
+            var res = chatProvider.chatJson(userId, systemPrompt, userPrompt, 1600, 1000L);
+            recordUsage(userId, "GEMINI", "DISCOVER_RECOMMEND", userPrompt.length(), false);
+            if ("COMPLETED".equals(res.status()) && res.jsonContent() != null) {
+                aiUsed = true;
+                for (JsonNode rec : res.jsonContent().path("recommendations")) {
+                    String recTitle = rec.path("title").asString("").trim();
+                    String recAuthor = rec.path("author").asString("").trim();
+                    if (recTitle.isEmpty()) continue;
+                    Map<String, Object> verified = verifyBookAgainstGoogleBooks(
+                            recTitle,
+                            recAuthor,
+                            rec.path("matchReason").asString(null),
+                            rec.path("seriesName").isNull() ? null : rec.path("seriesName").asString(null));
+                    if (verified != null) {
+                        verifiedBooks.add(verified);
+                    }
+                }
+            } else {
+                message = res.error();
+            }
+        }
+
+        if (verifiedBooks.isEmpty()) {
+            // Fallback to direct Google Books catalogue query
+            verifiedBooks.addAll(searchGoogleBooksCatalogue(cleanQuery, 12));
+        }
+
+        return Map.of(
+                "status", aiUsed ? "COMPLETED" : "CATALOGUE_FALLBACK",
+                "aiUsed", aiUsed,
+                "message", Objects.requireNonNullElse(message, ""),
+                "books", verifiedBooks
+        );
+    }
+
+    private Map<String, Object> verifyBookAgainstGoogleBooks(
+            String title,
+            String author,
+            String matchReason,
+            String seriesName) {
+        try {
+            String q = title + (author != null && !author.isBlank() ? " inauthor:" + author : "");
+            String url = "https://www.googleapis.com/books/v1/volumes?maxResults=3&printType=books&q="
+                    + URLEncoder.encode(q.trim(), StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(8)).GET().build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() == 200) {
+                JsonNode items = json.readTree(res.body()).path("items");
+                if (items.isArray() && !items.isEmpty()) {
+                    return volumeNodeToBookMap(items.get(0), matchReason, seriesName);
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private List<Map<String, Object>> searchGoogleBooksCatalogue(String query, int limit) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        try {
+            String url = "https://www.googleapis.com/books/v1/volumes?maxResults=" + limit
+                    + "&printType=books&q=" + URLEncoder.encode(query.trim(), StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10)).GET().build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() == 200) {
+                JsonNode items = json.readTree(res.body()).path("items");
+                for (JsonNode it : items) {
+                    Map<String, Object> m = volumeNodeToBookMap(it, null, null);
+                    if (m != null) out.add(m);
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private Map<String, Object> volumeNodeToBookMap(JsonNode item, String matchReason, String seriesName) {
+        JsonNode info = item.path("volumeInfo");
+        String t = info.path("title").asString("").trim();
+        if (t.isEmpty()) return null;
+        List<String> authors = new ArrayList<>();
+        for (JsonNode a : info.path("authors")) {
+            if (!a.asString("").isBlank()) authors.add(a.asString(""));
+        }
+        String isbn = null;
+        for (JsonNode idObj : info.path("industryIdentifiers")) {
+            String val = idObj.path("identifier").asString("");
+            if (!val.isBlank()) {
+                isbn = val;
+                if ("ISBN_13".equals(idObj.path("type").asString(""))) break;
+            }
+        }
+        JsonNode img = info.path("imageLinks");
+        String cover = img.path("thumbnail").asString(img.path("smallThumbnail").asString(""));
+        if (cover.startsWith("http://")) cover = "https://" + cover.substring(7);
+
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("title", t);
+        map.put("author", authors.isEmpty() ? "Unknown Author" : String.join(", ", authors));
+        if (isbn != null) map.put("isbn", isbn);
+        if (!info.path("publisher").asString("").isBlank()) map.put("publisher", info.path("publisher").asString(""));
+        if (!info.path("publishedDate").asString("").isBlank()) map.put("publishedDate", info.path("publishedDate").asString(""));
+        if (!info.path("description").asString("").isBlank()) map.put("description", info.path("description").asString(""));
+        if (!cover.isBlank()) map.put("coverUrl", cover);
+        if (info.path("categories").isArray() && !info.path("categories").isEmpty()) {
+            map.put("genre", info.path("categories").get(0).asString(""));
+        }
+        if (info.hasNonNull("pageCount")) map.put("pageCount", info.path("pageCount").asInt());
+        if (!info.path("language").asString("").isBlank()) map.put("language", info.path("language").asString(""));
+        if (seriesName != null && !seriesName.isBlank()) map.put("seriesName", seriesName);
+        if (matchReason != null && !matchReason.isBlank()) map.put("matchReason", matchReason);
+        return map;
+    }
+
     public List<Map<String, Object>> listElevenLabsVoices() {
         long now = System.currentTimeMillis();
         if (!cachedVoices.isEmpty() && now - voicesCachedAtMs < 3600_000L) {

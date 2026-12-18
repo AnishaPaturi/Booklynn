@@ -151,6 +151,18 @@ class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel
     }).toList();
     state = AsyncValue.data(next);
   }
+
+  Future<void> moveBookBetweenShelves({
+    required String? fromShelfId,
+    required String toShelfId,
+    required String bookId,
+  }) async {
+    if (fromShelfId == toShelfId) return;
+    await addBookToShelf(toShelfId, bookId);
+    if (fromShelfId != null && fromShelfId.isNotEmpty) {
+      await removeBookFromShelf(fromShelfId, bookId);
+    }
+  }
 }
 
 final bookshelfListNotifierProvider =

@@ -131,4 +131,17 @@ class DomainRouterAndAiGatewayTest {
         assertThat(fig.get("pose")).isEqualTo("DANGLING_LEGS");
         assertThat(fig.get("heldAccessory")).isEqualTo("open_book");
     }
+
+    @Test
+    void recommendBooksHandlesBlankQueryGracefully() {
+        var gateway = new AiGatewayService(
+                mock(com.readingsanctuary.api.phased.AiProviderService.class),
+                mock(JdbcTemplate.class),
+                mock(DomainDatabaseRouter.class),
+                new ObjectMapper()
+        );
+        var res = gateway.recommendBooks(UUID.randomUUID(), "   ", "NATURAL", true, true, "ANY", List.of());
+        assertThat(res.get("status")).isEqualTo("EMPTY");
+        assertThat((List<?>) res.get("books")).isEmpty();
+    }
 }

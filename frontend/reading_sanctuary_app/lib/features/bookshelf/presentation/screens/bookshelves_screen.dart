@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import '../../../audiobook/data/models/audiobook.dart';
 import '../../../audiobook/presentation/providers/audiobook_provider.dart';
 import '../../../home/presentation/providers/home_reading_progress_provider.dart';
@@ -7,22 +9,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../core/account_preferences.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
+import '../../../../shared/services/providers.dart';
+import '../../../dnf/screens/dnf_cinematic_screen.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
-import '../../../library/widgets/book_preview_sheet.dart';
 import '../../application/smart_shelf_service.dart';
 import '../../data/models/bookshelf_model.dart';
+import '../../data/models/shelf_customization.dart';
 import '../providers/book_size_provider.dart';
 import '../providers/bookshelf_provider.dart';
 import '../widgets/add_books_sheet.dart';
+import '../widgets/book_3d_viewer_modal.dart';
 import '../widgets/book_size_slider.dart';
 import '../widgets/bookshelf_decoration.dart';
 import '../widgets/bookshelf_section.dart';
 import '../widgets/empty_library_state.dart';
+import '../widgets/figurine_studio_modal.dart';
 import '../widgets/library_header.dart';
 import '../widgets/library_statistics.dart';
 import '../widgets/library_toolbar.dart';
+import '../widgets/spine_artwork.dart';
 import 'bookshelf_detail_screen.dart';
 import 'edit_bookshelf_screen.dart';
 
@@ -36,10 +44,321 @@ class BookshelvesScreen extends ConsumerStatefulWidget {
 }
 
 class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
+  static const _orderPrefsKey = 'booklynn_shelf_book_orders_v1';
+
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   SmartShelfCategory _selectedSmartCategory = SmartShelfCategory.all;
+  Map<String, List<String>> _shelfBookOrders = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadShelfBookOrders();
+  }
+
+  Future<void> _loadShelfBookOrders() async {
+    try {
+      final prefs = await AccountPreferences.getInstance();
+      final raw = prefs.getString(_orderPrefsKey);
+      if (raw != null && raw.isNotEmpty && mounted) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final parsed = <String, List<String>>{};
+          decoded.forEach((k, v) {
+            if (v is List) {
+              parsed[k.toString()] = v.map((e) => e.toString()).toList();
+            }
+          });
+          setState(() => _shelfBookOrders = parsed);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveShelfBookOrders() async {
+    try {
+      final prefs = await AccountPreferences.getInstance();
+      await prefs.setString(_orderPrefsKey, jsonEncode(_shelfBookOrders));
+    } catch (_) {}
+  }
+
+  List<Book> _applyShelfOrder(String shelfKey, List<Book> books,
+      {BookshelfModel? customShelf}) {
+    final savedIds = _shelfBookOrders[shelfKey];
+    if (savedIds != null && savedIds.isNotEmpty) {
+      final orderMap = <String, int>{
+        for (var i = 0; i < savedIds.length; i++) savedIds[i]: i,
+      };
+      final sorted = List<Book>.from(books)
+        ..sort((a, b) =>
+            (orderMap[a.id] ?? 1 << 20).compareTo(orderMap[b.id] ?? 1 << 20));
+      return sorted;
+    }
+    if (customShelf != null) {
+      final cfg = ShelfArrangementConfig.fromBookshelfModel(customShelf);
+      if (cfg.arrangementMode == BookArrangementMode.manual &&
+          cfg.manualPlacements.isNotEmpty) {
+        final orderMap = <String, int>{
+          for (final p in cfg.manualPlacements) p.bookId: p.orderIndex,
+        };
+        final sorted = List<Book>.from(books)
+          ..sort((a, b) =>
+              (orderMap[a.id] ?? 1 << 20).compareTo(orderMap[b.id] ?? 1 << 20));
+        return sorted;
+      }
+    }
+    return books;
+  }
+
+  Future<void> _reorderWithinShelf(
+    String shelfKey,
+    List<Book> currentBooks,
+    int oldIndex,
+    int newIndex, {
+    BookshelfModel? customShelf,
+  }) async {
+    if (oldIndex < 0 || oldIndex >= currentBooks.length) return;
+    final list = List<Book>.from(currentBooks);
+    var target = newIndex.clamp(0, list.length);
+    if (oldIndex < target) target -= 1;
+    if (target == oldIndex || target < 0 || target >= list.length) return;
+    final moved = list.removeAt(oldIndex);
+    list.insert(target, moved);
+
+    final orderedIds = list.map((b) => b.id).toList();
+    setState(() {
+      _shelfBookOrders = Map<String, List<String>>.from(_shelfBookOrders)
+        ..[shelfKey] = orderedIds;
+    });
+    unawaited(_saveShelfBookOrders());
+
+    if (customShelf != null) {
+      final existingCfg = ShelfArrangementConfig.fromBookshelfModel(customShelf);
+      final placements = [
+        for (var i = 0; i < orderedIds.length; i++)
+          BookPlacementSpec(
+            bookId: orderedIds[i],
+            compartmentIndex: i ~/ 8,
+            orderIndex: i,
+            orientation: existingCfg.manualPlacements
+                    .where((p) => p.bookId == orderedIds[i])
+                    .firstOrNull
+                    ?.orientation ??
+                BookDisplayOrientation.upright,
+          ),
+      ];
+      final nextCfg = existingCfg.copyWith(
+        arrangementMode: BookArrangementMode.manual,
+        manualPlacements: placements,
+      );
+      try {
+        await ref.read(bookshelfListNotifierProvider.notifier).updateShelf(
+              shelfId: customShelf.id,
+              arrangementConfig: nextCfg.toJsonString(),
+            );
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _handleDropToCustomShelf(
+    ShelfBookDragPayload payload,
+    BookshelfModel targetShelf,
+  ) async {
+    final fromShelfId = payload.sourceShelfId.startsWith('custom:')
+        ? payload.sourceShelfId.substring('custom:'.length)
+        : null;
+    if (fromShelfId == targetShelf.id) return;
+    try {
+      await ref.read(bookshelfListNotifierProvider.notifier).moveBookBetweenShelves(
+            fromShelfId: fromShelfId,
+            toShelfId: targetShelf.id,
+            bookId: payload.book.id,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(fromShelfId != null
+              ? 'Moved "${payload.book.title}" to "${targetShelf.name}".'
+              : 'Added "${payload.book.title}" to "${targetShelf.name}".'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not move book: $e')),
+      );
+    }
+  }
+
+  Future<void> _handleDropToStatusShelf(
+    ShelfBookDragPayload payload,
+    ReadingStatus targetStatus,
+  ) async {
+    if (payload.book.status == targetStatus) return;
+    if (targetStatus == ReadingStatus.dnf) {
+      await DnfCinematicScreen.trigger(context, book: payload.book);
+      return;
+    }
+    try {
+      await ref
+          .read(booksProvider.notifier)
+          .setStatus(payload.book.id, targetStatus);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              Text('Moved "${payload.book.title}" to ${targetStatus.label}.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not move book: $e')),
+      );
+    }
+  }
+
+  Future<void> _openMoveBookToShelfSheet(
+    Book book, {
+    BookshelfModel? fromShelf,
+  }) async {
+    final shelves = ref.read(bookshelfListProvider);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+        ),
+        decoration: const BoxDecoration(
+          color: Color(0xFFFAF8FF),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            children: [
+              Text(
+                'Move "${book.title}"',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: ClayColors.textDark,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Reading Shelves',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: ClayColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final st in const [
+                    ReadingStatus.currentlyReading,
+                    ReadingStatus.wantToRead,
+                    ReadingStatus.completed,
+                    ReadingStatus.dnf,
+                  ])
+                    ChoiceChip(
+                      label: Text(st.label),
+                      selected: book.status == st,
+                      onSelected: (_) async {
+                        Navigator.of(ctx).pop();
+                        if (st == ReadingStatus.dnf) {
+                          await DnfCinematicScreen.trigger(context, book: book);
+                        } else {
+                          await ref
+                              .read(booksProvider.notifier)
+                              .setStatus(book.id, st);
+                        }
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Custom Bookshelves',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: ClayColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (shelves.isEmpty)
+                Text(
+                  'Create a custom shelf first to move books into it.',
+                  style: GoogleFonts.inter(
+                    fontSize: 12.5,
+                    color: ClayColors.textMuted,
+                  ),
+                )
+              else
+                for (final target in shelves)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(target.resolveIcon(),
+                        color: ClayColors.primaryPurple),
+                    title: Text(target.name),
+                    subtitle: Text(
+                      fromShelf?.id == target.id
+                          ? 'Current shelf'
+                          : target.bookIds.contains(book.id)
+                              ? 'Already on this shelf'
+                              : (fromShelf != null
+                                  ? 'Move here from "${fromShelf.name}"'
+                                  : 'Add to shelf'),
+                    ),
+                    trailing: fromShelf?.id == target.id
+                        ? const Icon(Icons.check_circle_rounded,
+                            color: ClayColors.primaryPurple)
+                        : const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                    onTap: fromShelf?.id == target.id
+                        ? null
+                        : () async {
+                            Navigator.of(ctx).pop();
+                            await ref
+                                .read(bookshelfListNotifierProvider.notifier)
+                                .moveBookBetweenShelves(
+                                  fromShelfId: fromShelf?.id,
+                                  toShelfId: target.id,
+                                  bookId: book.id,
+                                );
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    fromShelf != null
+                                        ? 'Moved "${book.title}" to "${target.name}".'
+                                        : 'Added "${book.title}" to "${target.name}".',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -47,18 +366,29 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     super.dispose();
   }
 
-  void _showBookPreview(Book book) {
+  void _showBookPreview(Book book, {BookshelfModel? shelf}) {
     if (book.id.startsWith('local-audio:')) {
       context.push(
           '/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}');
       return;
     }
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      showDragHandle: false,
-      builder: (_) => BookPreviewSheet(book: book),
+    final backBytes = ref.read(backCoverArtworkProvider(book.id)).valueOrNull;
+    Book3dViewerModal.show(
+      context,
+      book: book,
+      backCoverBytes: backBytes,
+      onEditSpine: () async {
+        await showSpineArtworkDialog(context, ref, book);
+      },
+      onMoveToShelf: () async {
+        Navigator.of(context).pop();
+        await _openMoveBookToShelfSheet(book, fromShelf: shelf);
+      },
+      onRemoveFromShelf: shelf != null
+          ? () => ref
+              .read(bookshelfListNotifierProvider.notifier)
+              .removeBookFromShelf(shelf.id, book.id)
+          : null,
     );
   }
 
@@ -258,6 +588,18 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                       ),
                                     ],
                                   ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Add 3D Figurine',
+                                  icon: const Icon(Icons.accessibility_new_rounded,
+                                      size: 18, color: ClayColors.primaryPurple),
+                                  onPressed: () {
+                                    Navigator.of(ctx).pop();
+                                    FigurineStudioModal.show(
+                                      context,
+                                      shelfId: shelf.id,
+                                    );
+                                  },
                                 ),
                                 IconButton(
                                   icon: const Icon(Icons.edit_outlined,
@@ -479,7 +821,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                 parent: BouncingScrollPhysics(),
                               ),
                               slivers: [
-                                // 1. Library Header ("My Library - A little world of stories")
+                                // 1. Library Header ("My Book Shelves - A little world for your stories.")
                                 SliverPadding(
                                   padding: EdgeInsets.fromLTRB(
                                     isWide ? 32 : 18,
@@ -489,8 +831,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                   ),
                                   sliver: SliverToBoxAdapter(
                                     child: LibraryHeader(
-                                      title: 'My Library',
-                                      subtitle: 'A little world of stories',
+                                      title: 'My Book Shelves',
+                                      subtitle: 'A little world for your stories.',
                                       showMenuButton: !isWide,
                                       onMenuTap: () => _scaffoldKey.currentState
                                           ?.openDrawer(),
@@ -521,7 +863,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                   ),
                                 ),
 
-                                // 3. Library Toolbar (Search + "Your Bookshelves" + Manage + New Shelf)
+                                // 3. Library Toolbar (Actions + Search)
                                 SliverPadding(
                                   padding: EdgeInsets.fromLTRB(
                                     isWide ? 32 : 18,
@@ -532,9 +874,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                   sliver: SliverToBoxAdapter(
                                     child: LibraryToolbar(
                                       searchController: _searchController,
-                                      title: 'Your Bookshelves',
-                                      subtitle:
-                                          'Curated corners for your collection',
+                                      title: null,
+                                      subtitle: null,
                                       onSearchChanged: (v) => setState(
                                           () => _searchQuery = v.trim()),
                                       onClearSearch: () {
@@ -586,44 +927,82 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                             SmartShelfCategory.all) ...[
                                           if (_matchesShelfOrBooks(
                                               'All Books', allBooks))
-                                            BookshelfSection(
-                                              title: 'All Books',
-                                              bookCount: allBooks.length,
-                                              books: _filterBooks(allBooks),
-                                              icon:
-                                                  Icons.library_books_outlined,
-                                              accentColor:
-                                                  ClayColors.primaryPurple,
-                                              decorationType:
-                                                  BookshelfDecorationType
-                                                      .pottedPlant,
-                                              onBookTap: _showBookPreview,
-                                              onAddBooksTap: () =>
-                                                  context.push('/library/add'),
-                                            ),
+                                            () {
+                                              final ordered = _applyShelfOrder(
+                                                  'system:all',
+                                                  _filterBooks(allBooks));
+                                              return BookshelfSection(
+                                                shelfId: 'system:all',
+                                                title: 'All Books',
+                                                bookCount: allBooks.length,
+                                                books: ordered,
+                                                icon: Icons
+                                                    .library_books_outlined,
+                                                accentColor:
+                                                    ClayColors.primaryPurple,
+                                                decorationType:
+                                                    BookshelfDecorationType
+                                                        .pottedPlant,
+                                                onBookTap: _showBookPreview,
+                                                onBookLongPress: (b) =>
+                                                    _openMoveBookToShelfSheet(
+                                                        b),
+                                                onReorderBook: (oldIdx, newIdx) =>
+                                                    _reorderWithinShelf(
+                                                        'system:all',
+                                                        ordered,
+                                                        oldIdx,
+                                                        newIdx),
+                                                onAddBooksTap: () =>
+                                                    context.push('/library/add'),
+                                              );
+                                            }(),
                                           // Shelf: Currently Reading
                                           if (_matchesShelfOrBooks(
                                                   'Currently Reading / Listening',
                                                   currentlyReadingBooks) &&
                                               (_searchQuery.isNotEmpty ||
                                                   showCurrentlyReading))
-                                            BookshelfSection(
-                                              title:
-                                                  'Currently Reading / Listening',
-                                              bookCount:
-                                                  currentlyReadingBooks.length,
-                                              books: _filterBooks(
-                                                  currentlyReadingBooks),
-                                              icon: Icons.auto_stories_rounded,
-                                              accentColor:
-                                                  ClayColors.primaryPurple,
-                                              decorationType:
-                                                  BookshelfDecorationType
-                                                      .pottedPlant,
-                                              onBookTap: _showBookPreview,
-                                              onAddBooksTap: () =>
-                                                  context.push('/library/add'),
-                                            ),
+                                            () {
+                                              final ordered = _applyShelfOrder(
+                                                  'system:currently_reading',
+                                                  _filterBooks(
+                                                      currentlyReadingBooks));
+                                              return BookshelfSection(
+                                                shelfId:
+                                                    'system:currently_reading',
+                                                title:
+                                                    'Currently Reading / Listening',
+                                                bookCount:
+                                                    currentlyReadingBooks
+                                                        .length,
+                                                books: ordered,
+                                                icon: Icons.auto_stories_rounded,
+                                                accentColor:
+                                                    ClayColors.primaryPurple,
+                                                decorationType:
+                                                    BookshelfDecorationType
+                                                        .pottedPlant,
+                                                onBookTap: _showBookPreview,
+                                                onBookLongPress: (b) =>
+                                                    _openMoveBookToShelfSheet(
+                                                        b),
+                                                onReorderBook: (oldIdx, newIdx) =>
+                                                    _reorderWithinShelf(
+                                                        'system:currently_reading',
+                                                        ordered,
+                                                        oldIdx,
+                                                        newIdx),
+                                                onAcceptBookDrop:
+                                                    (payload, _) =>
+                                                        _handleDropToStatusShelf(
+                                                            payload,
+                                                            ReadingStatus
+                                                                .currentlyReading),
+                                                onAddBooksTap: () =>
+                                                    context.push('/library/add'),
+                                              );
+                                            }(),
 
                                           // Shelf: Want to Read
                                           if (_matchesShelfOrBooks(
@@ -631,63 +1010,129 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   wantToReadBooks) &&
                                               (_searchQuery.isNotEmpty ||
                                                   showWantToRead))
-                                            BookshelfSection(
-                                              title: 'Want to Read',
-                                              bookCount: wantToReadBooks.length,
-                                              books:
-                                                  _filterBooks(wantToReadBooks),
-                                              icon: Icons.bookmark_rounded,
-                                              accentColor: ClayColors.amberDark,
-                                              decorationType:
-                                                  BookshelfDecorationType
-                                                      .stackedBooks,
-                                              onBookTap: _showBookPreview,
-                                              onAddBooksTap: () =>
-                                                  context.push('/library/add'),
-                                            ),
+                                            () {
+                                              final ordered = _applyShelfOrder(
+                                                  'system:want_to_read',
+                                                  _filterBooks(
+                                                      wantToReadBooks));
+                                              return BookshelfSection(
+                                                shelfId: 'system:want_to_read',
+                                                title: 'Want to Read',
+                                                bookCount:
+                                                    wantToReadBooks.length,
+                                                books: ordered,
+                                                icon: Icons.bookmark_rounded,
+                                                accentColor:
+                                                    ClayColors.amberDark,
+                                                decorationType:
+                                                    BookshelfDecorationType
+                                                        .stackedBooks,
+                                                onBookTap: _showBookPreview,
+                                                onBookLongPress: (b) =>
+                                                    _openMoveBookToShelfSheet(
+                                                        b),
+                                                onReorderBook: (oldIdx, newIdx) =>
+                                                    _reorderWithinShelf(
+                                                        'system:want_to_read',
+                                                        ordered,
+                                                        oldIdx,
+                                                        newIdx),
+                                                onAcceptBookDrop:
+                                                    (payload, _) =>
+                                                        _handleDropToStatusShelf(
+                                                            payload,
+                                                            ReadingStatus
+                                                                .wantToRead),
+                                                onAddBooksTap: () =>
+                                                    context.push('/library/add'),
+                                              );
+                                            }(),
 
                                           // Shelf: Completed
                                           if (_matchesShelfOrBooks('Completed',
                                                   completedBooks) &&
                                               (_searchQuery.isNotEmpty ||
                                                   showCompleted))
-                                            BookshelfSection(
-                                              title: 'Completed',
-                                              bookCount: completedBooks.length,
-                                              books:
-                                                  _filterBooks(completedBooks),
-                                              icon: Icons.emoji_events_rounded,
-                                              accentColor: ClayColors.mintDark,
-                                              decorationType:
-                                                  BookshelfDecorationType
-                                                      .cozyLamp,
-                                              onBookTap: _showBookPreview,
-                                              onAddBooksTap: () =>
-                                                  context.push('/library/add'),
-                                            ),
+                                            () {
+                                              final ordered = _applyShelfOrder(
+                                                  'system:completed',
+                                                  _filterBooks(completedBooks));
+                                              return BookshelfSection(
+                                                shelfId: 'system:completed',
+                                                title: 'Completed',
+                                                bookCount:
+                                                    completedBooks.length,
+                                                books: ordered,
+                                                icon:
+                                                    Icons.emoji_events_rounded,
+                                                accentColor:
+                                                    ClayColors.mintDark,
+                                                decorationType:
+                                                    BookshelfDecorationType
+                                                        .cozyLamp,
+                                                onBookTap: _showBookPreview,
+                                                onBookLongPress: (b) =>
+                                                    _openMoveBookToShelfSheet(
+                                                        b),
+                                                onReorderBook: (oldIdx, newIdx) =>
+                                                    _reorderWithinShelf(
+                                                        'system:completed',
+                                                        ordered,
+                                                        oldIdx,
+                                                        newIdx),
+                                                onAcceptBookDrop:
+                                                    (payload, _) =>
+                                                        _handleDropToStatusShelf(
+                                                            payload,
+                                                            ReadingStatus
+                                                                .completed),
+                                                onAddBooksTap: () =>
+                                                    context.push('/library/add'),
+                                              );
+                                            }(),
 
                                           // Shelf: Did Not Finish (DNF Sanctuary)
                                           if (_matchesShelfOrBooks(
                                                   'Did Not Finish', dnfBooks) &&
                                               (_searchQuery.isNotEmpty ||
                                                   showDnf))
-                                            BookshelfSection(
-                                              title: 'Did Not Finish',
-                                              bookCount: dnfBooks.length,
-                                              books: _filterBooks(dnfBooks),
-                                              icon: Icons
-                                                  .local_fire_department_rounded,
-                                              accentColor:
-                                                  const Color(0xFFC5A059),
-                                              decorationType:
-                                                  BookshelfDecorationType
-                                                      .candle,
-                                              onBookTap: _showBookPreview,
-                                              onHeaderTap: () =>
-                                                  context.push('/tracker/dnf'),
-                                              onAddBooksTap: () =>
-                                                  context.push('/tracker/dnf'),
-                                            ),
+                                            () {
+                                              final ordered = _applyShelfOrder(
+                                                  'system:dnf',
+                                                  _filterBooks(dnfBooks));
+                                              return BookshelfSection(
+                                                shelfId: 'system:dnf',
+                                                title: 'Did Not Finish',
+                                                bookCount: dnfBooks.length,
+                                                books: ordered,
+                                                icon: Icons
+                                                    .local_fire_department_rounded,
+                                                accentColor:
+                                                    const Color(0xFFC5A059),
+                                                decorationType:
+                                                    BookshelfDecorationType
+                                                        .candle,
+                                                onBookTap: _showBookPreview,
+                                                onBookLongPress: (b) =>
+                                                    _openMoveBookToShelfSheet(
+                                                        b),
+                                                onReorderBook: (oldIdx, newIdx) =>
+                                                    _reorderWithinShelf(
+                                                        'system:dnf',
+                                                        ordered,
+                                                        oldIdx,
+                                                        newIdx),
+                                                onAcceptBookDrop:
+                                                    (payload, _) =>
+                                                        _handleDropToStatusShelf(
+                                                            payload,
+                                                            ReadingStatus.dnf),
+                                                onHeaderTap: () => context
+                                                    .push('/tracker/dnf'),
+                                                onAddBooksTap: () => context
+                                                    .push('/tracker/dnf'),
+                                              );
+                                            }(),
 
                                           // Custom Bookshelves
                                           for (var i = 0;
@@ -702,13 +1147,46 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                       idsSet.contains(b.id))
                                                   .toList();
                                               final filteredShelfBooks =
-                                                  _filterBooks(shelfBooks);
+                                                  _applyShelfOrder(
+                                                'custom:${shelf.id}',
+                                                _filterBooks(shelfBooks),
+                                                customShelf: shelf,
+                                              );
+                                              final figurines = ref.watch(
+                                                      shelfFigurinesProvider)[
+                                                  shelf.id] ??
+                                                  const <FigurineSpec>[];
 
                                               return BookshelfSection.fromModel(
                                                 shelf: shelf,
                                                 books: filteredShelfBooks,
+                                                figurines: figurines,
                                                 decorationSeed: i + 3,
-                                                onBookTap: _showBookPreview,
+                                                onBookTap: (b) =>
+                                                    _showBookPreview(b,
+                                                        shelf: shelf),
+                                                onBookLongPress: (b) =>
+                                                    _openMoveBookToShelfSheet(
+                                                        b,
+                                                        fromShelf: shelf),
+                                                onFigurineTap: (fig) =>
+                                                    FigurineStudioModal.show(
+                                                  context,
+                                                  shelfId: shelf.id,
+                                                  initial: fig,
+                                                ),
+                                                onReorderBook: (oldIdx, newIdx) =>
+                                                    _reorderWithinShelf(
+                                                  'custom:${shelf.id}',
+                                                  filteredShelfBooks,
+                                                  oldIdx,
+                                                  newIdx,
+                                                  customShelf: shelf,
+                                                ),
+                                                onAcceptBookDrop:
+                                                    (payload, _) =>
+                                                        _handleDropToCustomShelf(
+                                                            payload, shelf),
                                                 onHeaderTap: () =>
                                                     _openShelfDetail(shelf),
                                                 onAddBooksTap: () =>
@@ -782,7 +1260,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   }
 
   Widget _buildShelfViewControls(BookSizeSettings bookSizeState) {
-    final isSpines = bookSizeState.viewMode == 'spines';
+    final mode = bookSizeState.viewMode;
     final isResize = bookSizeState.isResizeModeActive;
 
     return Column(
@@ -793,7 +1271,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
           runSpacing: 10,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            // 3D Clay View Mode Switcher [ Covers | Spines ]
+            // 3D Clay View Mode Switcher [ Covers | Spines | Hybrid ]
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
@@ -818,30 +1296,37 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                   ),
                 ],
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildViewModeButton(
-                    title: 'Covers',
-                    icon: Icons.grid_view_rounded,
-                    isSelected: !isSpines,
-                    onTap: () {
-                      if (isSpines) {
-                        ref.read(bookSizeProvider.notifier).toggleViewMode();
-                      }
-                    },
-                  ),
-                  _buildViewModeButton(
-                    title: 'Spines',
-                    icon: Icons.view_column_rounded,
-                    isSelected: isSpines,
-                    onTap: () {
-                      if (!isSpines) {
-                        ref.read(bookSizeProvider.notifier).toggleViewMode();
-                      }
-                    },
-                  ),
-                ],
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildViewModeButton(
+                      title: 'Covers',
+                      icon: Icons.grid_view_rounded,
+                      isSelected: mode == 'covers',
+                      onTap: () => ref
+                          .read(bookSizeProvider.notifier)
+                          .setViewMode('covers'),
+                    ),
+                    _buildViewModeButton(
+                      title: 'Spines',
+                      icon: Icons.view_column_rounded,
+                      isSelected: mode == 'spines',
+                      onTap: () => ref
+                          .read(bookSizeProvider.notifier)
+                          .setViewMode('spines'),
+                    ),
+                    _buildViewModeButton(
+                      title: 'Hybrid',
+                      icon: Icons.view_carousel_rounded,
+                      isSelected: mode == 'hybrid',
+                      onTap: () => ref
+                          .read(bookSizeProvider.notifier)
+                          .setViewMode('hybrid'),
+                    ),
+                  ],
+                ),
               ),
             ),
 

@@ -116,7 +116,9 @@ class BooklynnReaderShell extends StatelessWidget {
 /// and subtle compact clay actions on the right.
 class BooklynnReaderHeader extends StatelessWidget {
   final bool isBookmarked;
+  final bool isMusicPlaying;
   final VoidCallback onToggleBookmark;
+  final VoidCallback? onOpenMusic;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenTableOfContents;
   final VoidCallback onOpenAnnotations;
@@ -128,7 +130,9 @@ class BooklynnReaderHeader extends StatelessWidget {
   const BooklynnReaderHeader({
     super.key,
     required this.isBookmarked,
+    this.isMusicPlaying = false,
     required this.onToggleBookmark,
+    this.onOpenMusic,
     required this.onOpenSettings,
     required this.onOpenTableOfContents,
     required this.onOpenAnnotations,
@@ -176,6 +180,17 @@ class BooklynnReaderHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          if (onOpenMusic != null) ...[
+            _MiniClayActionButton(
+              icon: isMusicPlaying
+                  ? Icons.music_note_rounded
+                  : Icons.library_music_outlined,
+              iconColor: isMusicPlaying ? ClayColors.royalLilac : _inkColor,
+              tooltip: isMusicPlaying ? 'Reading Music (Playing)' : 'Reading Music',
+              onTap: onOpenMusic!,
+            ),
+            const SizedBox(width: 6),
+          ],
           _MiniClayActionButton(
             icon: isBookmarked
                 ? Icons.bookmark_rounded
@@ -197,6 +212,7 @@ class BooklynnReaderHeader extends StatelessWidget {
             onOpenAnnotations: onOpenAnnotations,
             onSearch: onSearch,
             onListenTts: onListenTts,
+            onOpenMusic: onOpenMusic,
             onAskPage: onAskPage,
             onOverflowSelected: onOverflowSelected,
           ),
@@ -611,6 +627,7 @@ class _ToolsPopupButton extends StatelessWidget {
   final VoidCallback onOpenAnnotations;
   final VoidCallback? onSearch;
   final VoidCallback? onListenTts;
+  final VoidCallback? onOpenMusic;
   final VoidCallback? onAskPage;
   final ValueChanged<String>? onOverflowSelected;
 
@@ -619,6 +636,7 @@ class _ToolsPopupButton extends StatelessWidget {
     required this.onOpenAnnotations,
     this.onSearch,
     this.onListenTts,
+    this.onOpenMusic,
     this.onAskPage,
     this.onOverflowSelected,
   });
@@ -640,6 +658,8 @@ class _ToolsPopupButton extends StatelessWidget {
             onSearch?.call();
           case 'tts':
             onListenTts?.call();
+          case 'music':
+            onOpenMusic?.call();
           case 'ask_page':
             onAskPage?.call();
           default:
@@ -683,6 +703,16 @@ class _ToolsPopupButton extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.record_voice_over_rounded, size: 20),
               title: Text('Listen with Text-to-Speech'),
+            ),
+          ),
+        if (onOpenMusic != null)
+          const PopupMenuItem(
+            value: 'music',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.library_music_rounded, size: 20),
+              title: Text('Reading Music'),
             ),
           ),
         if (onAskPage != null)

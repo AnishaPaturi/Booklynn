@@ -1,7 +1,7 @@
-import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
+import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 
 import '../../../../core/network/network_providers.dart';
 
@@ -10,7 +10,7 @@ class BookSizeSettings {
   final Map<String, String> presets; // bookId -> 'S', 'M', 'L'
   final bool isResizeModeActive;
   final String? selectedBookId;
-  final String viewMode; // 'covers' or 'spines'
+  final String viewMode; // 'covers', 'spines', or 'hybrid'
 
   const BookSizeSettings({
     this.heightFactors = const {},
@@ -35,7 +35,8 @@ class BookSizeSettings {
       heightFactors: heightFactors ?? this.heightFactors,
       presets: presets ?? this.presets,
       isResizeModeActive: isResizeModeActive ?? this.isResizeModeActive,
-      selectedBookId: clearSelectedBookId ? null : (selectedBookId ?? this.selectedBookId),
+      selectedBookId:
+          clearSelectedBookId ? null : (selectedBookId ?? this.selectedBookId),
       viewMode: viewMode ?? this.viewMode,
     );
   }
@@ -99,12 +100,18 @@ class BookSizeNotifier extends StateNotifier<BookSizeSettings> {
   }
 
   void toggleViewMode() {
-    final next = state.viewMode == 'covers' ? 'spines' : 'covers';
+    final next = switch (state.viewMode) {
+      'covers' => 'spines',
+      'spines' => 'hybrid',
+      _ => 'covers',
+    };
     state = state.copyWith(viewMode: next);
     _saveToCache();
   }
 
   void setViewMode(String mode) {
+    if (mode != 'covers' && mode != 'spines' && mode != 'hybrid') return;
+    if (state.viewMode == mode) return;
     state = state.copyWith(viewMode: mode);
     _saveToCache();
   }
@@ -156,7 +163,8 @@ class BookSizeNotifier extends StateNotifier<BookSizeSettings> {
   void autoResetSelected() {
     if (state.selectedBookId == null) return;
     final bookId = state.selectedBookId!;
-    final factors = Map<String, double>.from(state.heightFactors)..remove(bookId);
+    final factors = Map<String, double>.from(state.heightFactors)
+      ..remove(bookId);
     final presets = Map<String, String>.from(state.presets)..remove(bookId);
     state = state.copyWith(heightFactors: factors, presets: presets);
   }
@@ -167,7 +175,8 @@ class BookSizeNotifier extends StateNotifier<BookSizeSettings> {
   }
 
   Future<void> done() async {
-    state = state.copyWith(isResizeModeActive: false, clearSelectedBookId: true);
+    state =
+        state.copyWith(isResizeModeActive: false, clearSelectedBookId: true);
     await _saveToCache();
 
     // Sync to backend if online

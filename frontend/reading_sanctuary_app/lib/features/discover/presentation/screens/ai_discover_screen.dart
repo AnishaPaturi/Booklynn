@@ -13,7 +13,14 @@ import '../../../bookshelf/presentation/providers/bookshelf_provider.dart';
 import '../../services/ai_discover_service.dart';
 
 class AiDiscoverScreen extends ConsumerStatefulWidget {
-  const AiDiscoverScreen({super.key});
+  final String? initialQuery;
+  final String initialMode;
+
+  const AiDiscoverScreen({
+    super.key,
+    this.initialQuery,
+    this.initialMode = 'TITLE_AUTHOR',
+  });
 
   @override
   ConsumerState<AiDiscoverScreen> createState() => _AiDiscoverScreenState();
@@ -41,6 +48,19 @@ class _AiDiscoverScreenState extends ConsumerState<AiDiscoverScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _searchMode = widget.initialMode;
+    final q = widget.initialQuery?.trim();
+    if (q != null && q.isNotEmpty) {
+      _queryController.text = q;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _runSearch(q);
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _debounce?.cancel();
     _queryController.dispose();
@@ -55,8 +75,16 @@ class _AiDiscoverScreenState extends ConsumerState<AiDiscoverScreen> {
       _error = null;
     });
     final service = AiDiscoverService(apiClient: ref.read(apiClientProvider));
+    final owned = ref.read(catalogBooksProvider).valueOrNull ?? const <Book>[];
     try {
-      final found = await service.searchCatalogue(query: q, mode: _searchMode);
+      final found = await service.searchCatalogue(
+        query: q,
+        mode: _searchMode,
+        spoilerFree: _spoilerFree,
+        includeNovellas: _includeNovellas,
+        seriesPreference: _seriesPref,
+        ownedTitles: [for (final b in owned) b.title],
+      );
       if (!mounted) return;
       setState(() {
         _results = found;
@@ -183,7 +211,17 @@ class _AiDiscoverScreenState extends ConsumerState<AiDiscoverScreen> {
     final owned = ref.watch(catalogBooksProvider).valueOrNull ?? const <Book>[];
     final displayItems = _results.where((item) {
       if (_hideOwned && _findOwnedMatch(item, owned) != null) return false;
-      if (!_includeNovellas && (item.pageCount ?? 300) < 120) return false;
+      if (!_includeNovellas &&
+          item.pageCount != null &&
+          item.pageCount! > 0 &&
+          item.pageCount! < 120) {
+        return false;
+      }
+      if (_seriesPref == 'STANDALONE' &&
+          item.seriesName != null &&
+          item.seriesName!.isNotEmpty) {
+        return false;
+      }
       return true;
     }).toList();
 
@@ -410,6 +448,24 @@ class _AiDiscoverScreenState extends ConsumerState<AiDiscoverScreen> {
                                                         highlight: true),
                                                 ],
                                               ),
+                                              if (item.matchReason != null &&
+                                                  item.matchReason!.isNotEmpty)
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(top: 6),
+                                                  child: Text(
+                                                    item.matchReason!,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts.inter(
+                                                      fontSize: 11.5,
+                                                      fontStyle: FontStyle.italic,
+                                                      color: const Color(
+                                                          0xFF472C9E),
+                                                    ),
+                                                  ),
+                                                ),
                                             ],
                                           ),
                                         ),

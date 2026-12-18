@@ -334,7 +334,10 @@ void main() {
     );
     await _pumpFrames(tester);
 
-    expect(find.text('My Library'), findsOneWidget);
+    expect(find.text('My Book Shelves'), findsOneWidget);
+    expect(find.text('A little world for your stories.'), findsOneWidget);
+    expect(find.text('Your Bookshelves'), findsNothing);
+    expect(find.text('Hybrid'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Sci-Fi Sanctuary'),
       300,

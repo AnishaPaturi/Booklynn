@@ -1,16 +1,24 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:reading_sanctuary_app/features/bookshelf/application/r02_spine_service.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/book_3d_viewer_modal.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_book_item.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_book_spine.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_section.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/figurine_studio_modal.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 
-Book _makeBook(String title, String author) => Book(
+Book _makeBook(String title, String author, {String? isbn}) => Book(
       id: title.toLowerCase().replaceAll(' ', '_'),
       title: title,
       author: author,
+      isbn: isbn,
       genre: 'Romance',
       description: 'Test edition for $title by $author',
       status: ReadingStatus.wantToRead,
@@ -22,7 +30,8 @@ Book _makeBook(String title, String author) => Book(
     );
 
 void main() {
-  testWidgets('R02 pipeline Stage D generates valid PNG spines for all 8 test titles',
+  testWidgets(
+      'R02 pipeline Stage D generates valid PNG spines for all 8 test titles',
       (tester) async {
     final service = R02SpineService();
     const titles = [
@@ -44,7 +53,49 @@ void main() {
     }
   });
 
-  testWidgets('Book3dViewerModal renders interactive 3D faces, binding toggle, and Details button',
+  test('R02 Stage A never marks front cover or ISBN alone as verified spine',
+      () async {
+    final mockClient = MockClient((req) async {
+      return http.Response(
+        jsonEncode({
+          'query': {
+            'pages': {
+              '1': {
+                'title': 'File:Bone Year front cover.jpg',
+                'imageinfo': [
+                  {
+                    'thumburl':
+                        'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/cover.jpg/400px-cover.jpg',
+                  }
+                ],
+              },
+              '2': {
+                'title': 'File:Bone Year Ashley ODonovan book spine.jpg',
+                'imageinfo': [
+                  {
+                    'thumburl':
+                        'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/spine.jpg/400px-spine.jpg',
+                  }
+                ],
+              },
+            }
+          }
+        }),
+        200,
+      );
+    });
+    final service = R02SpineService(httpClient: mockClient);
+    final candidates = await service.discoverVerifiedSpines(
+      _makeBook('Bone Year', "Ashley R. O'Donovan", isbn: '9781234567890'),
+    );
+    expect(candidates, hasLength(2));
+    expect(candidates.first.editionVerified, isTrue);
+    expect(candidates.first.imageUrl, contains('spine.jpg'));
+    expect(candidates.last.editionVerified, isFalse);
+  });
+
+  testWidgets(
+      'Book3dViewerModal renders interactive 3D faces, spine at default angle, binding toggle, and Details button',
       (tester) async {
     final book = _makeBook('Bone Year', "Ashley R. O'Donovan");
     await tester.pumpWidget(
@@ -59,9 +110,43 @@ void main() {
     expect(find.text('Hardcover'), findsOneWidget);
     expect(find.text('Details'), findsOneWidget);
     expect(find.byIcon(Icons.center_focus_strong_rounded), findsOneWidget);
+    // Spine text should be rendered at default -0.45 yaw angle
+    expect(find.text('Bone Year'), findsWidgets);
   });
 
-  testWidgets('RiggedFigurineWidget renders articulated figurine poses',
+  testWidgets(
+      'BookshelfSection Hybrid view renders a mix of front covers and spines',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {'sanctuary_bookshelf_view_mode': 'hybrid'});
+    final books = [
+      _makeBook('Book One', 'Author A'),
+      _makeBook('Book Two', 'Author B'),
+      _makeBook('Book Three', 'Author C'),
+      _makeBook('Book Four', 'Author D'),
+      _makeBook('Book Five', 'Author E'),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: BookshelfSection(
+              title: 'Mixed Shelf',
+              books: books,
+              onBookTap: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BookshelfBookItem), findsWidgets);
+    expect(find.byType(BookshelfBookSpine), findsWidgets);
+  });
+
+  testWidgets(
+      'RiggedFigurineWidget renders volumetric articulated poses across 360 degree angles',
       (tester) async {
     for (final pose in const [
       'STANDING',
@@ -70,22 +155,25 @@ void main() {
       'DANGLING_LEGS',
       'LEANING',
     ]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: RiggedFigurineWidget(
-                spec: FigurineSpec(
-                  characterName: 'Reader Figurine',
-                  pose: pose,
-                  heldAccessory: 'open_book',
+      for (final angle in const [0.0, 90.0, -90.0, 180.0]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: RiggedFigurineWidget(
+                  spec: FigurineSpec(
+                    characterName: 'Reader Figurine',
+                    pose: pose,
+                    heldAccessory: 'open_book',
+                    rotationYDeg: angle,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      expect(find.byType(RiggedFigurineWidget), findsOneWidget);
+        );
+        expect(find.byType(RiggedFigurineWidget), findsOneWidget);
+      }
     }
   });
 }

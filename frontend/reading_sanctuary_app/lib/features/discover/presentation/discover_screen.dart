@@ -251,6 +251,29 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                 ),
               ),
             ),
+            TextButton.icon(
+              onPressed: () {
+                final q = _query.trim();
+                final uri = Uri(
+                  path: '/discover-online',
+                  queryParameters: {
+                    if (q.isNotEmpty) 'q': q,
+                    if (q.isNotEmpty) 'mode': 'NATURAL',
+                  },
+                );
+                context.push(uri.toString());
+              },
+              icon: const Icon(Icons.auto_awesome_rounded,
+                  size: 16, color: ClayColors.deepPurple),
+              label: Text(
+                'AI & Online',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: ClayColors.deepPurple,
+                ),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 12),
@@ -305,6 +328,26 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
             ],
           ),
         ),
+        if (_query.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.tonalIcon(
+              onPressed: () {
+                final uri = Uri(
+                  path: '/discover-online',
+                  queryParameters: {
+                    'q': _query.trim(),
+                    'mode': 'NATURAL',
+                  },
+                );
+                context.push(uri.toString());
+              },
+              icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+              label: Text('Search "${_query.trim()}" with AI & Online Catalogue'),
+            ),
+          ),
+        ],
       ],
     );
   }

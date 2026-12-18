@@ -48,38 +48,14 @@ class HttpDiscoverRepository implements DiscoverRepository {
   @override
   Future<List<Book>> getCatalog() async {
     final books = <Book>[];
-
-    try {
-      final response = await _apiClient.get('/books');
-      if (response is List) {
-        for (final item in response) {
-          if (item is Map<String, dynamic>) {
-            final id = item['id']?.toString() ?? '';
-            final title = item['title']?.toString() ?? 'Untitled';
-            final desc = item['description']?.toString() ?? '';
-            final genre = item['language']?.toString() ?? 'Fiction';
-            final author = item['publisher']?.toString() ?? 'Featured Author';
-
-            books.add(Book(
-              id: id,
-              title: title,
-              author: author,
-              genre: genre,
-              pages: 320,
-              avgRating: 4.5,
-              tropes: const ['Bestseller', 'Recommended'],
-              description: desc.isNotEmpty ? desc : 'An engaging read from the community catalog.',
-              status: ReadingStatus.wantToRead,
-              progress: 0,
-              formats: const [BookFormat.ebook, BookFormat.audiobook],
-              addedAt: DateTime.now(),
-              coverColors: [const Color(0xFF6B4A5E), const Color(0xFF2A1A26)],
-            ));
-          }
+    final response = await _apiClient.get('/books');
+    if (response is List) {
+      for (final item in response) {
+        if (item is Map<String, dynamic>) {
+          books.add(Book.fromJson(item));
         }
       }
-    } catch (_) {}
-
+    }
     return books;
   }
 }

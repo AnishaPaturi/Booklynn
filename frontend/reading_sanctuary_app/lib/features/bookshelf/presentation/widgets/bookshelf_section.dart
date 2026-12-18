@@ -9,15 +9,34 @@ import '../providers/book_size_provider.dart';
 import 'bookshelf_book_item.dart';
 import 'bookshelf_book_spine.dart';
 import 'bookshelf_decoration.dart';
+import 'figurine_studio_modal.dart';
+
+class ShelfBookDragPayload {
+  final Book book;
+  final String sourceShelfId;
+  final int sourceIndex;
+
+  const ShelfBookDragPayload({
+    required this.book,
+    required this.sourceShelfId,
+    required this.sourceIndex,
+  });
+}
 
 class BookshelfSection extends ConsumerWidget {
+  final String shelfId;
   final String title;
   final int bookCount;
   final List<Book> books;
+  final List<FigurineSpec> figurines;
   final ValueChanged<Book> onBookTap;
   final ValueChanged<Book>? onBookLongPress;
+  final ValueChanged<FigurineSpec>? onFigurineTap;
   final VoidCallback? onHeaderTap;
   final VoidCallback? onAddBooksTap;
+  final void Function(int oldIndex, int newIndex)? onReorderBook;
+  final void Function(ShelfBookDragPayload payload, int targetIndex)?
+      onAcceptBookDrop;
   final String? subtitle;
   final IconData? icon;
   final Color? accentColor;
@@ -28,13 +47,18 @@ class BookshelfSection extends ConsumerWidget {
 
   const BookshelfSection({
     super.key,
+    String? shelfId,
     required this.title,
     required this.books,
     required this.onBookTap,
+    this.figurines = const [],
     this.bookCount = 0,
     this.onBookLongPress,
+    this.onFigurineTap,
     this.onHeaderTap,
     this.onAddBooksTap,
+    this.onReorderBook,
+    this.onAcceptBookDrop,
     this.subtitle,
     this.icon,
     this.accentColor,
@@ -42,31 +66,41 @@ class BookshelfSection extends ConsumerWidget {
     this.bookWidth = 96,
     this.bookHeight = 144,
     this.padding = const EdgeInsets.symmetric(vertical: 14),
-  });
+  }) : shelfId = shelfId ?? title;
 
   factory BookshelfSection.fromModel({
     Key? key,
     required BookshelfModel shelf,
     required List<Book> books,
+    List<FigurineSpec> figurines = const [],
     required ValueChanged<Book> onBookTap,
     ValueChanged<Book>? onBookLongPress,
+    ValueChanged<FigurineSpec>? onFigurineTap,
     VoidCallback? onHeaderTap,
     VoidCallback? onAddBooksTap,
+    void Function(int oldIndex, int newIndex)? onReorderBook,
+    void Function(ShelfBookDragPayload payload, int targetIndex)?
+        onAcceptBookDrop,
     int decorationSeed = 0,
     double bookWidth = 96,
     double bookHeight = 144,
   }) {
     return BookshelfSection(
       key: key,
+      shelfId: 'custom:${shelf.id}',
       title: shelf.name,
       bookCount: shelf.bookCount > 0 ? shelf.bookCount : books.length,
       subtitle: shelf.description,
       icon: shelf.resolveIcon(),
       books: books,
+      figurines: figurines,
       onBookTap: onBookTap,
       onBookLongPress: onBookLongPress,
+      onFigurineTap: onFigurineTap,
       onHeaderTap: onHeaderTap,
       onAddBooksTap: onAddBooksTap,
+      onReorderBook: onReorderBook,
+      onAcceptBookDrop: onAcceptBookDrop,
       decorationType: BookshelfDecorationType
           .values[decorationSeed % BookshelfDecorationType.values.length],
       bookWidth: bookWidth,
@@ -80,19 +114,45 @@ class BookshelfSection extends ConsumerWidget {
     final primaryAccent = accentColor ?? ClayColors.primaryPurple;
     final sizeSettings = ref.watch(bookSizeProvider);
 
-    return Padding(
-      padding: padding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildShelfHeader(context, count, primaryAccent),
-          const SizedBox(height: 12),
-          if (books.isEmpty)
-            _buildEmptyShelf(context)
-          else
-            _buildActiveShelf(context, ref, sizeSettings),
-        ],
-      ),
+    return DragTarget<ShelfBookDragPayload>(
+      onWillAcceptWithDetails: (details) =>
+          onAcceptBookDrop != null || onReorderBook != null,
+      onAcceptWithDetails: (details) {
+        final payload = details.data;
+        if (payload.sourceShelfId == shelfId) {
+          onReorderBook?.call(payload.sourceIndex, books.length);
+        } else {
+          onAcceptBookDrop?.call(payload, books.length);
+        }
+      },
+      builder: (context, candidateData, _) {
+        final isHovering = candidateData.isNotEmpty;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: padding,
+          decoration: isHovering
+              ? BoxDecoration(
+                  color: ClayColors.royalLilac.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: ClayColors.royalLilac.withValues(alpha: 0.7),
+                    width: 1.5,
+                  ),
+                )
+              : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildShelfHeader(context, count, primaryAccent),
+              const SizedBox(height: 12),
+              if (books.isEmpty)
+                _buildEmptyShelf(context)
+              else
+                _buildActiveShelf(context, ref, sizeSettings),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -223,8 +283,11 @@ class BookshelfSection extends ConsumerWidget {
     BookSizeSettings sizeSettings,
   ) {
     final hasDecoration = decorationType != null;
-    final totalItems = books.length + (hasDecoration ? 1 : 0);
+    final figurineCount = figurines.length;
+    final totalItems = books.length + figurineCount + (hasDecoration ? 1 : 0);
     final isSpines = sizeSettings.viewMode == 'spines';
+    final isHybrid = sizeSettings.viewMode == 'hybrid';
+    final usesWoodenShelfBackdrop = isSpines || isHybrid;
 
     // Maximum shelf container height to accommodate resized books without clipping
     final maxShelfHeight = isSpines && !sizeSettings.isResizeModeActive
@@ -240,7 +303,7 @@ class BookshelfSection extends ConsumerWidget {
       children: [
         Container(
           height: maxShelfHeight,
-          decoration: isSpines
+          decoration: usesWoodenShelfBackdrop
               ? const BoxDecoration(
                   borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
                   gradient: LinearGradient(
@@ -259,74 +322,159 @@ class BookshelfSection extends ConsumerWidget {
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             itemCount: totalItems,
-            separatorBuilder: (_, __) => SizedBox(width: isSpines ? 3 : 14),
+            separatorBuilder: (_, index) => SizedBox(
+              width: isSpines ? 3 : (isHybrid ? 8 : 14),
+            ),
             itemBuilder: (context, index) {
               if (index < books.length) {
                 final book = books[index];
                 final factor = sizeSettings.factorFor(book.id);
                 final isSelected = sizeSettings.selectedBookId == book.id;
 
+                // Hybrid mixes front-facing feature covers (every 4th item) with upright & leaning spines
+                final showAsSpine = isSpines || (isHybrid && index % 4 != 0);
+                final isLeaning = isHybrid && showAsSpine && index % 4 == 3;
+
                 final currentH = bookHeight *
                     factor *
-                    (isSpines ? BookshelfBookSpine.heightFactorFor(book) : 1);
-                final currentW =
-                    (isSpines ? BookshelfBookSpine.widthFor(book) : bookWidth) *
-                        factor;
+                    (showAsSpine ? BookshelfBookSpine.heightFactorFor(book) : 1);
+                final currentW = (showAsSpine
+                        ? BookshelfBookSpine.widthFor(book)
+                        : bookWidth) *
+                    factor;
+
+                void handleTap() {
+                  if (sizeSettings.isResizeModeActive) {
+                    ref.read(bookSizeProvider.notifier).selectBook(book.id);
+                  } else {
+                    onBookTap(book);
+                  }
+                }
+
+                Widget baseTile = AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  decoration: isSelected && !showAsSpine
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: const Color(0xFFFFB300), width: 3),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFFFB300)
+                                  .withValues(alpha: 0.5),
+                              blurRadius: 10,
+                            ),
+                          ],
+                        )
+                      : null,
+                  child: showAsSpine
+                      ? BookshelfBookSpine(
+                          book: book,
+                          width: currentW,
+                          height: currentH,
+                          isSelected: isSelected,
+                          onTap: handleTap,
+                          onLongPress: onBookLongPress != null
+                              ? () => onBookLongPress!(book)
+                              : null,
+                        )
+                      : BookshelfBookItem(
+                          book: book,
+                          width: currentW,
+                          height: currentH,
+                          onTap: handleTap,
+                          onLongPress: onBookLongPress != null
+                              ? () => onBookLongPress!(book)
+                              : null,
+                        ),
+                );
+
+                if (isLeaning) {
+                  baseTile = Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Transform.rotate(
+                      angle: -0.075,
+                      alignment: Alignment.bottomCenter,
+                      child: baseTile,
+                    ),
+                  );
+                }
+
+                Widget bookTile = baseTile;
+                final canDrag = onReorderBook != null || onAcceptBookDrop != null;
+                if (canDrag) {
+                  final dragPayload = ShelfBookDragPayload(
+                    book: book,
+                    sourceShelfId: shelfId,
+                    sourceIndex: index,
+                  );
+                  bookTile = DragTarget<ShelfBookDragPayload>(
+                    onWillAcceptWithDetails: (details) =>
+                        details.data.book.id != book.id ||
+                        details.data.sourceShelfId != shelfId,
+                    onAcceptWithDetails: (details) {
+                      final incoming = details.data;
+                      if (incoming.sourceShelfId == shelfId) {
+                        onReorderBook?.call(incoming.sourceIndex, index);
+                      } else {
+                        onAcceptBookDrop?.call(incoming, index);
+                      }
+                    },
+                    builder: (context, hovering, _) {
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (hovering.isNotEmpty)
+                            Container(
+                              width: 4,
+                              height: currentH,
+                              margin: const EdgeInsets.only(right: 4),
+                              decoration: BoxDecoration(
+                                color: ClayColors.royalLilac,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          LongPressDraggable<ShelfBookDragPayload>(
+                            data: dragPayload,
+                            feedback: Material(
+                              color: Colors.transparent,
+                              child: Opacity(
+                                opacity: 0.88,
+                                child: Transform.scale(
+                                  scale: 1.05,
+                                  child: baseTile,
+                                ),
+                              ),
+                            ),
+                            childWhenDragging: Opacity(
+                              opacity: 0.35,
+                              child: baseTile,
+                            ),
+                            child: baseTile,
+                          ),
+                        ],
+                      );
+                    },
+                  );
+                }
 
                 return Align(
                   alignment: Alignment.bottomCenter,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    decoration: isSelected && !isSpines
-                        ? BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color: const Color(0xFFFFB300), width: 3),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFFFB300)
-                                    .withValues(alpha: 0.5),
-                                blurRadius: 10,
-                              ),
-                            ],
-                          )
+                  child: bookTile,
+                );
+              } else if (index < books.length + figurineCount) {
+                final fig = figurines[index - books.length];
+                return Align(
+                  alignment: Alignment.bottomCenter,
+                  child: GestureDetector(
+                    onTap: onFigurineTap != null
+                        ? () => onFigurineTap!(fig)
                         : null,
-                    child: isSpines
-                        ? BookshelfBookSpine(
-                            book: book,
-                            width: currentW,
-                            height: currentH,
-                            isSelected: isSelected,
-                            onTap: () {
-                              if (sizeSettings.isResizeModeActive) {
-                                ref
-                                    .read(bookSizeProvider.notifier)
-                                    .selectBook(book.id);
-                              } else {
-                                onBookTap(book);
-                              }
-                            },
-                            onLongPress: onBookLongPress != null
-                                ? () => onBookLongPress!(book)
-                                : null,
-                          )
-                        : BookshelfBookItem(
-                            book: book,
-                            width: currentW,
-                            height: currentH,
-                            onTap: () {
-                              if (sizeSettings.isResizeModeActive) {
-                                ref
-                                    .read(bookSizeProvider.notifier)
-                                    .selectBook(book.id);
-                              } else {
-                                onBookTap(book);
-                              }
-                            },
-                            onLongPress: onBookLongPress != null
-                                ? () => onBookLongPress!(book)
-                                : null,
-                          ),
+                    child: Tooltip(
+                      message: fig.characterName,
+                      child: RiggedFigurineWidget(spec: fig, size: 92),
+                    ),
                   ),
                 );
               } else {
@@ -343,7 +491,7 @@ class BookshelfSection extends ConsumerWidget {
         ),
 
         // 3D Soft Lilac Tactile Shelf Plank
-        _buildLilacShelfPlank(spines: isSpines),
+        _buildLilacShelfPlank(spines: usesWoodenShelfBackdrop),
       ],
     );
   }

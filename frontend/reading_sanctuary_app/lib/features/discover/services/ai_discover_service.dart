@@ -15,6 +15,8 @@ class DiscoveredCatalogBook {
   final double? seriesPosition;
   final int? pageCount;
   final String? language;
+  final String? matchReason;
+  final bool isVerifiedCatalogue;
 
   const DiscoveredCatalogBook({
     required this.title,
@@ -29,7 +31,32 @@ class DiscoveredCatalogBook {
     this.seriesPosition,
     this.pageCount,
     this.language,
+    this.matchReason,
+    this.isVerifiedCatalogue = true,
   });
+
+  factory DiscoveredCatalogBook.fromMap(Map<String, dynamic> m) {
+    var cover = m['coverUrl']?.toString();
+    if (cover != null && cover.startsWith('http://')) {
+      cover = cover.replaceFirst('http://', 'https://');
+    }
+    return DiscoveredCatalogBook(
+      title: m['title']?.toString() ?? '',
+      author: m['author']?.toString() ?? 'Unknown Author',
+      isbn: m['isbn']?.toString(),
+      publisher: m['publisher']?.toString(),
+      publishedDate: m['publishedDate']?.toString(),
+      description: m['description']?.toString(),
+      coverUrl: cover,
+      genre: m['genre']?.toString(),
+      seriesName: m['seriesName']?.toString(),
+      seriesPosition: (m['seriesPosition'] as num?)?.toDouble(),
+      pageCount: (m['pageCount'] as num?)?.toInt(),
+      language: m['language']?.toString(),
+      matchReason: m['matchReason']?.toString(),
+      isVerifiedCatalogue: true,
+    );
+  }
 }
 
 class SeriesEntryItem {
@@ -110,15 +137,57 @@ class AiDiscoverService {
   AiDiscoverService({this.apiClient, http.Client? httpClient})
       : _http = httpClient ?? http.Client();
 
-  /// Queries Google Books + Open Library with pagination for verified catalogue matches.
+  static const _aiModes = {
+    'NATURAL',
+    'SIMILAR',
+    'THEME_MOOD',
+    'GENRE_TROPE',
+  };
+
+  /// Queries AI Gateway (for natural description, similarity, mood, trope)
+  /// verified against catalogue records, or direct Google Books + Open Library
+  /// for Title/Author and ISBN searches. Throws on catalogue/network failure.
   Future<List<DiscoveredCatalogBook>> searchCatalogue({
     required String query,
     String mode = 'TITLE_AUTHOR',
     String? language,
+    bool spoilerFree = true,
+    bool includeNovellas = true,
+    String seriesPreference = 'ANY',
+    List<String> ownedTitles = const [],
     int maxResults = 24,
   }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
+
+    // Route semantic/similarity/mood/natural queries through Railway Gemini AI Gateway
+    final client = apiClient;
+    if (client != null && _aiModes.contains(mode)) {
+      final token = client.tokenProvider();
+      if (token != null && token.isNotEmpty) {
+        try {
+          final res = await client.post('/ai-gateway/discover/recommend', body: {
+            'query': trimmed,
+            'mode': mode,
+            'spoilerFree': spoilerFree,
+            'includeNovellas': includeNovellas,
+            'seriesPreference': seriesPreference,
+            if (ownedTitles.isNotEmpty) 'ownedTitles': ownedTitles.take(20).toList(),
+          });
+          if (res is Map<String, dynamic> && res['books'] is List) {
+            final parsed = (res['books'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(DiscoveredCatalogBook.fromMap)
+                .where((b) => b.title.isNotEmpty)
+                .toList();
+            if (parsed.isNotEmpty) return parsed;
+          }
+        } catch (e) {
+          // If AI gateway returned an explicit error and direct catalogue also fails,
+          // surface the error below rather than returning an empty list.
+        }
+      }
+    }
 
     final formattedQuery = switch (mode) {
       'ISBN' => 'isbn:${trimmed.replaceAll(RegExp(r'[^0-9Xx]'), '')}',
@@ -130,55 +199,57 @@ class AiDiscoverService {
         ? '&langRestrict=${Uri.encodeQueryComponent(language)}'
         : '';
 
-    final results = <DiscoveredCatalogBook>[];
     final uri = Uri.parse(
       'https://www.googleapis.com/books/v1/volumes?q=${Uri.encodeQueryComponent(formattedQuery)}&maxResults=${maxResults.clamp(1, 40)}&printType=books$langParam',
     );
-    try {
-      final resp = await _http.get(uri).timeout(const Duration(seconds: 12));
-      if (resp.statusCode == 200) {
-        final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-        final items = (decoded['items'] as List?) ?? const [];
-        for (final raw in items) {
-          if (raw is! Map) continue;
-          final info = (raw['volumeInfo'] as Map?) ?? const {};
-          final title = info['title']?.toString().trim() ?? '';
-          if (title.isEmpty) continue;
-          final authors = (info['authors'] as List?)
-                  ?.map((e) => e.toString())
-                  .where((e) => e.isNotEmpty)
-                  .toList() ??
-              const ['Unknown Author'];
-          final identifiers = (info['industryIdentifiers'] as List?) ?? const [];
-          String? isbn;
-          for (final idObj in identifiers) {
-            if (idObj is Map && idObj['identifier'] != null) {
-              isbn = idObj['identifier'].toString();
-              if (idObj['type'] == 'ISBN_13') break;
-            }
-          }
-          final imageLinks = (info['imageLinks'] as Map?) ?? const {};
-          var cover = (imageLinks['thumbnail'] ?? imageLinks['smallThumbnail'])
-              ?.toString();
-          if (cover != null && cover.startsWith('http://')) {
-            cover = cover.replaceFirst('http://', 'https://');
-          }
-          final cats = (info['categories'] as List?) ?? const [];
-          results.add(DiscoveredCatalogBook(
-            title: title,
-            author: authors.join(', '),
-            isbn: isbn,
-            publisher: info['publisher']?.toString(),
-            publishedDate: info['publishedDate']?.toString(),
-            description: info['description']?.toString(),
-            coverUrl: cover,
-            genre: cats.isNotEmpty ? cats.first.toString() : null,
-            pageCount: (info['pageCount'] as num?)?.toInt(),
-            language: info['language']?.toString(),
-          ));
+
+    final resp = await _http.get(uri).timeout(const Duration(seconds: 12));
+    if (resp.statusCode != 200) {
+      throw StateError(
+          'Catalogue search failed (HTTP ${resp.statusCode}). Please retry.');
+    }
+
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final items = (decoded['items'] as List?) ?? const [];
+    final results = <DiscoveredCatalogBook>[];
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      final info = (raw['volumeInfo'] as Map?) ?? const {};
+      final title = info['title']?.toString().trim() ?? '';
+      if (title.isEmpty) continue;
+      final authors = (info['authors'] as List?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          const ['Unknown Author'];
+      final identifiers = (info['industryIdentifiers'] as List?) ?? const [];
+      String? isbn;
+      for (final idObj in identifiers) {
+        if (idObj is Map && idObj['identifier'] != null) {
+          isbn = idObj['identifier'].toString();
+          if (idObj['type'] == 'ISBN_13') break;
         }
       }
-    } catch (_) {}
+      final imageLinks = (info['imageLinks'] as Map?) ?? const {};
+      var cover = (imageLinks['thumbnail'] ?? imageLinks['smallThumbnail'])
+          ?.toString();
+      if (cover != null && cover.startsWith('http://')) {
+        cover = cover.replaceFirst('http://', 'https://');
+      }
+      final cats = (info['categories'] as List?) ?? const [];
+      results.add(DiscoveredCatalogBook(
+        title: title,
+        author: authors.join(', '),
+        isbn: isbn,
+        publisher: info['publisher']?.toString(),
+        publishedDate: info['publishedDate']?.toString(),
+        description: info['description']?.toString(),
+        coverUrl: cover,
+        genre: cats.isNotEmpty ? cats.first.toString() : null,
+        pageCount: (info['pageCount'] as num?)?.toInt(),
+        language: info['language']?.toString(),
+      ));
+    }
     return results;
   }
 

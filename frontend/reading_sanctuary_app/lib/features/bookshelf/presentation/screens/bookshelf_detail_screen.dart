@@ -39,7 +39,6 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
   ShelfArrangementConfig? _draftConfig;
   final List<ShelfArrangementConfig> _undoStack = [];
   final List<ShelfArrangementConfig> _redoStack = [];
-  final List<FigurineSpec> _figurines = [];
 
   @override
   void dispose() {
@@ -319,6 +318,124 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     );
   }
 
+  Future<void> _openR02BookPicker(List<Book> books) async {
+    if (books.isEmpty) return;
+    if (books.length == 1) {
+      await showSpineArtworkDialog(context, ref, books.first);
+      return;
+    }
+    final picked = await showModalBottomSheet<Book>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(ctx).size.height * 0.65,
+        ),
+        decoration: const BoxDecoration(
+          color: Color(0xFFFAF8FF),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(18, 14, 18, 8),
+                child: Text(
+                  'Choose Book for R02 Spine',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: books.length,
+                  itemBuilder: (_, idx) {
+                    final b = books[idx];
+                    return ListTile(
+                      leading: const Icon(Icons.menu_book_rounded),
+                      title: Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(b.author, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () => Navigator.of(ctx).pop(b),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      await showSpineArtworkDialog(context, ref, picked);
+    }
+  }
+
+  Future<void> _openMoveBookToShelfSheet(
+      BookshelfModel currentShelf, Book book) async {
+    final shelves = ref.read(bookshelfListProvider);
+    final targets = shelves.where((s) => s.id != currentShelf.id).toList();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFFFAF8FF),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+                child: Text(
+                  'Move "${book.title}" to Shelf',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (targets.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('No other bookshelves yet. Create another shelf first.'),
+                )
+              else
+                for (final s in targets)
+                  ListTile(
+                    leading: Icon(s.resolveIcon()),
+                    title: Text(s.name),
+                    subtitle: Text('${s.bookCount} books'),
+                    onTap: () async {
+                      Navigator.of(ctx).pop();
+                      await ref
+                          .read(bookshelfListNotifierProvider.notifier)
+                          .moveBookBetweenShelves(
+                            fromShelfId: currentShelf.id,
+                            toShelfId: s.id,
+                            bookId: book.id,
+                          );
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content:
+                                Text('Moved "${book.title}" to "${s.name}".'),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _confirmDeleteShelf(BookshelfModel shelf) {
     showDialog(
       context: context,
@@ -381,6 +498,8 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
         ? null
         : shelfBooks.where((b) => b.id == _inspectedBookId).firstOrNull;
     final theme = BookshelfThemes.findById(shelf.themeColor);
+    final shelfFigurines =
+        ref.watch(shelfFigurinesProvider)[shelf.id] ?? const <FigurineSpec>[];
 
     return Scaffold(
       body: Stack(
@@ -400,6 +519,15 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                 Book3dViewerModal.show(
                   context,
                   book: b,
+                  backCoverBytes:
+                      ref.read(backCoverArtworkProvider(b.id)).valueOrNull,
+                  onEditSpine: () async {
+                    await showSpineArtworkDialog(context, ref, b);
+                  },
+                  onMoveToShelf: () async {
+                    Navigator.of(context).pop();
+                    await _openMoveBookToShelfSheet(shelf, b);
+                  },
                   onRemoveFromShelf: () {
                     ref
                         .read(bookshelfListNotifierProvider.notifier)
@@ -500,14 +628,12 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                         PopupMenuButton<String>(
                           onSelected: (val) async {
                             if (val == 'figurine') {
-                              final created = await FigurineStudioModal.show(
+                              await FigurineStudioModal.show(
                                 context,
                                 shelfId: shelf.id,
-                                tierCount: math.max(1, (shelfBooks.length / 8).ceil()),
+                                tierCount:
+                                    math.max(1, (shelfBooks.length / 8).ceil()),
                               );
-                              if (created != null && mounted) {
-                                setState(() => _figurines.add(created));
-                              }
                             } else if (val == 'shuffle') {
                               if (!_arrangeMode) _enterArrangeMode(shelf, orderedBooks);
                               _shuffleDraft(orderedBooks);
@@ -522,8 +648,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                             } else if (val == 'redo') {
                               _redoDraft();
                             } else if (val == 'spine' && orderedBooks.isNotEmpty) {
-                              await showSpineArtworkDialog(
-                                  context, ref, orderedBooks.first);
+                              await _openR02BookPicker(orderedBooks);
                             } else if (val == 'edit') {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
@@ -609,32 +734,50 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                     ),
                   ),
                 ),
-                if (_figurines.isNotEmpty)
+                if (shelfFigurines.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                     child: SizedBox(
-                      height: 82,
+                      height: 92,
                       child: ListView(
                         scrollDirection: Axis.horizontal,
                         children: [
-                          for (final fig in _figurines)
+                          for (final fig in shelfFigurines)
                             Padding(
                               padding: const EdgeInsets.only(right: 10),
                               child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
                                 onTap: () async {
-                                  final updated = await FigurineStudioModal.show(
+                                  await FigurineStudioModal.show(
                                     context,
                                     shelfId: shelf.id,
+                                    tierCount: math.max(
+                                        1, (shelfBooks.length / 8).ceil()),
                                     initial: fig,
                                   );
-                                  if (updated != null && mounted) {
-                                    setState(() {
-                                      final i = _figurines.indexOf(fig);
-                                      if (i >= 0) _figurines[i] = updated;
-                                    });
-                                  }
                                 },
-                                child: RiggedFigurineWidget(spec: fig, size: 74),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        palette.surface.withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: palette.border),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      RiggedFigurineWidget(spec: fig, size: 68),
+                                      Text(
+                                        fig.characterName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 10),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                         ],

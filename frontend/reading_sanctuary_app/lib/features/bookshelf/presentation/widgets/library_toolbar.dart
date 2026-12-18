@@ -8,8 +8,8 @@ class LibraryToolbar extends StatelessWidget {
   final VoidCallback onCreateShelfTap;
   final VoidCallback? onManageTap;
   final VoidCallback? onAddBookTap;
-  final String title;
-  final String subtitle;
+  final String? title;
+  final String? subtitle;
 
   const LibraryToolbar({
     super.key,
@@ -19,35 +19,41 @@ class LibraryToolbar extends StatelessWidget {
     required this.onCreateShelfTap,
     this.onManageTap,
     this.onAddBookTap,
-    this.title = 'Your Bookshelves',
-    this.subtitle = 'Curated corners for your collection',
+    this.title,
+    this.subtitle,
   });
 
   @override
   Widget build(BuildContext context) {
+    final hasTitle = title != null && title!.trim().isNotEmpty;
+    final hasSubtitle = subtitle != null && subtitle!.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: GoogleFonts.inter(
-            fontSize: 21,
-            fontWeight: FontWeight.w800,
-            color: const Color(0xFF1E1532),
-            letterSpacing: -0.2,
+        if (hasTitle) ...[
+          Text(
+            title!,
+            style: GoogleFonts.inter(
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF1E1532),
+              letterSpacing: -0.2,
+            ),
           ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          subtitle,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.inter(
-            fontSize: 12.5,
-            color: const Color(0xFF3D3450),
-            fontWeight: FontWeight.w500,
+          const SizedBox(height: 2),
+        ],
+        if (hasSubtitle) ...[
+          Text(
+            subtitle!,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 12.5,
+              color: const Color(0xFF3D3450),
+              fontWeight: FontWeight.w500,
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
 
         // 3D Clay Action Pills Row
         Row(

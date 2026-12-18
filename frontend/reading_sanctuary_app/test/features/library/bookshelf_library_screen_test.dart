@@ -101,7 +101,8 @@ void main() {
 
     // Verify LibraryHeader
     expect(find.byType(LibraryHeader), findsOneWidget);
-    expect(find.text('My Library'), findsOneWidget);
+    expect(find.text('My Book Shelves'), findsOneWidget);
+    expect(find.text('A little world for your stories.'), findsOneWidget);
     expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
 
     // Verify LibraryStatistics
@@ -110,9 +111,13 @@ void main() {
     expect(find.text('Completed'), findsOneWidget);
     expect(find.text('Currently Reading / Listening'), findsOneWidget);
 
-    // Verify LibraryToolbar
+    // Verify LibraryToolbar & view switcher
     expect(find.byType(LibraryToolbar), findsOneWidget);
-    expect(find.text('Your Bookshelves'), findsOneWidget);
+    expect(find.text('Your Bookshelves'), findsNothing);
+    expect(find.text('Curated corners for your collection'), findsNothing);
+    expect(find.text('Covers'), findsOneWidget);
+    expect(find.text('Spines'), findsOneWidget);
+    expect(find.text('Hybrid'), findsOneWidget);
     expect(find.text('New Shelf'), findsOneWidget);
     final toolbar = find.byType(LibraryToolbar);
     final labels = ['Manage', 'Add Books', 'New Shelf'].map((label) =>
