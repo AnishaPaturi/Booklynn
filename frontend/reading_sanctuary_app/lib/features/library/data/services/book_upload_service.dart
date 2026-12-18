@@ -41,7 +41,7 @@ class BookUploadService {
   }) async {
     checkBookUploadSize(file.name, file.size);
     final uri = Uri.parse('${_apiClient.baseUrl}/books/upload');
-    final request = http.MultipartRequest('POST', uri);
+    final request = _ProgressMultipartRequest('POST', uri, onProgress);
 
     final token = _apiClient.tokenProvider();
     if (token != null && token.isNotEmpty) {
@@ -94,15 +94,13 @@ class BookUploadService {
     }
     request.files.add(multipartFile);
 
-    // Initial progress indication
-    onProgress?.call(10, 100);
 
     try {
       final streamedResponse =
           await _httpClient.send(request).timeout(ApiConfig.uploadTimeout);
-      final responseBody = await streamedResponse.stream.bytesToString();
-
-      onProgress?.call(100, 100);
+      final responseBody = await streamedResponse.stream
+          .bytesToString()
+          .timeout(ApiConfig.uploadTimeout);
 
       if (streamedResponse.statusCode >= 200 &&
           streamedResponse.statusCode < 300) {
@@ -313,5 +311,23 @@ class BookUploadService {
     }
 
     return const ReconcileResponse(status: ReconcileStatus.notFound);
+  }
+}
+
+/// Reports bytes consumed by the HTTP transport, not server persistence.
+class _ProgressMultipartRequest extends http.MultipartRequest {
+  _ProgressMultipartRequest(super.method, super.url, this.onProgress);
+  final void Function(int, int)? onProgress;
+
+  @override
+  http.ByteStream finalize() {
+    final total = contentLength;
+    final source = super.finalize();
+    var sent = 0;
+    return http.ByteStream(source.map((chunk) {
+      sent += chunk.length;
+      onProgress?.call(sent, total);
+      return chunk;
+    }));
   }
 }
