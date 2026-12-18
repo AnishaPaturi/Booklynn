@@ -1,3 +1,4 @@
+import 'browser_audio_mime.dart';
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
@@ -29,7 +30,7 @@ class BrowserAudioFile {
 
   Future<int> readDurationMs() async {
     final audio = web.HTMLAudioElement()..preload = 'metadata';
-    final url = web.URL.createObjectURL(_file);
+    final url = web.URL.createObjectURL(_playableBlob(_file, name));
     final duration = Completer<int>();
     void complete(int value) {
       if (!duration.isCompleted) duration.complete(value);
@@ -177,13 +178,19 @@ Future<Uint8List?> readBrowserCover(String path) async {
   return (await blob?.arrayBuffer().toDart)?.toDart.asUint8List();
 }
 
-Future<Uri> openBrowserAudio(String path) async {
+Future<Uri> openBrowserAudio(String path, {String? filename}) async {
   final blob = await _readBlob(path);
   if (blob == null) {
     throw StateError(
         'This audio file is missing from browser storage. Import it again.');
   }
-  return Uri.parse(web.URL.createObjectURL(blob));
+  return Uri.parse(web.URL.createObjectURL(_playableBlob(blob, filename)));
 }
 
 void releaseBrowserAudio(Uri uri) => web.URL.revokeObjectURL(uri.toString());
+
+web.Blob _playableBlob(web.Blob blob, String? filename) {
+  final type = playableAudioMime(filename, blob.type);
+  // A Blob slice changes the declared type without reading the track into Dart.
+  return type == blob.type ? blob : blob.slice(0, blob.size, type);
+}

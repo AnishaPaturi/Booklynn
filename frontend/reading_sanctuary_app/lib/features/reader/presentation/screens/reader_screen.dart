@@ -1,3 +1,6 @@
+import '../../../../core/account_preferences.dart';
+import '../../../../core/network/network_providers.dart' show apiClientProvider;
+import '../../application/reader_script.dart';
 import '../../../reading_activity/activity_store.dart';
 import '../../../text_to_speech/data/services/reading_assistant_client.dart';
 import 'dart:async';
@@ -13,7 +16,7 @@ import '../../../../core/preferences/reading_environment.dart';
 import '../../../../core/preferences/reading_environment_sheet.dart';
 import '../../../../shared/models/book.dart';
 import '../../../text_to_speech/presentation/providers/tts_provider.dart'
-    show ttsServiceProvider;
+    show ttsServiceProvider, ttsProvider, ttsRepositoryProvider;
 import '../../data/services/reader_platform_service.dart';
 import '../../data/services/system_font_service.dart';
 import '../providers/open_books_provider.dart';
@@ -462,6 +465,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   @override
   void dispose() {
+    if (_multiActive) {
+      _speechRun++;
+      unawaited(_stopMulti?.call());
+    }
     _iosWidgetSyncTimer?.cancel();
     _readingActivityTimer?.cancel();
     _cancelFullScreenTap();
@@ -753,8 +760,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (snippet.length > 1200) {
       snippet = snippet.substring(0, 1200);
     }
-    final shouldCachePages = _lastIosCachedPage == null ||
-        (page - _lastIosCachedPage!).abs() >= 10;
+    final shouldCachePages =
+        _lastIosCachedPage == null || (page - _lastIosCachedPage!).abs() >= 10;
     if (shouldCachePages && (doc?.localFilePath?.isNotEmpty ?? false)) {
       _lastIosCachedPage = page;
     }
@@ -1923,89 +1930,94 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     child: BooklynnReaderShell(
                       fullScreen: settings.fullScreenMode,
                       child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!settings.fullScreenMode) ...[
-                          PointerInterceptor(
-                            intercepting: fileType == ReaderFileType.epub,
-                            child: BooklynnReaderHeader(
-                              isBookmarked: isCurrentBookmarked,
-                              isMusicPlaying: isMusicPlaying,
-                              onToggleBookmark: () =>
-                                  _handleToggleBookmark(bookmarks),
-                              onOpenMusic: () => ReaderMusicSheet.show(context),
-                              onOpenSettings: _openSettingsPanel,
-                              onOpenTableOfContents: () =>
-                                  _scaffoldKey.currentState?.openDrawer(),
-                              onOpenAnnotations: () =>
-                                  _scaffoldKey.currentState?.openEndDrawer(),
-                              onSearch: () => setState(
-                                  () => _isSearchOpen = !_isSearchOpen),
-                              onListenTts: () => _openTtsScreen(
-                                  fileType, doc, currentPosition),
-                              onAskPage: !kIsWeb &&
-                                      (defaultTargetPlatform ==
-                                              TargetPlatform.android ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.iOS) &&
-                                      fileType == ReaderFileType.pdf
-                                  ? () => _askAboutPdfPage(doc)
-                                  : null,
-                              onOverflowSelected: (action) =>
-                                  _handleOverflowAction(action, doc),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!settings.fullScreenMode) ...[
+                            PointerInterceptor(
+                              intercepting: fileType == ReaderFileType.epub,
+                              child: BooklynnReaderHeader(
+                                isBookmarked: isCurrentBookmarked,
+                                isMusicPlaying: isMusicPlaying,
+                                onToggleBookmark: () =>
+                                    _handleToggleBookmark(bookmarks),
+                                onOpenMusic: () =>
+                                    ReaderMusicSheet.show(context),
+                                onOpenSettings: _openSettingsPanel,
+                                onOpenTableOfContents: () =>
+                                    _scaffoldKey.currentState?.openDrawer(),
+                                onOpenAnnotations: () =>
+                                    _scaffoldKey.currentState?.openEndDrawer(),
+                                onSearch: () => setState(
+                                    () => _isSearchOpen = !_isSearchOpen),
+                                onListenTts: () => _chooseSpeech(fileType,
+                                    currentPosition ?? doc.initialPosition),
+                                onAskPage: !kIsWeb &&
+                                        (defaultTargetPlatform ==
+                                                TargetPlatform.android ||
+                                            defaultTargetPlatform ==
+                                                TargetPlatform.iOS) &&
+                                        fileType == ReaderFileType.pdf
+                                    ? () => _askAboutPdfPage(doc)
+                                    : null,
+                                onOverflowSelected: (action) =>
+                                    _handleOverflowAction(action, doc),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          PointerInterceptor(
-                            intercepting: fileType == ReaderFileType.epub,
-                            child: BooklynnBookTitlePill(
-                              title: doc.bookTitle,
-                              onBack: _exitReader,
+                            const SizedBox(height: 12),
+                            PointerInterceptor(
+                              intercepting: fileType == ReaderFileType.epub,
+                              child: Row(children: [
+                                Expanded(
+                                    child: BooklynnBookTitlePill(
+                                        title: doc.bookTitle,
+                                        onBack: _exitReader)),
+                                _speaker(fileType,
+                                    currentPosition ?? doc.initialPosition),
+                              ]),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-                        Expanded(
-                          child: Listener(
-                            behavior: HitTestBehavior.translucent,
-                            onPointerDown: fileType == ReaderFileType.epub
-                                ? null
-                                : _onReaderPointerDown,
-                            onPointerMove: _onReaderPointerMove,
-                            onPointerUp: _onReaderPointerUp,
-                            onPointerCancel: (_) => _cancelFullScreenTap(),
-                            child: BooklynnInsetReadingWell(
-                              fullScreen: settings.fullScreenMode,
-                              themeMode: settings.themeMode,
-                              child: _buildReaderBody(
-                                  fileType, doc, settings, annotations),
-                            ),
-                          ),
-                        ),
-                        if (!settings.fullScreenMode) ...[
-                          const SizedBox(height: 14),
-                          PointerInterceptor(
-                            intercepting: fileType == ReaderFileType.epub,
-                            child: BooklynnReaderFooter(
-                              format: doc.fileFormat,
-                              currentPage: currentPosition?.pageNumber,
-                              totalPages: currentPosition?.totalPages,
-                              pageLabel: currentPosition?.pageLabel,
-                              progressPercentage:
-                                  currentPosition?.progressPercentage ?? 0.0,
-                              indicator: settings.activeIndicator,
-                              onPrevious: () => _flipPage(forward: false),
-                              onNext: () => _flipPage(forward: true),
-                              onTapProgress: () => _openProgressScrubber(
-                                fileType,
-                                settings,
-                                currentPosition,
+                            const SizedBox(height: 14),
+                          ],
+                          Expanded(
+                            child: Listener(
+                              behavior: HitTestBehavior.translucent,
+                              onPointerDown: fileType == ReaderFileType.epub
+                                  ? null
+                                  : _onReaderPointerDown,
+                              onPointerMove: _onReaderPointerMove,
+                              onPointerUp: _onReaderPointerUp,
+                              onPointerCancel: (_) => _cancelFullScreenTap(),
+                              child: BooklynnInsetReadingWell(
+                                fullScreen: settings.fullScreenMode,
+                                themeMode: settings.themeMode,
+                                child: _buildReaderBody(
+                                    fileType, doc, settings, annotations),
                               ),
                             ),
                           ),
+                          if (!settings.fullScreenMode) ...[
+                            const SizedBox(height: 14),
+                            PointerInterceptor(
+                              intercepting: fileType == ReaderFileType.epub,
+                              child: BooklynnReaderFooter(
+                                format: doc.fileFormat,
+                                currentPage: currentPosition?.pageNumber,
+                                totalPages: currentPosition?.totalPages,
+                                pageLabel: currentPosition?.pageLabel,
+                                progressPercentage:
+                                    currentPosition?.progressPercentage ?? 0.0,
+                                indicator: settings.activeIndicator,
+                                onPrevious: () => _flipPage(forward: false),
+                                onNext: () => _flipPage(forward: true),
+                                onTapProgress: () => _openProgressScrubber(
+                                  fileType,
+                                  settings,
+                                  currentPosition,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
+                      ),
                     ),
                   ),
                   Positioned.fill(
@@ -2177,6 +2189,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               TextButton.styleFrom(foregroundColor: foreground),
                           child: const Text('History'),
                         ),
+                        _speaker(fileType, position),
                         IconButton(
                           tooltip: 'Reading Music',
                           color: foreground,
@@ -2286,34 +2299,247 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
-  void _openTtsScreen(
-    ReaderFileType fileType,
-    ReaderDocument doc,
-    ReaderPosition? currentPosition,
-  ) {
-    final isMobile = !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS);
-    final page = isMobile && fileType == ReaderFileType.pdf
-        ? currentPosition?.pageNumber ?? doc.initialPosition?.pageNumber ?? 1
-        : null;
-    final cfi = (currentPosition ?? doc.initialPosition)?.locationValue;
-    final chapter = fileType == ReaderFileType.epub && isMobile && cfi != null
-        ? RegExp(r'^epubcfi\(/\d+/(\d+)').firstMatch(cfi)?.group(1)
-        : null;
-    final spineStep = int.tryParse(chapter ?? '');
-    context.pushNamed(
-      'readAloud',
-      pathParameters: {'bookId': widget.bookId},
-      queryParameters: {
-        'file': widget.fileId,
-        'title': doc.bookTitle,
-        'format': doc.fileFormat,
-        if (page != null) 'page': page.toString(),
-        if (spineStep != null && spineStep >= 2)
-          'chapter': (spineStep ~/ 2).toString(),
-      },
+  bool _speechOpened = false;
+  int _speechRun = 0;
+  bool _multiActive = false;
+  Future<void> Function()? _stopMulti;
+
+  Widget _speaker(ReaderFileType type, ReaderPosition? position) =>
+      Consumer(builder: (context, ref, _) {
+        final state = _speechOpened ? ref.watch(ttsProvider) : null;
+        final playing =
+            state != null && state.fileId == widget.fileId && state.isSpeaking;
+        return IconButton.filledTonal(
+          tooltip: _multiActive
+              ? 'Stop AI Multi-Voice'
+              : playing
+                  ? 'Pause read aloud'
+                  : 'Read aloud',
+          icon: Icon(_multiActive
+              ? Icons.stop_rounded
+              : playing
+                  ? Icons.pause_rounded
+                  : Icons.volume_up_rounded),
+          onPressed: () => playing && !_multiActive
+              ? ref.read(ttsProvider.notifier).pause()
+              : _chooseSpeech(type, position),
+        );
+      });
+
+  void _speechMessage(String message) {
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _chooseSpeech(
+      ReaderFileType type, ReaderPosition? position) async {
+    if (_multiActive) {
+      _speechRun++;
+      await _stopMulti?.call();
+      if (mounted) setState(() => _multiActive = false);
+      return;
+    }
+    final pdf = type == ReaderFileType.pdf;
+    final prefs = await AccountPreferences.getInstance();
+    if (!mounted) return;
+    final key = 'multi.chapter.consent.v1.' + widget.bookId;
+    final consent = prefs.getBool(key) == true;
+    if (!_speechOpened) setState(() => _speechOpened = true);
+    final state = ref.read(ttsProvider);
+    final own = state.fileId == widget.fileId;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => PointerInterceptor(
+        intercepting: !pdf,
+        child: SafeArea(
+            child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+              leading: const Icon(Icons.volume_up),
+              title: const Text('Regular'),
+              subtitle: const Text('Read aloud from here'),
+              onTap: () => Navigator.pop(ctx, 'regular')),
+          if (own && state.isPaused)
+            ListTile(
+                leading: const Icon(Icons.play_arrow),
+                title: const Text('Resume regular narration'),
+                onTap: () => Navigator.pop(ctx, 'resume')),
+          if (own && (state.isSpeaking || state.isPaused))
+            ListTile(
+                leading: const Icon(Icons.stop),
+                title: const Text('Stop narration'),
+                onTap: () => Navigator.pop(ctx, 'stop')),
+          if (consent) ...[
+            ListTile(
+                leading: const Icon(Icons.groups),
+                title: const Text('AI Multi-Voice'),
+                onTap: () => Navigator.pop(ctx, 'multi')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, 'revoke'),
+                child: const Text('Revoke AI permission for this book')),
+          ] else
+            ExpansionTile(
+                leading: const Icon(Icons.groups),
+                title: const Text('AI Multi-Voice'),
+                children: [
+                  Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text('Allow Booklynn to send this and following ' +
+                          (pdf ? 'PDF pages' : 'chapters') +
+                          ' to Gemini for speaker analysis as you listen? The next section is prepared ahead. Permission is saved for this book. Playback uses installed voices.')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, 'multi'),
+                      child: const Text('Allow and read aloud')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancel')),
+                ]),
+        ]))),
+      ),
     );
+    if (choice == null || !mounted) return;
+    if (choice == 'revoke') {
+      await prefs.remove(key);
+      return;
+    }
+    final player = ref.read(ttsProvider.notifier);
+    if (choice == 'stop') return player.stop();
+    if (choice == 'resume') return player.resume();
+    final step = RegExp(r'^epubcfi\(/\d+/(\d+)')
+        .firstMatch(position?.locationValue ?? '')
+        ?.group(1);
+    final chapter = (int.tryParse(step ?? '') ?? 2) ~/ 2;
+    final page = position?.pageNumber ?? 1;
+    if (choice == 'regular') {
+      await player.loadDocument(
+          bookId: widget.bookId,
+          fileId: widget.fileId,
+          bookTitle: widget.bookTitle,
+          fileFormat: type.name,
+          initialChapter: pdf ? null : chapter,
+          initialPage: pdf ? page : null,
+          autoPlay: true);
+      if (mounted) {
+        final error = ref.read(ttsProvider).errorMessage;
+        if (error != null) _speechMessage(error);
+      }
+      return;
+    }
+    if (!consent) await prefs.setBool(key, true);
+    if (!mounted) return;
+    final run = ++_speechRun;
+    setState(() => _multiActive = true);
+    final speech = ref.read(ttsServiceProvider);
+    final oldVoice = ref.read(ttsProvider).selectedVoice;
+    Future<void> restore() async {
+      if (oldVoice == null) {
+        await speech.clearVoice();
+      } else {
+        await speech.setVoice(oldVoice);
+      }
+    }
+
+    _stopMulti = () async {
+      await speech.stop();
+      await restore();
+    };
+    bool active() => mounted && _speechRun == run;
+    try {
+      await player.stop();
+      if (!active()) return;
+      final all = await speech.getVoices();
+      if (!active()) return;
+      final locale = oldVoice?['locale'] ??
+          Localizations.localeOf(context).toLanguageTag();
+      final voices = all
+          .where((v) =>
+              v['locale']?.split(RegExp('[-_]')).first ==
+              locale.split(RegExp('[-_]')).first)
+          .toList();
+      if (voices.length < 2) {
+        _speechMessage(
+            'Install two speech voices for $locale to use AI Multi-Voice.');
+        return;
+      }
+      final cast = <String, int>{'Narrator': 0};
+      Future<({List<SpeechLine> lines, int? next, Object? error})> prepare(
+          int index) async {
+        try {
+          if (!active()) throw StateError('Cancelled');
+          String source;
+          int? next;
+          if (pdf) {
+            final data = await _pdfKey.currentState?.narrationPage(index);
+            if (data == null) throw StateError('Page unavailable');
+            source = data.text;
+            next = data.next;
+          } else {
+            final doc = await ref.read(ttsRepositoryProvider).extractText(
+                bookId: widget.bookId, fileId: widget.fileId, chapter: index);
+            source = doc.chunks.map((c) => c.text).join('\n\n');
+            if (doc.hasNextChapter && doc.chapter >= index)
+              next = doc.chapter + 1;
+          }
+          if (source.trim().isEmpty) throw StateError('No readable text');
+          final lines =
+              await readerScript(source, widget.bookId, prefs, (text) async {
+            if (!active()) throw StateError('Cancelled');
+            final response = await ref
+                .read(apiClientProvider)
+                .post('/ai-gateway/multivoice/analyze-chapter', body: {
+              'bookTitle': widget.bookTitle,
+              'chapterText': text,
+              'consentGranted': true,
+            });
+            if (response is! Map || response['analysisJson'] == null)
+              throw StateError('Analysis unavailable');
+            return response['analysisJson'].toString();
+          });
+          return (lines: lines, next: next, error: null);
+        } catch (e) {
+          return (lines: <SpeechLine>[], next: null, error: e);
+        }
+      }
+
+      _speechMessage('Preparing AI Multi-Voice…');
+      var index = pdf ? page : chapter;
+      var prepared = await prepare(index);
+      while (active()) {
+        if (prepared.error != null) throw prepared.error!;
+        if (pdf) _pdfKey.currentState?.goToPage(index);
+        final next = prepared.next;
+        final ahead = next == null ? null : prepare(next);
+        for (final line in prepared.lines) {
+          if (!active()) return;
+          final voice = cast.putIfAbsent(
+              line.speaker, () => 1 + (cast.length - 1) % (voices.length - 1));
+          await speech.setVoice(voices[voice]);
+          for (final text in splitProse(line.text, 650)) {
+            if (!active()) return;
+            if (text.trim().isNotEmpty && !await speech.speakEpisodeLine(text))
+              return;
+          }
+        }
+        if (ahead == null || next == null) break;
+        index = next;
+        prepared = await ahead;
+      }
+    } catch (e) {
+      if (active())
+        _speechMessage(e is FormatException
+            ? 'Speaker analysis did not match the book. Try Regular.'
+            : 'Could not read this section. Check the text, connection and AI service or try Regular.');
+    } finally {
+      if (active()) {
+        try {
+          await restore();
+        } finally {
+          if (active()) setState(() => _multiActive = false);
+        }
+      }
+    }
   }
 
   Future<void> _askAboutPdfPage(ReaderDocument doc) async {
@@ -2411,9 +2637,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         .updateFullScreenMode(!ref.read(provider).fullScreenMode);
   }
 
+  final _lastThemeGesture = Stopwatch();
+
   void _toggleEpubDayNight() {
     if (!mounted || _activeSelection != null || _isSearchOpen) return;
     final provider = bookReaderSettingsProvider(widget.bookId);
+    // The EPUB bridge and Flutter may report the same double tap.
+    _cancelFullScreenTap();
+    if (_lastThemeGesture.isRunning &&
+        _lastThemeGesture.elapsed < kDoubleTapTimeout) return;
+    _lastThemeGesture
+      ..reset()
+      ..start();
     final effective = _effectiveSettings(ref.read(provider));
     ref.read(provider.notifier).setThemeMode(
           effective.themeMode.isDark

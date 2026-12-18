@@ -901,7 +901,7 @@ class TtsNotifier extends StateNotifier<TtsState> {
       unawaited(LocalDeviceBooksService().recordReadingSession(bookId));
     }
     final revision = ++_revision;
-    final offset = state.characterOffset.clamp(0, text.length - 1);
+    final offset = state.characterOffset.clamp(0, utterance.length);
     final remainder = utterance.substring(offset);
     final narrated = remainder.trimLeft();
     _speechOffset = offset + remainder.length - narrated.length;

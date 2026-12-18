@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_sidebar.dart';
@@ -62,6 +63,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Reading Journal'), findsOneWidget);
+      expect(find.byType(ClayBottomNav), findsNothing);
       expect(
         find.text('Search your thoughts, book titles...'),
         findsOneWidget,

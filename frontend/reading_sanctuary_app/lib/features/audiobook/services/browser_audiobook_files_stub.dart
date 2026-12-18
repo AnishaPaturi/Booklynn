@@ -23,7 +23,7 @@ Future<void> saveBrowserAudio(Map<String, BrowserAudioFile> files) async {}
 
 Future<void> deleteBrowserAudio(Iterable<String> paths) async {}
 
-Future<Uri> openBrowserAudio(String path) =>
+Future<Uri> openBrowserAudio(String path, {String? filename}) =>
     throw UnsupportedError('Browser audio storage is unavailable');
 
 void releaseBrowserAudio(Uri uri) {}

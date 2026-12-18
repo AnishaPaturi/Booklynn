@@ -1,3 +1,7 @@
+import 'package:reading_sanctuary_app/features/bookshelf/application/cover_palette_service.dart';
+import 'dart:ui' as ui;
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/shelf_cabinet.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/figurine_studio_modal.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -41,6 +45,40 @@ void main() {
     coverColors: const [Color(0xFFE05A7A), Color(0xFF7E57C2)],
   );
 
+  test(
+      'actual cover takes precedence over generated colors and is sampled once',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final book =
+        sampleBook1.copyWith(coverImageUrl: 'https://example.invalid/cover');
+    await SharedPreferences.getInstance().timeout(const Duration(seconds: 3));
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(const Color(0xff169241), BlendMode.src);
+    final image = await recorder
+        .endRecording()
+        .toImage(64, 96)
+        .timeout(const Duration(seconds: 3));
+    final bytes = await image
+        .toByteData(format: ui.ImageByteFormat.png)
+        .timeout(const Duration(seconds: 3));
+    image.dispose();
+    var reads = 0;
+    Future<ImageProvider> load() async {
+      reads++;
+      return MemoryImage(bytes!.buffer.asUint8List());
+    }
+
+    final colors =
+        await CoverPaletteService.getOrExtractPalette(book, image: load)
+            .timeout(const Duration(seconds: 9));
+    expect(colors.first.g, greaterThan(colors.first.r));
+    expect(colors.first.g, greaterThan(colors.first.b));
+    await CoverPaletteService.getOrExtractPalette(book, image: load)
+        .timeout(const Duration(seconds: 9));
+    expect(reads, 1);
+  });
+
   testWidgets('spine shelf uses saved artwork and keeps book taps working',
       (tester) async {
     SharedPreferences.setMockInitialValues(
@@ -66,7 +104,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    expect(find.byType(ShelfCabinet), findsOneWidget);
     final spines = find.byType(BookshelfBookSpine);
+    expect(find.descendant(of: spines.last, matching: find.byType(BookCover)),
+        findsNothing);
     expect(spines, findsNWidgets(2));
     expect(find.descendant(of: spines.first, matching: find.byType(Image)),
         findsOneWidget);
@@ -75,6 +116,28 @@ void main() {
         tester.getRect(spines.last).bottom);
     await tester.tap(spines.last);
     expect(tapped?.id, sampleBook2.id);
+  });
+
+  testWidgets('figures snap to either side of books on the same board',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+            home: Scaffold(
+                body: BookshelfSection(
+                    title: 'Case',
+                    books: [sampleBook1],
+                    onBookTap: (_) {},
+                    figurines: const [
+                      FigurineSpec(characterName: 'Left', positionX: -1),
+                      FigurineSpec(characterName: 'Right', positionX: 1)
+                    ])))));
+    await tester.pumpAndSettle();
+    final figures = find.byType(RiggedFigurineWidget);
+    final book = tester.getRect(find.byType(BookshelfBookItem));
+    expect(tester.getRect(figures.first).right, lessThanOrEqualTo(book.left));
+    expect(tester.getRect(figures.last).left, greaterThanOrEqualTo(book.right));
+    expect(tester.getRect(figures.first).bottom, closeTo(book.bottom, 1));
   });
 
   group('BookshelfBookItem Widget Tests', () {

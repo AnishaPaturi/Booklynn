@@ -1,3 +1,12 @@
+import '../../reader/presentation/providers/reader_provider.dart'
+    show authTokenProvider;
+import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:crypto/crypto.dart';
+import '../../../core/widgets/book_cover.dart';
+import '../../authentication/presentation/providers/auth_provider.dart';
+import '../../audiobook/presentation/providers/audiobook_library_provider.dart';
+import '../../audiobook/services/browser_audiobook_files.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,83 +23,74 @@ class CoverPaletteService {
 
   static const _prefsPrefix = 'booklynn_cover_palette_v1:';
   static final Map<String, List<Color>> _memoryCache = {};
-  static final Set<String> _inFlight = {};
+  static final _inFlight = <String, Future<List<Color>>>{};
+  static String _key(Book book) =>
+      '${book.id}:${sha256.convert(utf8.encode(book.effectiveCoverUrl ?? book.files.firstOrNull?.id ?? ""))}';
 
   static List<Color> syncPaletteFor(Book book) {
-    final mem = _memoryCache[book.id];
+    final mem = _memoryCache[_key(book)] ?? _memoryCache[book.id];
     if (mem != null && mem.isNotEmpty) return mem;
     if (book.coverColors.isNotEmpty) {
       final base = book.coverColors.first;
       final secondary =
           book.coverColors.length > 1 ? book.coverColors[1] : darken(base, .18);
       final out = [base, lighten(base, .16), secondary];
-      _memoryCache[book.id] = out;
+
       return out;
     }
     final fallback = BookshelfTheme.paletteForId(book.id);
     return [fallback.base, fallback.highlight, fallback.shadow];
   }
 
-  static Future<List<Color>> getOrExtractPalette(Book book) async {
-    final mem = _memoryCache[book.id];
-    if (mem != null && mem.isNotEmpty) return mem;
-
-    if (book.coverColors.isNotEmpty) {
-      return syncPaletteFor(book);
+  static Future<List<Color>> getOrExtractPalette(Book book,
+      {Future<ImageProvider?> Function()? image, String? revision}) {
+    if (image == null && (book.effectiveCoverUrl ?? '').isEmpty) {
+      return Future.value(syncPaletteFor(book));
     }
+    final key = _key(book) + (revision ?? '');
+    return _inFlight.putIfAbsent(
+        key,
+        () => _sample(book, key, image).whenComplete(() {
+              _inFlight.remove(key);
+            }));
+  }
 
+  static Future<List<Color>> _sample(
+      Book book, String key, Future<ImageProvider?> Function()? image) async {
+    final mem = _memoryCache[key];
+    if (mem != null) return mem;
     try {
       final prefs = await AccountPreferences.getInstance();
-      final raw = prefs.getString('$_prefsPrefix${book.id}');
-      if (raw != null && raw.isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is List && decoded.length >= 3) {
-          final loaded = decoded
-              .map((v) => Color((v as num).toInt()))
-              .toList(growable: false);
-          _memoryCache[book.id] = loaded;
-          return loaded;
-        }
+      final raw = prefs.getString('$_prefsPrefix$key');
+      if (raw != null) {
+        final colors =
+            (jsonDecode(raw) as List).map((n) => Color(n as int)).toList();
+        if (colors.length == 3)
+          return _memoryCache[_key(book)] = _memoryCache[key] = colors;
       }
-    } catch (_) {}
-
-    if (!_inFlight.add(book.id)) {
-      return syncPaletteFor(book);
-    }
-    try {
-      final provider = _imageProviderFor(book);
-      if (provider != null) {
-        final generated = await PaletteGenerator.fromImageProvider(
-          provider,
-          size: const Size(64, 96),
-          maximumColorCount: 8,
-        ).timeout(const Duration(seconds: 4));
-
-        final dominant = generated.dominantColor?.color ??
-            generated.vibrantColor?.color ??
-            generated.mutedColor?.color;
-        if (dominant != null) {
-          final highlight = generated.lightVibrantColor?.color ??
-              lighten(dominant, 0.18);
-          final shadow = generated.darkVibrantColor?.color ??
-              generated.darkMutedColor?.color ??
-              darken(dominant, 0.22);
-          final palette = [dominant, highlight, shadow];
-          _memoryCache[book.id] = palette;
-          await _persist(book.id, palette);
-          return palette;
-        }
+      final provider = image != null ? await image() : _imageProviderFor(book);
+      if (provider == null) return syncPaletteFor(book);
+      final palette = await PaletteGenerator.fromImageProvider(provider,
+              size: const Size(64, 96), maximumColorCount: 8)
+          .timeout(const Duration(seconds: 6));
+      final dominant =
+          palette.dominantColor?.color ?? palette.vibrantColor?.color;
+      if (dominant != null) {
+        final hsl = HSLColor.fromColor(dominant);
+        final base = hsl
+            .withLightness(
+                hsl.lightness.clamp(.14, hsl.saturation < .15 ? .92 : .82))
+            .toColor();
+        final colors = [base, lighten(base, .13), darken(base, .16)];
+        _memoryCache[_key(book)] = _memoryCache[key] = colors;
+        await prefs.setString('$_prefsPrefix$key',
+            jsonEncode(colors.map((c) => c.toARGB32()).toList()));
+        return colors;
       }
     } catch (_) {
-      // Fall back deterministically when offline or running headless tests.
-    } finally {
-      _inFlight.remove(book.id);
+      // Offline failures must not permanently cache an ID-based fallback.
     }
-
-    final fallback = BookshelfTheme.paletteForId(book.id);
-    final result = [fallback.base, fallback.highlight, fallback.shadow];
-    _memoryCache[book.id] = result;
-    return result;
+    return syncPaletteFor(book);
   }
 
   static Future<void> savePalette(String bookId, List<Color> colors) async {
@@ -116,6 +116,9 @@ class CoverPaletteService {
 
   static ImageProvider? _imageProviderFor(Book book) {
     final coverUrl = book.effectiveCoverUrl;
+    if (coverUrl != null && coverUrl.startsWith('data:image/')) {
+      return MemoryImage(base64Decode(coverUrl.split(',').last));
+    }
     if (coverUrl != null &&
         coverUrl.isNotEmpty &&
         (coverUrl.startsWith('http://') || coverUrl.startsWith('https://'))) {
@@ -168,5 +171,48 @@ class CoverPaletteService {
 
 final coverPaletteProvider =
     FutureProvider.autoDispose.family<List<Color>, Book>((ref, book) async {
-  return CoverPaletteService.getOrExtractPalette(book);
+  final url = book.id.startsWith('local-audio:')
+      ? ref.watch(standaloneLibraryAudiobooksProvider)[book.id]?.coverPath
+      : book.effectiveCoverUrl;
+  final local = book.files
+      .where((f) =>
+          f.id.startsWith('/') &&
+          (f.format.isAudio ||
+              f.format == BookFileFormat.epub ||
+              f.format == BookFileFormat.pdf))
+      .firstOrNull;
+  final network = url != null &&
+      (url.startsWith('/api/') ||
+          url.startsWith('/books/') ||
+          url.startsWith('https://') ||
+          url.startsWith('http://'));
+  final full = network ? resolveCoverUrl(url) : '';
+  final token = network && isBooklynnCover(full)
+      ? ref.watch(authTokenProvider) ??
+          ref.watch(authNotifierProvider).user?.token
+      : null;
+  final device = !kIsWeb && local != null && (url == null || url.isEmpty)
+      ? ref.watch(deviceCoverProvider(local)).valueOrNull
+      : null;
+  return CoverPaletteService.getOrExtractPalette(book,
+      revision: book.id.startsWith('local-audio:') ? url : null,
+      image: () async {
+    if (device != null) return MemoryImage(device);
+    if (url == null || url.isEmpty) return null;
+    if (url.startsWith('data:image/'))
+      return MemoryImage(base64Decode(url.split(',').last));
+    if (url.startsWith(browserCoverPrefix)) {
+      final bytes = await readBrowserCover(url);
+      return bytes == null ? null : MemoryImage(bytes);
+    }
+    if (network) {
+      final bytes = CoverImageCache.get(full);
+      if (bytes != null) return MemoryImage(bytes);
+      return NetworkImage(full, headers: {
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token'
+      });
+    }
+    if (!kIsWeb && url.startsWith('/')) return FileImage(File(url));
+    return null;
+  });
 });

@@ -158,6 +158,8 @@ class _StubAnnotationRepo implements AnnotationRepository {
 class _SilentSpeech extends TtsService {
   final List<String> spoken = [];
   @override
+  Future<bool> refreshSystemEngine({required double speechRate, required double pitch}) async => false;
+  @override
   Future<void> initialize() async {}
   @override
   Future<List<Map<String, String>>> getVoices() async => const [];
@@ -293,11 +295,14 @@ void main() {
     );
 
     final envNotifier = ReadingEnvironmentNotifier();
+    final speech = _SilentSpeech();
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           readingEnvironmentProvider.overrideWith((ref) => envNotifier),
+          ttsServiceProvider.overrideWithValue(speech),
+          ttsRepositoryProvider.overrideWithValue(_StubTtsRepo()),
           readerRepositoryProvider.overrideWithValue(_StubReaderRepo()),
           annotationRepositoryProvider.overrideWithValue(_StubAnnotationRepo()),
           readerDocumentProvider(args).overrideWith((ref) async => doc),
@@ -319,6 +324,19 @@ void main() {
     expect(find.byType(BooklynnInsetReadingWell), findsOneWidget);
     expect(find.textContaining('Only in silence the word'), findsOneWidget);
 
+    await tester.tap(find.byTooltip('Read aloud'));
+    await _pumpFrames(tester, 8);
+    expect(find.text('Regular'), findsOneWidget);
+    await tester.tap(find.text('AI Multi-Voice'));
+    await _pumpFrames(tester, 8);
+    expect(find.text('Allow and read aloud'), findsOneWidget);
+    expect(speech.spoken, isEmpty);
+    await tester.tap(find.text('Regular'));
+    await _pumpFrames(tester, 12);
+    final narration = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsProvider);
+    expect(speech.spoken, isNotEmpty, reason: narration.errorMessage ?? 'speaking=${narration.isSpeaking} loading=${narration.isLoading}');
+    expect(find.byType(TtsScreen), findsNothing);
+    expect(find.textContaining('Only in silence the word'), findsOneWidget);
     await tester.tap(find.byTooltip('Next'));
     await _pumpFrames(tester);
 

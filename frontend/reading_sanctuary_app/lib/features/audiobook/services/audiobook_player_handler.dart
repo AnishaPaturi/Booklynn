@@ -212,7 +212,7 @@ class AudiobookPlayerHandler extends BaseAudioHandler with SeekHandler {
       mediaItems.add(tag);
 
       if (kIsWeb && t.filePath.startsWith(browserAudioPrefix)) {
-        final url = await openBrowserAudio(t.filePath);
+        final url = await openBrowserAudio(t.filePath, filename: t.fileName);
         _browserUrls.add(url);
         audioSources.add(AudioSource.uri(url, tag: tag));
       } else if (t.filePath.startsWith('http://') ||

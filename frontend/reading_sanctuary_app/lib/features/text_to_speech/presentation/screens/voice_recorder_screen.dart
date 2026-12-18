@@ -1,3 +1,4 @@
+import 'package:path_provider/path_provider.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -38,6 +39,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   String _transcript = '';
   String? _notice;
   String? _playing;
+  String? _loadedRecording;
+  int _playRevision = 0;
   bool _active = false;
   bool _paused = false;
   bool _busy = false;
@@ -122,6 +125,15 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       }
     }
     if (!mounted) return;
+    String? docs;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      try {
+        docs = (await getApplicationDocumentsDirectory()).path;
+      } catch (_) {
+        // Retain the saved path if the documents directory isn't available.
+      }
+    }
+    if (!mounted) return;
     final loaded = <Map<String, String>>[];
     final seenPaths = <String?>{};
     for (final item in _recordings) {
@@ -132,6 +144,12 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     for (final row in rows) {
       try {
         final decoded = Map<String, String>.from(jsonDecode(row) as Map);
+        final match =
+            RegExp(r'/Documents/voice-recordings/([a-fA-F0-9-]+\.wav)$')
+                .firstMatch(decoded['path'] ?? '');
+        if (docs != null && match != null) {
+          decoded['path'] = '$docs/voice-recordings/${match[1]}';
+        }
         if (seenPaths.add(decoded['path'])) {
           loaded.add(decoded);
         }
@@ -172,12 +190,15 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       _transcript = '';
     });
     try {
-      if (!await Permission.microphone.request().isGranted) {
+      if (defaultTargetPlatform != TargetPlatform.iOS &&
+          !await Permission.microphone.request().isGranted) {
         throw PlatformException(
             code: 'MIC_PERMISSION',
             message: 'Allow microphone access in device settings to record.');
       }
       if (!mounted) return;
+      _playRevision++;
+      _loadedRecording = null;
       await _player.stop();
       await _channel.invokeMethod<void>('start');
       if (mounted) {
@@ -385,8 +406,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     );
   }
 
-  Future<void> _runAiTool(
-      Map<String, String> recording, String action) async {
+  Future<void> _runAiTool(Map<String, String> recording, String action) async {
     final original = recording['rawText'] ?? recording['text'] ?? '';
     if (original.trim().isEmpty) return;
 
@@ -411,8 +431,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
 
     setState(() => _busy = true);
     try {
-      final client =
-          ProviderScope.containerOf(context).read(apiClientProvider);
+      final client = ProviderScope.containerOf(context).read(apiClientProvider);
       final res =
           await client.post('/ai-gateway/voice/grammar-organize', body: {
         'action': action,
@@ -480,19 +499,33 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   }
 
   Future<void> _play(String path) async {
+    if (_active || _busy) return;
+    final revision = ++_playRevision;
     try {
       if (_playing == path) {
         await _player.pause();
         if (mounted) setState(() => _playing = null);
         return;
       }
-      await _player.setFilePath(path);
-      if (!mounted) return;
+      if (_loadedRecording != path) {
+        await _player.setFilePath(path);
+        if (!mounted || revision != _playRevision) return;
+        _loadedRecording = path;
+      } else if (_player.processingState == ProcessingState.completed) {
+        await _player.seek(Duration.zero);
+      }
+      if (!mounted || revision != _playRevision) return;
       setState(() => _playing = path);
       await _player.play();
-      if (mounted && _playing == path) setState(() => _playing = null);
+      if (mounted && revision == _playRevision && _playing == path)
+        setState(() => _playing = null);
     } catch (_) {
-      if (mounted) setState(() => _notice = 'Could not play this recording.');
+      if (mounted && revision == _playRevision)
+        setState(() {
+          _playing = null;
+          _loadedRecording = null;
+          _notice = 'Could not play this recording.';
+        });
     }
   }
 

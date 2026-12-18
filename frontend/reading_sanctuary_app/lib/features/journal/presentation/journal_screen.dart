@@ -437,12 +437,6 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               ),
             ),
           ),
-          bottomNavigationBar: isWide
-              ? null
-              : const SafeArea(
-                  top: false,
-                  child: ClayBottomNav(activeRoute: '/journal'),
-                ),
         );
       },
     );

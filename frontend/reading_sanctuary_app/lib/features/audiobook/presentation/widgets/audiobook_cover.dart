@@ -1,3 +1,5 @@
+import 'package:path_provider/path_provider.dart';
+import '../../../../core/widgets/book_cover.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,6 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../services/browser_audiobook_files.dart';
+
+final _documentsProvider = FutureProvider.autoDispose<Directory>(
+    (ref) => getApplicationDocumentsDirectory());
 
 final _browserCoverProvider =
     FutureProvider.autoDispose.family<Uint8List?, String>(
@@ -87,7 +92,20 @@ class _AudiobookCoverState extends State<AudiobookCover> {
         },
       );
     } else if (path != null && path.isNotEmpty && !path.startsWith('data:')) {
-      if (path.startsWith('http://') || path.startsWith('https://')) {
+      if (path.startsWith('/api/v1/') ||
+          path.startsWith('/books/') ||
+          isBooklynnCover(path)) {
+        imageWidget = SizedBox(
+          width: widget.width,
+          height: widget.height,
+          child: AuthenticatedCoverImage(
+            url: resolveCoverUrl(path),
+            fit: widget.fit,
+            loadingBuilder: _buildFallback,
+            fallbackBuilder: _buildFallback,
+          ),
+        );
+      } else if (path.startsWith('http://') || path.startsWith('https://')) {
         imageWidget = Image.network(
           path,
           gaplessPlayback: true,
@@ -97,7 +115,9 @@ class _AudiobookCoverState extends State<AudiobookCover> {
           errorBuilder: (_, __, ___) => _buildFallback(context),
         );
       } else if (!kIsWeb) {
-        final file = File(path);
+        final file = path.startsWith('file:///')
+            ? File.fromUri(Uri.parse(path))
+            : File(path);
         if (file.existsSync()) {
           imageWidget = Image.file(
             file,
@@ -107,6 +127,20 @@ class _AudiobookCoverState extends State<AudiobookCover> {
             fit: widget.fit,
             errorBuilder: (_, __, ___) => _buildFallback(context),
           );
+        } else if (Platform.isIOS &&
+            RegExp(r'/Documents/audiobook_covers/(cover|custom)_[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$')
+                .hasMatch(file.path)) {
+          // An iOS update may move the entire Documents container.
+          imageWidget = Consumer(builder: (context, ref, _) {
+            final docs = ref.watch(_documentsProvider).valueOrNull;
+            if (docs == null) return _buildFallback(context);
+            final name = file.uri.pathSegments.last;
+            return Image.file(File('${docs.path}/audiobook_covers/$name'),
+                width: widget.width,
+                height: widget.height,
+                fit: widget.fit,
+                errorBuilder: (_, __, ___) => _buildFallback(context));
+          });
         } else {
           imageWidget = _buildFallback(context);
         }
