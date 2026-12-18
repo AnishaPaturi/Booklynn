@@ -81,6 +81,7 @@ struct ReaderCatalogBook: Identifiable {
   let route: String
   let page: Int
   let totalPages: Int
+  let downloaded: Bool
 }
 
 struct BooklynnEntry: TimelineEntry {
@@ -109,6 +110,9 @@ struct BooklynnEntry: TimelineEntry {
   let readerFontSize: Double
   let readerRoute: String
   let readerCatalog: [ReaderCatalogBook]
+  let readerShelfPage: Int
+  let readerShelfPageCount: Int
+  let readerDownloaded: Bool
   let hasReaderPageCache: Bool
   let streak: Int
   let checkedInToday: Bool
@@ -129,7 +133,7 @@ struct BooklynnEntry: TimelineEntry {
     return min(1, max(0, Double(position) / Double(duration)))
   }
 
-  static func load() -> BooklynnEntry {
+  static func load(family: WidgetFamily? = nil) -> BooklynnEntry {
     let d = WidgetConfig.defaults
     let hasSignedInFlag = d?.object(forKey: "signed_in") != nil
     let signedIn = hasSignedInFlag ? (d?.bool(forKey: "signed_in") ?? false) : true
@@ -138,7 +142,7 @@ struct BooklynnEntry: TimelineEntry {
     if let rawCatalog = d?.string(forKey: "listening_catalog"),
        let data = rawCatalog.data(using: .utf8),
        let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-      for (idx, item) in items.prefix(8).enumerated() {
+      for (idx, item) in items.enumerated() {
         let title = (item["title"] as? String) ?? ""
         if title.isEmpty { continue }
         let route = (item["route"] as? String) ?? ""
@@ -170,7 +174,8 @@ struct BooklynnEntry: TimelineEntry {
     if let rawReaderCatalog = d?.string(forKey: "reader_catalog"),
        let data = rawReaderCatalog.data(using: .utf8),
        let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-      for item in items.prefix(12) {
+      // Defensive cap even if an older payload is still in shared defaults.
+      for item in items.prefix(24) {
         let fileId = (item["fileId"] as? String) ?? ""
         let title = (item["title"] as? String) ?? ""
         if fileId.isEmpty || title.isEmpty { continue }
@@ -190,10 +195,17 @@ struct BooklynnEntry: TimelineEntry {
           cover: (item["cover"] as? String) ?? "",
           route: (item["route"] as? String) ?? "",
           page: effectivePage,
-          totalPages: max(itemTotal, savedTotal)
+          totalPages: max(itemTotal, savedTotal),
+          downloaded: (item["downloaded"] as? Bool)
+            ?? !(((item["localPath"] as? String) ?? "").isEmpty)
         ))
       }
     }
+
+    let shelfPageSize = family == .systemLarge ? 6 : 3
+    let shelfPageCount = max(1, (readerCatalog.count + shelfPageSize - 1) / shelfPageSize)
+    let storedShelfPage = max(1, d?.integer(forKey: "reader_shelf_page") ?? 1)
+    let shelfPage = min(shelfPageCount, storedShelfPage)
 
     let checkInDates = Set(d?.stringArray(forKey: "reading_check_in_dates") ?? [])
     let frozenDates = Set(d?.stringArray(forKey: "reading_frozen_dates") ?? [])
@@ -216,13 +228,18 @@ struct BooklynnEntry: TimelineEntry {
       if let d,
          let savedPos = BooklynnReaderCache.savedWidgetPosition(defaults: d, fileId: readerFileId),
          let savedPage = (savedPos["page"] as? NSNumber)?.intValue,
-         savedPage > readerPage {
-        readerPage = savedPage
-        if let savedTotal = (savedPos["totalPages"] as? NSNumber)?.intValue, savedTotal > 0 {
-          readerTotalPages = savedTotal
+         savedPage >= 1 {
+        let savedUpdatedAtMs = (savedPos["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
+        let localUpdatedAtMs = Int64((d.double(forKey: "reader_updated_at_ms")) )
+        // Prefer the newer position (timestamp-based), not the highest page.
+        if savedUpdatedAtMs >= localUpdatedAtMs {
+          readerPage = savedPage
+          if let savedTotal = (savedPos["totalPages"] as? NSNumber)?.intValue, savedTotal > 0 {
+            readerTotalPages = savedTotal
+          }
+          rawReaderText = ""
+          readerPageImage = ""
         }
-        rawReaderText = ""
-        readerPageImage = ""
       }
       if readerPage > 0 {
         if rawReaderText.isEmpty,
@@ -236,6 +253,7 @@ struct BooklynnEntry: TimelineEntry {
       }
     }
     let readerTitle = d?.string(forKey: "reader_title") ?? ""
+    let readerDownloaded = (d?.object(forKey: "reader_downloaded") as? Bool) ?? true
     let hasSelectedBook = !readerFileId.isEmpty || !readerTitle.isEmpty
     let selectedStillActive = readerCatalog.isEmpty ||
       readerCatalog.contains(where: { $0.fileId == readerFileId })
@@ -285,7 +303,10 @@ struct BooklynnEntry: TimelineEntry {
       readerFontSize: fontSize,
       readerRoute: d?.string(forKey: "reader_route") ?? "/library",
       readerCatalog: readerCatalog,
-      hasReaderPageCache: !readerFileId.isEmpty && BooklynnReaderCache.hasAdjacentPages(fileId: readerFileId, page: max(1, readerPage)),
+      readerShelfPage: shelfPage,
+      readerShelfPageCount: shelfPageCount,
+      readerDownloaded: readerDownloaded,
+      hasReaderPageCache: readerDownloaded && !readerFileId.isEmpty && BooklynnReaderCache.hasAdjacentPages(fileId: readerFileId, page: max(1, readerPage)),
       streak: computedStreak,
       checkedInToday: computedToday,
       transcript: d?.string(forKey: "latest_transcript") ?? "",
@@ -362,15 +383,15 @@ struct BooklynnEntry: TimelineEntry {
 
 struct BooklynnProvider: TimelineProvider {
   func placeholder(in context: Context) -> BooklynnEntry {
-    BooklynnEntry.load()
+    BooklynnEntry.load(family: context.family)
   }
 
   func getSnapshot(in context: Context, completion: @escaping (BooklynnEntry) -> Void) {
-    completion(BooklynnEntry.load())
+    completion(BooklynnEntry.load(family: context.family))
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<BooklynnEntry>) -> Void) {
-    let entry = BooklynnEntry.load()
+    let entry = BooklynnEntry.load(family: context.family)
     let nextMidnight = Calendar.current.nextDate(
       after: Date(),
       matching: DateComponents(hour: 0, minute: 1),
@@ -1094,8 +1115,14 @@ struct BooklynnWidgetView: View {
           if entry.readerCatalog.isEmpty {
             readerEmptyWell(text: "Books in Currently Reading will appear here.")
           } else {
-            let maxBooks = family == .systemLarge ? 6 : 3
-            let books = Array(entry.readerCatalog.prefix(maxBooks))
+            let booksPerPage = family == .systemLarge ? 6 : 3
+            let start = min(
+              max(0, (entry.readerShelfPage - 1) * booksPerPage),
+              max(0, entry.readerCatalog.count - 1)
+            )
+            let books = Array(
+              entry.readerCatalog[start..<min(start + booksPerPage, entry.readerCatalog.count)]
+            )
             let columnsCount = family == .systemLarge
               ? (books.count > 4 ? 3 : 2)
               : (books.count >= 3 ? 3 : 2)
@@ -1113,6 +1140,27 @@ struct BooklynnWidgetView: View {
                       Spacer().frame(maxWidth: .infinity)
                     }
                   }
+                }
+              }
+              HStack(spacing: 6) {
+                if #available(iOS 17.0, *) {
+                  Button(intent: BooklynnReaderShelfPageIntent(step: -1, pageSize: booksPerPage)) {
+                    ClayChipPillStyle(title: "‹", fontSize: 16, height: 28, width: 38)
+                  }
+                  .buttonStyle(.plain)
+                  .opacity(entry.readerShelfPage <= 1 ? 0.45 : 1)
+                }
+                Spacer(minLength: 0)
+                Text("\(entry.readerShelfPage) / \(entry.readerShelfPageCount)")
+                  .font(.system(size: 11, weight: .bold, design: .rounded))
+                  .foregroundColor(WidgetConfig.inkMuted)
+                Spacer(minLength: 0)
+                if #available(iOS 17.0, *) {
+                  Button(intent: BooklynnReaderShelfPageIntent(step: 1, pageSize: booksPerPage)) {
+                    ClayChipPillStyle(title: "›", fontSize: 16, height: 28, width: 38)
+                  }
+                  .buttonStyle(.plain)
+                  .opacity(entry.readerShelfPage >= entry.readerShelfPageCount ? 0.45 : 1)
                 }
               }
             }
@@ -1134,14 +1182,26 @@ struct BooklynnWidgetView: View {
                     .stroke(Color(red: 0.918, green: 0.890, blue: 0.816), lineWidth: 1)
                 )
 
-              if !entry.readerPageImage.isEmpty,
-                 let imageURL = BooklynnWidgetGroup.coverFileURL(relativePath: entry.readerPageImage),
-                 let pageImage = UIImage(contentsOfFile: imageURL.path) {
-                Image(uiImage: pageImage)
-                  .resizable()
-                  .scaledToFit()
-                  .padding(8)
+              if !entry.readerDownloaded {
+                Text("Download in Booklynn to read here.")
+                  .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                  .foregroundColor(WidgetConfig.inkMuted)
+                  .multilineTextAlignment(.center)
+                  .padding(14)
                   .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+              } else if !entry.readerPageImage.isEmpty,
+                        let imageURL = BooklynnWidgetGroup.coverFileURL(relativePath: entry.readerPageImage),
+                        let pageImage = UIImage(contentsOfFile: imageURL.path) {
+                VStack(spacing: 4) {
+                  Image(uiImage: pageImage)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                  Text("Image page · open in Booklynn for OCR")
+                    .font(.system(size: 9, weight: .medium, design: .rounded))
+                    .foregroundColor(WidgetConfig.inkMuted)
+                }
               } else {
                 Text(entry.readerText.isEmpty ? "Open Booklynn to continue reading \(entry.readerTitle)." : entry.readerText)
                   .font(.system(size: CGFloat(entry.readerFontSize), weight: .regular, design: .serif))
@@ -1167,16 +1227,28 @@ struct BooklynnWidgetView: View {
       width: compactGrid ? 42 : 56,
       height: family == .systemLarge ? (compactGrid ? 58 : 72) : (compactGrid ? 42 : 46)
     )
-    let subtitle = book.page > 0
-      ? (book.totalPages > 0 ? "\(book.format) · \(book.page)/\(book.totalPages)" : "\(book.format) · p.\(book.page)")
-      : book.format
+    let subtitle = !book.downloaded
+      ? "Download in Booklynn"
+      : (book.page > 0
+        ? (book.totalPages > 0 ? "\(book.format) · \(book.page)/\(book.totalPages)" : "\(book.format) · p.\(book.page)")
+        : book.format)
     let card = VStack(spacing: compactGrid ? 4 : 6) {
-      BooklynnCoverView(
-        coverPath: book.cover,
-        fallbackIcon: "book.closed.fill",
-        size: coverSize,
-        cornerRadius: 8
-      )
+      ZStack(alignment: .topTrailing) {
+        BooklynnCoverView(
+          coverPath: book.cover,
+          fallbackIcon: "book.closed.fill",
+          size: coverSize,
+          cornerRadius: 8
+        )
+        Text(book.format.uppercased())
+          .font(.system(size: 7.5, weight: .heavy, design: .rounded))
+          .foregroundColor(.white)
+          .padding(.horizontal, 4)
+          .padding(.vertical, 2)
+          .background(WidgetConfig.purpleMid)
+          .clipShape(Capsule())
+          .padding(3)
+      }
       Text(book.title)
         .font(.system(size: compactGrid ? 10 : 10.5, weight: .bold, design: .rounded))
         .foregroundColor(WidgetConfig.inkPrimary)
@@ -1219,8 +1291,11 @@ struct BooklynnWidgetView: View {
   @ViewBuilder
   private var readerNavigationBar: some View {
     let isImagePage = !entry.readerPageImage.isEmpty
-    let canAdjustFont = !isImagePage && !entry.readerText.isEmpty
+    let canAdjustFont = entry.readerDownloaded && !isImagePage && !entry.readerText.isEmpty
     let statusText: String = {
+      if !entry.readerDownloaded {
+        return "Not downloaded"
+      }
       if isImagePage && entry.readerTotalPages > 0 && entry.readerPage > 0 {
         return "\(entry.readerPage) / \(entry.readerTotalPages) · Image"
       } else if entry.readerTotalPages > 0 && entry.readerPage > 0 {

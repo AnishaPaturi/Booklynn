@@ -206,6 +206,47 @@ struct BooklynnReaderBrowseShelfIntent: AppIntent {
 }
 
 @available(iOS 17.0, *)
+struct BooklynnReaderShelfPageIntent: AppIntent {
+  static var title: LocalizedStringResource = "Page Reader Shelf"
+
+  @Parameter(title: "Step")
+  var step: Int
+
+  @Parameter(title: "Books Per Page")
+  var pageSize: Int
+
+  init() {
+    self.step = 1
+    self.pageSize = 3
+  }
+
+  init(step: Int, pageSize: Int) {
+    self.step = step
+    self.pageSize = max(1, pageSize)
+  }
+
+  func perform() async throws -> some IntentResult {
+    guard let defaults = BooklynnWidgetGroup.defaults, BooklynnWidgetGroup.isSignedIn else {
+      return .result()
+    }
+    var count = 0
+    if let raw = defaults.string(forKey: "reader_catalog"),
+       let data = raw.data(using: .utf8),
+       let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+      count = items.count
+    }
+    let pageCount = max(1, (count + pageSize - 1) / pageSize)
+    let current = max(1, defaults.integer(forKey: "reader_shelf_page"))
+    let target = min(pageCount, max(1, current + (step >= 0 ? 1 : -1)))
+    defaults.set(target, forKey: "reader_shelf_page")
+    defaults.set(true, forKey: "reader_browsing")
+    defaults.synchronize()
+    BooklynnWidgetGroup.reloadReaderWidget()
+    return .result()
+  }
+}
+
+@available(iOS 17.0, *)
 struct BooklynnReaderSelectBookIntent: AppIntent {
   static var title: LocalizedStringResource = "Select Reader Book"
 
@@ -247,14 +288,16 @@ struct BooklynnReaderSelectBookIntent: AppIntent {
       route = "/library"
     }
     let cover = (match["cover"] as? String) ?? ""
+    let downloaded = (match["downloaded"] as? Bool)
+      ?? !(((match["localPath"] as? String) ?? "").isEmpty)
     let catalogPage = max(1, (match["page"] as? Int) ?? 1)
     let catalogUpdatedAtMs = (match["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
     let savedWidgetPos = BooklynnReaderCache.savedWidgetPosition(defaults: defaults, fileId: fileId)
     let savedPage = (savedWidgetPos?["page"] as? NSNumber)?.intValue ?? 0
     let savedUpdatedAtMs = (savedWidgetPos?["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
-    let page = (savedPage >= 1 && savedUpdatedAtMs >= catalogUpdatedAtMs)
-      ? savedPage
-      : catalogPage
+    let preferSaved = savedPage >= 1 && savedUpdatedAtMs >= catalogUpdatedAtMs
+    let page = preferSaved ? savedPage : catalogPage
+    let effectiveUpdatedAtMs = preferSaved ? savedUpdatedAtMs : catalogUpdatedAtMs
     let cachedTotal = BooklynnReaderCache.totalPages(fileId: fileId) ?? 0
     let totalPages = max(cachedTotal, (match["totalPages"] as? Int) ?? 0)
     let progress = totalPages > 0
@@ -272,8 +315,13 @@ struct BooklynnReaderSelectBookIntent: AppIntent {
     defaults.set(page, forKey: "reader_page")
     defaults.set(totalPages, forKey: "reader_total_pages")
     defaults.set(progress, forKey: "reader_progress")
+    defaults.set(effectiveUpdatedAtMs, forKey: "reader_updated_at_ms")
+    defaults.set(downloaded, forKey: "reader_downloaded")
 
-    if let pageText = BooklynnReaderCache.loadPageText(fileId: fileId, page: page), !pageText.isEmpty {
+    if !downloaded {
+      defaults.set("Download in Booklynn to read here.", forKey: "reader_text")
+      defaults.removeObject(forKey: "reader_page_image")
+    } else if let pageText = BooklynnReaderCache.loadPageText(fileId: fileId, page: page), !pageText.isEmpty {
       defaults.set(pageText, forKey: "reader_text")
     } else if !snippet.isEmpty {
       defaults.set(snippet, forKey: "reader_text")
@@ -353,6 +401,7 @@ struct BooklynnReaderTurnIntent: AppIntent {
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
       return trimmed.isEmpty ? nil : String(trimmed.prefix(110))
     }
+    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
     BooklynnReaderCache.saveWidgetPosition(
       defaults: defaults,
       fileId: fileId,
@@ -360,15 +409,18 @@ struct BooklynnReaderTurnIntent: AppIntent {
       totalPages: totalPages,
       format: format,
       spineIndex: spineIndex,
-      textAnchor: anchor
+      textAnchor: anchor,
+      updatedAtMs: nowMs
     )
     BooklynnReaderCache.updateCatalogEntry(
       defaults: defaults,
       fileId: fileId,
       page: targetPage,
       totalPages: totalPages,
-      text: cachedText
+      text: cachedText,
+      updatedAtMs: nowMs
     )
+    defaults.set(nowMs, forKey: "reader_updated_at_ms")
 
     defaults.synchronize()
     NotificationCenter.default.post(name: BooklynnWidgetGroup.readerPositionNotification, object: nil)
@@ -415,6 +467,10 @@ struct BooklynnReaderFontIntent: AppIntent {
 #endif
 
 enum BooklynnReaderCache {
+  private static let cacheRootName = "widget_reader_pages"
+  private static let metadataVersion = 2
+  private static let cachedFileIdsKey = "widget_reader_cache_ids"
+
   static func safeKey(for fileId: String) -> String {
     let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
     let mapped = fileId.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
@@ -423,14 +479,46 @@ enum BooklynnReaderCache {
     return String(joined.suffix(64))
   }
 
-  static func cacheFileURL(fileId: String) -> URL? {
+  static func cacheDirectoryURL(fileId: String) -> URL? {
     guard let base = BooklynnWidgetGroup.containerURL else { return nil }
-    let dir = base.appendingPathComponent("widget_reader_pages", isDirectory: true)
-    return dir.appendingPathComponent("\(safeKey(for: fileId)).json")
+    return base
+      .appendingPathComponent(cacheRootName, isDirectory: true)
+      .appendingPathComponent(safeKey(for: fileId), isDirectory: true)
   }
 
-  private static func loadCacheObject(fileId: String) -> [String: Any]? {
-    guard let url = cacheFileURL(fileId: fileId),
+  static func metadataFileURL(fileId: String) -> URL? {
+    cacheDirectoryURL(fileId: fileId)?.appendingPathComponent("metadata.json")
+  }
+
+  /// Kept as an alias so older callers still compile during migration.
+  static func cacheFileURL(fileId: String) -> URL? {
+    metadataFileURL(fileId: fileId)
+  }
+
+  static func legacyCacheFileURL(fileId: String) -> URL? {
+    guard let base = BooklynnWidgetGroup.containerURL else { return nil }
+    return base
+      .appendingPathComponent(cacheRootName, isDirectory: true)
+      .appendingPathComponent("\(safeKey(for: fileId)).json")
+  }
+
+  static func pageTextURL(fileId: String, page: Int) -> URL? {
+    cacheDirectoryURL(fileId: fileId)?
+      .appendingPathComponent("page_\(max(1, page)).txt")
+  }
+
+  static func pageImageURL(fileId: String, page: Int) -> URL? {
+    cacheDirectoryURL(fileId: fileId)?
+      .appendingPathComponent("page_\(max(1, page)).jpg")
+  }
+
+  private static func ensureDirectory(fileId: String) {
+    guard let dir = cacheDirectoryURL(fileId: fileId) else { return }
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+  }
+
+  private static func loadMetadataObject(fileId: String) -> [String: Any]? {
+    guard let url = metadataFileURL(fileId: fileId),
           let data = try? Data(contentsOf: url),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       return nil
@@ -438,44 +526,234 @@ enum BooklynnReaderCache {
     return obj
   }
 
+  private static func loadLegacyObject(fileId: String) -> [String: Any]? {
+    guard let url = legacyCacheFileURL(fileId: fileId),
+          let data = try? Data(contentsOf: url),
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      return nil
+    }
+    return obj
+  }
+
+  static func metadata(fileId: String) -> [String: Any]? {
+    migrateLegacyCacheIfNeeded(fileId: fileId)
+    return loadMetadataObject(fileId: fileId)
+  }
+
+  /// Converts the old single-JSON cache into one text file per page plus a
+  /// small metadata file. Existing widget positions/images stay valid.
+  static func migrateLegacyCacheIfNeeded(fileId: String, format: String? = nil) {
+    guard let legacyURL = legacyCacheFileURL(fileId: fileId),
+          FileManager.default.fileExists(atPath: legacyURL.path),
+          let metadataURL = metadataFileURL(fileId: fileId),
+          !FileManager.default.fileExists(atPath: metadataURL.path),
+          let legacy = loadLegacyObject(fileId: fileId) else {
+      return
+    }
+
+    let pages = (legacy["pages"] as? [String: String]) ?? [:]
+    let legacySpines = (legacy["spineIndices"] as? [String: NSNumber]) ?? [:]
+    let images = (legacy["images"] as? [String: String]) ?? [:]
+    var spines: [String: Int] = [:]
+    for (key, value) in legacySpines {
+      spines[key] = value.intValue
+    }
+
+    ensureDirectory(fileId: fileId)
+    for (key, text) in pages where !text.isEmpty {
+      guard let page = Int(key) else { continue }
+      writePageText(fileId: fileId, page: page, text: text)
+    }
+    writeMetadata(
+      fileId: fileId,
+      format: (legacy["format"] as? String) ?? format ?? "PDF",
+      totalPages: (legacy["totalPages"] as? NSNumber)?.intValue ?? pages.count,
+      sourceKey: legacy["sourceKey"] as? String,
+      spineIndices: spines,
+      images: images,
+      cachedPageCount: pages.count
+    )
+    try? FileManager.default.removeItem(at: legacyURL)
+  }
+
+  static func writePageText(fileId: String, page: Int, text: String) {
+    ensureDirectory(fileId: fileId)
+    guard let url = pageTextURL(fileId: fileId, page: page) else { return }
+    try? text.write(to: url, atomically: true, encoding: .utf8)
+  }
+
+  static func writeMetadata(
+    fileId: String,
+    format: String,
+    totalPages: Int,
+    sourceKey: String? = nil,
+    spineIndices: [String: Int] = [:],
+    images: [String: String] = [:],
+    cachedPageCount: Int? = nil,
+    updatedAtMs: Int64? = nil
+  ) {
+    ensureDirectory(fileId: fileId)
+    guard let url = metadataFileURL(fileId: fileId) else { return }
+    var payload: [String: Any] = [
+      "version": metadataVersion,
+      "fileId": fileId,
+      "format": format.uppercased(),
+      "totalPages": max(0, totalPages),
+      "cachedPageCount": max(0, cachedPageCount ?? totalPages),
+      "spineIndices": spineIndices,
+      "images": images,
+      "updatedAtMs": updatedAtMs ?? Int64(Date().timeIntervalSince1970 * 1000.0),
+    ]
+    if let sourceKey, !sourceKey.isEmpty {
+      payload["sourceKey"] = sourceKey
+    }
+    if let data = try? JSONSerialization.data(withJSONObject: payload) {
+      try? data.write(to: url, options: .atomic)
+    }
+  }
+
+  static func prunePageTextFiles(fileId: String, validPages: Set<Int>) {
+    guard let dir = cacheDirectoryURL(fileId: fileId),
+          let urls = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: nil
+          ) else {
+      return
+    }
+    for url in urls where url.pathExtension == "txt" {
+      let stem = url.deletingPathExtension().lastPathComponent
+      guard stem.hasPrefix("page_"),
+            let page = Int(String(stem.dropFirst(5))),
+            validPages.contains(page) else {
+        try? FileManager.default.removeItem(at: url)
+        continue
+      }
+    }
+  }
+
+  static func removeCache(fileId: String) {
+    if let dir = cacheDirectoryURL(fileId: fileId) {
+      try? FileManager.default.removeItem(at: dir)
+    }
+    if let legacy = legacyCacheFileURL(fileId: fileId) {
+      try? FileManager.default.removeItem(at: legacy)
+    }
+    guard let base = BooklynnWidgetGroup.containerURL,
+          let urls = try? FileManager.default.contentsOfDirectory(
+            at: base.appendingPathComponent(cacheRootName, isDirectory: true),
+            includingPropertiesForKeys: nil
+          ) else {
+      return
+    }
+    let prefix = "\(safeKey(for: fileId))_p"
+    for url in urls where url.lastPathComponent.hasPrefix(prefix) {
+      try? FileManager.default.removeItem(at: url)
+    }
+  }
+
+  /// Used by sign-out so no cached page text or images survive the wipe.
+  static func removeAllCaches() {
+    guard let base = BooklynnWidgetGroup.containerURL else { return }
+    let root = base.appendingPathComponent(cacheRootName, isDirectory: true)
+    guard let urls = try? FileManager.default.contentsOfDirectory(
+      at: root,
+      includingPropertiesForKeys: nil
+    ) else {
+      return
+    }
+    for url in urls {
+      try? FileManager.default.removeItem(at: url)
+    }
+  }
+
   static func totalPages(fileId: String) -> Int? {
-    guard let obj = loadCacheObject(fileId: fileId) else { return nil }
+    guard let obj = metadata(fileId: fileId) else { return nil }
     return (obj["totalPages"] as? NSNumber)?.intValue
   }
 
   static func loadPageText(fileId: String, page: Int) -> String? {
-    guard let obj = loadCacheObject(fileId: fileId),
-          let pages = obj["pages"] as? [String: String] else {
-      return nil
+    migrateLegacyCacheIfNeeded(fileId: fileId)
+    if let url = pageTextURL(fileId: fileId, page: page),
+       let text = try? String(contentsOf: url, encoding: .utf8),
+       !text.isEmpty {
+      return text
     }
-    return pages["\(page)"]
+    return (loadLegacyObject(fileId: fileId)?["pages"] as? [String: String])?["\(page)"]
   }
 
   static func loadPageImage(fileId: String, page: Int) -> String? {
-    guard let obj = loadCacheObject(fileId: fileId),
-          let images = obj["images"] as? [String: String] else {
-      return nil
+    migrateLegacyCacheIfNeeded(fileId: fileId)
+    if let images = metadata(fileId: fileId)?["images"] as? [String: String],
+       let path = images["\(page)"], !path.isEmpty {
+      return path
     }
-    return images["\(page)"]
+    return (loadLegacyObject(fileId: fileId)?["images"] as? [String: String])?["\(page)"]
   }
 
   static func loadSpineIndex(fileId: String, page: Int) -> Int? {
-    guard let obj = loadCacheObject(fileId: fileId),
-          let spines = obj["spineIndices"] as? [String: NSNumber] else {
-      return nil
+    migrateLegacyCacheIfNeeded(fileId: fileId)
+    if let spines = metadata(fileId: fileId)?["spineIndices"] as? [String: NSNumber] {
+      return spines["\(page)"]?.intValue
     }
-    return spines["\(page)"]?.intValue
+    return (loadLegacyObject(fileId: fileId)?["spineIndices"] as? [String: NSNumber])?["\(page)"]?.intValue
   }
 
   static func hasAdjacentPages(fileId: String, page: Int) -> Bool {
-    guard let obj = loadCacheObject(fileId: fileId) else {
+    func hasContent(_ candidate: Int) -> Bool {
+      guard candidate >= 1 else { return false }
+      if let url = pageTextURL(fileId: fileId, page: candidate),
+         FileManager.default.fileExists(atPath: url.path) {
+        return true
+      }
+      guard let path = loadPageImage(fileId: fileId, page: candidate),
+            BooklynnWidgetGroup.coverFileURL(relativePath: path) != nil else {
+        return false
+      }
+      return true
+    }
+    return hasContent(page + 1) || hasContent(page - 1)
+  }
+
+  static func hasCompleteCache(fileId: String, totalPages: Int, sourceKey: String? = nil) -> Bool {
+    guard let obj = metadata(fileId: fileId),
+          (obj["totalPages"] as? NSNumber)?.intValue == totalPages else {
       return false
     }
-    let pages = (obj["pages"] as? [String: String]) ?? [:]
-    let images = (obj["images"] as? [String: String]) ?? [:]
-    let hasNext = pages["\(page + 1)"] != nil || images["\(page + 1)"] != nil
-    let hasPrev = page > 1 && (pages["\(page - 1)"] != nil || images["\(page - 1)"] != nil)
-    return hasNext || hasPrev
+    if let sourceKey, !sourceKey.isEmpty,
+       (obj["sourceKey"] as? String) != sourceKey {
+      return false
+    }
+    let cachedCount = (obj["cachedPageCount"] as? NSNumber)?.intValue ?? 0
+    return cachedCount >= totalPages
+  }
+
+  static func cachedFileIds(defaults: UserDefaults) -> Set<String> {
+    guard let raw = defaults.string(forKey: cachedFileIdsKey),
+          let data = raw.data(using: .utf8),
+          let ids = try? JSONSerialization.jsonObject(with: data) as? [String] else {
+      return []
+    }
+    return Set(ids)
+  }
+
+  static func markCached(defaults: UserDefaults, fileId: String) {
+    var ids = cachedFileIds(defaults: defaults)
+    guard ids.insert(fileId).inserted else { return }
+    persistCachedFileIds(ids, defaults: defaults)
+  }
+
+  static func removeCachedFileId(defaults: UserDefaults, fileId: String) {
+    var ids = cachedFileIds(defaults: defaults)
+    guard ids.remove(fileId) != nil else { return }
+    persistCachedFileIds(ids, defaults: defaults)
+  }
+
+  private static func persistCachedFileIds(_ ids: Set<String>, defaults: UserDefaults) {
+    let sorted = ids.sorted()
+    if let data = try? JSONSerialization.data(withJSONObject: sorted),
+       let str = String(data: data, encoding: .utf8) {
+      defaults.set(str, forKey: cachedFileIdsKey)
+    }
   }
 
   static func allWidgetPositions(defaults: UserDefaults) -> [String: [String: Any]] {

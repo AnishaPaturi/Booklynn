@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class OnboardingDraft {
-  final int stepIndex; // 0..23 corresponding to Steps 1..24
+  final int stepIndex; // 0..13 corresponding to the 14 onboarding screens
   final String medium;
   final int annualGoal;
   final String environment;
@@ -18,12 +18,19 @@ class OnboardingDraft {
   final String plant;
   final String nameplateText;
   final String nameplateStyle;
+  final String firstBookId;
   final String firstBookTitle;
   final String firstBookAuthor;
   final String firstBookStatus;
+  final int? firstBookColorValue;
+  final DateTime? finishedOn;
+  final bool firstBookAdded;
   final int weeklyGoalDays;
+  final bool weeklyGoalEnabled;
   final bool remindersEnabled;
+  final String reminderPeriod;
   final String reminderTime;
+  final int importedBookCount;
   final List<String> motivations;
   final String avatarId;
   final String auraId;
@@ -38,24 +45,31 @@ class OnboardingDraft {
     this.stepIndex = 0,
     this.medium = 'both',
     this.annualGoal = 24,
-    this.environment = 'Sunlit Study',
+    this.environment = 'Sunlit Window',
     this.season = 'Autumn',
-    this.companion = 'Tuxedo Cat',
-    this.wallAppearance = 'Lavender Plaster',
-    this.timber = 'Walnut',
-    this.lightingMode = 'Warm',
+    this.companion = '',
+    this.wallAppearance = 'enchanted',
+    this.timber = 'oak',
+    this.lightingMode = 'warm',
     this.lampBrightness = 0.78,
     this.shelfLighting = true,
-    this.decorations = const ['Brass Owl', 'Pillar Candle'],
-    this.plant = 'Monstera',
+    this.decorations = const [],
+    this.plant = 'monstera_pot',
     this.nameplateText = '',
     this.nameplateStyle = 'Antique Brass',
+    this.firstBookId = '',
     this.firstBookTitle = '',
     this.firstBookAuthor = '',
-    this.firstBookStatus = 'Currently Reading',
-    this.weeklyGoalDays = 5,
+    this.firstBookStatus = 'reading',
+    this.firstBookColorValue,
+    this.finishedOn,
+    this.firstBookAdded = false,
+    this.weeklyGoalDays = 4,
+    this.weeklyGoalEnabled = true,
     this.remindersEnabled = true,
+    this.reminderPeriod = 'evening',
     this.reminderTime = '20:00',
+    this.importedBookCount = 0,
     this.motivations = const ['Cozy Escape', 'Build Daily Habit'],
     this.avatarId = 'reader',
     this.auraId = 'lavender',
@@ -83,12 +97,21 @@ class OnboardingDraft {
     String? plant,
     String? nameplateText,
     String? nameplateStyle,
+    String? firstBookId,
     String? firstBookTitle,
     String? firstBookAuthor,
     String? firstBookStatus,
+    int? firstBookColorValue,
+    bool clearFirstBookColor = false,
+    DateTime? finishedOn,
+    bool clearFinishedOn = false,
+    bool? firstBookAdded,
     int? weeklyGoalDays,
+    bool? weeklyGoalEnabled,
     bool? remindersEnabled,
+    String? reminderPeriod,
     String? reminderTime,
+    int? importedBookCount,
     List<String>? motivations,
     String? avatarId,
     String? auraId,
@@ -115,12 +138,21 @@ class OnboardingDraft {
       plant: plant ?? this.plant,
       nameplateText: nameplateText ?? this.nameplateText,
       nameplateStyle: nameplateStyle ?? this.nameplateStyle,
+      firstBookId: firstBookId ?? this.firstBookId,
       firstBookTitle: firstBookTitle ?? this.firstBookTitle,
       firstBookAuthor: firstBookAuthor ?? this.firstBookAuthor,
       firstBookStatus: firstBookStatus ?? this.firstBookStatus,
+      firstBookColorValue: clearFirstBookColor
+          ? null
+          : (firstBookColorValue ?? this.firstBookColorValue),
+      finishedOn: clearFinishedOn ? null : (finishedOn ?? this.finishedOn),
+      firstBookAdded: firstBookAdded ?? this.firstBookAdded,
       weeklyGoalDays: weeklyGoalDays ?? this.weeklyGoalDays,
+      weeklyGoalEnabled: weeklyGoalEnabled ?? this.weeklyGoalEnabled,
       remindersEnabled: remindersEnabled ?? this.remindersEnabled,
+      reminderPeriod: reminderPeriod ?? this.reminderPeriod,
       reminderTime: reminderTime ?? this.reminderTime,
+      importedBookCount: importedBookCount ?? this.importedBookCount,
       motivations: motivations ?? this.motivations,
       avatarId: avatarId ?? this.avatarId,
       auraId: auraId ?? this.auraId,
@@ -149,12 +181,20 @@ class OnboardingDraft {
         'plant': plant,
         'nameplateText': nameplateText,
         'nameplateStyle': nameplateStyle,
+        'firstBookId': firstBookId,
         'firstBookTitle': firstBookTitle,
         'firstBookAuthor': firstBookAuthor,
         'firstBookStatus': firstBookStatus,
+        if (firstBookColorValue != null)
+          'firstBookColorValue': firstBookColorValue,
+        if (finishedOn != null) 'finishedOn': finishedOn!.toIso8601String(),
+        'firstBookAdded': firstBookAdded,
         'weeklyGoalDays': weeklyGoalDays,
+        'weeklyGoalEnabled': weeklyGoalEnabled,
         'remindersEnabled': remindersEnabled,
+        'reminderPeriod': reminderPeriod,
         'reminderTime': reminderTime,
+        'importedBookCount': importedBookCount,
         'motivations': motivations,
         'avatarId': avatarId,
         'auraId': auraId,
@@ -167,34 +207,41 @@ class OnboardingDraft {
       };
 
   factory OnboardingDraft.fromJson(Map<String, dynamic> json) {
+    final finishedRaw = json['finishedOn']?.toString();
     return OnboardingDraft(
-      stepIndex: (json['stepIndex'] as num?)?.toInt().clamp(0, 23) ?? 0,
+      stepIndex: (json['stepIndex'] as num?)?.toInt().clamp(0, 13) ?? 0,
       medium: json['medium']?.toString() ?? 'both',
-      annualGoal: (json['annualGoal'] as num?)?.toInt().clamp(0, 366) ?? 24,
-      environment: json['environment']?.toString() ?? 'Sunlit Study',
+      annualGoal: (json['annualGoal'] as num?)?.toInt().clamp(1, 366) ?? 24,
+      environment: json['environment']?.toString() ?? 'Sunlit Window',
       season: json['season']?.toString() ?? 'Autumn',
-      companion: json['companion']?.toString() ?? 'Tuxedo Cat',
-      wallAppearance: json['wallAppearance']?.toString() ?? 'Lavender Plaster',
-      timber: json['timber']?.toString() ?? 'Walnut',
-      lightingMode: json['lightingMode']?.toString() ?? 'Warm',
+      companion: json['companion']?.toString() ?? '',
+      wallAppearance: json['wallAppearance']?.toString() ?? 'enchanted',
+      timber: json['timber']?.toString() ?? 'oak',
+      lightingMode: json['lightingMode']?.toString() ?? 'warm',
       lampBrightness:
           (json['lampBrightness'] as num?)?.toDouble().clamp(0.1, 1.0) ?? 0.78,
       shelfLighting: json['shelfLighting'] as bool? ?? true,
       decorations: (json['decorations'] as List?)
               ?.map((e) => e.toString())
               .toList() ??
-          const ['Brass Owl', 'Pillar Candle'],
-      plant: json['plant']?.toString() ?? 'Monstera',
+          const [],
+      plant: json['plant']?.toString() ?? 'monstera_pot',
       nameplateText: json['nameplateText']?.toString() ?? '',
       nameplateStyle: json['nameplateStyle']?.toString() ?? 'Antique Brass',
+      firstBookId: json['firstBookId']?.toString() ?? '',
       firstBookTitle: json['firstBookTitle']?.toString() ?? '',
       firstBookAuthor: json['firstBookAuthor']?.toString() ?? '',
-      firstBookStatus:
-          json['firstBookStatus']?.toString() ?? 'Currently Reading',
+      firstBookStatus: json['firstBookStatus']?.toString() ?? 'reading',
+      firstBookColorValue: (json['firstBookColorValue'] as num?)?.toInt(),
+      finishedOn: finishedRaw != null ? DateTime.tryParse(finishedRaw) : null,
+      firstBookAdded: json['firstBookAdded'] as bool? ?? false,
       weeklyGoalDays:
-          (json['weeklyGoalDays'] as num?)?.toInt().clamp(1, 7) ?? 5,
+          (json['weeklyGoalDays'] as num?)?.toInt().clamp(1, 7) ?? 4,
+      weeklyGoalEnabled: json['weeklyGoalEnabled'] as bool? ?? true,
       remindersEnabled: json['remindersEnabled'] as bool? ?? true,
+      reminderPeriod: json['reminderPeriod']?.toString() ?? 'evening',
       reminderTime: json['reminderTime']?.toString() ?? '20:00',
+      importedBookCount: (json['importedBookCount'] as num?)?.toInt() ?? 0,
       motivations: (json['motivations'] as List?)
               ?.map((e) => e.toString())
               .toList() ??
@@ -211,8 +258,8 @@ class OnboardingDraft {
   }
 }
 
-/// Lightweight device-level preference tracking whether the user has finished
-/// or skipped the Booklynn 24-step onboarding tour and saving any in-progress draft.
+/// Device-level preference tracking completion status and saving in-progress
+/// onboarding state so a restart resumes at the exact step.
 abstract final class OnboardingPreferences {
   static const String _completedKey = 'booklynn.onboarding.completed.v2';
   static const String _draftKey = 'booklynn.onboarding.draft.v1';

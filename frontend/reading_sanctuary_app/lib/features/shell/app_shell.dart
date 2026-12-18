@@ -70,6 +70,7 @@ class _AppShellState extends ConsumerState<AppShell>
     '/favorites',
     '/profile',
     '/settings',
+    '/journal',
     '/library/discover',
     '/audiobooks/settings',
     '/audiobooks/history',
@@ -239,10 +240,11 @@ class _AppShellState extends ConsumerState<AppShell>
         final widgetPos = entry.value;
         final page = (widgetPos['page'] as num?)?.toInt();
         if (page == null || page < 1) continue;
-        final widgetUpdatedMs = (widgetPos['updatedAtMs'] as num?)?.toInt() ?? 0;
-        final localTs =
-            int.tryParse(prefs.getString('sanctuary_reader_pos_${fileId}_ts') ?? '') ??
-                0;
+        final widgetUpdatedMs =
+            (widgetPos['updatedAtMs'] as num?)?.toInt() ?? 0;
+        final localTs = int.tryParse(
+                prefs.getString('sanctuary_reader_pos_${fileId}_ts') ?? '') ??
+            0;
         if (widgetUpdatedMs <= localTs) continue;
 
         Book? ownerBook;
@@ -374,34 +376,23 @@ class _AppShellState extends ConsumerState<AppShell>
       return uri?.scheme == 'file' ? uri!.toFilePath() : uri?.toString();
     }
 
+    // Widget eligibility must mirror the app's Currently Reading shelf:
+    // only status==currentlyReading, valid PDF/EPUB attachments, not deleted.
     final activeBooks = books.where((book) {
-      if (book.status == ReadingStatus.completed ||
-          book.status == ReadingStatus.dnf ||
-          book.status == ReadingStatus.deleted) {
-        return false;
-      }
-      return book.status == ReadingStatus.currentlyReading ||
-          book.lastOpenedAt != null ||
-          book.progress > 0 ||
-          book.files.any((file) {
-            final progress = readingProgress[file.id];
-            return progress != null &&
-                ((progress.currentPage ?? 1) > 1 ||
-                    (progress.progressPercentage > 0 &&
-                        progress.progressPercentage < 100));
-          });
+      return book.status == ReadingStatus.currentlyReading;
     }).toList()
       ..sort((a, b) {
-        final aCurrent = a.status == ReadingStatus.currentlyReading ? 0 : 1;
-        final bCurrent = b.status == ReadingStatus.currentlyReading ? 0 : 1;
-        if (aCurrent != bCurrent) return aCurrent.compareTo(bCurrent);
         final aTime = a.lastOpenedAt ?? a.addedAt;
         final bTime = b.lastOpenedAt ?? b.addedAt;
         return bTime.compareTo(aTime);
       });
+    // The widget pages through this list, so cap the published catalogue.
+    final widgetBooks =
+        activeBooks.take(IOSWidgetService.maxReaderCatalogBooks);
 
     final pdfEntries = <Map<String, dynamic>>[];
-    for (final book in activeBooks) {
+    final activeEpubCacheKeys = <String>{};
+    for (final book in widgetBooks) {
       for (final file in book.files) {
         if (file.format != BookFileFormat.pdf &&
             file.format != BookFileFormat.epub) continue;
@@ -420,7 +411,8 @@ class _AppShellState extends ConsumerState<AppShell>
         final progressUpdatedMs =
             progress?.updatedAt?.millisecondsSinceEpoch ?? 0;
         final widgetPos = widgetPositions[file.id];
-        final widgetUpdatedMs = (widgetPos?['updatedAtMs'] as num?)?.toInt() ?? 0;
+        final widgetUpdatedMs =
+            (widgetPos?['updatedAtMs'] as num?)?.toInt() ?? 0;
         final widgetPage = (widgetPos?['page'] as num?)?.toInt();
         final widgetTotal = (widgetPos?['totalPages'] as num?)?.toInt();
 
@@ -447,12 +439,13 @@ class _AppShellState extends ConsumerState<AppShell>
             localPath != null &&
             localPath.isNotEmpty) {
           final cacheKey = '${file.id}:$localPath';
+          activeEpubCacheKeys.add(cacheKey);
           if (_cachedEpubWidgetKeys.add(cacheKey)) {
-            unawaited(IOSWidgetService.ensureEpubWidgetPagesCached(
+            IOSWidgetService.ensureEpubWidgetPagesCached(
               fileId: file.id,
               localFilePath: localPath,
               currentPage: resolvedPage,
-            ));
+            );
           }
         }
 
@@ -463,12 +456,14 @@ class _AppShellState extends ConsumerState<AppShell>
             'format': file.format.label,
           },
         ).toString();
+        final downloaded = localPath != null && localPath.isNotEmpty;
         pdfEntries.add({
           'id': file.id,
           'fileId': file.id,
           'bookId': ownerBookId,
           'path': localPath ?? file.id,
           if (localPath != null && localPath.isNotEmpty) 'localPath': localPath,
+          'downloaded': downloaded,
           'title': book.title,
           'format': file.format.label,
           'route': route,
@@ -479,19 +474,25 @@ class _AppShellState extends ConsumerState<AppShell>
         });
       }
     }
+    // If a book leaves Currently Reading its native cache is evicted; allow a
+    // future re-entry to enqueue extraction again.
+    _cachedEpubWidgetKeys.retainWhere(activeEpubCacheKeys.contains);
 
     final listeningEntries = <Map<String, dynamic>>[];
 
     final activeStandalone = <Audiobook>[
       for (final book in audiobooks)
-        if (book.status == AudiobookStatus.current || book.id == standaloneBookId)
+        if (book.status == AudiobookStatus.current ||
+            book.id == standaloneBookId)
           book,
     ]..sort((a, b) {
         final aCurrent = a.id == standaloneBookId ? 0 : 1;
         final bCurrent = b.id == standaloneBookId ? 0 : 1;
         if (aCurrent != bCurrent) return aCurrent.compareTo(bCurrent);
-        final aProg = audiobookDs.getProgress(a.id)?.lastListenedAt ?? a.dateAdded;
-        final bProg = audiobookDs.getProgress(b.id)?.lastListenedAt ?? b.dateAdded;
+        final aProg =
+            audiobookDs.getProgress(a.id)?.lastListenedAt ?? a.dateAdded;
+        final bProg =
+            audiobookDs.getProgress(b.id)?.lastListenedAt ?? b.dateAdded;
         return bProg.compareTo(aProg);
       });
 
@@ -499,10 +500,13 @@ class _AppShellState extends ConsumerState<AppShell>
       final isLive = book.id == standaloneBookId;
       final saved = audiobookDs.getProgress(book.id);
       final posMs = isLive
-          ? (standalonePlayback.player?.position.inMilliseconds ?? saved?.positionMs ?? 0)
+          ? (standalonePlayback.player?.position.inMilliseconds ??
+              saved?.positionMs ??
+              0)
           : (saved?.positionMs ?? 0);
       final durMs = isLive
-          ? (standalonePlayback.player?.duration?.inMilliseconds ?? book.totalDurationMs)
+          ? (standalonePlayback.player?.duration?.inMilliseconds ??
+              book.totalDurationMs)
           : (saved?.totalDurationMs ?? book.totalDurationMs);
       listeningEntries.add({
         'id': book.id,
@@ -553,10 +557,13 @@ class _AppShellState extends ConsumerState<AppShell>
       final file = entry.value;
       final isLive = book.id == currentlyPlaying;
       final fileProgress = readingProgress[file.id];
-      int posMs = isLive ? playback.position.inMilliseconds : (fileProgress?.audioPositionMs ?? 0);
+      int posMs = isLive
+          ? playback.position.inMilliseconds
+          : (fileProgress?.audioPositionMs ?? 0);
       int durMs = isLive
           ? playback.duration.inMilliseconds
-          : (fileProgress?.audioDurationMs ?? ((file.durationSeconds ?? 0) * 1000));
+          : (fileProgress?.audioDurationMs ??
+              ((file.durationSeconds ?? 0) * 1000));
       if (!isLive && posMs == 0) {
         try {
           final stored = prefs.getString(localAudioPositionKey(file.id));
@@ -571,10 +578,9 @@ class _AppShellState extends ConsumerState<AppShell>
         'id': book.id,
         'title': book.title,
         'author': book.author,
-        'cover': await widgetCover(
-            isLive
-                ? playback.currentTrack?.coverUrl ?? book.effectiveCoverUrl
-                : book.effectiveCoverUrl),
+        'cover': await widgetCover(isLive
+            ? playback.currentTrack?.coverUrl ?? book.effectiveCoverUrl
+            : book.effectiveCoverUrl),
         'route': Uri(
           path:
               '/listen/${Uri.encodeComponent(book.id)}/${Uri.encodeComponent(file.id)}',
@@ -761,17 +767,20 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(authNotifierProvider.select((state) => state.isAuthenticated))) {
+    if (ref
+        .watch(authNotifierProvider.select((state) => state.isAuthenticated))) {
       ref.listen(syncEngineProvider.select((engine) => engine.libraryRevision),
           (previous, current) {
-        if (previous != null && current > previous) ref.invalidate(booksProvider);
+        if (previous != null && current > previous)
+          ref.invalidate(booksProvider);
       });
     }
     if (usesMobileLocalLibrary) {
       ref.listen(
         booksProvider,
         (_, __) => unawaited(
-          _syncWidgetReaderPositionsToApp().then((_) => _publishWidgetCatalog()),
+          _syncWidgetReaderPositionsToApp()
+              .then((_) => _publishWidgetCatalog()),
         ),
       );
       ref.listen(homeProgressByFileIdProvider,
