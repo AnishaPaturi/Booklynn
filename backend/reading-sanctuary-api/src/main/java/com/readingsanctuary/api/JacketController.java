@@ -24,6 +24,16 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/v1/library")
 public class JacketController {
     private final JdbcTemplate db;
+    @org.springframework.beans.factory.annotation.Value("${booklynn.storage.binary-uploads-enabled:false}")
+    private boolean binaryUploadsEnabled;
+
+    private void requireBinaryUploadsEnabled() {
+        if (!binaryUploadsEnabled) {
+            throw new ResponseStatusException(HttpStatus.GONE,
+                    "Cloud file processing is disabled. Process artwork and books on your device.");
+        }
+    }
+
     private final List<BookMetadataExtractor> extractors;
     public JacketController(JdbcTemplate db,List<BookMetadataExtractor> extractors) {
         this.db=db;
@@ -37,6 +47,7 @@ public class JacketController {
     // Preview without creating an upload record or making a catalogue request.
     @PostMapping("/inspect")
     public ExtractedBookMetadata inspect(@RequestParam("file") MultipartFile file) throws IOException {
+        requireBinaryUploadsEnabled();
         String name=Objects.requireNonNullElse(file.getOriginalFilename(),"");
         String ext=name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
         check(Set.of("pdf","epub","mp3","m4a","m4b").contains(ext)&&file.getSize()>0&&file.getSize()<=536870912L);
@@ -84,6 +95,7 @@ public class JacketController {
             @RequestParam("file") MultipartFile file,@AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue="0") int left,@RequestParam(defaultValue="100") int right,
             @RequestParam(defaultValue="0") int top,@RequestParam(defaultValue="100") int bottom) throws Exception {
+        requireBinaryUploadsEnabled();
         UUID owner=owned(jwt,id,side);
         check(file.getSize()>0&&file.getSize()<=12582912&&left>=0&&top>=0&&right<=100&&bottom<=100&&left<right&&top<bottom);
         byte[] bytes;
