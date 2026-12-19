@@ -304,7 +304,24 @@ void _mp4(Uint8List b, _Tags tags, {bool items = false, int depth = 0}) {
     if (atom == null) break;
     final start = offset + atom.header;
     offset += atom.size;
-    if (atom.type == 'chpl') {
+    if (atom.type == 'mvhd') {
+      final payload = Uint8List.sublistView(b, start, offset);
+      if (payload.length >= 20 && payload[0] == 0) {
+        final scale = _u32(payload, 12);
+        final duration = _u32(payload, 16);
+        if (scale > 0 && duration > 0 && duration != 0xffffffff) {
+          tags.put('Duration', '${(duration * 1000 / scale).round()}');
+        }
+      } else if (payload.length >= 32 && payload[0] == 1) {
+        final scale = _u32(payload, 20);
+        final high = _u32(payload, 24);
+        final low = _u32(payload, 28);
+        if (scale > 0 && high <= 0x1fffff && (high != 0 || low != 0)) {
+          final duration = high * 4294967296 + low;
+          tags.put('Duration', '${(duration * 1000 / scale).round()}');
+        }
+      }
+    } else if (atom.type == 'chpl') {
       _neroChapters(Uint8List.sublistView(b, start, offset), tags.chapters);
     } else if (const {'udta', 'meta', 'ilst'}.contains(atom.type)) {
       final payload = start + (atom.type == 'meta' ? 4 : 0);
