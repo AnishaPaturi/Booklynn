@@ -169,7 +169,9 @@ class R02SpineService {
     required String title,
     required String author,
   }) {
-    final lower = candidateText.toLowerCase();
+    String normalize(String value) =>
+        value.toLowerCase().replaceAll(RegExp("['’]"), '');
+    final lower = normalize(candidateText);
     final hasSpineWord =
         RegExp(r'\b(spine|spines|backstrip)\b').hasMatch(lower);
     final coverOnly = RegExp(
@@ -181,16 +183,14 @@ class R02SpineService {
     if (!hasSpineWord) return false;
 
     final words = lower.split(RegExp(r'[^a-z0-9]+')).toSet();
-    final titleTokens = title
-        .toLowerCase()
+    final titleTokens = normalize(title)
         .split(RegExp(r'[^a-z0-9]+'))
         .where((t) => t.isNotEmpty)
         .toSet();
     if (titleTokens.isEmpty) return false;
     final titleOk = titleTokens.every(words.contains);
 
-    final authorTokens = author
-        .toLowerCase()
+    final authorTokens = normalize(author)
         .split(RegExp(r'[^a-z0-9]+'))
         .where((t) => t.length >= 3)
         .toSet();
