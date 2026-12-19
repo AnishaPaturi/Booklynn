@@ -141,7 +141,8 @@ class ClayAudioPlayerView extends StatelessWidget {
             ),
 
             // Main Content Column
-            Column(
+            SingleChildScrollView(
+              child: Column(
               children: [
                 // 1. Top Bar
                 Padding(
@@ -181,8 +182,7 @@ class ClayAudioPlayerView extends StatelessWidget {
                 const SizedBox(height: 6),
 
                 // 2. Central Cream Clay Card
-                Expanded(
-                  child: Padding(
+                Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Container(
                       width: double.infinity,
@@ -210,17 +210,33 @@ class ClayAudioPlayerView extends StatelessWidget {
                         isCompact ? 16 : 22,
                       ),
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Center(
-                              child: Clay3DBookCover(
-                                coverPath: coverPath,
-                                title: title,
-                                author: author,
-                              ),
-                            ),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final size = math.min(240.0, constraints.maxWidth);
+                              return SizedBox.square(
+                                dimension: size,
+                                child: AudiobookCover(
+                                  coverPath: coverPath,
+                                  title: title,
+                                  author: author,
+                                  width: size,
+                                  height: size,
+                                  borderRadius: 18,
+                                  fit: BoxFit.contain,
+                                ),
+                              );
+                            },
                           ),
+                          const SizedBox(height: 12),
+                          Text(title, textAlign: TextAlign.center,
+                            maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.w800, color: const Color(0xFF22174B))),
+                          if (author?.trim().isNotEmpty == true)
+                            Text(author!, textAlign: TextAlign.center,
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF5F547D))),
 
                           const SizedBox(height: 12),
 
@@ -318,7 +334,6 @@ class ClayAudioPlayerView extends StatelessWidget {
                         ],
                       ),
                     ),
-                  ),
                 ),
 
                 const SizedBox(height: 14),
@@ -392,6 +407,7 @@ class ClayAudioPlayerView extends StatelessWidget {
                         ? mediaQuery.padding.bottom
                         : 8),
               ],
+              ),
             ),
           ],
         ),
