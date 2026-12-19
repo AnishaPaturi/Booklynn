@@ -21,6 +21,18 @@ FigurineSpec applyFigurinePatch(
     FigurineSpec base, Map<String, dynamic> ops, int tiers) {
   Never invalid(String key) =>
       throw FormatException('Invalid figurine field: $key');
+  const allowed = {
+    'targetTierIndex', 'positionX', 'scale', 'rotationYDeg',
+    'hairColor', 'eyeColor', 'skinColor', 'outfitColor',
+    'pose', 'expression', 'heldAccessory', 'joints', 'summary',
+  };
+  for (final key in ops.keys) {
+    if (!allowed.contains(key)) invalid(key);
+  }
+  if (ops.containsKey('summary') && ops['summary'] is! String) {
+    invalid('summary');
+  }
+  if (tiers < 1) invalid('tierCount');
   double number(String key, dynamic value, num min, num max) {
     if (value is! num || !value.isFinite || value < min || value > max) {
       invalid(key);
@@ -803,6 +815,10 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                 ],
               ));
       if (!mounted || accept != true) return;
+      if (!identical(_spec, original)) {
+        throw const FormatException(
+            'The figure changed during preview. Retry on the current version.');
+      }
       setState(() {
         _pushHistory(updated);
         _statusNotice = 'Preview applied. Save to keep this edit.';
