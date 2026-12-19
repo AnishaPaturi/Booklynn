@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/audiobook_cover.dart';
 import 'package:reading_sanctuary_app/features/audiobook/presentation/widgets/clay_audio_player_view.dart';
 
 void main() {
@@ -85,7 +86,7 @@ void main() {
 
       // 2. Book Title, Author, Chapter
       // The generated fallback cover intentionally repeats the metadata.
-      final cover = find.byType(Clay3DBookCover);
+      final cover = find.byType(AudiobookCover);
       expect(cover, findsOneWidget);
       for (final value in ['The Silent Patient', 'Alex Michaelides']) {
         expect(find.descendant(of: cover, matching: find.text(value)),
@@ -113,33 +114,53 @@ void main() {
       expect(find.text('Skip silence: ON'), findsOneWidget);
 
       // 7. Verify Interactions
+      await tester.ensureVisible(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       expect(backTapped, isTrue);
 
+      await tester.ensureVisible(find.byIcon(Icons.more_horiz_rounded));
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.more_horiz_rounded));
       expect(optionsTapped, isTrue);
 
+      await tester.ensureVisible(find.byIcon(Icons.play_arrow_rounded));
+      await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.play_arrow_rounded));
       expect(playPauseTapped, isTrue);
 
+      await tester.ensureVisible(find.text('-15s'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('-15s'));
       expect(rewindTapped, isTrue);
 
+      await tester.ensureVisible(find.text('+30s'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('+30s'));
       expect(forwardTapped, isTrue);
 
+      await tester.ensureVisible(find.text('Chapters'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Chapters'));
       expect(chaptersTapped, isTrue);
 
+      await tester.ensureVisible(find.text('Sleep Timer'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sleep Timer'));
       expect(sleepTimerTapped, isTrue);
 
+      await tester.ensureVisible(find.text('Bookmark'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Bookmark'));
       expect(bookmarkTapped, isTrue);
 
+      await tester.ensureVisible(find.text('1.25x'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('1.25x'));
       expect(speedTapped, isTrue);
 
+      await tester.ensureVisible(find.text('Skip silence: ON'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Skip silence: ON'));
       expect(silenceTapped, isTrue);
     });
@@ -191,6 +212,8 @@ void main() {
       expect(find.textContaining('Chapter 8 of 12'), findsOneWidget);
       await tester.tap(find.byTooltip('Previous chapter'));
       await tester.tap(find.byTooltip('Next chapter'));
+      await tester.ensureVisible(find.text('Back to previous position'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Back to previous position'));
       expect(actions, ['previous', 'next', 'return']);
       expect(tester.takeException(), isNull);
