@@ -655,11 +655,11 @@ class PdfReaderViewState extends State<PdfReaderView> {
     final index = text.indexOf(sentence);
     if (index < 0 || text.indexOf(sentence, index + 1) >= 0) return;
     final offset = index + _reflowWordStart.clamp(0, sentence.length - 1);
-    final key = '$_pageNumber:$offset:$width:${style.fontSize}:${style.height}:${style.fontFamily}:${style.fontWeight}';
+    final key = '$_pageNumber:$offset:$width:${style.fontSize}:${style.height}:${style.fontFamily}:${style.fontWeight}:${widget.settings.paragraphSpacing}';
     if (_lastReflowScrollKey == key) return;
     _lastReflowScrollKey = key;
     final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(style: style, children: [_formatReflowSpan(_reflowSpan(text))]),
       textDirection: Directionality.of(context),
       textAlign: widget.settings.textAlign,
       textScaler: MediaQuery.textScalerOf(context),
@@ -679,6 +679,43 @@ class PdfReaderViewState extends State<PdfReaderView> {
       unawaited(_reflowScroll.animateTo(target,
           duration: const Duration(milliseconds: 220), curve: Curves.easeOut));
     });
+  }
+
+  // Keep source offsets intact; paragraph gaps are represented by styled
+  // existing blank lines rather than inserting characters into the PDF text.
+  TextSpan _formatReflowSpan(TextSpan source) {
+    final spacing = widget.settings.paragraphSpacing;
+    if (spacing <= 0) return source;
+    final fontSize = widget.settings.fontSize;
+    final children = source.children ?? [source];
+    return TextSpan(children: [
+      for (final child in children)
+        if (child is TextSpan)
+          ..._formatReflowRuns(child, spacing, fontSize)
+        else
+          child,
+    ]);
+  }
+
+  List<TextSpan> _formatReflowRuns(
+      TextSpan span, double spacing, double fontSize) {
+    final text = span.text ?? '';
+    final result = <TextSpan>[];
+    var cursor = 0;
+    for (final match in RegExp(r'\n(?=\s*\n)').allMatches(text)) {
+      if (match.start > cursor) {
+        result.add(TextSpan(text: text.substring(cursor, match.start),
+            style: span.style));
+      }
+      result.add(TextSpan(text: match.group(0),
+          style: (span.style ?? const TextStyle()).copyWith(
+              height: widget.settings.lineSpacing + spacing / fontSize)));
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      result.add(TextSpan(text: text.substring(cursor), style: span.style));
+    }
+    return result;
   }
 
   TextSpan _reflowSpan(String text) {
@@ -755,7 +792,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
                         vertical: 20,
                       ),
                       child: SelectableText.rich(
-                        _reflowSpan(text),
+                        _formatReflowSpan(_reflowSpan(text)),
                         textAlign: settings.textAlign,
                         style: style,
                       ),
