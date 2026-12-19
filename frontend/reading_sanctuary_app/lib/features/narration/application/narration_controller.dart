@@ -11,6 +11,8 @@ import '../../../../core/network/network_providers.dart';
 import '../../analytics/application/analytics_providers.dart';
 import '../../analytics/data/models/activity_session.dart';
 import '../../audiobook/domain/enums/audio_playback_state.dart';
+import '../../audiobook/services/audiobook_artwork_uri.dart';
+import '../../../../shared/services/providers.dart' show booksProvider;
 import '../../audiobook/presentation/providers/audiobook_providers.dart';
 import '../../authentication/presentation/providers/auth_provider.dart';
 import '../../reader/application/canonical_sync_service.dart';
@@ -360,6 +362,9 @@ class NarrationController extends StateNotifier<NarrationState> {
   Timer? _prefetchTimer;
   Timer? _mediaThrottle;
   DateTime? _lastMediaPublish;
+  String? _mediaArtworkSource;
+  Future<Uri?>? _mediaArtwork;
+  int _mediaPublishRevision = 0;
 
   ReaderDocument? _document;
   NarrationHost? _host;
@@ -3177,6 +3182,7 @@ class NarrationController extends StateNotifier<NarrationState> {
       return;
     }
     _lastMediaPublish = now;
+    final mediaRevision = ++_mediaPublishRevision;
     
     final chapterLabel = state.currentChapterLabel;
     final speaker = state.highlight?.speakerName;
@@ -3195,10 +3201,20 @@ class NarrationController extends StateNotifier<NarrationState> {
         ? (_player?.position.inMilliseconds ?? 0)
         : (state.progressPercentage / 100 * estDurationMs).round();
     try {
+      final cover = _ref.read(booksProvider).valueOrNull
+          ?.where((book) => book.id == scope.bookId)
+          .firstOrNull?.effectiveCoverUrl;
+      if (cover != _mediaArtworkSource || _mediaArtwork == null) {
+        _mediaArtworkSource = cover;
+        _mediaArtwork = audiobookArtworkUri(cover);
+      }
+      final artwork = await _mediaArtwork;
+      if (!mounted || mediaRevision != _mediaPublishRevision ||
+          state.playing != playing) return;
       await _tts.updateMedia(
         state.title.isEmpty ? 'Booklynn narration' : state.title,
         playing: playing,
-        artwork: null,
+        artwork: artwork?.toString(),
         position: state.progressPercentage.round(),
         duration: 100,
         positionMs: positionMs,
