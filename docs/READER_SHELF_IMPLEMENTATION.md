@@ -67,3 +67,37 @@ To regenerate the local shelf fixture, run `flutter test --no-pub --dart-define=
 Flutter analysis reported 180 informational findings with no errors or warnings. The debug web build passed. Headless Chrome initialized Flutter on the onboarding route at 390×844 and 1280×900. These are startup checks only. One 900×620 fixture with two figures, books and a plant was visually inspected. One Windows test export took 402 ms and produced 233755 bytes. This is a single observation, not a device benchmark. The complete visual acceptance matrix and live provider checks remain open.
 
 All 604 distinct Flutter tests passed across split runs. The concurrent run stalled at 600 while the four-corner crop test was active and was stopped. The complete phase1_to_5_spine_decor_test.dart file passed separately (9 tests). A five-worker rerun excluding only that crop test passed 603 tests. The cause of the intermittent stall remains unconfirmed.
+
+## R02 and figurine verification after 0cf3d58
+
+Each linked listing supports the title and reference ISBN. Library match requires the actual account record. The tests create temporary book objects only. No artwork was applied to an account.
+
+| Reference edition | ISBN | Catalogue and checksum | Library match | Genuine spine | Designed PNG | PNG on 3D spine face |
+|---|---|---|---|---|---|---|
+| [Twisted Love](https://www.bloombooks.com/9781728274867-twisted-love-tp.html) | 9781728274867 | Confirmed | Pending | Pending evidence | Passed | Passed |
+| [Terms and Conditions](https://www.raincoastgroup.com/item/9781737507734) | 9781737507734 | Confirmed | Pending | Pending evidence | Passed | Passed |
+| [Delicate Escape](https://www.sourcebooks.com/9781464241581-delicate-escape-standard-edition-tp.html) | 9781464241581 | Confirmed | Pending | Pending evidence | Passed | Passed |
+| [Defy Me](https://shop.scholastic.co.uk/products/Defy-Me-Tahereh-Mafi-9781405291798) | 9781405291798 | Confirmed | Pending | Pending evidence | Passed | Passed |
+| [Pen Pal](https://atlanticbooks.com/collections/brand-store-pan-macmillan-fiction/products/pen-pal-9781035076994?_fid=a5756a390&_pos=112&_ss=c) | 9781035076994 | Confirmed | Pending | Pending evidence | Passed | Passed |
+| [Curveball](https://books.google.com/books/about/Curveball.html?id=62jT0AEACAAJ) | 9781962575133 | Confirmed | Pending | Pending evidence | Passed | Passed |
+| [Bone Year](https://books.google.com/books/about/Bone_Year.html?hl=en&id=K98h0gEACAAJ&output=html_text) | 9798991604468 | Confirmed | Pending | Pending evidence | Passed | Passed |
+| [God of Fury](https://www.sourcebooks.com/9781464237409-god-of-fury-standard-edition-tp.html) | 9781464237409 | Confirmed | Pending | Pending evidence | Passed | Passed |
+
+### Evidence by stage
+
+- **Edition identification**. The eight reference checksums and listings match. The client checks source metadata for the actual library ISBN. The test rejects a different ISBN for the same title. A community contribution or matching metadata does not establish visual authenticity. Users must confirm the complete crop and edition before applying artwork.
+- **Automatic discovery**. Exact ISBN and spine searches limited to Wikimedia Commons returned no indexed result for any of the eight. The app request and ranking logic were tested with fixtures. No live authenticated catalogue test. Genuine artwork is pending evidence for all eight.
+- **Physical photo**. Pending evidence for all eight. The supplied JPEG shows a screen with a shelf and no readable edition identifier.
+- **Internet screenshot**. Pending evidence for all eight. A synthetic jacket with strong vertical seams passed in normal and rotated orientation. The optional detector suggests a pair of edges and can miss angled, low contrast or busy sources. Adjust the four corners manually before saving.
+- **Perspective and lighting**. Synthetic homography, crossed-corner rejection and decoded PNG colour checks passed. The brightness control applies the same bounded RGB gain to preview and output. No automated glare recovery, curved surface dewarping or real photo acceptance claimed.
+- **Designed fallback**. PNG generation passed for all eight corrected reference records. Designed art is separate from source evidence.
+- **3D texture**. The eight PNGs were each bound to the transformed spine face of the book viewer. Physical-device and authentic texture inspection remain pending.
+- **Cross-device synchronization**. Pending an authenticated two-device test. Check stored bytes, provenance, placement and updated rig after an offline edit and reconnection.
+
+### Figurine editing and transfer tests
+
+The gateway requests sparse edits. Flutter validates supported fields before preview, requests permission before sending text and stores accepted edits in the undo history. Signed-out keyword previews are explicitly local. Users can sample a photo locally and assign colours. A reference photo does not generate a mesh. Tests cover patch preservation, invalid input, preview, cancel and apply. A live provider, native photo picker, advanced character generation and rig synchronization remain unverified.
+
+The 964 MiB synthetic stream passed with a mock HTTP endpoint, 121 bounded chunks and an independently computed checksum. Reproduce with `flutter test --no-pub --dart-define=STRESS_AUDIO_UPLOAD=true test/features/library/chunked_book_upload_test.dart`. Actual audiobook decoding, storage, interrupted device uploads and playback still require end-to-end verification.
+
+Commits `edca1e0` and `26af127` cover the shelf and upload changes. The full run passed 608 Flutter tests. After the final ISBN, crop and texture changes the bookshelf suite passed 55 tests. All five chunked upload tests passed in stress mode. Maven passed 234 tests on the isolated schema. Final analysis reported 180 informational findings and no warnings or errors. The debug web build passed and Chrome initialized the onboarding route at 390x844 and 1280x900. Signed-in workflows and native verification remain open. No IPA generated.

@@ -200,13 +200,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('4-Corner'), findsOneWidget);
 
+      final lighting = tester.widget<Slider>(find.byType(Slider));
+      lighting.onChanged!(.1);
+      await tester.pump();
       await tester.tap(find.text('Crop'));
       await tester.pump();
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
-      await tester.pumpAndSettle();
+      // GPU readback and PNG encoding run outside the fake widget clock.
+      for (var i = 0; i < 200 && output == null; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
 
       expect(output, isNotNull);
       expect(output!.length, greaterThan(100));
+      await tester.runAsync(() async {
+        final codec =
+            await ui.instantiateImageCodec(Uint8List.fromList(output!));
+        final frame = await codec.getNextFrame();
+        try {
+          final image = frame.image;
+          final data =
+              await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          final at = 4 * ((image.height ~/ 2) * image.width + image.width ~/ 2);
+          expect(data!.getUint8(at), closeTo(0x47 * 1.1, 2));
+          expect(data.getUint8(at + 2), closeTo(0x9e * 1.1, 2));
+        } finally {
+          frame.image.dispose();
+          codec.dispose();
+        }
+      });
     });
   });
 
@@ -302,7 +325,8 @@ void main() {
       final candidates = await service.discoverVerifiedSpines(book);
       expect(candidates.length, 1);
       expect(candidates.first.imageUrl, contains('ACOTAR_spine.jpg'));
-      expect(candidates.first.editionVerified, isTrue);
+      expect(candidates.first.editionVerified, isFalse);
+      expect(candidates.first.matchedIsbn, isNull);
     });
   });
 }

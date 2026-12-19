@@ -36,7 +36,10 @@ void main() {
 
   test('large audiobooks never use the oversized multipart route', () async {
     const blockSize = 1024 * 1024;
-    const fileSize = 33 * blockSize;
+    const stress = bool.fromEnvironment('STRESS_AUDIO_UPLOAD');
+    const blocks = stress ? 964 : 33;
+    const fileSize = blocks * blockSize;
+    const expectedChunks = (blocks + 7) ~/ 8;
     var chunks = 0;
     var startAttempts = 0;
     var polls = 0;
@@ -58,16 +61,19 @@ void main() {
         case '/books/upload-chunks/staged':
           if (request.method == 'GET') {
             polls++;
-            expect(chunks, 5);
+            expect(chunks, expectedChunks);
             return http.Response(
                 '{"state":"READY","result":{"uploadId":"prepared","title":"Fixture"}}',
                 200);
           }
-          expect(request.bodyBytes.length, lessThan(9 * blockSize));
+          final payload =
+              (fileSize - chunks * 8 * blockSize).clamp(0, 8 * blockSize);
+          expect(request.bodyBytes.length,
+              inInclusiveRange(payload, payload + 2048));
           chunks++;
           return http.Response('', 204);
         case '/books/upload-chunks/staged/finish':
-          expect(chunks, 5);
+          expect(chunks, expectedChunks);
           expect(request.url.queryParameters['async'], 'true');
           return http.Response('{"state":"PROCESSING"}', 202);
         default:
@@ -84,13 +90,19 @@ void main() {
       name: 'fixture.m4b',
       extension: 'm4b',
       size: fileSize,
-      readStream: Stream.fromIterable(List.filled(33, Uint8List(blockSize))),
+      readStream:
+          Stream.fromIterable(List.filled(blocks, Uint8List(blockSize))),
     ));
     expect(result.uploadId, 'prepared');
     expect(startAttempts, 2);
     expect(polls, 1);
     expect(result.checksum, hasLength(64));
-  });
+    if (stress) {
+      // Independently calculated SHA-256 of 964 MiB of zeroes.
+      expect(result.checksum,
+          '3a76e9b981f91c7448e002ed546859026083d17189530efa18658c1396390c25');
+    }
+  }, timeout: const Timeout(Duration(minutes: 6)));
 
   for (final committed in [false, true]) {
     test('recovers an interrupted chunk (already committed: $committed)',

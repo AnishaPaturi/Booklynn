@@ -111,6 +111,89 @@ class SpinePerspectiveMath {
   }
 }
 
+/// Suggest two continuous vertical seams, leaving the crop editable.
+List<Offset>? detectSpineEdges(
+    ByteData rgba, int width, int height, int turns) {
+  final cols = math.min(360, turns.isEven ? width : height);
+  if (cols < 24) return null;
+  int pixel(int x, int y) {
+    final pt = SpinePerspectiveMath.rotatedNormalizedToImagePixel(
+        x / cols, (y + .5) / 72, turns, width.toDouble(), height.toDouble());
+    return 4 *
+        (pt.dy.floor().clamp(0, height - 1) * width +
+            pt.dx.floor().clamp(0, width - 1));
+  }
+
+  final scores = List.filled(cols, 0);
+  for (var y = 0; y < 72; y++) {
+    for (var x = 2; x < cols - 2; x++) {
+      final a = pixel(x - 1, y), b = pixel(x + 1, y);
+      var contrast = 0;
+      for (var k = 0; k < 3; k++) {
+        contrast += (rgba.getUint8(a + k) - rgba.getUint8(b + k)).abs();
+      }
+      if (contrast >= 96) scores[x]++;
+    }
+  }
+  var best = 0.0;
+  List<Offset>? result;
+  final aspect = turns.isEven ? width / height : height / width;
+  for (var l = 2; l < cols - 2; l++) {
+    if (scores[l] < 42) continue;
+    for (var r = l + 5; r < cols - 2; r++) {
+      final ratio = (r - l) * aspect / cols;
+      if (scores[r] < 42 || ratio < .025 || ratio > .40) continue;
+      final score = scores[l] + scores[r] - 35 * ((l + r) / cols - 1).abs();
+      if (score > best) {
+        best = score;
+        result = [
+          Offset(l / cols, 0),
+          Offset(r / cols, 0),
+          Offset(r / cols, 1),
+          Offset(l / cols, 1)
+        ];
+      }
+    }
+  }
+  return result;
+}
+
+ColorFilter spineLighting(double amount) {
+  final gain = 1 + amount.clamp(-.2, .2);
+  return ColorFilter.matrix(<double>[
+    gain,
+    0,
+    0,
+    0,
+    0,
+    0,
+    gain,
+    0,
+    0,
+    0,
+    0,
+    0,
+    gain,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ]);
+}
+
+bool isConvexSpine(List<Offset> points) {
+  if (points.length != 4) return false;
+  for (var i = 0; i < 4; i++) {
+    final a = points[(i + 1) % 4] - points[i],
+        b = points[(i + 2) % 4] - points[(i + 1) % 4];
+    if (a.dx * b.dy - a.dy * b.dx <= .00001) return false;
+  }
+  return true;
+}
+
 class SpineCropDialog extends StatefulWidget {
   const SpineCropDialog({super.key, required this.image});
 
@@ -130,9 +213,38 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
   ];
   Rect _rectCrop = const Rect.fromLTRB(.15, .05, .85, .95);
   bool _perspectiveMode = true;
+  double _light = 0;
   int _turns = 0;
   bool _saving = false;
   String? _error;
+
+  Future<void> _detect() async {
+    setState(() => _saving = true);
+    try {
+      final image = widget.image;
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (!mounted) return;
+      final edges = data == null
+          ? null
+          : detectSpineEdges(data, image.width, image.height, _turns);
+      setState(() {
+        _error = edges == null
+            ? 'No clear vertical seams. Rotate or adjust manually.'
+            : null;
+        if (edges != null) {
+          _perspectiveMode = true;
+          _corners = edges;
+        }
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+            () => _error = 'Could not inspect this image. Adjust manually.');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   Size get _imageSize => Size(
         (_turns.isEven ? widget.image.width : widget.image.height).toDouble(),
@@ -202,15 +314,15 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
         2;
 
     if (avgW < 18 || avgH < 64) {
-      setState(
-          () => _error = 'This quad is too small. Drag the 4 corners further apart.');
+      setState(() =>
+          _error = 'This quad is too small. Drag the 4 corners further apart.');
       return;
     }
 
     final homography = SpinePerspectiveMath.solveHomography(_corners);
-    if (homography == null) {
-      setState(
-          () => _error = 'Invalid corner layout. Avoid crossing the quad edges.');
+    if (homography == null || !isConvexSpine(_corners)) {
+      setState(() =>
+          _error = 'Invalid corner layout. Avoid crossing the quad edges.');
       return;
     }
 
@@ -283,6 +395,7 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
         BlendMode.srcOver,
         Paint()
           ..shader = shader
+          ..colorFilter = spineLighting(_light)
           ..filterQuality = FilterQuality.high,
       );
       final picture = recorder.endRecording();
@@ -333,7 +446,9 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
       canvas.drawImage(
         widget.image,
         Offset(-widget.image.width / 2, -widget.image.height / 2),
-        Paint()..filterQuality = FilterQuality.high,
+        Paint()
+          ..colorFilter = spineLighting(_light)
+          ..filterQuality = FilterQuality.high,
       );
       final picture = recorder.endRecording();
       try {
@@ -399,7 +514,25 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              Row(children: [
+                const Icon(Icons.brightness_medium_outlined,
+                    semanticLabel: 'Lighting'),
+                Expanded(
+                    child: Slider(
+                        min: -.2,
+                        max: .2,
+                        divisions: 40,
+                        value: _light,
+                        label: '${(_light * 100).round()}%',
+                        onChanged: _saving
+                            ? null
+                            : (v) => setState(() => _light = v))),
+                IconButton(
+                    tooltip: 'Reset lighting',
+                    onPressed:
+                        _saving ? null : () => setState(() => _light = 0),
+                    icon: const Icon(Icons.restore)),
+              ]),
               Flexible(
                 child: LayoutBuilder(builder: (context, constraints) {
                   final frame = applyBoxFit(
@@ -438,8 +571,10 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                             height: frame.height,
                             child: RotatedBox(
                               quarterTurns: _turns,
-                              child: RawImage(
-                                  image: widget.image, fit: BoxFit.fill),
+                              child: ColorFiltered(
+                                  colorFilter: spineLighting(_light),
+                                  child: RawImage(
+                                      image: widget.image, fit: BoxFit.fill)),
                             ),
                           ),
                           if (_perspectiveMode) ...[
@@ -521,8 +656,8 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                                           color: Theme.of(context)
                                               .colorScheme
                                               .primary,
-                                          border: Border.all(
-                                              color: Colors.white),
+                                          border:
+                                              Border.all(color: Colors.white),
                                           shape: BoxShape.circle,
                                         ),
                                       ),
@@ -542,13 +677,19 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                    style:
+                        const TextStyle(color: Colors.redAccent, fontSize: 12),
                   ),
                 ),
             ],
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Detect spine edges',
+            onPressed: _saving ? null : _detect,
+            icon: const Icon(Icons.auto_fix_high),
+          ),
           IconButton(
             tooltip: 'Rotate photo',
             onPressed: _saving

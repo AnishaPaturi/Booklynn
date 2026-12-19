@@ -155,14 +155,20 @@ public class AiGatewayService {
         }
         String systemPrompt = """
             Convert a natural-language literary figurine editing instruction into structured validated 3D rig/placement JSON.
+            Return a sparse patch. Omit every field not requested, including pose and placement.
+            Use only the following keys. Return {} for unsupported edits. maxTier is available tiers minus one.
             Schema:
             {
               "targetTierIndex": integer (0-based between 0 and maxTier),
               "positionX": number (normalized -1.0 left to 1.0 right along shelf),
-              "pose": "STANDING" | "SITTING_EDGE" | "SITTING_BOOK_STACK" | "DANGLING_LEGS" | "LEANING" | "HOLDING_BOOK" | "CUSTOM",
-              "limbs": { "leftLegAngleDeg": number, "rightLegAngleDeg": number, "leftArmPose": string, "rightArmPose": string },
-              "heldAccessory": string | null,
-              "scale": number (0.5 to 1.8),
+              "pose": "STANDING" | "SITTING_EDGE" | "SITTING_BOOK_STACK" | "DANGLING_LEGS" | "LEANING" | "HOLDING_BOOK",
+              "joints": object with only requested keys from "Left shoulder", "Right shoulder", "Left elbow", "Right elbow", "Left knee", "Right knee" and numeric values in degrees from -85 to 85,
+              "hairColor": "#RRGGBB",
+              "outfitColor": "#RRGGBB",
+              "skinColor": "#RRGGBB",
+              "eyeColor": "#RRGGBB",
+              "heldAccessory": "open_book" | "sword" | "lantern" | null (null removes a prop),
+              "scale": number (0.7 to 1.4),
               "rotationYDeg": number (-180 to 180),
               "expression": "NEUTRAL" | "SMIRK" | "BROODING" | "SERENE" | "FIERCE",
               "summary": string
