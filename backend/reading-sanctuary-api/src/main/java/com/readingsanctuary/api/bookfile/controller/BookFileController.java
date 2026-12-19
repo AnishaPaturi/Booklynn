@@ -58,6 +58,35 @@ public class BookFileController {
                 bookFileService.getFiles(userId, bookId));
     }
 
+    private record PlaybackTicket(UUID userId, UUID bookId, UUID fileId, java.time.Instant expires) {}
+    private final java.util.Map<String, PlaybackTicket> playbackTickets = new java.util.HashMap<>();
+    private final java.security.SecureRandom ticketRandom = new java.security.SecureRandom();
+
+    @PostMapping("/{fileId}/playback-ticket")
+    public ResponseEntity<java.util.Map<String, Object>> issuePlaybackTicket(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId,
+            @PathVariable UUID fileId) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        Resource resource = bookFileService.download(userId, bookId, fileId);
+        if (!"audio".equals(resolveMediaType(resource.getFilename()).getType())) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        }
+        byte[] random = new byte[32];
+        ticketRandom.nextBytes(random);
+        String token = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        var now = java.time.Instant.now();
+        var expires = now.plus(java.time.Duration.ofHours(2));
+        synchronized (playbackTickets) {
+            playbackTickets.values().removeIf(t -> !t.expires().isAfter(now));
+            if (playbackTickets.size() >= 4096) {
+                throw new org.springframework.web.server.ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+            }
+            playbackTickets.put(token, new PlaybackTicket(userId, bookId, fileId, expires));
+        }
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(java.util.Map.of("ticket", token, "expiresAt", expires.toString()));
+    }
+
     @GetMapping("/{fileId}")
     public ResponseEntity<Resource> download(
             @AuthenticationPrincipal Jwt jwt,
