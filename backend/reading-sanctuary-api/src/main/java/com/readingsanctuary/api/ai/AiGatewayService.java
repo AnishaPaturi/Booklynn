@@ -179,7 +179,7 @@ public class AiGatewayService {
                 + "\nAvailable tiers: " + Math.max(1, tierCount)
                 + "\nInstruction: " + instruction.trim();
 
-        var res = chatProvider.chatJson(userId, systemPrompt, prompt, 700, 800L);
+        var res = chatProvider.chatJson(userId, systemPrompt, prompt, 1500, 800L);
         recordUsage(userId, "GEMINI", "FIGURINE_INSTRUCTION", instruction.length(), false);
         if (!"COMPLETED".equals(res.status()) || res.jsonContent() == null) {
             // Deterministic local fallback parser so basic commands still work even offline
