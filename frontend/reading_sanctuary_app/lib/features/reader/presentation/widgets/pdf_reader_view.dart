@@ -58,6 +58,16 @@ class PdfReaderViewState extends State<PdfReaderView> {
   String? _pendingSearchQuery;
   int _pageNumber = 1;
   int _pageCount = 0;
+  bool _reflow = false;
+  int? _reflowPage;
+  Future<String>? _reflowText;
+
+  Future<String> _readReflowPage(int page) async {
+    final document = _document;
+    if (document == null || page < 1 || page > document.pages.length) return '';
+    return (await document.pages[page - 1].loadText())?.fullText ?? '';
+  }
+
   String? _emphasizedAnnotationId;
   int _narrationRevision = 0;
   int? _spokenPage;
@@ -624,6 +634,70 @@ class PdfReaderViewState extends State<PdfReaderView> {
     }
   }
 
+  Widget _buildReflow() {
+    if (_reflowPage != _pageNumber || _reflowText == null) {
+      _reflowPage = _pageNumber;
+      _reflowText = _readReflowPage(_pageNumber);
+    }
+    final settings = widget.settings;
+    return ColoredBox(
+      color: settings.themeMode.backgroundColor,
+      child: Column(
+        children: [
+          Expanded(
+            child: FutureBuilder<String>(
+              future: _reflowText,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final text = snapshot.data ?? '';
+                if (snapshot.hasError || text.trim().isEmpty) {
+                  return Center(child: Text(
+                    'No extractable text on this page. Use original PDF view.',
+                    style: TextStyle(color: settings.themeMode.textColor),
+                    textAlign: TextAlign.center,
+                  ));
+                }
+                return SingleChildScrollView(
+                  key: ValueKey(_pageNumber),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: settings.effectiveHorizontalPadding,
+                    vertical: 20,
+                  ),
+                  child: SelectableText(
+                    text,
+                    textAlign: settings.textAlign,
+                    style: TextStyle(
+                      color: settings.themeMode.textColor,
+                      fontFamily: settings.effectiveFlutterFontFamily,
+                      fontSize: settings.fontSize,
+                      fontWeight: settings.effectiveFontWeight,
+                      height: settings.lineSpacing,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              IconButton(tooltip: 'Previous page',
+                onPressed: _pageNumber > 1 ? prevPage : null,
+                icon: const Icon(Icons.chevron_left)),
+              Text('$_pageNumber / $_pageCount',
+                style: TextStyle(color: settings.themeMode.textColor)),
+              IconButton(tooltip: 'Next page',
+                onPressed: _pageNumber < _pageCount ? nextPage : null,
+                icon: const Icon(Icons.chevron_right)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final useLocalFile = !kIsWeb &&
@@ -1031,9 +1105,21 @@ class PdfReaderViewState extends State<PdfReaderView> {
           ]);
     return ColoredBox(
       color: theme.backgroundColor,
-      child: ColorFiltered(
-        colorFilter: colorFilter,
-        child: viewer,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColorFiltered(colorFilter: colorFilter, child: viewer),
+          if (_reflow) _buildReflow(),
+          if (_pageCount > 0)
+            Positioned(
+              top: 8,
+              left: 8,
+              child: FilledButton.tonal(
+                onPressed: () => setState(() => _reflow = !_reflow),
+                child: Text(_reflow ? 'Original PDF' : 'Reflow'),
+              ),
+            ),
+        ],
       ),
     );
   }
