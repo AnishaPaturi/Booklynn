@@ -30,6 +30,16 @@ public class DatabaseFileStorage {
 
     private final JdbcTemplate database;
 
+    @org.springframework.beans.factory.annotation.Value("${booklynn.storage.binary-uploads-enabled:false}")
+    private boolean binaryUploadsEnabled;
+
+    private void requireBinaryWritesEnabled() throws IOException {
+        if (!binaryUploadsEnabled) {
+            throw new IOException("Cloud binary storage is disabled. Keep files on the device.");
+        }
+    }
+
+
     @Autowired
     public DatabaseFileStorage(@Autowired(required = false) JdbcTemplate database) {
         this.database = database;
@@ -41,6 +51,7 @@ public class DatabaseFileStorage {
 
     @Transactional(rollbackFor = IOException.class)
     public void put(String key, Path path) throws IOException {
+        requireBinaryWritesEnabled();
         requireDatabase();
         long size = Files.size(path);
         initializeAsset(key, size);
@@ -63,6 +74,7 @@ public class DatabaseFileStorage {
 
     @Transactional(rollbackFor = IOException.class)
     public void put(String key, byte[] bytes) throws IOException {
+        requireBinaryWritesEnabled();
         requireDatabase();
         initializeAsset(key, bytes.length);
         var batch = new ArrayList<Object[]>(BATCH_CHUNKS);
@@ -98,6 +110,7 @@ public class DatabaseFileStorage {
 
     @Transactional(rollbackFor = IOException.class)
     public void move(String sourceKey, String targetKey) throws IOException {
+        requireBinaryWritesEnabled();
         requireDatabase();
         if (sourceKey.equals(targetKey)) return;
         if (!exists(sourceKey)) {
