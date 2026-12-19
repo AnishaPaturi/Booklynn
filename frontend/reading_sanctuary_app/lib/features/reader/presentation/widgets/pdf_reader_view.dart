@@ -654,8 +654,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
         }
         if (isMobile &&
             details.type == PdfViewerGeneralTapType.doubleTap &&
-            details.tapOn == PdfViewerPart.nonSelectedText &&
-            widget.onToggleTheme == null) {
+            details.tapOn == PdfViewerPart.nonSelectedText) {
           unawaited(_selectPdfPassage(details.documentPosition));
           return true;
         }
@@ -665,7 +664,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
             details.localPosition.dx > size.width - 48;
         if (details.type == PdfViewerGeneralTapType.doubleTap &&
             !corner &&
-            details.tapOn != PdfViewerPart.selectedText &&
+            details.tapOn == PdfViewerPart.background &&
             widget.onToggleTheme != null) {
           widget.onToggleTheme!();
           return true;
