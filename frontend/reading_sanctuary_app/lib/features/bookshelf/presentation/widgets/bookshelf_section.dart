@@ -1,3 +1,4 @@
+import '../../application/shelf_slots.dart';
 import '../../data/models/shelf_customization.dart';
 import 'shelf_cabinet.dart';
 import 'package:flutter/material.dart';
@@ -312,13 +313,13 @@ class BookshelfSection extends ConsumerWidget {
     BookSizeSettings sizeSettings,
   ) {
     final offset = tierStart ?? 0;
-    final last = offset + books.length >= (totalBooks ?? books.length);
+
     final placedDecor = ref
         .watch(shelfDecorProvider)
         .where((d) =>
             d.shelfId == shelfId &&
-            d.slotIndex >= offset &&
-            (last || d.slotIndex < offset + books.length))
+            ShelfSlots.includesGap(
+                d.slotIndex, offset, books.length, totalBooks ?? books.length))
         .toList();
     final decorByGap = <int, List<PlacedShelfDecor>>{};
     for (final d in placedDecor) {
@@ -391,8 +392,7 @@ class BookshelfSection extends ConsumerWidget {
 
     void addFigures(int slot) {
       for (final fig in figurines) {
-        final x =
-            ((fig.positionX.clamp(-1.0, 1.0) + 1) * .5 * books.length).round();
+        final x = ShelfSlots.figureGap(fig.positionX, books.length);
         if (slot != x) continue;
         displayEntries.add(Align(
           alignment: Alignment.bottomCenter,

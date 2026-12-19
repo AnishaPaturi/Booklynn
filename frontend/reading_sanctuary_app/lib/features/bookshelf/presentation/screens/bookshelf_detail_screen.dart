@@ -1,3 +1,10 @@
+import '../../application/shelf_slots.dart';
+import 'dart:ui' as ui;
+import 'package:cross_file/cross_file.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import '../widgets/bookshelf_section.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -39,6 +46,50 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
   String? _inspectedBookId;
   bool _arrangeMode = false;
   bool _savingArrangement = false;
+  final _sceneBoundary = GlobalKey();
+  bool _exporting = false;
+
+  Future<void> _exportVisibleShelf() async {
+    if (_exporting) return;
+    _exporting = true;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final boundary = _sceneBoundary.currentContext?.findRenderObject();
+      if (boundary is! RenderRepaintBoundary || boundary.size.isEmpty) {
+        throw StateError('Shelf is still loading.');
+      }
+      final pixels = math.min(2.0, 2048 / boundary.size.longestSide);
+      final image = await boundary.toImage(pixelRatio: pixels);
+      final uiData = await image
+          .toByteData(format: ui.ImageByteFormat.png)
+          .whenComplete(image.dispose);
+      if (!mounted || uiData == null) return;
+      final bytes =
+          uiData.buffer.asUint8List(uiData.offsetInBytes, uiData.lengthInBytes);
+      final path = await FilePicker.platform.saveFile(
+          dialogTitle: 'Export visible shelf',
+          fileName: 'booklynn-shelf.png',
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['png']);
+      if (!kIsWeb &&
+          path != null &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux)) {
+        await XFile.fromData(bytes, mimeType: 'image/png').saveTo(path);
+      }
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Could not export this shelf. Try again once the artwork has loaded.')));
+    } finally {
+      _exporting = false;
+    }
+  }
+
   ShelfArrangementConfig? _draftConfig;
   final List<ShelfArrangementConfig> _undoStack = [];
   final List<ShelfArrangementConfig> _redoStack = [];
@@ -101,7 +152,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
             for (var i = 0; i < shelfBooks.length; i++)
               BookPlacementSpec(
                 bookId: shelfBooks[i].id,
-                compartmentIndex: i ~/ 8,
+                compartmentIndex: i ~/ ShelfSlots.perTier,
                 orderIndex: i,
                 orientation: BookDisplayOrientation.upright,
               ),
@@ -146,7 +197,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
         for (var i = 0; i < ids.length; i++)
           BookPlacementSpec(
             bookId: ids[i],
-            compartmentIndex: i ~/ 8,
+            compartmentIndex: i ~/ ShelfSlots.perTier,
             orderIndex: i,
             orientation: cfg.manualPlacements
                     .where((p) => p.bookId == ids[i])
@@ -168,7 +219,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
         for (var i = 0; i < sorted.length; i++)
           BookPlacementSpec(
             bookId: sorted[i].id,
-            compartmentIndex: i ~/ 8,
+            compartmentIndex: i ~/ ShelfSlots.perTier,
             orderIndex: i,
             orientation: cfg.manualPlacements
                     .where((p) => p.bookId == sorted[i].id)
@@ -190,7 +241,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
         for (var i = 0; i < sorted.length; i++)
           BookPlacementSpec(
             bookId: sorted[i].id,
-            compartmentIndex: i ~/ 8,
+            compartmentIndex: i ~/ ShelfSlots.perTier,
             orderIndex: i,
             orientation: cfg.manualPlacements
                     .where((p) => p.bookId == sorted[i].id)
@@ -216,7 +267,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
       for (var i = 0; i < list.length; i++)
         BookPlacementSpec(
           bookId: list[i].bookId,
-          compartmentIndex: i ~/ 8,
+          compartmentIndex: i ~/ ShelfSlots.perTier,
           orderIndex: i,
           orientation: list[i].orientation,
         ),
@@ -252,7 +303,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     if (cfg == null) return;
     final index = cfg.manualPlacements.indexWhere((p) => p.bookId == bookId);
     if (index < 0) return;
-    _moveBookInDraft(bookId, compartmentIndex * 8 - index);
+    _moveBookInDraft(bookId, compartmentIndex * ShelfSlots.perTier - index);
   }
 
   Future<void> _saveConfig(
@@ -497,50 +548,52 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          _ShelfDetailBody(
-            palette: palette,
-            shelf: shelf,
-            config: config,
-            layoutStyle: layoutStyle,
-            books: orderedBooks,
-            figures: shelfFigurines,
-            onMove: _arrangeMode && _searchQuery.isEmpty
-                ? (from, to) {
-                    if (from >= orderedBooks.length) return;
-                    _moveBookInDraft(orderedBooks[from].id, to - from);
+          RepaintBoundary(
+              key: _sceneBoundary,
+              child: _ShelfDetailBody(
+                palette: palette,
+                shelf: shelf,
+                config: config,
+                layoutStyle: layoutStyle,
+                books: orderedBooks,
+                figures: shelfFigurines,
+                onMove: _arrangeMode && _searchQuery.isEmpty
+                    ? (from, to) {
+                        if (from >= orderedBooks.length) return;
+                        _moveBookInDraft(orderedBooks[from].id, to - from);
+                      }
+                    : null,
+                theme: theme,
+                onInspectBook: (b) {
+                  if (_arrangeMode) {
+                    setState(() => _inspectedBookId = b.id);
+                  } else {
+                    Book3dViewerModal.show(
+                      context,
+                      book: b,
+                      backCoverBytes:
+                          ref.read(backCoverArtworkProvider(b.id)).valueOrNull,
+                      onEditSpine: () async {
+                        await showSpineArtworkDialog(context, ref, b);
+                      },
+                      onMoveToShelf: () async {
+                        Navigator.of(context).pop();
+                        await _openMoveBookToShelfSheet(shelf, b);
+                      },
+                      onRemoveFromShelf: () {
+                        ref
+                            .read(bookshelfListNotifierProvider.notifier)
+                            .removeBookFromShelf(shelf.id, b.id);
+                      },
+                    );
                   }
-                : null,
-            theme: theme,
-            onInspectBook: (b) {
-              if (_arrangeMode) {
-                setState(() => _inspectedBookId = b.id);
-              } else {
-                Book3dViewerModal.show(
-                  context,
-                  book: b,
-                  backCoverBytes:
-                      ref.read(backCoverArtworkProvider(b.id)).valueOrNull,
-                  onEditSpine: () async {
-                    await showSpineArtworkDialog(context, ref, b);
-                  },
-                  onMoveToShelf: () async {
-                    Navigator.of(context).pop();
-                    await _openMoveBookToShelfSheet(shelf, b);
-                  },
-                  onRemoveFromShelf: () {
-                    ref
-                        .read(bookshelfListNotifierProvider.notifier)
-                        .removeBookFromShelf(shelf.id, b.id);
-                  },
-                );
-              }
-            },
-            onRemoveBook: (b) async {
-              await ref
-                  .read(bookshelfListNotifierProvider.notifier)
-                  .removeBookFromShelf(shelf.id, b.id);
-            },
-          ),
+                },
+                onRemoveBook: (b) async {
+                  await ref
+                      .read(bookshelfListNotifierProvider.notifier)
+                      .removeBookFromShelf(shelf.id, b.id);
+                },
+              )),
           SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -626,7 +679,9 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                         ),
                         PopupMenuButton<String>(
                           onSelected: (val) async {
-                            if (val == 'decor') {
+                            if (val == 'snapshot') {
+                              await _exportVisibleShelf();
+                            } else if (val == 'decor') {
                               await ShelfDecorTraySheet.show(
                                 context,
                                 shelfId: 'custom:${shelf.id}',
@@ -637,8 +692,10 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                               await FigurineStudioModal.show(
                                 context,
                                 shelfId: shelf.id,
-                                tierCount:
-                                    math.max(1, (shelfBooks.length / 8).ceil()),
+                                tierCount: math.max(
+                                    1,
+                                    (shelfBooks.length / ShelfSlots.perTier)
+                                        .ceil()),
                               );
                             } else if (val == 'shuffle') {
                               if (!_arrangeMode)
@@ -682,6 +739,9 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                             }
                           },
                           itemBuilder: (_) => const [
+                            PopupMenuItem(
+                                value: 'snapshot',
+                                child: Text('Export visible shelf as PNG')),
                             PopupMenuItem(
                               value: 'decor',
                               child: Text('Decorate Shelf (30)'),
@@ -929,7 +989,8 @@ class _ArrangeModeDeck extends StatelessWidget {
                       onPressed: () => onSetCompartment(
                         book.id,
                         (placement.compartmentIndex + 1) %
-                            math.max(1, (books.length / 8).ceil()),
+                            math.max(
+                                1, (books.length / ShelfSlots.perTier).ceil()),
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -992,7 +1053,7 @@ class _ShelfDetailBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tiers = math.max(1, (books.length / 8).ceil());
+    final tiers = math.max(1, (books.length / ShelfSlots.perTier).ceil());
     return Container(
       decoration: BoxDecoration(gradient: palette.backgroundGradient),
       child: ListView(
@@ -1003,10 +1064,13 @@ class _ShelfDetailBody extends StatelessWidget {
               BookshelfSection(
                 shelfId: 'custom:${shelf.id}',
                 title: shelf.name,
-                tierStart: tier * 8,
+                tierStart: tier * ShelfSlots.perTier,
                 totalBooks: books.length,
                 padding: const EdgeInsets.only(bottom: 10),
-                books: books.skip(tier * 8).take(8).toList(),
+                books: books
+                    .skip(tier * ShelfSlots.perTier)
+                    .take(ShelfSlots.perTier)
+                    .toList(),
                 poses: {
                   for (final placement in config.manualPlacements)
                     placement.bookId: placement.orientation

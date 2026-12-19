@@ -47,7 +47,7 @@ void main() {
       archive.addFile(ArchiveFile(entry.key, bytes.length, bytes));
     }
     final epubPath = '${dir.path}${Platform.pathSeparator}sample.epub';
-    File(epubPath).writeAsBytesSync(ZipEncoder().encode(archive)!);
+    File(epubPath).writeAsBytesSync(ZipEncoder().encode(archive));
 
     final bundle = extractEpubWidgetPages(epubPath);
 

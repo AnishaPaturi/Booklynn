@@ -1,3 +1,11 @@
+import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../../../core/widgets/book_cover.dart'
+    show CoverImageCache, resolveCoverUrl;
+import 'cover_palette_service.dart';
+import 'shelf_slots.dart';
+import '../presentation/providers/book_size_provider.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -5,7 +13,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../shared/models/book.dart';
+import '../../../shared/models/book.dart';
 import '../data/models/bookshelf_model.dart';
 import '../data/models/decor_catalog.dart';
 import '../data/models/shelf_customization.dart';
@@ -75,6 +83,7 @@ class ShelfSnapshotFigurine {
   final Color hairColor;
   final Color skinColor;
   final Color outfitColor;
+  final FigurineSpec spec;
 
   const ShelfSnapshotFigurine({
     required this.id,
@@ -88,6 +97,7 @@ class ShelfSnapshotFigurine {
     required this.hairColor,
     required this.skinColor,
     required this.outfitColor,
+    required this.spec,
   });
 }
 
@@ -174,7 +184,7 @@ class ShelfSnapshotScene {
 class ShelfSceneBuilder {
   static const double canvasWidth = 900;
   static const double canvasHeight = 620;
-  static const int booksPerTier = 7;
+  static const int booksPerTier = ShelfSlots.perTier;
   static const int maxTiers = 3;
 
   static ShelfSnapshotScene build({
@@ -182,6 +192,7 @@ class ShelfSceneBuilder {
     required List<Book> books,
     List<PlacedShelfDecor> decor = const [],
     List<FigurineSpec> figurines = const [],
+    BookSizeSettings? sizes,
   }) {
     final config = ShelfArrangementConfig.fromBookshelfModel(shelf);
     final placements = <String, BookPlacementSpec>{};
@@ -193,12 +204,10 @@ class ShelfSceneBuilder {
       ordered.sort((a, b) {
         final pa = placements[a.id];
         final pb = placements[b.id];
-        final aOrder = pa == null
-            ? 1 << 20
-            : pa.compartmentIndex * 10000 + pa.orderIndex;
-        final bOrder = pb == null
-            ? 1 << 20
-            : pb.compartmentIndex * 10000 + pb.orderIndex;
+        final aOrder =
+            pa == null ? 1 << 20 : pa.compartmentIndex * 10000 + pa.orderIndex;
+        final bOrder =
+            pb == null ? 1 << 20 : pb.compartmentIndex * 10000 + pb.orderIndex;
         return aOrder.compareTo(bOrder);
       });
     }
@@ -213,8 +222,8 @@ class ShelfSceneBuilder {
       1,
       (loadedBooks.length + booksPerTier - 1) ~/ booksPerTier,
     );
-    final tierHeight = (canvasHeight - topPad - ledgeHeight * tierCount) /
-        tierCount;
+    final tierHeight =
+        (canvasHeight - topPad - ledgeHeight * tierCount) / tierCount;
 
     final sceneBooks = <ShelfSnapshotBook>[];
     final sceneDecor = <ShelfSnapshotDecor>[];
@@ -223,150 +232,123 @@ class ShelfSceneBuilder {
     for (var tier = 0; tier < tierCount; tier++) {
       final tierTop = topPad + tier * (tierHeight + ledgeHeight);
       final baseline = tierTop + tierHeight;
-      final tierBooks = loadedBooks
-          .skip(tier * booksPerTier)
-          .take(booksPerTier)
-          .toList();
+      final tierBooks =
+          loadedBooks.skip(tier * booksPerTier).take(booksPerTier).toList();
+      final offset = tier * booksPerTier;
       final gapMap = <int, List<PlacedShelfDecor>>{};
-      for (final item in decor.where((d) => d.shelfId == shelf.id)) {
-        final gap = item.slotIndex.clamp(0, tierBooks.length);
-        gapMap.putIfAbsent(gap, () => []).add(item);
+      for (final d in decor) {
+        if (d.shelfId != shelf.id && d.shelfId != 'custom:${shelf.id}')
+          continue;
+        if (!ShelfSlots.includesGap(
+            d.slotIndex, offset, tierBooks.length, ordered.length)) continue;
+        gapMap
+            .putIfAbsent(
+                (d.slotIndex - offset).clamp(0, tierBooks.length), () => [])
+            .add(d);
       }
-      final figurinesOnTier = figurines
-          .where((f) =>
-              f.shelfId == shelf.id && f.targetTierIndex.clamp(0, 99) == tier)
-          .toList();
-
-      var cursorX = sidePad;
-      const itemGap = 6.0;
-      final totalSlots = tierBooks.length;
-      for (var i = 0; i < totalSlots; i++) {
+      final figures = figurines.where((f) =>
+          f.shelfId == shelf.id &&
+          f.targetTierIndex.clamp(
+                  0, math.max(0, (ordered.length - 1) ~/ booksPerTier)) ==
+              tier);
+      final items = <({
+        double width,
+        double height,
+        Object object,
+        BookDisplayOrientation? pose
+      })>[];
+      for (var i = 0; i <= tierBooks.length; i++) {
+        for (final d in gapMap[i] ?? const <PlacedShelfDecor>[]) {
+          final catalog = DecorCatalog.byId(d.assetId);
+          final scale = d.scale.clamp(.6, 1.5);
+          items.add((
+            width: (catalog?.baseWidth ?? 56.0) * scale,
+            height: (catalog?.baseHeight ?? 62.0) * scale,
+            object: d,
+            pose: null
+          ));
+        }
+        for (final f in figures.where(
+            (f) => ShelfSlots.figureGap(f.positionX, tierBooks.length) == i)) {
+          final h = 96 * f.scale.clamp(.6, 1.5);
+          items.add((width: h * .78, height: h, object: f, pose: null));
+        }
+        if (i == tierBooks.length) break;
         final book = tierBooks[i];
-        final placement = placements[book.id];
-        final orientation =
-            placement?.orientation ?? BookDisplayOrientation.upright;
-        // Individual width from page thickness, individual height from pages.
-        final thickness = (book.pages > 0
-                ? (book.pages / 520.0).clamp(0.55, 1.7)
-                : 0.8) *
-            28.0;
-        final heightFactor = book.pages > 0
-            ? (0.72 + (book.pages / 900.0).clamp(0.0, 0.28))
-            : 0.82;
-        double width;
-        double height;
-        if (orientation == BookDisplayOrientation.coverFacing) {
-          width = math.min(112, usableWidth / math.max(3, totalSlots) * 1.3);
-          height = math.min(tierHeight - 12, width * 1.45);
-        } else if (orientation == BookDisplayOrientation.stacked) {
-          width = math.min(118, usableWidth / math.max(4, totalSlots));
-          height = 22;
-        } else {
-          width = thickness;
-          height = (tierHeight - 12) * heightFactor;
-        }
-        width = width.clamp(16.0, 140.0);
-        height = height.clamp(14.0, tierHeight - 6);
-        final remainingSlots = totalSlots - i;
-        final slotWidth = (tierTop > 0 && remainingSlots > 0)
-            ? math.max(width + itemGap, (canvasWidth - sidePad - cursorX) / remainingSlots)
-            : width + itemGap;
-        var x = cursorX + slotWidth / 2 - width / 2;
-        var y = baseline - height;
-        if (orientation == BookDisplayOrientation.stacked) {
-          y = baseline - height - (i == 0 ? 0 : 0);
-          x = cursorX + 4;
-        }
-
-        // Decor at this gap sits beside the books.
-        for (final item in gapMap[i] ?? const <PlacedShelfDecor>[]) {
-          final catalog = DecorCatalog.byId(item.assetId);
-          final dScale = item.scale.clamp(0.6, 1.5);
-          final dw = (catalog?.baseWidth ?? 56) *
-              (usableWidth / 420.0) *
-              dScale *
-              0.75;
-          final dh = (catalog?.baseHeight ?? 62) *
-              (tierHeight / 170.0) *
-              dScale *
-              0.75;
-          sceneDecor.add(ShelfSnapshotDecor(
-            assetId: item.assetId,
-            label: catalog?.label ?? item.assetId,
-            tier: tier,
-            x: (x + width + 4).clamp(sidePad, canvasWidth - sidePad - dw),
-            y: baseline - dh.clamp(18.0, tierHeight - 8),
-            width: dw.clamp(20.0, 110),
-            height: dh.clamp(20.0, tierHeight - 8),
-            scale: dScale,
-          ));
-        }
-
-        {
-          final palette = book.coverColors.isNotEmpty
-              ? book.coverColors
-              : const [Color(0xFF8B79F4), Color(0xFF6C5CE7)];
+        final pose = sizes?.viewMode == 'covers'
+            ? BookDisplayOrientation.coverFacing
+            : placements[book.id]?.orientation ??
+                (sizes?.viewMode == 'hybrid' && i % 4 == 0
+                    ? BookDisplayOrientation.coverFacing
+                    : BookDisplayOrientation.upright);
+        final factor = sizes?.factorFor(book.id) ?? 1.0;
+        final thickness = book.pages > 0
+            ? 22.0 + ((book.pages.clamp(80, 950) - 80) / 870) * 24
+            : 32.0;
+        final h = (tierHeight - 12) * factor;
+        items.add((
+          width: pose == BookDisplayOrientation.coverFacing
+              ? h * .66
+              : pose == BookDisplayOrientation.stacked
+                  ? h
+                  : thickness * factor,
+          height:
+              pose == BookDisplayOrientation.stacked ? thickness * factor : h,
+          object: book,
+          pose: pose
+        ));
+      }
+      final total = items.fold<double>(0, (w, t) => w + t.width + 6);
+      final tallest = items.fold<double>(0, (h, t) => math.max(h, t.height));
+      final fit = math.min(
+          1.0,
+          math.min(usableWidth / math.max(1, total),
+              (tierHeight - 6) / math.max(1, tallest)));
+      var x = sidePad;
+      for (final item in items) {
+        final w = item.width * fit, h = item.height * fit, y = baseline - h;
+        final obj = item.object;
+        if (obj is Book) {
           sceneBooks.add(ShelfSnapshotBook(
-            id: book.id,
-            title: book.title,
-            author: book.author,
-            orientation: orientation,
-            tier: tier,
-            x: x.clamp(sidePad, canvasWidth - sidePad - width),
-            y: math.max(tierTop + 4, y),
-            width: width,
-            height: height,
-            colors: palette,
-            coverPath: _localCoverPath(book),
-          ));
+              id: obj.id,
+              title: obj.title,
+              author: obj.author,
+              orientation: item.pose!,
+              tier: tier,
+              x: x,
+              y: y,
+              width: w,
+              height: h,
+              colors: CoverPaletteService.syncPaletteFor(obj),
+              coverPath: _localCoverPath(obj)));
+        } else if (obj is PlacedShelfDecor) {
+          sceneDecor.add(ShelfSnapshotDecor(
+              assetId: obj.assetId,
+              label: DecorCatalog.byId(obj.assetId)?.label ?? obj.assetId,
+              tier: tier,
+              x: x,
+              y: y,
+              width: w,
+              height: h,
+              scale: obj.scale * fit));
+        } else if (obj is FigurineSpec) {
+          sceneFigurines.add(ShelfSnapshotFigurine(
+              spec: obj,
+              id: obj.id ?? obj.characterName,
+              name: obj.characterName,
+              pose: obj.pose,
+              expression: obj.expression,
+              tier: tier,
+              x: x,
+              y: y,
+              scale: h / 96,
+              hairColor: obj.hairColor,
+              skinColor: obj.skinColor,
+              outfitColor: obj.outfitColor));
         }
-        cursorX += slotWidth;
-      }
-
-      // Decor after the last book.
-      for (final item
-          in gapMap[tierBooks.length] ?? const <PlacedShelfDecor>[]) {
-        final catalog = DecorCatalog.byId(item.assetId);
-        final dScale = item.scale.clamp(0.6, 1.5);
-        final dw = ((catalog?.baseWidth ?? 56) * 0.45 * dScale)
-            .clamp(20.0, 110.0);
-        final dh = ((catalog?.baseHeight ?? 62) * 0.7 * dScale)
-            .clamp(20.0, tierHeight - 8);
-        sceneDecor.add(ShelfSnapshotDecor(
-          assetId: item.assetId,
-          label: catalog?.label ?? item.assetId,
-          tier: tier,
-          x: (cursorX + 6).clamp(sidePad, canvasWidth - sidePad - dw),
-          y: baseline - dh,
-          width: dw,
-          height: dh,
-          scale: dScale,
-        ));
-      }
-
-      // Figurines use their actual tier, position and pose.
-      for (final fig in figurinesOnTier) {
-        final fScale = fig.scale.clamp(0.6, 1.5);
-        final fw = 46.0 * fScale;
-        final fh = 96.0 * fScale;
-        final ratio = fig.positionX.clamp(0.0, 1.0);
-        sceneFigurines.add(ShelfSnapshotFigurine(
-          id: fig.id ?? '${fig.shelfId}-${fig.characterName}',
-          name: fig.characterName,
-          pose: fig.pose,
-          expression: fig.expression,
-          tier: tier,
-          x: (sidePad + ratio * (usableWidth - fw))
-              .clamp(sidePad, canvasWidth - sidePad - fw),
-          y: baseline - fh,
-          scale: fScale,
-          hairColor: fig.hairColor,
-          skinColor: fig.skinColor,
-          outfitColor: fig.outfitColor,
-        ));
+        x += w + 6 * fit;
       }
     }
-
     final base = config.material.baseColor;
     final trim = config.material.trimColor;
     return ShelfSnapshotScene(
@@ -388,10 +370,20 @@ class ShelfSceneBuilder {
   }
 
   static String? _localCoverPath(Book book) {
-    final url = book.coverImageUrl;
+    final url = book.effectiveCoverUrl;
     if (url == null || url.isEmpty) return null;
-    if (url.startsWith('/') && !url.startsWith('//')) return url;
-    if (url.startsWith('file://')) return Uri.parse(url).toFilePath();
+    if (url.startsWith('data:image/')) return url;
+    if (url.startsWith('/api/') ||
+        url.startsWith('/books/') ||
+        url.startsWith('https://') ||
+        url.startsWith('http://')) {
+      return resolveCoverUrl(url);
+    }
+    if (url.contains('/Documents/audiobook_covers/') && url.startsWith('/'))
+      return url;
+    if (url.startsWith('file:///') &&
+        url.contains('/Documents/audiobook_covers/'))
+      return Uri.parse(url).toFilePath();
     return null;
   }
 
@@ -428,6 +420,7 @@ class ShelfSnapshotRenderer {
         final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
         final frame = await codec.getNextFrame();
         assetImages[item.assetId] = frame.image;
+        codec.dispose();
       } catch (_) {
         // Asset missing in a headless environment: painted fallback is used.
       }
@@ -437,16 +430,27 @@ class ShelfSnapshotRenderer {
       final path = book.coverPath;
       if (path == null || coverImages.containsKey(path)) continue;
       try {
-        final bytes = await rootBundle.load(path);
-        final codec = await ui.instantiateImageCodec(bytes.buffer.asUint8List());
-        final frame = await codec.getNextFrame();
-        coverImages[path] = frame.image;
+        Uint8List? bytes = CoverImageCache.get(path);
+        if (path.startsWith('data:image/')) {
+          bytes = base64Decode(path.split(',').last);
+        } else if (!kIsWeb &&
+            RegExp(r'^/[^.]+/Documents/audiobook_covers/(cover|custom)_[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$')
+                .hasMatch(path)) {
+          bytes = await File(path).readAsBytes();
+        }
+        if (bytes == null || bytes.isEmpty) continue;
+        final codec = await ui.instantiateImageCodec(bytes,
+            targetWidth: 180, allowUpscaling: false);
+        try {
+          coverImages[path] = (await codec.getNextFrame()).image;
+        } finally {
+          codec.dispose();
+        }
       } catch (_) {}
     }
 
     for (final book in scene.books) {
-      _paintBook(canvas, scene, book,
-          coverImages[book.coverPath]);
+      _paintBook(canvas, scene, book, coverImages[book.coverPath]);
     }
     for (final item in scene.decor) {
       _paintDecor(canvas, scene, item, assetImages[item.assetId]);
@@ -463,6 +467,10 @@ class ShelfSnapshotRenderer {
     );
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
+    picture.dispose();
+    for (final decoded in [...assetImages.values, ...coverImages.values]) {
+      decoded.dispose();
+    }
     return bytes?.buffer.asUint8List();
   }
 
@@ -519,16 +527,18 @@ class ShelfSnapshotRenderer {
     final base = book.colors.first;
     final second = book.colors.length > 1 ? book.colors[1] : _darken(base, 0.2);
     final paint = Paint()
-      ..shader = ui.Gradient.linear(rect.topLeft, rect.bottomRight, [base, second]);
+      ..shader =
+          ui.Gradient.linear(rect.topLeft, rect.bottomRight, [base, second]);
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(4));
     canvas.drawRRect(rrect, paint);
-    if (book.orientation == BookDisplayOrientation.coverFacing && cover != null) {
+    if (book.orientation == BookDisplayOrientation.coverFacing &&
+        cover != null) {
       canvas.save();
       canvas.clipRRect(rrect);
       final imageSize = Size(cover.width.toDouble(), cover.height.toDouble());
       final fitted = applyBoxFit(BoxFit.cover, imageSize, rect.size);
-      final src = Alignment.center.inscribe(
-          fitted.source, Offset.zero & imageSize);
+      final src =
+          Alignment.center.inscribe(fitted.source, Offset.zero & imageSize);
       canvas.drawImageRect(
           cover, src, rect, Paint()..filterQuality = FilterQuality.medium);
       canvas.restore();
@@ -541,13 +551,15 @@ class ShelfSnapshotRenderer {
     if (book.width >= 16) {
       for (final fy in [0.18, 0.82]) {
         canvas.drawRect(
-          Rect.fromLTWH(rect.left + 2, rect.top + rect.height * fy, rect.width - 4, 2),
+          Rect.fromLTWH(
+              rect.left + 2, rect.top + rect.height * fy, rect.width - 4, 2),
           Paint()..color = scene.accent.withValues(alpha: 0.75),
         );
       }
       if (book.orientation == BookDisplayOrientation.stacked) {
-        _paintText(canvas, book.title, rect.deflate(4),
-            const Color(0xFFFFFFFF), 11, maxLines: 1, horizontal: true);
+        _paintText(
+            canvas, book.title, rect.deflate(4), const Color(0xFFFFFFFF), 11,
+            maxLines: 1, horizontal: true);
       } else if (book.width >= 24) {
         canvas.save();
         canvas.translate(rect.center.dx + 3, rect.center.dy);
@@ -589,8 +601,8 @@ class ShelfSnapshotRenderer {
     if (art != null) {
       final imageSize = Size(art.width.toDouble(), art.height.toDouble());
       final fitted = applyBoxFit(BoxFit.contain, imageSize, rect.size);
-      final src = Alignment.bottomCenter.inscribe(
-          fitted.source, Offset.zero & imageSize);
+      final src = Alignment.bottomCenter
+          .inscribe(fitted.source, Offset.zero & imageSize);
       final dst = Alignment.bottomCenter.inscribe(fitted.destination, rect);
       canvas.drawImageRect(
           art, src, dst, Paint()..filterQuality = FilterQuality.medium);
@@ -617,96 +629,11 @@ class ShelfSnapshotRenderer {
   }
 
   static void _paintFigurine(Canvas canvas, ShelfSnapshotFigurine fig) {
-    final scale = fig.scale;
-    final baseX = fig.x + 23 * scale;
-    final baseY = fig.y + 96 * scale;
-    final headR = 11.0 * scale;
-    final pose = fig.pose.toUpperCase();
-    final leaning = pose.contains('SIT') || pose.contains('READ');
-    final armLift = pose.contains('WAVE') || pose.contains('POINT');
-    final bodyHeight = leaning ? 42.0 * scale : 54.0 * scale;
-
-    final outfit = Paint()..color = fig.outfitColor;
-    final skin = Paint()..color = fig.skinColor;
-    final hair = Paint()..color = fig.hairColor;
-
-    // Legs / seated base.
-    if (leaning) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(baseX - 16 * scale, baseY - 18 * scale, 32 * scale, 14 * scale),
-          Radius.circular(7 * scale),
-        ),
-        outfit,
-      );
-    } else {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(baseX - 9 * scale, baseY - 26 * scale, 7 * scale, 26 * scale),
-          Radius.circular(3 * scale),
-        ),
-        outfit,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(baseX + 2 * scale, baseY - 26 * scale, 7 * scale, 26 * scale),
-          Radius.circular(3 * scale),
-        ),
-        outfit,
-      );
-    }
-    // Torso.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(baseX - 13 * scale, baseY - bodyHeight, 26 * scale, bodyHeight - 16 * scale),
-        Radius.circular(8 * scale),
-      ),
-      outfit,
-    );
-    // Arms honour the real pose.
-    final armPaint = Paint()
-      ..color = fig.outfitColor
-      ..strokeWidth = 5 * scale
-      ..strokeCap = StrokeCap.round;
-    final shoulderY = baseY - bodyHeight + 8 * scale;
-    canvas.drawLine(
-      Offset(baseX - 11 * scale, shoulderY),
-      Offset(baseX - (armLift ? 24 : 15) * scale,
-          shoulderY + (armLift ? -14 : 22) * scale),
-      armPaint,
-    );
-    canvas.drawLine(
-      Offset(baseX + 11 * scale, shoulderY),
-      Offset(baseX + 15 * scale, shoulderY + 22 * scale),
-      armPaint,
-    );
-    // Head, hair and expression.
-    final headCenter = Offset(baseX, baseY - bodyHeight - headR * 0.6);
-    canvas.drawCircle(headCenter, headR, skin);
-    canvas.drawArc(
-      Rect.fromCircle(center: headCenter, radius: headR + 1),
-      math.pi,
-      math.pi,
-      true,
-      hair,
-    );
-    final eyeColor = Paint()..color = const Color(0xFF2B234A);
-    final expression = fig.expression.toUpperCase();
-    final eyeY = headCenter.dy + 1;
-    canvas.drawCircle(Offset(headCenter.dx - 3.5 * scale, eyeY), 1.2 * scale, eyeColor);
-    canvas.drawCircle(Offset(headCenter.dx + 3.5 * scale, eyeY), 1.2 * scale, eyeColor);
-    if (expression.contains('HAPPY') || expression.contains('SMILE')) {
-      canvas.drawArc(
-        Rect.fromCenter(center: Offset(headCenter.dx, eyeY + 3 * scale), width: 7 * scale, height: 5 * scale),
-        0,
-        math.pi,
-        false,
-        Paint()
-          ..color = const Color(0xFF6B3E3E)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1 * scale,
-      );
-    }
+    canvas.save();
+    canvas.translate(fig.x, fig.y);
+    paintShelfFigure(
+        canvas, Size(96 * .78 * fig.scale, 96 * fig.scale), fig.spec);
+    canvas.restore();
   }
 
   static void _paintLighting(Canvas canvas, ShelfSnapshotScene scene) {

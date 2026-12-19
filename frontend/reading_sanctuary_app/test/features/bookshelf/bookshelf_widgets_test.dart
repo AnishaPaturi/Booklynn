@@ -1,3 +1,7 @@
+import 'dart:io';
+import 'package:reading_sanctuary_app/features/bookshelf/application/bookshelf_widget_snapshot.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/data/models/bookshelf_model.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/data/models/decor_catalog.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/application/cover_palette_service.dart';
 import 'dart:ui' as ui;
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/shelf_cabinet.dart';
@@ -77,6 +81,61 @@ void main() {
     await CoverPaletteService.getOrExtractPalette(book, image: load)
         .timeout(const Duration(seconds: 9));
     expect(reads, 1);
+  });
+
+  test('joint transforms round-trip through local and backend rig storage', () {
+    const figure = FigurineSpec(
+        characterName: 'Casey', joints: {'Left elbow': 60, 'Right knee': -35});
+    final saved = FigurineSpec.fromBackendMap(figure.toStorageJson());
+    final remote = FigurineSpec.fromBackendMap(
+        {'rig_config_json': jsonEncode(figure.toRigJson())});
+    expect(saved.joints, figure.joints);
+    expect(remote.joints, figure.joints);
+    expect(remote.angle('Left elbow'), closeTo(1.0472, .001));
+    expect(remote.angle('Right elbow'), 0);
+  });
+
+  test('snapshot assigns decor to one gap and renders the same character rig',
+      () async {
+    final scene = ShelfSceneBuilder.build(
+        shelf: BookshelfModel.fromJson({'id': 'case', 'name': 'Books'}),
+        books: List.generate(9, (i) => i.isEven ? sampleBook1 : sampleBook2),
+        decor: const [
+          PlacedShelfDecor(
+              instanceId: 'plant',
+              shelfId: 'custom:case',
+              assetId: 'monstera_pot',
+              slotIndex: 8)
+        ],
+        figurines: const [
+          FigurineSpec(
+              characterName: 'A',
+              shelfId: 'case',
+              targetTierIndex: 1,
+              positionX: -1,
+              joints: {'Left elbow': 35}),
+          FigurineSpec(
+              characterName: 'B',
+              shelfId: 'case',
+              targetTierIndex: 1,
+              positionX: 1,
+              pose: 'SITTING_EDGE'),
+        ]);
+    expect(scene.decor.single.tier, 1);
+    expect(scene.figurines.first.x, lessThan(scene.books.last.x));
+    expect(scene.figurines.last.x, greaterThan(scene.books.last.x));
+    expect(scene.figurines.first.spec.joints['Left elbow'], 35);
+    final clock = Stopwatch()..start();
+    final png = await ShelfSnapshotRenderer.render(scene);
+    clock.stop();
+    if (const bool.fromEnvironment('EXPORT_SHELF_FIXTURE') && png != null) {
+      final file = File('build/shelf-fixture.png');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(png);
+      debugPrint(
+          'Shelf fixture ${clock.elapsedMilliseconds} ms, ${png.length} bytes');
+    }
+    expect(png!.take(4), [137, 80, 78, 71]);
   });
 
   testWidgets('spine shelf uses saved artwork and keeps book taps working',
