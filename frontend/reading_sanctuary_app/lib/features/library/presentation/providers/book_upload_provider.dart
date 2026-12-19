@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 
@@ -78,11 +79,13 @@ final bookFilePickerServiceProvider = Provider<BookFilePickerService>((ref) {
 });
 
 final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
-  final isAuthenticated = ref.watch(
-    authNotifierProvider.select((state) => state.isAuthenticated),
-  );
-  if (!isAuthenticated && usesMobileLocalLibrary) {
-    return LocalBookImportService();
+  final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    return LocalBookImportService(
+      books: owner == null ? LocalDeviceBooksService() : LocalDeviceBooksService(
+        preferences: () => AccountPreferences.forAccount(owner),
+      ),
+    );
   }
   final apiClient = ref.watch(apiClientProvider);
   return BookUploadService(apiClient: apiClient);
@@ -120,7 +123,8 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
   final BookUploadService _uploadService;
   final LocalBookImportService? _deviceService;
   BookUploadService get _activeService =>
-      state.onDevice ? _deviceService ?? _uploadService : _uploadService;
+      state.onDevice && _uploadService is! LocalBookImportService
+          ? _deviceService ?? _uploadService : _uploadService;
   final Ref _ref;
   int _operation = 0;
 
@@ -171,7 +175,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     }
     final previous = state;
     final previousService = _activeService;
-    final service = onDevice ? _deviceService : _uploadService;
+    final service = onDevice ? _deviceService ?? _uploadService : _uploadService;
     if (service == null) return;
     final operation = ++_operation;
     try {
@@ -200,7 +204,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
         status: BookUploadStatus.uploading,
         selectedFile: file,
         uploadProgress: 0,
-        onDevice: onDevice,
+        onDevice: service is LocalBookImportService,
       );
 
       final metadata = await service.uploadBook(
