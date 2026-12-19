@@ -374,28 +374,45 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       final duration = _playerService.player?.duration ??
           Duration(milliseconds: loaded.durationMs);
       final chapters = meta?.chapters ?? const [];
+      // Embedded markers are available for imported local audio. Cloud
+      // attachments currently expose a duration but not embedded chapter
+      // markers, so represent the file as one navigable part rather than
+      // showing an empty chapter sheet or inventing chapter boundaries.
       setChapters([
-        for (var i = 0; i < chapters.length; i++)
+        if (chapters.isEmpty)
           AudioChapter(
-            id: '${track.id}:$i',
+            id: 'track:${track.id}',
+            audiobookId: track.bookId,
             trackId: track.id,
-            title: chapters[i].title ?? 'Chapter ${i + 1}',
-            start: Duration(milliseconds: chapters[i].startMs),
-            end: Duration(
-                milliseconds: chapters[i].endMs ??
-                    (i + 1 < chapters.length
-                        ? chapters[i + 1].startMs
-                        : duration.inMilliseconds)),
-          ),
+            title: track.chapterTitle ?? track.title,
+            start: Duration.zero,
+            end: duration,
+          )
+        else
+          for (var i = 0; i < chapters.length; i++)
+            AudioChapter(
+              id: '${track.id}:$i',
+              audiobookId: track.bookId,
+              trackId: track.id,
+              title: chapters[i].title ?? 'Chapter ${i + 1}',
+              start: Duration(milliseconds: chapters[i].startMs),
+              end: Duration(
+                  milliseconds: chapters[i].endMs ??
+                      (i + 1 < chapters.length
+                          ? chapters[i + 1].startMs
+                          : duration.inMilliseconds)),
+            ),
       ]);
       state = state.copyWith(
           isLoading: false,
           playbackSpeed: speed,
           duration: duration,
           position: _playerService.player?.position ?? initialPosition,
-          currentChapterIndex: state.chapters
-              .lastIndexWhere((chapter) => initialPosition >= chapter.start)
-              .clamp(0, state.chapters.length));
+          currentChapterIndex: state.chapters.isEmpty
+              ? 0
+              : state.chapters
+                  .lastIndexWhere((chapter) => initialPosition >= chapter.start)
+                  .clamp(0, state.chapters.length - 1));
       _scheduleTicketRenewal();
       if (autoPlay) unawaited(play());
     } catch (e) {
