@@ -48,22 +48,23 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
     }
   }
 
-  void _loadAudioTrack() {
+  void _loadAudioTrack({String? selectedFileId, bool autoPlay = false}) {
     if (!mounted) return;
+    final fileId = selectedFileId ?? widget.fileId;
     final book = ref
         .read(booksProvider)
         .valueOrNull
         ?.where((item) => item.id == widget.bookId)
         .firstOrNull;
     final attachment =
-        book?.files.where((item) => item.id == widget.fileId).firstOrNull;
+        book?.files.where((item) => item.id == fileId).firstOrNull;
     final track = AudioTrack(
-      id: widget.fileId,
+      id: fileId,
       bookId: widget.bookId,
-      fileId: widget.fileId,
-      title: widget.bookTitle ?? 'Audiobook',
-      format: widget.format ?? 'MP3',
-      fileSizeBytes: 0,
+      fileId: fileId,
+      fileName: attachment?.fileName ?? widget.bookTitle ?? 'Audiobook',
+      format: attachment?.format.label ?? widget.format ?? 'MP3',
+      fileSizeBytes: attachment?.fileSize ?? 0,
       author: widget.author ?? book?.author,
       coverUrl: book?.effectiveCoverUrl,
       durationMs: (attachment?.durationSeconds ?? 0) * 1000,
@@ -71,7 +72,7 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
 
     ref.read(audiobookProvider.notifier).loadAudio(
           track: track,
-          autoPlay: false,
+          autoPlay: autoPlay,
         );
   }
 
@@ -155,6 +156,17 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
         : total;
     final span = end > start ? end - start : Duration.zero;
     final chapterElapsed = elapsed > start ? elapsed - start : Duration.zero;
+    // Other owned audio attachments represent parts of the same audiobook.
+    // Keep embedded chapter navigation within the currently loaded file.
+    final allAudioFiles = ref.watch(booksProvider).valueOrNull
+        ?.where((book) => book.id == widget.bookId)
+        .firstOrNull?.files
+        .where((file) => file.format.isAudio && file.id.isNotEmpty)
+        .toList() ?? [];
+    final activeFileId = audioState.currentTrack?.fileId ?? widget.fileId;
+    final activeFileIndex =
+        allAudioFiles.indexWhere((file) => file.id == activeFileId);
+    final usingFileParts = allAudioFiles.length > 1 && chapters.length <= 1;
     final notifier = ref.read(audiobookProvider.notifier);
 
     return Scaffold(
@@ -169,14 +181,26 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
             ? (elapsed.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0)
             : null,
         bookRemaining: total > elapsed ? total - elapsed : Duration.zero,
-        chapterNumberLabel: chapters.isEmpty
-            ? 'Chapter 1 of 1'
-            : 'Chapter ${index + 1} of ${chapters.length}',
-        onPreviousChapter:
-            index > 0 ? () => notifier.playChapter(index - 1) : null,
+        chapterNumberLabel: usingFileParts && activeFileIndex >= 0
+            ? 'Part ${activeFileIndex + 1} of ${allAudioFiles.length}'
+            : chapters.isEmpty
+                ? 'Chapter 1 of 1'
+                : 'Chapter ${index + 1} of ${chapters.length}',
+        onPreviousChapter: index > 0
+            ? () => notifier.playChapter(index - 1)
+            : usingFileParts && activeFileIndex > 0
+                ? () => _loadAudioTrack(
+                    selectedFileId: allAudioFiles[activeFileIndex - 1].id,
+                    autoPlay: audioState.isPlaying)
+                : null,
         onNextChapter: index + 1 < chapters.length
             ? () => notifier.playChapter(index + 1)
-            : null,
+            : usingFileParts && activeFileIndex >= 0 &&
+                    activeFileIndex + 1 < allAudioFiles.length
+                ? () => _loadAudioTrack(
+                    selectedFileId: allAudioFiles[activeFileIndex + 1].id,
+                    autoPlay: audioState.isPlaying)
+                : null,
         isPlaying: audioState.isPlaying,
         isLoading: audioState.isLoading,
         playbackSpeed: audioState.playbackSpeed,
@@ -199,14 +223,45 @@ class _AudiobookScreenState extends ConsumerState<AudiobookScreen> {
           notifier.seek(start + pos);
         },
         onChapters: () {
-          AudiobookChapterListSheet.show(
-            context,
-            chapters: audioState.chapters,
-            currentChapterIndex: audioState.currentChapterIndex,
-            onChapterSelected: (idx) {
-              ref.read(audiobookProvider.notifier).playChapter(idx);
-            },
-          );
+          if (usingFileParts) {
+            showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (sheetContext) => SafeArea(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: allAudioFiles.length,
+                  itemBuilder: (ctx, partIndex) {
+                    final part = allAudioFiles[partIndex];
+                    return ListTile(
+                      selected: partIndex == activeFileIndex,
+                      leading: const Icon(Icons.library_music_outlined),
+                      title: Text(part.fileName.isNotEmpty
+                          ? part.fileName
+                          : 'Part ${partIndex + 1}'),
+                      subtitle: Text('Part ${partIndex + 1} of ${allAudioFiles.length}'),
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        _loadAudioTrack(
+                          selectedFileId: part.id,
+                          autoPlay: audioState.isPlaying,
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            );
+          } else {
+            AudiobookChapterListSheet.show(
+              context,
+              chapters: audioState.chapters,
+              currentChapterIndex: audioState.currentChapterIndex,
+              onChapterSelected: (idx) {
+                ref.read(audiobookProvider.notifier).playChapter(idx);
+              },
+            );
+          }
         },
         onSleepTimer: () {
           AudiobookSleepTimerSheet.show(
