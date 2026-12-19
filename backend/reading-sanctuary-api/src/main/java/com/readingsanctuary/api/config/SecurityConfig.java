@@ -31,6 +31,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/users/register",
                     "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/browser/login", "/api/v1/browser/logout", "/api/v1/auth/recover").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info", "/error").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/books/*/files/*/stream").permitAll()
+                .requestMatchers(HttpMethod.HEAD, "/api/v1/books/*/files/*/stream").permitAll()
                 .anyRequest().authenticated();
             })
             .oauth2ResourceServer(oauth2 -> oauth2.bearerTokenResolver(browser).jwt(Customizer.withDefaults()));
