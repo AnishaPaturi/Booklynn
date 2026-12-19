@@ -85,7 +85,11 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
   Widget build(BuildContext context) {
     final spineAsync = ref.watch(spineArtworkProvider(widget.book.id));
     final pages = widget.book.pages > 0 ? widget.book.pages : 320;
-    final thickness = (pages / 14.0).clamp(24.0, 62.0);
+    // Approximate a page block from leaf count (two pages per leaf).
+    // Display units are roughly 1.4 per millimetre; binding adds cover depth.
+    // Actual edition measurements are not available in this viewer.
+    final bindingDepth = _isHardcover ? 8.0 : 2.0;
+    final thickness = (pages * 0.07 + bindingDepth).clamp(10.0, 100.0);
     const width = 196.0;
     const height = 296.0;
     final primaryColor = widget.book.coverColors.isNotEmpty
