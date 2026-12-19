@@ -19,6 +19,17 @@ public class BookCoverController {
 
     private final BookCoverService coverService;
 
+    @org.springframework.beans.factory.annotation.Value("${booklynn.storage.binary-uploads-enabled:false}")
+    private boolean binaryUploadsEnabled;
+
+    private void requireArtworkWritesEnabled() {
+        if (!binaryUploadsEnabled) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.GONE, "Cloud artwork storage is disabled. Keep artwork on your device.");
+        }
+    }
+
+
     public BookCoverController(BookCoverService coverService) {
         this.coverService = coverService;
     }
@@ -31,6 +42,7 @@ public class BookCoverController {
 
         UUID userId = UUID.fromString(jwt.getSubject());
 
+        requireArtworkWritesEnabled();
         coverService.uploadCover(userId, bookId, file);
 
         return ResponseEntity.noContent().build();
@@ -43,6 +55,7 @@ public class BookCoverController {
 
         UUID userId = UUID.fromString(jwt.getSubject());
 
+        requireArtworkWritesEnabled();
         coverService.recoverCover(userId, bookId);
 
         return ResponseEntity.noContent().build();
