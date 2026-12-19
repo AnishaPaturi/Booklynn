@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/widgets/book_cover.dart';
+import '../../../../shared/services/providers.dart' show booksProvider;
 import '../../application/narration_controller.dart';
 import '../../domain/narration_models.dart';
 
@@ -59,6 +61,8 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
     final controller =
         ref.watch(narrationControllerProvider(widget.scope).notifier);
     final state = ref.watch(narrationControllerProvider(widget.scope));
+    final book = ref.watch(booksProvider).valueOrNull
+        ?.where((book) => book.id == widget.scope.bookId).firstOrNull;
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF1E1830) : Colors.white;
@@ -136,6 +140,25 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                 ],
               ),
             ),
+            if (book != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Row(
+                  children: [
+                    SizedBox(width: 48, child: BookCover(book: book, elevation: 0, borderRadius: 5)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: onSurface, fontWeight: FontWeight.w700)),
+                        Text(book.author, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: onSurface.withValues(alpha: 0.7))),
+                      ],
+                    )),
+                  ],
+                ),
+              ),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
