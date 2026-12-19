@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/spine_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,20 +37,41 @@ void main() {
       (tester) async {
     final service = R02SpineService();
     const titles = [
-      ('Twisted Love', 'Ana Huang'),
-      ('Terms and Conditions', 'Lauren Asher'),
-      ('Delicate', 'Catherine Cowles'),
-      ('Defy Me', 'Tahereh Mafi'),
-      ('Pen', 'J.T. Geissinger'),
-      ('Curve Ball', 'A.K. Landow'),
-      ('Bone Year', "Ashley R. O'Donovan"),
-      ('God of Fury', 'Rina Kent'),
+      ('Twisted Love', 'Ana Huang', '9781728274867'),
+      ('Terms and Conditions', 'Lauren Asher', '9781737507734'),
+      ('Delicate Escape', 'Catherine Cowles', '9781464241581'),
+      ('Defy Me', 'Tahereh Mafi', '9781405291798'),
+      ('Pen Pal', 'J.T. Geissinger', '9781035076994'),
+      ('Curveball', 'A.K. Landow', '9781962575133'),
+      ('Bone Year', "Ashley R. O'Donovan", '9798991604468'),
+      ('God of Fury', 'Rina Kent', '9781464237409'),
     ];
-    for (final (title, author) in titles) {
-      final png = await tester.runAsync(
-          () => service.generateDesignedSpine(_makeBook(title, author)));
-      expect(png, isNotNull);
-      expect(png!.length, greaterThan(500),
+    final textures = <String, Uint8List>{};
+    for (final (title, author, isbn) in titles) {
+      expect(R02SpineService.normalizeValidIsbn(isbn), isbn);
+      final png = await tester.runAsync(() =>
+          service.generateDesignedSpine(_makeBook(title, author, isbn: isbn)));
+      textures[isbn] = png!;
+    }
+    for (final (title, author, isbn) in titles) {
+      final png = textures[isbn]!;
+      final book = _makeBook(title, author, isbn: isbn);
+      await tester.pumpWidget(ProviderScope(
+        key: ValueKey(isbn),
+        overrides: [
+          spineArtworkProvider(book.id).overrideWith((ref) async => png)
+        ],
+        child: MaterialApp(home: Book3dViewerModal(book: book)),
+      ));
+      await tester.pump();
+      final texture = find.byWidgetPredicate((w) =>
+          w is Image &&
+          w.image is MemoryImage &&
+          identical((w.image as MemoryImage).bytes, png));
+      expect(texture, findsOneWidget, reason: 'Spine face for $isbn');
+      expect(find.ancestor(of: texture, matching: find.byType(Transform)),
+          findsWidgets);
+      expect(png.length, greaterThan(500),
           reason: 'Expected valid PNG spine for $title');
     }
   });
@@ -70,7 +93,8 @@ void main() {
                 ],
               },
               '2': {
-                'title': 'File:Bone Year Ashley ODonovan book spine.jpg',
+                'title':
+                    'File:Bone Year Ashley ODonovan book spine 978-0-306-40615-7.jpg',
                 'imageinfo': [
                   {
                     'thumburl':
@@ -86,10 +110,17 @@ void main() {
     });
     final service = R02SpineService(httpClient: mockClient);
     final candidates = await service.discoverVerifiedSpines(
-      _makeBook('Bone Year', "Ashley R. O'Donovan", isbn: '9781234567890'),
+      _makeBook('Bone Year', "Ashley R. O'Donovan", isbn: '9780306406157'),
     );
     expect(candidates, hasLength(2));
     expect(candidates.first.editionVerified, isTrue);
+    expect(candidates.first.matchedIsbn, '9780306406157');
+    expect(candidates.last.matchedIsbn, isNull);
+    final other = await service.discoverVerifiedSpines(
+      _makeBook('Bone Year', "Ashley R. O'Donovan", isbn: '9780140328721'),
+    );
+    expect(other.first.editionVerified, isFalse);
+    expect(other.first.matchedIsbn, isNull);
     expect(candidates.first.imageUrl, contains('spine.jpg'));
     expect(candidates.last.editionVerified, isFalse);
   });

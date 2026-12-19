@@ -37,7 +37,8 @@ final spineArtworkProvider =
   }
   if (R02SpineService.isSyncableBookId(id)) {
     final service = R02SpineService(apiClient: ref.read(apiClientProvider));
-    final remote = await service.fetchRemoteJacketSide(bookId: id, side: 'spine');
+    final remote =
+        await service.fetchRemoteJacketSide(bookId: id, side: 'spine');
     if (remote != null && remote.isNotEmpty) {
       await prefs.setString(_key(id), base64Encode(remote));
       await prefs.setString(_sourceKey(id), 'user_upload');
@@ -56,7 +57,8 @@ final backCoverArtworkProvider =
   }
   if (R02SpineService.isSyncableBookId(id)) {
     final service = R02SpineService(apiClient: ref.read(apiClientProvider));
-    final remote = await service.fetchRemoteJacketSide(bookId: id, side: 'back');
+    final remote =
+        await service.fetchRemoteJacketSide(bookId: id, side: 'back');
     if (remote != null && remote.isNotEmpty) {
       await prefs.setString(_backKey(id), base64Encode(remote));
       return remote;
@@ -140,6 +142,7 @@ class _SpineDialogState extends State<_SpineDialog> {
   Uint8List? _art;
   String _stage = 'STAGE_C_IMAGE';
   String _sourceKind = 'user_upload';
+  bool _confirmedArtwork = false;
   bool _editionVerified = false;
   bool _isDesignedFallback = false;
   String _sourceLabel = 'User image';
@@ -180,6 +183,7 @@ class _SpineDialogState extends State<_SpineDialog> {
         final bytes = await widget.service.generateDesignedSpine(widget.book);
         if (!mounted) return;
         setState(() {
+          _confirmedArtwork = false;
           _art = bytes;
           _stage = 'STAGE_D_DESIGNED';
           _sourceKind = 'designed_fallback';
@@ -204,16 +208,16 @@ class _SpineDialogState extends State<_SpineDialog> {
 
   Future<void> _search() => _run(() async {
         _results = [];
-        _notice = 'Searching shared ISBN catalogue & clean Commons sources…';
+        _notice = 'Searching shared ISBN catalogue & clean Commons sourcesâ€¦';
         final found = await widget.service.discoverVerifiedSpines(widget.book);
         if (!mounted) return;
         setState(() {
           _results = found;
           final verifiedCount = found.where((c) => c.editionVerified).length;
           _notice = found.isEmpty
-              ? 'No verified spine artwork found (document scans excluded). Crop your own photo with 4 corners or use Designed fallback.'
+              ? 'No spine candidates found (document scans excluded). Crop your own photo with 4 corners or use Designed fallback.'
               : verifiedCount > 0
-                  ? 'Found $verifiedCount verified match(es) and ${found.length - verifiedCount} candidate(s).'
+                  ? 'Found $verifiedCount spine and ISBN metadata match(es) and ${found.length - verifiedCount} candidate(s).'
                   : 'Found ${found.length} unverified image(s) (front cover/ISBN alone is not marked verified). Tap to crop.';
         });
       });
@@ -225,14 +229,16 @@ class _SpineDialogState extends State<_SpineDialog> {
         if (candidate.isSharedCatalogue) {
           if (!mounted) return;
           setState(() {
+            _confirmedArtwork = false;
             _art = bytes;
             _stage = 'STAGE_A_AUTO';
             _sourceKind = 'shared_catalogue';
-            _editionVerified = true;
+            _editionVerified = candidate.editionVerified;
             _isDesignedFallback = false;
             _shareWithCommunity = false;
             _sourceLabel = candidate.sourceLabel;
-            _notice = 'Community ISBN spine ready to apply.';
+            _notice =
+                'Community ISBN match. Check the artwork before applying.';
           });
           return;
         }
@@ -308,6 +314,7 @@ class _SpineDialogState extends State<_SpineDialog> {
             );
             if (mounted && crop != null) {
               setState(() {
+                _confirmedArtwork = false;
                 _art = crop;
                 _stage = stage;
                 _sourceKind = sourceKind;
@@ -315,7 +322,7 @@ class _SpineDialogState extends State<_SpineDialog> {
                 _isDesignedFallback = false;
                 _sourceLabel = sourceLabel;
                 _notice = editionVerified
-                    ? 'Verified edition spine ready to apply.'
+                    ? 'ISBN metadata matches. Check the crop before applying.'
                     : 'Private spine crop ready to apply ($sourceLabel).';
               });
             }
@@ -407,13 +414,24 @@ class _SpineDialogState extends State<_SpineDialog> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '$_stage · $_sourceKind · ${_editionVerified ? "Verified Edition Spine" : _isDesignedFallback ? "Designed Fallback" : "Private Crop"}',
+                        '$_stage Â· $_sourceKind Â· ${_editionVerified ? "ISBN metadata match" : _isDesignedFallback ? "Designed Fallback" : _sourceKind == 'shared_catalogue' ? "Community upload" : "Private Crop"}',
                         style: const TextStyle(
                             fontSize: 11, fontWeight: FontWeight.w600),
                       ),
                     ],
                   ),
                 ),
+                if (!_isDesignedFallback)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _confirmedArtwork,
+                    title: Text(validIsbn == null
+                        ? 'I checked the full spine and edition manually. This book has no valid ISBN.'
+                        : 'I checked that the complete spine matches my edition (ISBN $validIsbn).'),
+                    onChanged: _busy
+                        ? null
+                        : (v) => setState(() => _confirmedArtwork = v ?? false),
+                  ),
                 if (!_isDesignedFallback && _sourceKind == 'user_upload')
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -468,7 +486,9 @@ class _SpineDialogState extends State<_SpineDialog> {
                           Text(
                             c.isSharedCatalogue
                                 ? 'ISBN Match'
-                                : (c.editionVerified ? 'Verified' : 'Candidate'),
+                                : (c.editionVerified
+                                    ? 'ISBN match'
+                                    : 'Candidate'),
                             style: TextStyle(
                               fontSize: 10,
                               color: c.editionVerified
@@ -487,10 +507,11 @@ class _SpineDialogState extends State<_SpineDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Skip')),
+            onPressed: () => Navigator.pop(context), child: const Text('Skip')),
         FilledButton(
-          onPressed: _busy || _art == null
+          onPressed: _busy ||
+                  _art == null ||
+                  (!_isDesignedFallback && !_confirmedArtwork)
               ? null
               : () => Navigator.pop(
                     context,

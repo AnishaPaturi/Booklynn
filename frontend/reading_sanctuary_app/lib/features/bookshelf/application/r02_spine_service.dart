@@ -191,7 +191,7 @@ class R02SpineService {
           sourceLabel: 'Community ISBN Catalogue',
           imageUrl: '${client.baseUrl}/spines/shared/$id/image',
           confidence: (0.85 + math.min(0.12, verifiedCount * 0.02)).clamp(0.0, 0.99),
-          editionVerified: true,
+          editionVerified: false,
           isSharedCatalogue: true,
           matchedIsbn: normalized,
         ));
@@ -284,12 +284,17 @@ class R02SpineService {
               title: cleanTitle,
               author: cleanAuthor,
             );
+            // A search term is not evidence about the returned edition.
+            final matchesEdition = validIsbn != null && RegExp(
+              r'(?<![0-9Xx])' + validIsbn.split('').join(r'[ -]?') + r'(?![0-9Xx])',
+              caseSensitive:false,
+            ).hasMatch('$pageTitle $desc');
             out.add(R02SpineDiscoveryCandidate(
               sourceLabel: 'Wikimedia Commons',
               imageUrl: url,
               confidence: strictSpine ? 0.88 : 0.45,
-              editionVerified: strictSpine,
-              matchedIsbn: cleanIsbn.isNotEmpty ? cleanIsbn : null,
+              editionVerified: strictSpine && matchesEdition,
+              matchedIsbn: matchesEdition ? validIsbn : null,
             ));
           }
         }
