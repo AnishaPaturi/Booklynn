@@ -323,20 +323,236 @@ class R02SpineService {
     final headers = <String, String>{};
     final token = apiClient?.tokenProvider();
     final baseUrl = apiClient?.baseUrl;
+    final uri = Uri.parse(imageUrl);
+    final base = baseUrl == null ? null : Uri.tryParse(baseUrl);
+    if (uri.scheme != 'https' && uri.scheme != 'http') {
+      throw StateError('Unsupported image URL');
+    }
     if (token != null &&
         token.isNotEmpty &&
-        baseUrl != null &&
-        imageUrl.startsWith(baseUrl)) {
+        base != null &&
+        uri.origin == base.origin &&
+        uri.path.startsWith('${base.path.replaceFirst(RegExp(r'/
+  }
+
+  /// Stage D: Renders a crisp designed fallback spine (`designed_fallback`)
+  /// using cached cover palette + Booklynn vertical typography & gold bands.
+  Future<Uint8List> generateDesignedSpine(Book book) async {
+    const width = 120.0;
+    const height = 720.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    final palette = await CoverPaletteService.getOrExtractPalette(book);
+    final c1 = palette[0];
+    final c2 = palette.length > 2 ? palette[2] : const Color(0xFF281B45);
+
+    final bgPaint = Paint()
+      ..shader = ui.Gradient.linear(
+        const Offset(0, 0),
+        const Offset(width, 0),
+        [c2, c1, c2],
+        [0.0, 0.5, 1.0],
+      );
+    canvas.drawRect(const Rect.fromLTWH(0, 0, width, height), bgPaint);
+
+    final goldPaint = Paint()..color = const Color(0xFFE7C26B);
+    canvas.drawRect(const Rect.fromLTWH(10, 34, width - 20, 4), goldPaint);
+    canvas.drawRect(
+        const Rect.fromLTWH(10, height - 44, width - 20, 4), goldPaint);
+
+    canvas.save();
+    canvas.translate(width / 2, height / 2);
+    canvas.rotate(math.pi / 2);
+
+    final titlePainter = TextPainter(
+      text: TextSpan(
+        text: book.title.toUpperCase(),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 22,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 1.4,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: height * 0.62);
+    titlePainter.paint(
+      canvas,
+      Offset(-height * 0.36, -titlePainter.height / 2),
+    );
+
+    final authorPainter = TextPainter(
+      text: TextSpan(
+        text: book.author.trim().isEmpty
+            ? ''
+            : book.author.trim().split(RegExp(r'\s+')).last.toUpperCase(),
+        style: const TextStyle(
+          color: Color(0xFFFFE4A8),
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout(maxWidth: height * 0.22);
+    authorPainter.paint(
+      canvas,
+      Offset(height * 0.20, -authorPainter.height / 2),
+    );
+
+    canvas.restore();
+
+    final pic = recorder.endRecording();
+    final img = await pic.toImage(width.toInt(), height.toInt());
+    try {
+      final png = await img.toByteData(format: ui.ImageByteFormat.png);
+      return png!.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
+    } finally {
+      img.dispose();
+      pic.dispose();
+    }
+  }
+
+  /// Persists a private user spine/back crop to the user's own jacket store.
+  Future<bool> uploadJacketSide({
+    required Book book,
+    required Uint8List imageBytes,
+    String side = 'spine',
+  }) async {
+    final client = apiClient;
+    if (client == null || !isSyncableBookId(book.id)) return false;
+    final token = client.tokenProvider();
+    if (token == null || token.isEmpty) return false;
+
+    try {
+      final uri = Uri.parse('${client.baseUrl}/library/${book.id}/jacket/$side');
+      final req = http.MultipartRequest('POST', uri)
+        ..headers['Authorization'] = 'Bearer $token'
+        ..headers['Accept'] = 'application/json'
+        ..files.add(http.MultipartFile.fromBytes(
+          'file',
+          imageBytes,
+          filename: '${book.id}_$side.png',
+          contentType: MediaType('image', 'png'),
+        ));
+      final streamed = await _http.send(req).timeout(const Duration(seconds: 20));
+      return streamed.statusCode >= 200 && streamed.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Opt-in community spine sharing keyed by validated ISBN.
+  /// Never uploads unless `optInConfirmed == true` and ISBN validates cleanly.
+  Future<bool> shareSpineToCatalogue({
+    required Book book,
+    required Uint8List imageBytes,
+    required bool optInConfirmed,
+  }) async {
+    if (!optInConfirmed) return false;
+    final normalizedIsbn = normalizeValidIsbn(book.isbn);
+    final client = apiClient;
+    if (normalizedIsbn == null || client == null) return false;
+    final token = client.tokenProvider();
+    if (token == null || token.isEmpty) return false;
+
+    try {
+      final uri = Uri.parse('${client.baseUrl}/spines/shared').replace(
+        queryParameters: {
+          'isbn': normalizedIsbn,
+          'optInConfirmed': 'true',
+          if (book.title.trim().isNotEmpty) 'title': book.title.trim(),
+          if (book.author.trim().isNotEmpty) 'author': book.author.trim(),
+        },
+      );
+      final req = http.MultipartRequest('POST', uri)
+        ..headers['Authorization'] = 'Bearer $token'
+        ..headers['Accept'] = 'application/json'
+        ..files.add(http.MultipartFile.fromBytes(
+          'file',
+          imageBytes,
+          filename: '${normalizedIsbn}_spine.png',
+          contentType: MediaType('image', 'png'),
+        ));
+      final streamed = await _http.send(req).timeout(const Duration(seconds: 20));
+      return streamed.statusCode >= 200 && streamed.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Uint8List?> fetchRemoteJacketSide({
+    required String bookId,
+    String side = 'spine',
+  }) async {
+    final client = apiClient;
+    if (client == null || !isSyncableBookId(bookId)) return null;
+    final token = client.tokenProvider();
+    if (token == null || token.isEmpty) return null;
+    try {
+      final uri = Uri.parse('${client.baseUrl}/library/$bookId/jacket/$side');
+      final res = await _http.get(uri, headers: {
+        'Authorization': 'Bearer $token',
+      }).timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> recordStageProvenance({
+    required Book book,
+    required String stage,
+    required bool editionVerified,
+    required bool isDesignedFallback,
+    required String sourceLabel,
+  }) async {
+    final client = apiClient;
+    if (client == null || !isSyncableBookId(book.id)) return;
+    try {
+      await client.post('/shelves-studio/books/${book.id}/spine-job', body: {
+        'stage': stage,
+        'status': 'COMPLETED',
+        'editionVerified': editionVerified,
+        'sourceLabel': sourceLabel,
+        'confidence': isDesignedFallback ? 0.65 : (editionVerified ? 0.95 : 0.72),
+        'isDesignedFallback': isDesignedFallback,
+        'diagnosticsJson': jsonEncode({
+          'title': book.title,
+          'author': book.author,
+          'isbn': book.isbn,
+        }),
+      });
+    } catch (_) {}
+  }
+}
+), '')}/spines/shared/')) {
       headers['Authorization'] = 'Bearer $token';
     }
-    final response = await _http
-        .get(Uri.parse(imageUrl), headers: headers)
+    const maxBytes = 6 * 1024 * 1024;
+    final request = http.Request('GET', uri)
+      ..headers.addAll(headers)
+      ..followRedirects = false;
+    final response = await _http.send(request)
         .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200 ||
-        response.bodyBytes.length > 6 * 1024 * 1024) {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream.timeout(const Duration(seconds: 12))) {
+      if (response.statusCode != 200 ||
+          (response.contentLength ?? 0) > maxBytes ||
+          bytes.length + chunk.length > maxBytes) {
+        throw StateError('Image unavailable or too large');
+      }
+      bytes.add(chunk);
+    }
+    if (response.statusCode != 200 || bytes.length == 0) {
       throw StateError('Image unavailable');
     }
-    return response.bodyBytes;
+    return bytes.takeBytes();
   }
 
   /// Stage D: Renders a crisp designed fallback spine (`designed_fallback`)
