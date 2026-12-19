@@ -1,4 +1,5 @@
 import '../../../../shared/services/providers.dart';
+import '../../../../shared/models/book.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../shared/utils/book_file_navigation.dart';
 import 'package:flutter/foundation.dart';
