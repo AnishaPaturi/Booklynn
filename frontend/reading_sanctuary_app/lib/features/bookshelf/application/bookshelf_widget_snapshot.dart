@@ -18,6 +18,7 @@ import '../data/models/bookshelf_model.dart';
 import '../data/models/decor_catalog.dart';
 import '../data/models/shelf_customization.dart';
 import '../presentation/widgets/figurine_studio_modal.dart';
+import '../presentation/widgets/bookshelf_book_spine.dart';
 
 /// One rendered attribute of a book in the shelf snapshot. It carries the real
 /// placement, orientation, size and palette of the book.
@@ -282,9 +283,7 @@ class ShelfSceneBuilder {
                     ? BookDisplayOrientation.coverFacing
                     : BookDisplayOrientation.upright);
         final factor = sizes?.factorFor(book.id) ?? 1.0;
-        final thickness = book.pages > 0
-            ? 22.0 + ((book.pages.clamp(80, 950) - 80) / 870) * 24
-            : 32.0;
+        final thickness = BookshelfBookSpine.widthFor(book);
         final h = (tierHeight - 12) * factor;
         items.add((
           width: pose == BookDisplayOrientation.coverFacing
