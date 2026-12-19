@@ -37,7 +37,7 @@ public class AiGatewayController {
                 req.consentGranted());
     }
 
-    public record FigurineInstructionRequest(String instruction, String characterName, String bookTitle, Integer tierCount, boolean consentGranted) {}
+    public record FigurineInstructionRequest(String instruction, String characterName, String bookTitle, Integer tierCount, boolean consentGranted, Map<String, Object> currentState) {}
 
     @PostMapping("/figurines/parse-instruction")
     public Map<String, Object> parseFigurine(
@@ -49,7 +49,7 @@ public class AiGatewayController {
                 req.characterName(),
                 req.bookTitle(),
                 req.tierCount() != null ? req.tierCount() : 3,
-                req.consentGranted());
+                req.consentGranted(), req.currentState());
     }
 
     public record MultiVoiceAnalyzeRequest(UUID bookId, String bookTitle, String chapterText, boolean consentGranted) {}
