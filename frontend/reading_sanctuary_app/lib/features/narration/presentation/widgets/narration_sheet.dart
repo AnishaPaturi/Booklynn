@@ -1605,6 +1605,8 @@ class NarrationCompactBar extends ConsumerWidget {
         ref.watch(narrationControllerProvider(scope).notifier);
     final state = ref.watch(narrationControllerProvider(scope));
     if (!state.hasSession) return const SizedBox.shrink();
+    final book = ref.watch(booksProvider).valueOrNull
+        ?.where((book) => book.id == scope.bookId).firstOrNull;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF221B36) : Colors.white;
     final onSurface = isDark ? Colors.white : const Color(0xFF2A2140);
@@ -1640,14 +1642,22 @@ class NarrationCompactBar extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: _lavender,
-                borderRadius: BorderRadius.circular(14),
+            GestureDetector(
+              onTap: onExpand,
+              child: SizedBox(
+                width: 38,
+                height: 48,
+                child: book != null
+                    ? BookCover(book: book, elevation: 0, borderRadius: 5,
+                        aspectRatio: null, fit: BoxFit.contain)
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: _lavender,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.graphic_eq_rounded, color: _purple),
+                      ),
               ),
-              child: const Icon(Icons.graphic_eq_rounded, color: _purple),
             ),
             const SizedBox(width: 8),
             Expanded(
