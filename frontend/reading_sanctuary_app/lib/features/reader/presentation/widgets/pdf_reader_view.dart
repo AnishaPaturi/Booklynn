@@ -224,6 +224,18 @@ class PdfReaderViewState extends State<PdfReaderView> {
   @override
   void didUpdateWidget(covariant PdfReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.settings.pageLayout != oldWidget.settings.pageLayout ||
+        widget.settings.twoPageLandscape != oldWidget.settings.twoPageLandscape) {
+      final resumePage = _pageNumber;
+      final layout = widget.settings.pageLayout;
+      final spread = widget.settings.twoPageLandscape;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.isReady ||
+            widget.settings.pageLayout != layout ||
+            widget.settings.twoPageLandscape != spread) return;
+        _controller.goToPage(pageNumber: resumePage, duration: Duration.zero);
+      });
+    }
     if (widget.annotations != oldWidget.annotations) {
       _resolveMissingAnnotationGeometries();
     }
