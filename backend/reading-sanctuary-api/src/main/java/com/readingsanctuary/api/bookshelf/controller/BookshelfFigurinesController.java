@@ -22,6 +22,20 @@ public class BookshelfFigurinesController {
         this.domainRouter = domainRouter;
     }
 
+    // Configurations describe reusable assets; they must not carry asset bytes.
+    private static String boundedConfig(String value) {
+        String config = Objects.requireNonNullElse(value, "{}");
+        if (config.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 65536
+                || config.toLowerCase(Locale.ROOT).contains("base64,")
+                || config.toLowerCase(Locale.ROOT).contains("data:image/")
+                || config.toLowerCase(Locale.ROOT).contains("data:application/")) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Save custom asset files locally; sync only configuration (up to 64 KiB).");
+        }
+        return config;
+    }
+
     public record DecorationDto(UUID shelfId, Integer tierIndex, String decorationKey, String displayName,
                                 boolean is3d, double positionX, double positionY, double scale,
                                 double rotationDeg, String appearanceJson) {}
@@ -45,7 +59,7 @@ public class BookshelfFigurinesController {
             @RequestBody DecorationDto dto) {
         UUID userId = UUID.fromString(jwt.getSubject());
         UUID id = UUID.randomUUID();
-        String appearance = dto.appearanceJson() != null ? dto.appearanceJson() : "{}";
+        String appearance = boundedConfig(dto.appearanceJson());
         db.update("""
             INSERT INTO shelf_decorations (id, user_id, shelf_id, tier_index, decoration_key, display_name, is_3d, position_x, position_y, scale, rotation_deg, appearance_json)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
@@ -86,7 +100,7 @@ public class BookshelfFigurinesController {
         UUID id = UUID.randomUUID();
         int tier = dto.tierIndex() != null ? dto.tierIndex() : 0;
         String pose = Objects.requireNonNullElse(dto.pose(), "STANDING");
-        String rig = Objects.requireNonNullElse(dto.rigConfigJson(), "{}");
+        String rig = boundedConfig(dto.rigConfigJson());
         db.update("""
             INSERT INTO figurine_profiles (id, user_id, shelf_id, character_name, book_title, author_name, series_name,
                 appearance_description, tier_index, position_x, pose, scale, rotation_deg, rig_config_json, current_version)
@@ -110,7 +124,7 @@ public class BookshelfFigurinesController {
         int nextVer = (ver != null ? ver : 0) + 1;
         int tier = dto.tierIndex() != null ? dto.tierIndex() : 0;
         String pose = Objects.requireNonNullElse(dto.pose(), "STANDING");
-        String rig = Objects.requireNonNullElse(dto.rigConfigJson(), "{}");
+        String rig = boundedConfig(dto.rigConfigJson());
         db.update("""
             UPDATE figurine_profiles
                SET shelf_id = COALESCE(?, shelf_id),
@@ -133,7 +147,7 @@ public class BookshelfFigurinesController {
     public Map<String, Object> recordSpineJob(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId, @RequestBody SpineJobRequest req) {
         UUID userId = UUID.fromString(jwt.getSubject());
         UUID id = UUID.randomUUID();
-        String diag = Objects.requireNonNullElse(req.diagnosticsJson(), "{}");
+        String diag = boundedConfig(req.diagnosticsJson());
         db.update("""
             INSERT INTO spine_acquisition_jobs (id, user_id, book_id, stage, status, edition_verified, source_label, confidence, is_designed_fallback, diagnostics_json)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
