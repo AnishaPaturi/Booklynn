@@ -84,8 +84,14 @@ void main() {
       expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
 
       // 2. Book Title, Author, Chapter
-      expect(find.text('The Silent Patient'), findsOneWidget);
-      expect(find.text('Alex Michaelides'), findsOneWidget);
+      // The generated fallback cover intentionally repeats the metadata.
+      final cover = find.byType(Clay3DBookCover);
+      expect(cover, findsOneWidget);
+      for (final value in ['The Silent Patient', 'Alex Michaelides']) {
+        expect(find.descendant(of: cover, matching: find.text(value)),
+            findsOneWidget);
+        expect(find.text(value), findsNWidgets(2));
+      }
       expect(find.text('Chapter 08'), findsOneWidget);
 
       // 3. Timestamps
