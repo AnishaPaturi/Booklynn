@@ -13,7 +13,7 @@ class SpinePerspectiveMath {
   /// points `[tl, tr, br, bl]`. Returns 9 row-major coefficients `[h0..h8]`
   /// with `h8 == 1.0`, or `null` if degenerate.
   static List<double>? solveHomography(List<Offset> dstQuad) {
-    if (dstQuad.length != 4) return null;
+    if (!isConvexSpine(dstQuad)) return null;
     const src = [
       Offset(0, 0),
       Offset(1, 0),
@@ -114,6 +114,9 @@ class SpinePerspectiveMath {
 /// Suggest two continuous vertical seams, leaving the crop editable.
 List<Offset>? detectSpineEdges(
     ByteData rgba, int width, int height, int turns) {
+  if (width <= 0 || height <= 0 || rgba.lengthInBytes < width * height * 4) {
+    return null;
+  }
   final cols = math.min(360, turns.isEven ? width : height);
   if (cols < 24) return null;
   int pixel(int x, int y) {
@@ -185,7 +188,9 @@ ColorFilter spineLighting(double amount) {
 }
 
 bool isConvexSpine(List<Offset> points) {
-  if (points.length != 4) return false;
+  if (points.length != 4 || points.any((p) =>
+      !p.dx.isFinite || !p.dy.isFinite ||
+      p.dx < 0 || p.dx > 1 || p.dy < 0 || p.dy > 1)) return false;
   for (var i = 0; i < 4; i++) {
     final a = points[(i + 1) % 4] - points[i],
         b = points[(i + 2) % 4] - points[(i + 1) % 4];
@@ -329,8 +334,12 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
     setState(() => _saving = true);
     try {
       final scale = math.min(1.0, 900.0 / math.max(avgW, avgH));
-      final outW = math.max(24, (avgW * scale).round());
-      final outH = math.max(64, (avgH * scale).round());
+      // Preserve the measured aspect ratio instead of independently stretching axes.
+      final outW = math.max(1, (avgW * scale).round());
+      final outH = math.max(1, (avgH * scale).round());
+      if (outW < 12 || outH < 48) {
+        throw StateError('Insufficient spine texture resolution');
+      }
 
       const cols = 18;
       const rows = 28;
@@ -453,8 +462,8 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
       final picture = recorder.endRecording();
       try {
         final image = await picture.toImage(
-          (width * scale).round(),
-          (height * scale).round(),
+          math.max(1, (width * scale).round()),
+          math.max(1, (height * scale).round()),
         );
         try {
           final png = await image.toByteData(format: ui.ImageByteFormat.png);
