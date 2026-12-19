@@ -2077,22 +2077,45 @@ class NarrationController extends StateNotifier<NarrationState> {
     );
     state = state.copyWith(highlight: highlight);
     if (state.followEnabled) {
-      _host?.onHighlight?.call(highlight);
-      if (unit.pageNumber != null) {
-        final current = _host?.currentPdfPage?.call();
-        if (current != unit.pageNumber) {
-          unawaited(_host?.goToPdfPage?.call(unit.pageNumber!) ??
-              Future<void>.value());
-        }
-      } else if (unit.epubAnchor != null) {
-        final cfi = unit.epubAnchor!;
-        final currentCfi = _host?.currentEpubCfi?.call();
-        if (currentCfi == null || !currentCfi.startsWith(_cfiPrefix(cfi))) {
-          unawaited(_host?.goToEpubCfi?.call(cfi) ?? Future<void>.value());
-        }
-      }
+      unawaited(_followNarrationHighlight(highlight));
     }
     _lastPublishedProgress = state.progressPercentage.round();
+  }
+
+  String? _pendingFollowDestination;
+
+  Future<void> _followNarrationHighlight(NarrationHighlight highlight) async {
+    final host = _host;
+    if (host == null) return;
+    final page = highlight.pageNumber;
+    final cfi = highlight.epubAnchor;
+    final destination = page != null ? 'pdf:$page' : cfi;
+    if (_pendingFollowDestination != null) return;
+    final needsPage = page != null && host.currentPdfPage?.call() != page;
+    final needsCfi = page == null && cfi != null &&
+        !(host.currentEpubCfi?.call() ?? '').startsWith(_cfiPrefix(cfi));
+    if (needsPage || needsCfi) {
+      _pendingFollowDestination = destination;
+      try {
+        if (needsPage) {
+          await host.goToPdfPage?.call(page!);
+        } else {
+          await host.goToEpubCfi?.call(cfi!);
+        }
+      } catch (_) {
+        return;
+      } finally {
+        _pendingFollowDestination = null;
+      }
+    }
+    if (!mounted || _host != host || !state.followEnabled || !state.playing) return;
+    final latest = state.highlight;
+    if (latest == null) return;
+    if (latest.pageNumber != page || latest.epubAnchor != cfi) {
+      unawaited(_followNarrationHighlight(latest));
+      return;
+    }
+    host.onHighlight?.call(latest);
   }
 
   static String _cfiPrefix(String cfi) {
