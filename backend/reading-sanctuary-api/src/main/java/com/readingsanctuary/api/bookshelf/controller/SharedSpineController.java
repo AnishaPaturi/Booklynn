@@ -44,6 +44,17 @@ public class SharedSpineController {
 
     private final JdbcTemplate db;
 
+    @org.springframework.beans.factory.annotation.Value("${booklynn.storage.binary-uploads-enabled:false}")
+    private boolean binaryUploadsEnabled;
+
+    private void requireArtworkWritesEnabled() {
+        if (!binaryUploadsEnabled) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.GONE, "Cloud artwork storage is disabled. Keep artwork on your device.");
+        }
+    }
+
+
     public SharedSpineController(JdbcTemplate db) {
         this.db = db;
     }
@@ -122,6 +133,7 @@ public class SharedSpineController {
             @RequestParam(required = false) String title,
             @RequestParam(required = false) String author,
             @RequestParam("file") MultipartFile file) throws Exception {
+requireArtworkWritesEnabled();
         if (!optInConfirmed) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
