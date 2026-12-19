@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:reading_sanctuary_app/core/network/api_client.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +10,42 @@ import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/sp
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/figurine_studio_modal.dart';
 
 void main() {
+  test('refresh retains offline drafts and replaces a local ID after retry',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final api = ApiClient(
+        client: MockClient((_) async => http.Response(
+            jsonEncode([
+              {
+                'id': 'remote',
+                'shelf_id': 's',
+                'character_name': 'Remote',
+                'current_version': 3
+              },
+            ]),
+            200)),
+        baseUrl: 'https://example.invalid',
+        tokenProvider: () => 'fixture');
+    final store = ShelfFigurinesNotifier(apiClient: api, isAuthenticated: true);
+    addTearDown(store.dispose);
+    expect(await store.loadAll(), isTrue);
+    final cloud = store.state['s']!.single;
+    expect(cloud.version, 3);
+    final draft = cloud.copyWith(pendingSync: true, characterName: 'Draft');
+    store.upsertLocal(draft);
+    store.upsertLocal(const FigurineSpec(
+        characterName: 'New', shelfId: 's', pendingSync: true));
+    expect(await store.loadAll(), isTrue);
+    final figures = store.state['s']!;
+    expect(figures.map((f) => f.characterName), ['Draft', 'New']);
+    final cached = FigurineSpec.fromBackendMap(draft.toStorageJson());
+    expect(cached.version, 3);
+    expect(cached.pendingSync, isTrue);
+    store.upsertLocal(figures.last.copyWith(id: 'saved', pendingSync: false),
+        previousId: figures.last.id);
+    expect(store.state['s']!.map((f) => f.id), ['remote', 'saved']);
+  });
+
   testWidgets('reference preview isolates draft until applied', (tester) async {
     FigurineSpec? result;
     const initial = FigurineSpec(characterName: 'Reader');

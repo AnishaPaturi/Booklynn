@@ -11,6 +11,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/account_preferences.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
@@ -92,6 +93,8 @@ class FigurineSpec {
       (joints[joint] ?? 0).clamp(-85.0, 85.0) * math.pi / 180;
 
   final String? id;
+  final int? version;
+  final bool pendingSync;
   final String shelfId;
   final String characterName;
   final String bookTitle;
@@ -113,6 +116,8 @@ class FigurineSpec {
   const FigurineSpec({
     this.joints = const {},
     this.id,
+    this.version,
+    this.pendingSync = false,
     this.shelfId = '',
     required this.characterName,
     this.bookTitle = '',
@@ -135,6 +140,8 @@ class FigurineSpec {
   FigurineSpec copyWith({
     Map<String, double>? joints,
     String? id,
+    int? version,
+    bool? pendingSync,
     String? shelfId,
     String? characterName,
     String? bookTitle,
@@ -157,6 +164,8 @@ class FigurineSpec {
       FigurineSpec(
         joints: joints ?? this.joints,
         id: id ?? this.id,
+        version: version ?? this.version,
+        pendingSync: pendingSync ?? this.pendingSync,
         shelfId: shelfId ?? this.shelfId,
         characterName: characterName ?? this.characterName,
         bookTitle: bookTitle ?? this.bookTitle,
@@ -190,6 +199,8 @@ class FigurineSpec {
 
   Map<String, dynamic> toStorageJson() => {
         'id': id,
+        'version': version,
+        'pendingSync': pendingSync,
         'shelfId': shelfId,
         'characterName': characterName,
         'bookTitle': bookTitle,
@@ -230,6 +241,8 @@ class FigurineSpec {
 
     return FigurineSpec(
       id: row['id']?.toString(),
+      version: ((row['current_version'] ?? row['version']) as num?)?.toInt(),
+      pendingSync: row['pendingSync'] == true,
       shelfId: (row['shelf_id'] ?? row['shelfId'] ?? '').toString(),
       characterName:
           (row['character_name'] ?? row['characterName'] ?? 'Reader Figurine')
@@ -292,42 +305,61 @@ class ShelfFigurinesNotifier
     loadAll();
   }
 
-  Future<void> loadAll() async {
-    try {
-      final prefs = await _prefsFactory();
-      final cachedRaw = prefs.getString(_cacheKey);
-      if (cachedRaw != null && cachedRaw.isNotEmpty) {
-        final decoded = jsonDecode(cachedRaw);
-        if (decoded is Map && mounted) {
-          final map = <String, List<FigurineSpec>>{};
-          decoded.forEach((k, v) {
-            if (v is List) {
-              map[k.toString()] = v
-                  .whereType<Map<String, dynamic>>()
-                  .map(FigurineSpec.fromBackendMap)
-                  .toList();
-            }
-          });
-          state = map;
+  int _revision = 0;
+  Future<bool> loadAll() async {
+    final revision = ++_revision;
+    if (state.isEmpty) {
+      try {
+        final prefs = await _prefsFactory();
+        final cachedRaw = prefs.getString(_cacheKey);
+        if (cachedRaw != null && cachedRaw.isNotEmpty) {
+          final decoded = jsonDecode(cachedRaw);
+          if (decoded is Map && mounted && revision == _revision) {
+            final map = <String, List<FigurineSpec>>{};
+            decoded.forEach((k, v) {
+              if (v is List) {
+                map[k.toString()] = v
+                    .whereType<Map<String, dynamic>>()
+                    .map(FigurineSpec.fromBackendMap)
+                    .toList();
+              }
+            });
+            state = map;
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     final client = _apiClient;
-    if (!_isAuthenticated || client == null) return;
+    if (!_isAuthenticated ||
+        client == null ||
+        !mounted ||
+        revision != _revision) {
+      return false;
+    }
     try {
       final remote = await client.get('/shelves-studio/figurines');
-      if (remote is List && mounted) {
+      if (remote is List && mounted && revision == _revision) {
         final grouped = <String, List<FigurineSpec>>{};
         for (final raw in remote.whereType<Map<String, dynamic>>()) {
           final fig = FigurineSpec.fromBackendMap(raw);
           if (fig.shelfId.isEmpty) continue;
           grouped.putIfAbsent(fig.shelfId, () => []).add(fig);
         }
+        for (final draft in state.values.expand((items) => items)) {
+          if (!draft.pendingSync && !(draft.id?.startsWith('local_') ?? false)) {
+            continue;
+          }
+          final items = grouped.putIfAbsent(draft.shelfId, () => []);
+          items.removeWhere((item) => item.id == draft.id);
+          items.add(draft);
+        }
         state = grouped;
         await _saveCache(grouped);
+        return true;
       }
     } catch (_) {}
+    return false;
   }
 
   Future<void> _saveCache(Map<String, List<FigurineSpec>> map) async {
@@ -341,12 +373,14 @@ class ShelfFigurinesNotifier
     } catch (_) {}
   }
 
-  void upsertLocal(FigurineSpec spec) {
+  void upsertLocal(FigurineSpec spec, {String? previousId}) {
+    _revision++;
     final shelfKey = spec.shelfId;
     if (shelfKey.isEmpty) return;
     final current = List<FigurineSpec>.from(state[shelfKey] ?? const []);
-    final idx =
-        spec.id != null ? current.indexWhere((f) => f.id == spec.id) : -1;
+    final idx = spec.id != null
+        ? current.indexWhere((f) => f.id == (previousId ?? spec.id))
+        : -1;
     final withId = spec.id == null
         ? spec.copyWith(
             id: 'local_fig_${DateTime.now().millisecondsSinceEpoch}')
@@ -363,6 +397,7 @@ class ShelfFigurinesNotifier
   }
 
   void removeLocal(String shelfId, String figurineId) {
+    _revision++;
     final current = List<FigurineSpec>.from(state[shelfId] ?? const [])
       ..removeWhere((f) => f.id == figurineId);
     final next = Map<String, List<FigurineSpec>>.from(state)
@@ -509,6 +544,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
   final TextEditingController _bookController = TextEditingController();
   final TextEditingController _aiPromptController = TextEditingController();
   bool _applyingAi = false;
+  bool _saveAsCopy = false;
   bool _saving = false;
   String? _statusNotice;
 
@@ -558,6 +594,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
         .copyWith(shelfId: widget.shelfId);
     _nameController.text = _spec.characterName;
     _bookController.text = _spec.bookTitle;
+    if (_spec.pendingSync) {
+      _statusNotice = 'Saved on this device. Apply to retry cloud sync.';
+    }
     _pushHistory(_spec);
   }
 
@@ -824,6 +863,8 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
         final body = {
           'shelfId': widget.shelfId,
           'characterName': finalSpec.characterName,
+          if (!_saveAsCopy && finalSpec.version != null)
+            'expectedVersion': finalSpec.version,
           'bookTitle': finalSpec.bookTitle,
           'tierIndex': finalSpec.targetTierIndex,
           'positionX': finalSpec.positionX,
@@ -834,16 +875,39 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           'instructionText': _aiPromptController.text.trim(),
         };
         final client = ref.read(apiClientProvider);
-        final res =
-            (finalSpec.id != null && !finalSpec.id!.startsWith('local_'))
-                ? await client.put('/shelves-studio/figurines/${finalSpec.id}',
-                    body: body)
-                : await client.post('/shelves-studio/figurines', body: body);
+        final res = (!_saveAsCopy &&
+                finalSpec.id != null &&
+                !finalSpec.id!.startsWith('local_'))
+            ? await client.put('/shelves-studio/figurines/${finalSpec.id}',
+                body: body)
+            : await client.post('/shelves-studio/figurines', body: body);
         if (res is Map && res['id'] != null) {
-          savedSpec = finalSpec.copyWith(id: res['id'].toString());
+          savedSpec = finalSpec.copyWith(
+              id: res['id'].toString(),
+              version: (res['version'] as num?)?.toInt(),
+              pendingSync: false);
+        } else {
+          throw const FormatException('Missing cloud save confirmation.');
         }
       } catch (e) {
         if (!mounted) return;
+        if (e is ApiException && e.statusCode == 409) {
+          setState(() {
+            _saving = false;
+            _statusNotice =
+                'Another device edited this figure. Save a separate copy or cancel and refresh.';
+            _saveAsCopy = true;
+          });
+          return;
+        }
+        if (_saveAsCopy) {
+          setState(() {
+            _saving = false;
+            _statusNotice = 'Could not save the separate copy. Please retry.';
+          });
+          return;
+        }
+        savedSpec = savedSpec.copyWith(pendingSync: true);
         setState(() {
           _saving = false;
           _statusNotice =
@@ -858,8 +922,13 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       }
     }
 
-    ref.read(shelfFigurinesProvider.notifier).upsertLocal(savedSpec);
     if (!mounted) return;
+    ref
+        .read(shelfFigurinesProvider.notifier)
+        .upsertLocal(savedSpec, previousId: finalSpec.id);
+    if (_saveAsCopy) {
+      unawaited(ref.read(shelfFigurinesProvider.notifier).loadAll());
+    }
     Navigator.of(context).pop(savedSpec);
   }
 
@@ -1191,7 +1260,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                       backgroundColor: ClayColors.deepPurple,
                       foregroundColor: Colors.white,
                     ),
-                    child: Text(_saving ? 'Saving...' : 'Apply to Shelf'),
+                    child: Text(_saving
+                        ? 'Saving...'
+                        : _saveAsCopy
+                            ? 'Save a copy'
+                            : 'Apply to Shelf'),
                   ),
                 ),
               ],

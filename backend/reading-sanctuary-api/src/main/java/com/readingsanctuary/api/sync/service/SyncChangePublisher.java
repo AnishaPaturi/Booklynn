@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.readingsanctuary.api.sync.entity.SyncChange;
 import com.readingsanctuary.api.sync.repository.SyncChangeRepository;
@@ -37,7 +37,7 @@ public class SyncChangePublisher {
     @Autowired
     public SyncChangePublisher(SyncChangeRepository changeRepository, @Autowired(required = false) ObjectMapper objectMapper) {
         this.changeRepository = changeRepository;
-        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -60,7 +60,7 @@ public class SyncChangePublisher {
                     payloadJson = objectMapper.writeValueAsString(payload);
                 } catch (Exception e) {
                     log.warn("Could not serialize sync payload for entity {}: {}", entityId, e.getMessage());
-                    payloadJson = payload.toString();
+                    throw new IllegalStateException("Sync payload must be JSON", e);
                 }
             }
         }
