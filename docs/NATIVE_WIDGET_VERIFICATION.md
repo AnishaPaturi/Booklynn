@@ -59,3 +59,15 @@ When an independently approved build is available, use the existing Sideloadly i
 ## Backend regression check
 
 All 252 Maven tests passed with no skips against the isolated local PostgreSQL test schema through V45. The original local schema has a V44 checksum discrepancy and was left untouched. These tests do not establish production migration readiness or physical device synchronization.
+
+## Free Apple ID follow-up
+
+[Apple's capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) includes App Groups in the Apple Developer column. [Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account) include seven-day provisioning. [Sideloadly](https://sideloadly.io/) supports free accounts and can remove PlugIns. Keep the widget extension enabled and avoid changing identifiers during refresh. The signed host and extension must retain access to group.com.readingsanctuary.audiobooks.
+
+Both local archives had one WidgetKit extension and neither contained provisioning profiles. The v16 archive passed --current with host iOS 15 and widget iOS 17. The older archive has both minimums at 15. Neither proves the latest changes run on a device.
+
+From frontend/reading_sanctuary_app, inspect an existing signed copy locally with Python and OpenSSL. Do not upload profiles or device IDs.
+
+    python -B tool/verify_widget_bundle.py "path/to/signed.ipa" --profiles
+
+This checks CMS integrity, profile dates, team, bundle grants, exact group and at least one common provisioned device. It cannot establish Apple trust, the specific phone, executable entitlements or actual shared container access. Use the macOS --signed check and phone checklist above. Five contract tests passed and a temporary local CMS fixture decoded successfully on Windows.

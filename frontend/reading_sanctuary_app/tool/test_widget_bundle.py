@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
-from verify_widget_bundle import GROUP, GROUPS, verify
+from verify_widget_bundle import GROUP, GROUPS, verify, check_profiles
 
 ROOT = Path(__file__).resolve().parent.parent
 IOS = ROOT / "ios"
@@ -14,6 +14,40 @@ ANDROID = ROOT / "android/app/src/main"
 
 
 class WidgetContract(unittest.TestCase):
+    def test_personal_team_profiles(self):
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        files = {}
+        for prefix, bundle in [("", "app"), ("widget/", "app.widget")]:
+            files[prefix + "Info.plist"] = plistlib.dumps({"CFBundleIdentifier": bundle})
+            files[prefix + "embedded.mobileprovision"] = {
+                "CreationDate": now - timedelta(hours=1),
+                "ExpirationDate": now + timedelta(days=6),
+                "ProvisionedDevices": ["phone"], "TeamIdentifier": ["A"],
+                "ApplicationIdentifierPrefix": ["A"],
+                "Entitlements": {GROUPS: [GROUP], "application-identifier": "A." + bundle,
+                                 "com.apple.developer.team-identifier": "A"}}
+
+        def check():
+            check_profiles("", "widget/", set(files), files.get, lambda data: data)
+
+        check()
+        path = "widget/embedded.mobileprovision"
+        original = files[path]
+        grants = original["Entitlements"]
+        for change in [{"ProvisionedDevices": ["other"]},
+                       {"ExpirationDate": now - timedelta(minutes=1)},
+                       {"Entitlements": {**grants, GROUPS: ["group.other"]}},
+                       {"Entitlements": {**grants, "application-identifier": "A.other"}},
+                       {"TeamIdentifier": ["B"], "Entitlements": {
+                           **grants, "com.apple.developer.team-identifier": "B"}}]:
+            files[path] = {**original, **change}
+            with self.assertRaises(SystemExit):
+                check()
+        del files[path]
+        with self.assertRaises(SystemExit):
+            check()
+
     def test_app_group_and_targets(self):
         for path in (IOS / "Runner/Runner.entitlements", WIDGETS / "BooklynnWidgets.entitlements"):
             self.assertEqual(plistlib.loads(path.read_bytes())[GROUPS], [GROUP])

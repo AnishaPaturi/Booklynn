@@ -14,6 +14,46 @@ def require(value, message):
         raise SystemExit(message)
 
 
+def check_profiles(root, ext, names, read, decode):
+    from datetime import datetime, timezone
+    teams = []
+    devices = None
+    now = datetime.now(timezone.utc)
+    for prefix in (root, ext):
+        path = prefix + "embedded.mobileprovision"
+        require(path in names, "Missing provisioning profile in " + (prefix or "host"))
+        profile = decode(read(path))
+        expiry = profile["ExpirationDate"].replace(tzinfo=timezone.utc)
+        require(profile["CreationDate"].replace(tzinfo=timezone.utc) <= now < expiry,
+                "Profile expired or not yet valid")
+        grants = profile["Entitlements"]
+        require(GROUP in grants.get(GROUPS, []), "Missing or renamed Booklynn App Group")
+        team = grants.get("com.apple.developer.team-identifier")
+        require(team and team in profile["TeamIdentifier"], "Invalid profile team")
+        teams.append(team)
+        bundle = plistlib.loads(read(prefix + "Info.plist"))["CFBundleIdentifier"]
+        pattern = grants["application-identifier"]
+        require(any((key + "." + bundle == pattern or
+                     (pattern.endswith(".*") and (key + "." + bundle).startswith(pattern[:-1])))
+                    for key in profile["ApplicationIdentifierPrefix"]), "Profile excludes bundle ID")
+        allowed = set(profile.get("ProvisionedDevices", []))
+        devices = allowed if devices is None else devices & allowed
+        print(bundle, "profile expires", expiry.isoformat())
+    require(teams[0] == teams[1], "Profiles belong to different teams")
+    require(devices, "No common provisioned device")
+
+
+def decode_profile(data):
+    import shutil
+    openssl = shutil.which("openssl") or "C:/Program Files/Git/mingw64/bin/openssl.exe"
+    try:
+        result = subprocess.run([openssl, "cms", "-verify", "-inform", "DER", "-noverify"],
+                                input=data, capture_output=True, check=True)
+        return plistlib.loads(result.stdout)
+    except (OSError, subprocess.CalledProcessError, plistlib.InvalidFileException):
+        raise SystemExit("Cannot decode profile. Check OpenSSL and profile integrity.") from None
+
+
 def signed_identity(app):
     subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
     signed = plistlib.loads(subprocess.check_output(
@@ -62,10 +102,14 @@ if __name__ == "__main__":
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--current", action="store_true")
     parser.add_argument("--signed", action="store_true", help="macOS only, use on an extracted signed app")
+    parser.add_argument("--profiles", action="store_true",
+                        help="Inspect device profiles using OpenSSL without verifying Apple trust or executable signatures")
     args = parser.parse_args()
     if args.bundle.is_dir():
         paths = {f.relative_to(args.bundle).as_posix() for f in args.bundle.rglob("*") if f.is_file()}
         ext = verify("", paths, lambda n: (args.bundle / n).read_bytes(), args.current)
+        if args.profiles:
+            check_profiles("", ext, paths, lambda n: (args.bundle / n).read_bytes(), decode_profile)
         if args.signed:
             require(signed_identity(args.bundle) == signed_identity(args.bundle / ext),
                     "Host and extension teams differ")
@@ -76,5 +120,8 @@ if __name__ == "__main__":
             hosts = [n for n in paths if n.startswith("Payload/") and
                      n.endswith(".app/Info.plist") and n.count("/") == 2]
             require(len(hosts) == 1, "Expected one application")
-            verify(hosts[0][:-len("Info.plist")], paths, ipa.read, args.current)
+            root = hosts[0][:-len("Info.plist")]
+            ext = verify(root, paths, ipa.read, args.current)
+            if args.profiles:
+                check_profiles(root, ext, paths, ipa.read, decode_profile)
     print("Bundle checks passed", "including signed profiles" if args.signed else "(signing unchecked)")
