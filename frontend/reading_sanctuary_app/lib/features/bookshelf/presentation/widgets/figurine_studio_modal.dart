@@ -88,8 +88,12 @@ const figurineJointNames = [
 
 class FigurineSpec {
   final Map<String, double> joints;
-  double angle(String joint) =>
-      (joints[joint] ?? 0).clamp(-85.0, 85.0) * math.pi / 180;
+  double jointDegrees(String joint) {
+    final value = joints[joint] ?? 0.0;
+    return value.isFinite ? value.clamp(-85.0, 85.0).toDouble() : 0.0;
+  }
+
+  double angle(String joint) => jointDegrees(joint) * math.pi / 180;
 
   final String? id;
   final String shelfId;
@@ -1138,8 +1142,8 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                     min: -85,
                     max: 85,
                     divisions: 34,
-                    value: _spec.joints[joint] ?? 0,
-                    label: '${(_spec.joints[joint] ?? 0).round()}Ãƒâ€šÃ‚Â°',
+                    value: _spec.jointDegrees(joint),
+                    label: '${_spec.jointDegrees(joint).round()}°',
                     onChanged: (v) => setState(() => _spec =
                         _spec.copyWith(joints: {..._spec.joints, joint: v})),
                     onChangeEnd: (_) => setState(() => _pushHistory(_spec)),
