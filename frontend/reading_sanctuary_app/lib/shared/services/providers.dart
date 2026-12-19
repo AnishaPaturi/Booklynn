@@ -27,6 +27,7 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
     localOnly: !isAuthenticated,
     syncLocalImports: usesMobileLocalLibrary || ApiConfig.iosCloudLibrary,
     cloudMetadata: ApiConfig.iosCloudLibrary,
+    metadataOnlyImports: usesMobileLocalLibrary || ApiConfig.iosCloudLibrary,
   );
 });
 
