@@ -368,15 +368,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       document: doc,
       host: NarrationHost(
         onHighlight: (highlight) {
-          final viewer = _epubKey.currentState;
-          if (!mounted || viewer == null) return;
+          if (!mounted) return;
           final exact = highlight != null &&
               highlight.text == highlight.speechText;
-          unawaited(viewer.showNarrationHighlight(
-            highlight?.text,
-            exact ? highlight!.wordStart : 0,
-            exact ? highlight!.wordEnd : 0,
-          ));
+          final start = exact ? highlight!.wordStart : 0;
+          final end = exact ? highlight!.wordEnd : 0;
+          final epub = _epubKey.currentState;
+          if (epub != null) {
+            unawaited(epub.showNarrationHighlight(highlight?.text, start, end));
+          }
+          final pdf = _pdfKey.currentState;
+          if (pdf != null) {
+            unawaited(pdf.showNarrationHighlight(
+                highlight?.pageNumber, highlight?.text, start, end));
+          }
         },
         goToPdfPage: (page) async {
           _pdfKey.currentState?.goToPage(page);
