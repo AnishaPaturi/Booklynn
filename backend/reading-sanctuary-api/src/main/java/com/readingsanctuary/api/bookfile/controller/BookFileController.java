@@ -143,7 +143,16 @@ public class BookFileController {
             @Override
             public InputStream getInputStream() throws IOException {
                 InputStream in = source.getInputStream();
-                in.skipNBytes(start);
+                try {
+                    in.skipNBytes(start);
+                } catch (IOException | RuntimeException error) {
+                    try {
+                        in.close();
+                    } catch (IOException closeError) {
+                        error.addSuppressed(closeError);
+                    }
+                    throw error;
+                }
                 return new java.io.FilterInputStream(in) {
                     private long remaining = sliceLength;
 
