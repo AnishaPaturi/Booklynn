@@ -170,6 +170,29 @@ class LocalBookImportService implements BookUploadService {
     for (final book in stored) {
       if (book.files.any((item) => item.storageKey == 'sha256:$hash')) {
         if (book.status != ReadingStatus.deleted) {
+          final matching = book.files.where(
+              (item) => item.storageKey == 'sha256:$hash').first;
+          // A matching fingerprint is sufficient to repair a missing copy.
+          // Keep the book identity and all reading metadata unchanged.
+          if (!matching.id.startsWith('content://') &&
+              !await File(matching.id).exists()) {
+            final replacement = BookFile(
+              id: file.path,
+              format: format,
+              fileName: metadata.fileName ?? file.uri.pathSegments.last,
+              fileSize: await file.length(),
+              storageKey: 'sha256:$hash',
+              durationSeconds: metadata.durationSeconds,
+            );
+            final repaired = book.copyWith(files: [
+              for (final item in book.files)
+                if (item.id == matching.id) replacement else item,
+            ]);
+            await _books.saveLocalBook(repaired);
+            _pending.remove(uploadId);
+            if (notifyImported) onImported?.call();
+            return repaired;
+          }
           await discard(uploadId);
           return book;
         }
