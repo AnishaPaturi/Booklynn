@@ -200,28 +200,27 @@ public class AiGatewayService {
 
     public static Map<String, Object> parseFigurineHeuristic(String instruction, int tierCount) {
         String lower = instruction.toLowerCase(Locale.ROOT);
-        int tier = 0;
-        if (lower.contains("second")) tier = Math.min(1, Math.max(0, tierCount - 1));
-        else if (lower.contains("third")) tier = Math.min(2, Math.max(0, tierCount - 1));
-        else if (lower.contains("fourth")) tier = Math.min(3, Math.max(0, tierCount - 1));
-        else if (lower.contains("top")) tier = 0;
-        else if (lower.contains("bottom")) tier = Math.max(0, tierCount - 1);
-
-        String pose = "STANDING";
-        if (lower.contains("dangl")) pose = "DANGLING_LEGS";
-        else if (lower.contains("edge")) pose = "SITTING_EDGE";
-        else if (lower.contains("stack")) pose = "SITTING_BOOK_STACK";
-        else if (lower.contains("sit")) pose = "SITTING_EDGE";
-        else if (lower.contains("lean")) pose = "LEANING";
-
-        String accessory = lower.contains("book") ? "open_book" : (lower.contains("sword") || lower.contains("blade") ? "sword" : null);
         Map<String, Object> map = new LinkedHashMap<>();
-        map.put("targetTierIndex", tier);
-        map.put("positionX", lower.contains("left") ? -0.45 : (lower.contains("right") ? 0.45 : 0.0));
-        map.put("pose", pose);
-        map.put("heldAccessory", accessory);
-        map.put("scale", 1.0);
-        map.put("rotationYDeg", 0.0);
+        int maxTier = Math.max(0, tierCount - 1);
+        if (lower.matches("(?s).*\\bsecond (tier|shelf)\\b.*")) map.put("targetTierIndex", Math.min(1, maxTier));
+        else if (lower.matches("(?s).*\\bthird (tier|shelf)\\b.*")) map.put("targetTierIndex", Math.min(2, maxTier));
+        else if (lower.matches("(?s).*\\bfourth (tier|shelf)\\b.*")) map.put("targetTierIndex", Math.min(3, maxTier));
+        else if (lower.matches("(?s).*\\btop (tier|shelf)\\b.*")) map.put("targetTierIndex", 0);
+        else if (lower.matches("(?s).*\\bbottom (tier|shelf)\\b.*")) map.put("targetTierIndex", maxTier);
+
+        if (lower.contains("dangl")) map.put("pose", "DANGLING_LEGS");
+        else if (lower.matches("(?s).*\\b(sit|sitting|seat)\\b.*\\bstack\\b.*")) map.put("pose", "SITTING_BOOK_STACK");
+        else if (lower.matches("(?s).*\\b(sit|sitting|seat)\\b.*")) map.put("pose", "SITTING_EDGE");
+        else if (lower.matches("(?s).*\\b(lean|leaning)\\b.*")) map.put("pose", "LEANING");
+        else if (lower.matches("(?s).*\\b(stand|standing)\\b.*")) map.put("pose", "STANDING");
+
+        if (lower.matches("(?s).*\\b(move|place|position)\\b.*\\b(left|right)\\b.*")
+                && !lower.matches("(?s).*\\b(arm|leg|knee|elbow|shoulder|hand)\\b.*")) {
+            map.put("positionX", lower.contains("left") ? -0.45 : 0.45);
+        }
+        if (lower.matches("(?s).*\\b(hold|holding)\\b.*\\bbook\\b.*")) map.put("heldAccessory", "open_book");
+        else if (lower.matches("(?s).*\\b(hold|holding)\\b.*\\b(sword|blade)\\b.*")) map.put("heldAccessory", "sword");
+        else if (lower.matches("(?s).*\\b(hold|holding)\\b.*\\blantern\\b.*")) map.put("heldAccessory", "lantern");
         return map;
     }
 
