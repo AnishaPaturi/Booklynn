@@ -470,12 +470,20 @@ class NarrationDocumentExtractor {
   }
 
   static String _fnv1a(String value) {
-    var hash = 0xcbf29ce484222325;
+    // FNV-1a 64 using two 32-bit limbs; safe for dart2js and native Dart.
+    // 64-bit literals cannot compile to JavaScript numbers exactly.
+    var hi = 0xcbf29ce4;
+    var lo = 0x84222325;
     for (final unit in utf8.encode(value)) {
-      hash ^= unit;
-      hash = (hash * 0x100000001b3) & 0xffffffffffffffff;
+      lo ^= unit;
+      // Prime 0x00000100000001b3 = (256 << 32) + 435.
+      final lowProduct = lo * 435;
+      final carry = lowProduct ~/ 0x100000000;
+      hi = (hi * 435 + carry + lo * 256) & 0xffffffff;
+      lo = lowProduct & 0xffffffff;
     }
-    return hash.toRadixString(16).padLeft(16, '0');
+    return hi.toRadixString(16).padLeft(8, '0') +
+        lo.toRadixString(16).padLeft(8, '0');
   }
 }
 
