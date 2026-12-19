@@ -28,15 +28,19 @@ class _FigureMesh extends CustomPainter {
         spec.pose == 'HOLDING_BOOK' || spec.heldAccessory == 'open_book';
     // Standing leg links total .365; the boot extends another .055.
     final hip =
-        sitting ? (spec.pose == 'SITTING_BOOK_STACK' ? .29 : .085) : .42;
+        sitting ? (spec.pose == 'SITTING_BOOK_STACK' ? .24 : .085) : .42;
     if (size.isEmpty || !size.width.isFinite || !size.height.isFinite) return;
+    // Reserve room below the seat for edge poses so dangling feet are
+    // not clipped by the preview's bottom boundary.
+    final edgePose = sitting && spec.pose != 'SITTING_BOOK_STACK';
     final unit = size.height * .86;
+    final baseline = size.height - (edgePose ? unit * .20 : 0.0);
     Vector3 body(double x, double y, double z) =>
         Vector3(x + lean * (y - hip), y, z);
     Offset project(Vector3 v) {
       final f = unit / (1 - v.z * .24);
       return Offset(
-          size.width / 2 + v.x * f, size.height - (v.y - v.z * .08) * f);
+          size.width / 2 + v.x * f, baseline - (v.y - v.z * .08) * f);
     }
 
     void solid(Vector3 center, double rx, double ry, double rz, Color color,
@@ -181,7 +185,7 @@ class _FigureMesh extends CustomPainter {
     faces.sort((a, b) => a.z.compareTo(b.z));
     canvas.drawOval(
         Rect.fromCenter(
-            center: Offset(size.width / 2, size.height - 1),
+            center: Offset(size.width / 2, baseline - 1),
             width: unit * .41,
             height: unit * .075),
         Paint()..color = const Color(0x3327143b));
