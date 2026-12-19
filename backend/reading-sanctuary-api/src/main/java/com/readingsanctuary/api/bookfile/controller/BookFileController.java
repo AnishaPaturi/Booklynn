@@ -87,6 +87,28 @@ public class BookFileController {
                 .body(java.util.Map.of("ticket", token, "expiresAt", expires.toString()));
     }
 
+    @GetMapping("/{fileId}/stream")
+    public ResponseEntity<Resource> stream(
+            @PathVariable UUID bookId, @PathVariable UUID fileId,
+            @RequestParam("ticket") String token,
+            @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader) throws IOException {
+        PlaybackTicket ticket;
+        synchronized (playbackTickets) {
+            ticket = playbackTickets.get(token);
+        }
+        if (ticket == null || !ticket.expires().isAfter(java.time.Instant.now())
+                || !ticket.bookId().equals(bookId) || !ticket.fileId().equals(fileId)) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        ResponseEntity<Resource> response = downloadOwned(ticket.userId(), bookId, fileId, rangeHeader);
+        HttpHeaders headers = new HttpHeaders();
+        headers.putAll(response.getHeaders());
+        headers.set(HttpHeaders.CACHE_CONTROL, "private, no-store");
+        headers.set("Referrer-Policy", "no-referrer");
+        headers.remove(HttpHeaders.CONTENT_DISPOSITION);
+        return new ResponseEntity<>(response.getBody(), headers, response.getStatusCode());
+    }
+
     @GetMapping("/{fileId}")
     public ResponseEntity<Resource> download(
             @AuthenticationPrincipal Jwt jwt,
@@ -94,10 +116,12 @@ public class BookFileController {
             @PathVariable UUID fileId,
             @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader) throws IOException {
 
-        UUID userId = UUID.fromString(jwt.getSubject());
+        return downloadOwned(UUID.fromString(jwt.getSubject()), bookId, fileId, rangeHeader);
+    }
 
-        Resource resource =
-                bookFileService.download(userId, bookId, fileId);
+    private ResponseEntity<Resource> downloadOwned(UUID userId, UUID bookId, UUID fileId,
+            String rangeHeader) throws IOException {
+        Resource resource = bookFileService.download(userId, bookId, fileId);
         String filename = resource.getFilename();
         MediaType mediaType = resolveMediaType(filename);
         long contentLength = resource.contentLength();
