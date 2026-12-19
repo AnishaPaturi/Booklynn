@@ -150,23 +150,22 @@ class R02SpineService {
         lower.contains('spine') || lower.contains('backstrip');
     if (!hasSpineWord) return false;
 
+    final words = lower.split(RegExp(r'[^a-z0-9]+')).toSet();
     final titleTokens = title
         .toLowerCase()
         .split(RegExp(r'[^a-z0-9]+'))
-        .where((t) => t.length >= 3)
-        .toList();
+        .where((t) => t.isNotEmpty)
+        .toSet();
     if (titleTokens.isEmpty) return false;
-    final matchedTitleTokens =
-        titleTokens.where((t) => lower.contains(t)).length;
-    final titleOk = matchedTitleTokens >= (titleTokens.length > 1 ? 2 : 1);
+    final titleOk = titleTokens.every(words.contains);
 
     final authorTokens = author
         .toLowerCase()
         .split(RegExp(r'[^a-z0-9]+'))
         .where((t) => t.length >= 3)
-        .toList();
+        .toSet();
     final authorOk =
-        authorTokens.isEmpty || authorTokens.any((t) => lower.contains(t));
+        authorTokens.isNotEmpty && authorTokens.every(words.contains);
 
     return titleOk && authorOk;
   }
