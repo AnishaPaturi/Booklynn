@@ -278,6 +278,49 @@ class EpubReaderViewState extends State<EpubReaderView> {
   // PROGRESS
   // ---------------------------------------------------------
 
+  /// Transient narration artwork; never writes to saved annotations.
+  Future<void> showNarrationHighlight(String? sentence, int start, int end) async {
+    if (_isDisposed || !_isEpubLoaded) return;
+    try {
+      await _controller.webViewController?.callMethod(
+        _narrationHighlightScript, [sentence ?? '', start, end]);
+    } catch (_) {}
+  }
+
+  static const _narrationHighlightScript = r"""(function(sentence, start, end) {
+    if (typeof rendition === 'undefined' || !rendition) return;
+    const matches = [];
+    for (const contents of rendition.getContents()) {
+      const doc = contents.document;
+      const win = doc.defaultView;
+      if (!win?.CSS?.highlights || !win.Highlight) continue;
+      win.CSS.highlights.delete('booklynn-spoken');
+      if (!sentence || !doc.body) continue;
+      const walker = doc.createTreeWalker(doc.body, 4);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const index = node.textContent.indexOf(sentence);
+        if (index < 0) continue;
+        matches.push({doc, win, node, index});
+        if (node.textContent.indexOf(sentence, index + 1) >= 0) return;
+      }
+    }
+    if (matches.length !== 1) return;
+    const {doc, win, node, index} = matches[0];
+    let style = doc.getElementById('booklynn-spoken-style');
+    if (!style) {
+      style = doc.createElement('style');
+      style.id = 'booklynn-spoken-style';
+      style.textContent = '::highlight(booklynn-spoken) { background-color: #E6B86A; color: #382B25; }';
+      doc.head.appendChild(style);
+    }
+    const range = doc.createRange();
+    const valid = start >= 0 && end > start && end <= sentence.length;
+    range.setStart(node, index + (valid ? start : 0));
+    range.setEnd(node, index + (valid ? end : sentence.length));
+    win.CSS.highlights.set('booklynn-spoken', new win.Highlight(range));
+  })""";
+
   Future<void> _installPageGestures() async {
     final bridge = _controller.webViewController;
     if (bridge == null) return;
