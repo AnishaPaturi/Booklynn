@@ -106,6 +106,30 @@ class R02SpineService {
     return sum % 10 == 0;
   }
 
+  /// Equivalent identifiers for the same edition. 979 ISBNs have no ISBN-10.
+  static Set<String> equivalentIsbns(String? raw) {
+    final isbn = normalizeValidIsbn(raw);
+    if (isbn == null) return {};
+    final result = <String>{isbn};
+    if (isbn.length == 10) {
+      final prefix = '978${isbn.substring(0, 9)}';
+      var sum = 0;
+      for (var i = 0; i < prefix.length; i++) {
+        sum += int.parse(prefix[i]) * (i.isEven ? 1 : 3);
+      }
+      result.add('$prefix${(10 - sum % 10) % 10}');
+    } else if (isbn.startsWith('978')) {
+      final body = isbn.substring(3, 12);
+      var sum = 0;
+      for (var i = 0; i < body.length; i++) {
+        sum += int.parse(body[i]) * (10 - i);
+      }
+      final check = (11 - sum % 11) % 11;
+      result.add('$body${check == 10 ? 'X' : check.toString()}');
+    }
+    return result;
+  }
+
   /// Filters out digitized page scans, PDF/DJVU archives, and frontispiece scans
   /// that appear in Wikimedia Commons file search results.
   static bool isDocumentScan({
@@ -229,7 +253,7 @@ class R02SpineService {
 
     final queries = <String>[
       '$cleanTitle $cleanAuthor book spine'.trim(),
-      if (cleanIsbn.isNotEmpty) '$cleanIsbn book spine',
+      for (final isbn in equivalentIsbns(validIsbn)) '$isbn book spine',
     ];
 
     var anySucceeded = false;
@@ -284,10 +308,12 @@ class R02SpineService {
               author: cleanAuthor,
             );
             // A search term is not evidence about the returned edition.
-            final matchesEdition = validIsbn != null && RegExp(
-              r'(?<![0-9Xx])' + validIsbn.split('').join(r'[ -]?') + r'(?![0-9Xx])',
-              caseSensitive:false,
-            ).hasMatch('$pageTitle $desc');
+            final matchesEdition = equivalentIsbns(validIsbn).any(
+              (isbn) => RegExp(
+                r'(?<![0-9Xx])' + isbn.split('').join(r'[ -]?') + r'(?![0-9Xx])',
+                caseSensitive: false,
+              ).hasMatch('$pageTitle $desc'),
+            );
             out.add(R02SpineDiscoveryCandidate(
               sourceLabel: 'Wikimedia Commons',
               imageUrl: url,
