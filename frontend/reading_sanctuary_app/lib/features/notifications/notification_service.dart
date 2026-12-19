@@ -152,7 +152,14 @@ class BooklynnNotificationsController
     await _loadCached();
     await _syncNativeSession();
     await _refreshAndroidStatus();
-    if (isAuthenticated) {
+    if (!_disposed && isAuthenticated && !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS && !state.systemAllowed) {
+      try {
+        await notificationChannel.invokeMethod<void>('requestPermission');
+        await _refreshAndroidStatus();
+      } catch (_) {}
+    }
+    if (isAuthenticated && !_disposed) {
       await _initFcmAndRegisterDevice();
       await refresh(evaluate: true);
     }
@@ -434,6 +441,20 @@ class BooklynnNotificationsController
         final merged = _mergeItems(serverItems, state.items);
         state = state.copyWith(items: merged);
         await _persistCached();
+        if (!_disposed && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && state.systemAllowed) {
+          for (final item in serverItems) {
+            if (_disposed) break;
+            if (item.read || !state.preferences.isEnabled(item.category) ||
+                item.createdAt.isBefore(DateTime.now().subtract(const Duration(hours: 24)))) continue;
+            try {
+              await notificationChannel.invokeMethod<void>('publish', {
+                'owner': _ownerKey, 'id': item.id,
+                'category': item.category.localKey, 'title': item.title,
+                'body': item.body, 'actionRoute': item.actionRoute ?? '/notifications',
+              });
+            } catch (_) {}
+          }
+        }
       }
     } catch (_) {
       // Offline cache remains available.
@@ -456,7 +477,11 @@ class BooklynnNotificationsController
         preferences.enabledLocalKeys.isNotEmpty &&
         !state.systemAllowed) {
       try {
-        await Permission.notification.request();
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+          await notificationChannel.invokeMethod<void>('requestPermission');
+        } else {
+          await Permission.notification.request();
+        }
       } on PlatformException {
         // Android can reject a request while another permission dialog is open.
       }
