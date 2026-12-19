@@ -6,6 +6,7 @@ import 'dart:convert';
 import '../../../home/presentation/providers/home_reading_progress_provider.dart';
 import '../../services/audiobook_metadata_service.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/network/network_providers.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../../shared/services/http_book_repository.dart';
 import 'dart:async';
@@ -264,13 +265,25 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         throw const FileSystemException(
             'The local audiobook file is missing. Import it again.');
       }
-      final audioUrl = isLocal
-          ? track.fileId
-          : '${ApiConfig.baseUrl}/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
+      final filePath = '/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
+      var audioUrl = isLocal ? track.fileId : '${ApiConfig.baseUrl}$filePath';
       final headers = <String, String>{
-        if (!isLocal && token != null && token.isNotEmpty)
+        if (!kIsWeb && !isLocal && token != null && token.isNotEmpty)
           'Authorization': 'Bearer $token',
       };
+      if (kIsWeb && !isLocal) {
+        final response = await _ref.read(apiClientProvider).post(
+          '$filePath/playback-ticket', body: <String, dynamic>{},
+        );
+        if (!mounted || state.currentTrack?.fileId != track.fileId ||
+            state.currentTrack?.bookId != track.bookId) return;
+        final ticket = response is Map ? response['ticket'] : null;
+        if (ticket is! String || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(ticket)) {
+          throw StateError('Could not authorize audiobook playback');
+        }
+        audioUrl = Uri.parse('${ApiConfig.baseUrl}$filePath/stream')
+            .replace(queryParameters: {'ticket': ticket}).toString();
+      }
       final saved = await _positionService.getPosition(
           bookId: track.bookId, fileId: track.fileId);
       final initialPosition = Duration(milliseconds: saved?.positionMs ?? 0);
@@ -332,12 +345,12 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
               state.currentTrack?.fileId != track.fileId)) {
         return;
       }
-      debugPrint('Error loading audiobook: $e');
+      debugPrint('Error loading audiobook: ${e.runtimeType}');
       state = state.copyWith(
         isLoading: false,
         isPlaying: false,
         status: AudioPlaybackStatus.error,
-        errorMessage: 'Failed to load audio: $e',
+        errorMessage: 'Failed to load audio. Please retry playback.',
       );
     }
   }
