@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import '../../application/shelf_slots.dart';
 import '../../data/models/shelf_customization.dart';
 import 'shelf_cabinet.dart';
@@ -427,11 +428,10 @@ class BookshelfSection extends ConsumerWidget {
               (pose == null
                   ? index % 4 != 0
                   : pose != BookDisplayOrientation.coverFacing));
-      final isLeaning = isHybrid &&
-          showAsSpine &&
-          (pose == null
-              ? index % 4 == 3
-              : pose == BookDisplayOrientation.leaning);
+      final isLeaning = showAsSpine &&
+          (pose == BookDisplayOrientation.leaning ||
+              (pose == null && isHybrid && index % 4 == 3));
+      final isStacked = showAsSpine && pose == BookDisplayOrientation.stacked;
 
       final currentH = bookHeight *
           factor *
@@ -484,12 +484,13 @@ class BookshelfSection extends ConsumerWidget {
               ),
       );
 
-      if (showAsSpine && pose == BookDisplayOrientation.stacked) {
+      if (isStacked) {
         baseTile = RotatedBox(quarterTurns: 3, child: baseTile);
       }
       if (isLeaning) {
         baseTile = Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3),
+          padding: EdgeInsets.symmetric(
+              horizontal: currentH * math.sin(0.075) / 2 + 2),
           child: Transform.rotate(
             angle: -0.075,
             alignment: Alignment.bottomCenter,
@@ -498,7 +499,7 @@ class BookshelfSection extends ConsumerWidget {
         );
       }
 
-      Widget bookTile = wrapWithShadow(baseTile, currentW);
+      Widget bookTile = wrapWithShadow(baseTile, isStacked ? currentH : currentW);
       final canDrag = onReorderBook != null || onAcceptBookDrop != null;
       if (canDrag) {
         final dragPayload = ShelfBookDragPayload(
