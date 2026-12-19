@@ -665,6 +665,71 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       if (result == null || !mounted) return;
       final bytes = result.files.single.bytes;
       if (bytes == null || bytes.isEmpty) throw const FormatException();
+      final original = _spec;
+      final jpeg = bytes.length >= 3 && bytes[0] == 255 &&
+          bytes[1] == 216 && bytes[2] == 255;
+      final png = bytes.length >= 8 &&
+          const [137, 80, 78, 71, 13, 10, 26, 10]
+              .asMap().entries.every((e) => bytes[e.key] == e.value);
+      if (bytes.length <= 2097152 && (jpeg || png) &&
+          ref.read(authNotifierProvider).isAuthenticated) {
+        final useAi = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Reference photo analysis'),
+            content: const Text(
+                'Send this photo to Gemini for suggested figurine colors? '
+                'This may use API quota. Local sampling keeps the photo on this device.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Local sampling')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Send to Gemini')),
+            ],
+          ),
+        );
+        if (!mounted || useAi == null) return;
+        if (useAi) {
+          final response = await ref.read(apiClientProvider).post(
+              '/ai-gateway/figurines/analyze-photo', body: {
+            'imageBase64': base64Encode(bytes),
+            'mimeType': jpeg ? 'image/jpeg' : 'image/png',
+            'consentGranted': true,
+          });
+          if (!mounted) return;
+          if (response is! Map || response['status'] != 'COMPLETED' ||
+              response['operations'] is! Map) {
+            throw const FormatException('Gemini photo analysis unavailable');
+          }
+          final ops = Map<String, dynamic>.from(response['operations'] as Map);
+          if (ops.isEmpty || !ops.keys.every(
+              (k) => const ['hairColor', 'skinColor', 'eyeColor', 'outfitColor'].contains(k))) {
+            throw const FormatException('No supported photo colors found');
+          }
+          final next = applyFigurinePatch(original, ops, widget.tierCount);
+          if (!identical(_spec, original)) return;
+          final approved = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Gemini color preview'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                RiggedFigurineWidget(spec: next, size: 140),
+                const Text('Suggested colors only. Your pose and geometry are unchanged.'),
+              ]),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Apply')),
+              ],
+            ),
+          );
+          if (mounted && approved == true && identical(_spec, original)) {
+            setState(() => _pushHistory(next));
+          }
+          return;
+        }
+      }
       final provider = ResizeImage(MemoryImage(bytes),
           width: 192, height: 192, policy: ResizeImagePolicy.fit);
       final palette = await PaletteGenerator.fromImageProvider(provider,
@@ -676,7 +741,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           context: context,
           builder: (_) =>
               FigurineReferenceDialog(original: _spec, colors: colors));
-      if (mounted && next != null) setState(() => _pushHistory(next));
+      if (mounted && next != null && identical(_spec, original)) {
+        setState(() => _pushHistory(next));
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _statusNotice =
