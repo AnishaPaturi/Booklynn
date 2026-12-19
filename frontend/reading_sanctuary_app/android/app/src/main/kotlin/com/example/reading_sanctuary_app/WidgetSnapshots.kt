@@ -30,6 +30,11 @@ internal object WidgetSnapshots {
         "now_playing", "shelf", "reader", "streak", "voice", "today", "goals", "calendar", "bookshelf"
     )
 
+    fun version(context: Context, kind: String): Long = runCatching {
+        val raw = BooklynnWidgetData.preferences(context).getString("widget_snapshot_$kind", null)
+        if (raw == null) 0L else JSONObject(raw).optLong("dataVersion")
+    }.getOrDefault(0L)
+
     fun payload(context: Context, kind: String): JSONObject? {
         if (!BooklynnWidgetData.signedIn(context)) return null
         val prefs = BooklynnWidgetData.preferences(context)
@@ -40,7 +45,7 @@ internal object WidgetSnapshots {
             if (schema !in 1..2) return null
             val owner = envelope.optString("accountId")
             val active = BooklynnWidgetData.accountId(context)
-            if (owner.isNotBlank() && active != null && owner != active) return null
+            if (active == null || owner != active || envelope.optString("kind") != kind) return null
             envelope.optJSONObject("data")
         }.getOrNull()
     }
@@ -126,7 +131,10 @@ class TodayActivityWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val signedIn = BooklynnWidgetData.signedIn(context)
         val prefs = BooklynnWidgetData.preferences(context)
-        val payload = WidgetSnapshots.payload(context, "today")
+        val snapshot = WidgetSnapshots.payload(context, "today")
+        val date = snapshot?.optString("date").orEmpty()
+        val expired = date.isNotEmpty() && date != SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
+        val payload = if (expired) null else snapshot
         val dark = WidgetSnapshots.dark(context)
         val availability = WidgetSnapshots.availability(context, "today", payload)
         ids.forEach { id ->
@@ -149,7 +157,7 @@ class TodayActivityWidgetProvider : AppWidgetProvider() {
                 return@forEach
             }
             if (payload == null || availability == "unavailable") {
-                val hasLegacy = prefs.contains("today_pages_read")
+                val hasLegacy = !expired && prefs.contains("today_pages_read")
                 if (!hasLegacy) {
                     views.setTextViewText(R.id.widget_today_title, "Today's activity")
                     views.setTextViewText(R.id.widget_today_pages, "Today's activity is not available yet.")

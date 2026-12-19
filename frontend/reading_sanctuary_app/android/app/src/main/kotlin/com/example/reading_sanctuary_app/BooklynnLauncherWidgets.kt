@@ -39,7 +39,8 @@ internal object BooklynnWidgetData {
             prefs.getString("flutter.sanctuary_auth_token", null).isNullOrBlank()) return null
         return runCatching {
             JSONObject(prefs.getString("flutter.sanctuary_auth_user", "") ?: "")
-                .optString("id").takeIf { it.matches(Regex("[a-zA-Z0-9_-]+")) }
+                .let { user -> user.optString("userId").ifBlank { user.optString("id") } }
+                .takeIf { it != "null" && it.matches(Regex("[a-zA-Z0-9_.-]+")) }
         }.getOrNull()
     }
 

@@ -26,7 +26,8 @@ void main() {
     GoogleSignInManager.resetForTesting();
   });
 
-  test('ReaderPlatformService supports iOS screen, brightness, and share bridges',
+  test(
+      'ReaderPlatformService supports iOS screen, brightness, and share bridges',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final messenger =
@@ -171,6 +172,7 @@ void main() {
       author: 'Frank Herbert',
       coverPath: '/api/v1/books/1/cover',
       authToken: 'tok-123',
+      accountId: 'acct-1',
       isPlaying: true,
       positionMs: 5000,
       durationMs: 100000,
@@ -181,13 +183,15 @@ void main() {
     expect(savedData['now_playing_title'], 'Dune');
     expect(savedData['now_playing_cover'], 'widget_covers/test.jpg');
     expect(savedData['now_playing_speed'], '1.5×');
-    expect(
-      updatedKinds,
-      containsAll([
-        'AudiobookNowPlayingWidget',
-        'AudiobookShelfWidget',
-      ]),
-    );
+    final call =
+        bridgeCalls.singleWhere((call) => call.method == 'saveWidgetSnapshot');
+    final raw = call.arguments['json'] as String;
+    final envelope = jsonDecode(raw) as Map;
+    expect(envelope['kind'], 'now_playing');
+    expect(envelope['accountId'], 'acct-1');
+    expect(envelope['data']['audiobookId'], 'book-1');
+    expect(raw, isNot(contains('tok-123')));
+    expect(savedData.containsKey('signed_in'), isFalse);
 
     await IOSWidgetService.updateReader(
       title: 'The Odyssey',
@@ -254,13 +258,15 @@ void main() {
 
     await IOSWidgetService.clearAll();
     expect(savedData['signed_in'], isFalse);
+    expect(updatedKinds, contains('PersonalBookshelfWidget'));
     expect(
       bridgeCalls.where((c) => c.method == 'refreshAfterSignOut'),
       isNotEmpty,
     );
   });
 
-  test('IOSWidgetService.updateStreak falls back to HomeWidget when bridge is absent',
+  test(
+      'IOSWidgetService.updateStreak falls back to HomeWidget when bridge is absent',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final messenger =
@@ -296,7 +302,8 @@ void main() {
       frozenDates: const [],
     );
 
-    expect(savedData['signed_in'], isTrue);
+    expect(savedData.containsKey('signed_in'), isFalse,
+        reason: 'Legacy writes must never establish a signed-in session');
     expect(savedData['reading_streak'], 3);
     expect(savedData['streak_checked_in_today'], isTrue);
     expect(savedData['streak_synced_date'],

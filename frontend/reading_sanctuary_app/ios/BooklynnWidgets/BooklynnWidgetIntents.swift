@@ -17,7 +17,8 @@ enum BooklynnWidgetGroup {
   private static let commandLock = NSLock()
 
   static var defaults: UserDefaults? {
-    UserDefaults(suiteName: appGroupId) ?? UserDefaults.standard
+    guard containerURL != nil else { return nil }
+    return UserDefaults(suiteName: appGroupId)
   }
 
   static var containerURL: URL? {
@@ -25,11 +26,9 @@ enum BooklynnWidgetGroup {
   }
 
   static var isSignedIn: Bool {
-    guard let d = defaults else { return true }
-    if d.object(forKey: "signed_in") != nil {
-      return d.bool(forKey: "signed_in")
-    }
-    return true
+    guard let d = defaults, d.bool(forKey: "signed_in"),
+          let account = d.string(forKey: "widget_account_id") else { return false }
+    return !account.isEmpty
   }
 
   static func safeIdentifier(_ value: String) -> String {
@@ -51,10 +50,9 @@ enum BooklynnWidgetGroup {
     let schema = (envelope["schemaVersion"] as? NSNumber)?.intValue ?? 0
     if schema <= 0 || schema > snapshotSchemaVersion { return nil }
     let owner = (envelope["accountId"] as? String) ?? ""
-    if let active = defaults.string(forKey: "widget_account_id"),
-       !active.isEmpty, !owner.isEmpty, active != owner {
-      return nil
-    }
+    guard defaults.bool(forKey: "signed_in"), !owner.isEmpty,
+          owner == defaults.string(forKey: "widget_account_id"),
+          envelope["kind"] as? String == kind, envelope["data"] is [String: Any] else { return nil }
     return envelope
   }
 
@@ -71,11 +69,12 @@ enum BooklynnWidgetGroup {
     payload: [String: Any],
     defaults d: UserDefaults?
   ) {
-    guard let defaults = d else { return }
+    guard let defaults = d, defaults.bool(forKey: "signed_in"),
+          let owner = defaults.string(forKey: "widget_account_id"), !owner.isEmpty else { return }
     var envelope = snapshotData(kind: kind, defaults: defaults) ?? [
       "schemaVersion": snapshotSchemaVersion,
       "kind": kind,
-      "accountId": "",
+      "accountId": owner,
       "theme": "light",
       "availability": "ok",
     ]

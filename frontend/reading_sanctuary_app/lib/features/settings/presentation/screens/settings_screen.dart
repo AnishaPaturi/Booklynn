@@ -1,3 +1,4 @@
+import '../../../../core/services/widget_snapshot_service.dart';
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../notifications/booklynn_notifications.dart';
@@ -77,9 +78,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     if (!mounted || confirmed != true) return;
     await ref.read(devicePreferencesProvider.notifier).resetToDefaults();
-    await ref
-        .read(accountPreferencesStateProvider.notifier)
-        .resetToDefaults();
+    await ref.read(accountPreferencesStateProvider.notifier).resetToDefaults();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -380,8 +379,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final devicePrefs = ref.watch(devicePreferencesProvider);
     final deviceNotifier = ref.read(devicePreferencesProvider.notifier);
     final accountPrefs = ref.watch(accountPreferencesStateProvider);
-    final accountNotifier =
-        ref.read(accountPreferencesStateProvider.notifier);
+    final accountNotifier = ref.read(accountPreferencesStateProvider.notifier);
     final syncStatus = ref.watch(syncStatusProvider);
     final palette = BooklynnPalette.of(context);
 
@@ -486,7 +484,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 12),
-
           ClayTile(
             title: 'Profile Settings',
             color: ClayColors.lavender,
@@ -504,7 +501,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onTap: () => context.go('/profile'),
           ),
           const SizedBox(height: 12),
-
           if (ref.watch(authNotifierProvider).isAuthenticated) ...[
             ClayTile(
               title: 'Account Recovery & Password',
@@ -519,7 +515,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 12),
           ],
-
           ClayTile(
             title: 'Cloud Sync & Devices',
             subtitle:
@@ -615,7 +610,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 12),
-
           ClayTile(
             title: 'Theme & Display',
             subtitle: accountPrefs.themeChoice == AppThemeChoice.dark
@@ -640,7 +634,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             },
           ),
           const SizedBox(height: 12),
-
           ClayTile(
             title: AppLocalizations.of(context)?.languageLabel ?? 'Language',
             subtitle: LocaleController.labelFor(ref.watch(localeProvider)),
@@ -688,7 +681,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         child: Text('Distraction-Free Focus')),
                   ],
                   onChanged: (v) {
-                    if (v != null) accountNotifier.setDefaultReaderEnvironment(v);
+                    if (v != null)
+                      accountNotifier.setDefaultReaderEnvironment(v);
                   },
                 ),
                 const SizedBox(height: 12),
@@ -759,13 +753,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push('/notifications'),
                 ),
-                const ListTile(
+                ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.widgets_outlined),
-                  title: Text('Home-Screen Widgets (13 Active)'),
-                  subtitle: Text(
-                    'Streak, Reader, Voice Recorder, and Audiobook widgets sync with your active Booklynn account.',
-                  ),
+                  leading: const Icon(Icons.widgets_outlined),
+                  title: const Text('Home-Screen Widgets'),
+                  subtitle: const Text('Check widget access and account sync.'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    final report = await WidgetSnapshotService.diagnostics();
+                    if (!context.mounted) return;
+                    await showDialog<void>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                              title: const Text('Widget access'),
+                              content:
+                                  SingleChildScrollView(child: Text(report)),
+                              actions: [
+                                TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('Close'))
+                              ],
+                            ));
+                  },
                 ),
               ],
             ),
@@ -812,7 +821,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ChoiceChip(
                             label: Text('$mb MB'),
                             selected: devicePrefs.cacheLimitMb == mb,
-                            onSelected: (_) => deviceNotifier.setCacheLimitMb(mb),
+                            onSelected: (_) =>
+                                deviceNotifier.setCacheLimitMb(mb),
                           ),
                       ],
                     ),
@@ -1127,8 +1137,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget _buildPreferencesTab() {
     final isDark = ref.watch(themeProvider) == AppThemeChoice.dark;
     final accountPrefs = ref.watch(accountPreferencesStateProvider);
-    final accountNotifier =
-        ref.read(accountPreferencesStateProvider.notifier);
+    final accountNotifier = ref.read(accountPreferencesStateProvider.notifier);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1183,9 +1192,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                 ),
                 onTap: () {
-                  final next = isDark
-                      ? AppThemeChoice.parchment
-                      : AppThemeChoice.dark;
+                  final next =
+                      isDark ? AppThemeChoice.parchment : AppThemeChoice.dark;
                   accountNotifier.setThemeChoice(next);
                 },
               ),
@@ -1319,12 +1327,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(fontSize: 12),
                 ),
-                trailing:
-                    const Icon(Icons.chevron_right_rounded, size: 20),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 20),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) =>
-                        CategorySettingsDetailScreen(category: cat),
+                    builder: (_) => CategorySettingsDetailScreen(category: cat),
                   ),
                 ),
               ),

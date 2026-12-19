@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:home_widget/home_widget.dart';
 
 import 'ios_widget_service.dart';
 import 'widget_data_builders.dart';
@@ -24,15 +22,30 @@ class WidgetSnapshotService {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
-  static Future<void> _ensureInitialized() async {
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      await IOSWidgetService.initialize();
-    } else {
-      try {
-        await HomeWidget.setAppGroupId(IOSWidgetService.appGroupId);
-      } catch (_) {
-        // HomeWidget is only needed when the native plugin is available.
+  static Future<String> diagnostics() async {
+    if (!_supported)
+      return 'Home-screen widgets require the installed iOS or Android app.';
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return 'Open the home-screen widget picker and search for Booklynn. Sign in and open your library to refresh.';
+    }
+    try {
+      final state =
+          await _bridge.invokeMapMethod<String, dynamic>('widgetDiagnostics');
+      if (state?['sharedContainer'] != true) {
+        return 'Shared storage is unavailable. Check whether signing preserved the Booklynn App Group and widget extension.';
       }
+      final count = state?['installed'];
+      final installed = count is int && count >= 0
+          ? 'Installed widget instances: $count.'
+          : 'Widget count unavailable.';
+      final session = state?['accountMatches'] == true
+          ? 'The shared snapshot account matches this session.'
+          : 'Open your library after signing in to refresh the shared account.';
+      return '$installed $session';
+    } on PlatformException {
+      return 'Widget diagnostics are unavailable on this device.';
+    } on MissingPluginException {
+      return 'This build has no native widget diagnostics.';
     }
   }
 
@@ -64,8 +77,12 @@ class WidgetSnapshotService {
     bool signedIn = true,
     bool darkTheme = false,
     String availability = 'ok',
-    List<String>? reloadIosKinds,
   }) async {
+    if (!WidgetKinds.all.contains(kind)) return;
+    if (!signedIn || accountId == null || accountId.trim().isEmpty) {
+      _lastPublished.clear();
+      return;
+    }
     if (!_supported) return;
     final envelopeJson = buildEnvelopeJson(
       kind: kind,
@@ -77,17 +94,7 @@ class WidgetSnapshotService {
     _lastPublished[kind] = envelopeJson;
     try {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
-        await _ensureInitialized();
-        await HomeWidget.saveWidgetData<String>(
-          'widget_snapshot_$kind',
-          envelopeJson,
-        );
-        await HomeWidget.saveWidgetData<bool>('signed_in', signedIn);
-        final kinds = reloadIosKinds ?? WidgetKinds.iosReloadKinds[kind] ?? const [];
-        for (final iosKind in kinds) {
-          await HomeWidget.updateWidget(iOSName: iosKind);
-        }
-        return;
+        await IOSWidgetService.initialize();
       }
       await _bridge.invokeMethod<void>('saveWidgetSnapshot', {
         'kind': kind,

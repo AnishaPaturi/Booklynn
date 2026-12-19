@@ -249,7 +249,10 @@ class MainActivity : AudioServiceActivity() {
                         val snapshotOwner = envelope?.optString("accountId").orEmpty()
                         // Reject stale snapshots from a different account.
                         if (envelope != null &&
-                            (snapshotOwner.isBlank() || owner == null || owner == snapshotOwner)) {
+                            owner != null && owner == snapshotOwner &&
+                            envelope.optString("kind") == kind && envelope.optInt("schemaVersion") == 2 &&
+                            envelope.optJSONObject("data") != null &&
+                            envelope.optLong("dataVersion") >= WidgetSnapshots.version(this, kind)) {
                             val theme = envelope.optString("theme", "light")
                             prefs.edit()
                                 .putString("widget_snapshot_$kind", json)

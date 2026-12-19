@@ -45,6 +45,12 @@ class WidgetKinds {
   };
 }
 
+// Move by calendar dates, even on 23- and 25-hour local days.
+DateTime widgetCalendarDay(DateTime value, int delta) {
+  final local = value.toLocal();
+  return DateTime(local.year, local.month, local.day + delta);
+}
+
 String widgetDateKey(DateTime value) {
   final local = value.toLocal();
   return '${local.year.toString().padLeft(4, '0')}-'
@@ -303,7 +309,7 @@ Map<String, dynamic> buildTodayActivityData({
       activityLoaded && activity != null && todayItem == null;
   final serverToday = todayItem;
   final weekDays = activity?.dailyBreakdown ?? const <DailyActivityItem>[];
-  final previousActivity = weekDays.where((item) => item.date == widgetDateKey(now.subtract(const Duration(days: 1)))).firstOrNull;
+  final previousActivity = weekDays.where((item) => item.date == widgetDateKey(widgetCalendarDay(now, -1))).firstOrNull;
 
   final localToday = localRows
       .where((row) => (row['day'] as String?) == todayKey)
@@ -410,7 +416,7 @@ Map<String, dynamic> buildTodayActivityData({
   };
   final week = <Map<String, dynamic>>[];
   for (var offset = 6; offset >= 0; offset--) {
-    final day = now.subtract(Duration(days: offset));
+    final day = widgetCalendarDay(now, -offset);
     final key = widgetDateKey(day);
     final item = byDate[key];
     week.add({

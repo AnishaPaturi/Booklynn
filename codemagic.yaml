@@ -29,6 +29,10 @@ workflows:
           flutter build ios --release --no-codesign \
             --dart-define=API_BASE_URL="$API_BASE_URL" \
             --dart-define=BOOKLYNN_IOS_CLOUD_LIBRARY="$BOOKLYNN_IOS_CLOUD_LIBRARY"
+      - name: Verify embedded WidgetKit bundle before packaging
+        script: |
+          cd frontend/reading_sanctuary_app
+          python3 tool/verify_widget_bundle.py --current build/ios/iphoneos/Runner.app
       - name: Package IPA for Sideloadly
         script: |
           cd frontend/reading_sanctuary_app/build/ios/iphoneos

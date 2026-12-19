@@ -30,6 +30,7 @@ class IOSWidgetService {
     'TodayActivityWidget',
     'ReadingGoalsWidget',
     'ReadingCalendarWidget',
+    'PersonalBookshelfWidget',
   ];
 
   static bool get supported =>
@@ -122,7 +123,6 @@ class IOSWidgetService {
       final cachedCover = await _cacheCover(coverPath, authToken: authToken);
       final speedLabel = speed != null ? '$speed×' : '';
       final remaining = durationMs > positionMs ? durationMs - positionMs : 0;
-      await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<String>('now_playing_title', title);
       await HomeWidget.saveWidgetData<String>('now_playing_author', author);
       await HomeWidget.saveWidgetData<String>(
@@ -203,14 +203,10 @@ class IOSWidgetService {
           'availability': 'ok',
         },
       ));
-      await HomeWidget.saveWidgetData<String>(
-        'widget_snapshot_now_playing',
-        envelope,
-      );
-      await _reloadKinds([
-        'AudiobookNowPlayingWidget',
-        'AudiobookShelfWidget',
-      ]);
+      await _bridgeChannel.invokeMethod<void>('saveWidgetSnapshot', {
+        'kind':WidgetKinds.nowPlaying,
+        'json':envelope,
+      });
     } catch (e) {
       debugPrint('IOSWidgetService nowPlaying error: $e');
     }
@@ -223,7 +219,6 @@ class IOSWidgetService {
     if (!supported) return;
     try {
       await initialize();
-      await HomeWidget.saveWidgetData<bool>('signed_in', true);
 
       final catalog = <Map<String, String>>[];
       for (var i = 0; i < recentBooks.length && i < 8; i++) {
@@ -440,7 +435,6 @@ class IOSWidgetService {
         cachedCover = await _cacheCover(coverPath, authToken: authToken);
       }
 
-      await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<bool>('reader_browsing', false);
       await HomeWidget.saveWidgetData<String>('reader_title', title);
       await HomeWidget.saveWidgetData<String>('reader_text', resolvedText);
@@ -607,7 +601,6 @@ class IOSWidgetService {
       } on MissingPluginException {
         // Fallback below if native bridge is absent in test environments.
       }
-      await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<int>(
         'reading_streak',
         streak < 0 ? 0 : streak,
@@ -678,7 +671,6 @@ class IOSWidgetService {
     if (!supported) return;
     try {
       await initialize();
-      await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<int>('today_pages_read', pagesRead);
       await HomeWidget.saveWidgetData<int>(
         'today_chapters_listened',
@@ -725,7 +717,6 @@ class IOSWidgetService {
     if (!supported) return;
     try {
       await initialize();
-      await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<int>(
         'goals_annual_current',
         annualCurrent,
@@ -758,7 +749,6 @@ class IOSWidgetService {
       final trimmed = transcript.length > 1200
           ? transcript.substring(transcript.length - 1200)
           : transcript;
-      await HomeWidget.saveWidgetData<bool>('signed_in', true);
       await HomeWidget.saveWidgetData<String>('latest_transcript', trimmed);
       await _reloadKinds(['TranscriptWidget']);
     } catch (e) {

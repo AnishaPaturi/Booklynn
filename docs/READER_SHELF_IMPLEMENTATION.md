@@ -112,3 +112,7 @@ Commits `edca1e0` and `26af127` cover the shelf and upload changes. The full run
 - **Real files**. Two isolated loopback runs used a playable AAC M4B made from repeated original narration with an embedded JPEG. The file was 1,012,960,863 bytes in 242 chunks. After the second chunk the client signed in again and verified the acknowledged offset. Both runs confirmed the book, checked three 1 KiB ranges, compared complete SHA-256 digests, decoded the first eight seconds and matched the original JPEG. The rebuilt server also passed the JSON sync check. The local cleanup queue and matching large asset count both reached zero. The test script is [local_audio_sync.py](../backend/reading-sanctuary-api/qa/local_audio_sync.py).
 - **Regression checks**. 236 Maven tests on the isolated schema, 56 focused Flutter bookshelf tests and zero analyzer warnings or errors with 180 informational findings. No native test claim.
 The complete Flutter regression run passed all 609 tests.
+
+## Native widgets and current storage policy
+
+The [widget verification report](NATIVE_WIDGET_VERIFICATION.md) documents the nine native kinds, release-mode fixes and outstanding device checks. The [native-only storage policy](NATIVE_ONLY_STORAGE_POLICY.md) supersedes earlier object-storage proposals. Prior cloud storage measurements predate the owner-reported reset. No migration, deployment or IPA was initiated in this batch.

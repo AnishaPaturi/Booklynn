@@ -87,9 +87,7 @@ const _topics = <_HelpTopic>[
     category: 'Widgets & iOS',
     question: 'Which home-screen widgets does Booklynn support?',
     answer:
-        'Booklynn includes 13 widgets across Reading Streak, currently reading '
-        'book resume, Voice Recorder dictation, and Audiobook playback & shelves '
-        '(compact, expanded, now playing, and shelf variants).',
+        'Search for Booklynn in your home-screen widget gallery. Available widgets depend on the platform and signing. Check Home-Screen Widgets in Settings for access details.',
   ),
   _HelpTopic(
     category: 'Widgets & iOS',

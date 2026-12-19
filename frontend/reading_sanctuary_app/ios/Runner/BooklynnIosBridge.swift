@@ -34,7 +34,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
 
   private static let maxReaderCatalogBooks = 24
 
-  private let widgetDefaults = UserDefaults(suiteName: BooklynnWidgetGroup.appGroupId)
+  private var widgetDefaults: UserDefaults? { BooklynnWidgetGroup.defaults }
   private let widgetIOQueue = DispatchQueue(label: "com.booklynn.widget.io", qos: .utility)
   private let readerCacheQueue = DispatchQueue(label: "com.booklynn.reader.cache", qos: .utility)
   private let readerCacheLock = NSLock()
@@ -659,6 +659,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     let args = call.arguments as? [String: Any]
     let owner = currentAccountId()
 
+    if let previous = shared?.string(forKey: "widget_account_id"), previous != owner,
+       call.method != "refreshAfterSignOut" && call.method != "widgetDiagnostics" {
+      clearSharedWidgetState()
+    }
     switch call.method {
     case "refreshAfterSignOut":
       for legacyKey in [
@@ -720,14 +724,11 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       result(sorted)
     case "syncStreak":
       let argOwner = (args?["accountId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-      let resolvedOwner: String? = if let owner, !owner.isEmpty {
-        owner
-      } else if let argOwner, !argOwner.isEmpty,
-                argOwner.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil {
-        argOwner
-      } else {
-        nil
+      guard let active = owner, argOwner == nil || argOwner == active else {
+        result(nil)
+        return
       }
+      let resolvedOwner: String? = active
 
       let todayKey = Self.localDayString()
       let syncedDate = ((args?["syncedDate"] as? String)?.isEmpty == false)
@@ -794,6 +795,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       }
       extractAudioMetadata(path: path, result: result)
     case "updateCatalog":
+      guard let catalogOwner = owner, args?["accountId"] as? String == catalogOwner else {
+        result(nil)
+        return
+      }
       let pdfsJson = (args?["pdfs"] as? String) ?? "[]"
       let listeningJson = (args?["listening"] as? String) ?? "[]"
       let authToken = args?["authToken"] as? String
@@ -802,38 +807,47 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         defaults.set(listeningJson, forKey: scopedKey("booklynn_listening_catalog", accountId: owner))
         shared?.set(owner, forKey: "widget_account_id")
       }
-      updateSharedCatalogs(pdfsJson: pdfsJson, listeningJson: listeningJson, authToken: authToken)
+      updateSharedCatalogs(owner: catalogOwner, pdfsJson: pdfsJson, listeningJson: listeningJson, authToken: authToken)
       result(nil)
     case "refreshPdf":
       reloadWidgets(kinds: ["ReaderWidget"])
       result(nil)
-    case "saveWidgetSnapshot":
-      guard let kind = args?["kind"] as? String,
-            let json = args?["json"] as? String,
-            let shared = shared else {
-        result(nil)
-        return
+    case "widgetDiagnostics":
+      let available = shared != nil && BooklynnWidgetGroup.containerURL != nil
+      let matched = owner != nil && owner == shared?.string(forKey: "widget_account_id")
+      WidgetCenter.shared.getCurrentConfigurations { outcome in
+        let count = (try? outcome.get().count) ?? -1
+        DispatchQueue.main.async {
+          result(["sharedContainer": available, "accountMatches": matched, "installed": count])
+        }
       }
+    case "saveWidgetSnapshot":
       let allowedKinds: Set<String> = [
         "now_playing", "shelf", "reader", "streak", "voice", "today", "goals", "calendar", "bookshelf",
       ]
-      guard allowedKinds.contains(kind), !json.isEmpty else {
+      guard let owner, let shared,
+            let kind = args?["kind"] as? String, allowedKinds.contains(kind),
+            let json = args?["json"] as? String, let bytes = json.data(using: .utf8),
+            let envelope = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+            envelope["accountId"] as? String == owner, envelope["kind"] as? String == kind,
+            envelope["schemaVersion"] as? Int == BooklynnWidgetGroup.snapshotSchemaVersion,
+            let version = envelope["dataVersion"] as? NSNumber,
+            envelope["data"] is [String: Any] else {
+        result(FlutterError(code: "widget_snapshot_unavailable", message: "Check account and App Group access.", details: nil))
+        return
+      }
+      if let prior = shared.string(forKey: "widget_account_id"), prior != owner {
+        clearSharedWidgetState()
+      }
+      if let previous = BooklynnWidgetGroup.snapshotData(kind: kind, defaults: shared),
+         let old = previous["dataVersion"] as? NSNumber, old.int64Value > version.int64Value {
         result(nil)
         return
       }
+      shared.set(owner, forKey: "widget_account_id")
       shared.set(json, forKey: "widget_snapshot_\(kind)")
-      if let jsonData = json.data(using: .utf8),
-         let envelope = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
-        if let theme = envelope["theme"] as? String {
-          shared.set(theme, forKey: "widget_snapshot_theme")
-        }
-        if let ownerId = envelope["accountId"] as? String, !ownerId.isEmpty {
-          shared.set(ownerId, forKey: "widget_account_id")
-        }
-      }
-      if kind == "bookshelf" {
-        shared.removeObject(forKey: "reader_cover")
-      }
+      shared.set(envelope["theme"] as? String ?? "light", forKey: "widget_snapshot_theme")
+      shared.set(true, forKey: "signed_in")
       shared.synchronize()
       let kindMap: [String: [String]] = [
         "now_playing": ["AudiobookNowPlayingWidget", "AudiobookShelfWidget"],
@@ -1169,9 +1183,9 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     reloadWidgets(kinds: nil)
   }
 
-  private func updateSharedCatalogs(pdfsJson: String, listeningJson: String, authToken: String?) {
+  private func updateSharedCatalogs(owner: String, pdfsJson: String, listeningJson: String, authToken: String?) {
     widgetIOQueue.async { [weak self] in
-      guard let self, let shared = self.widgetDefaults else { return }
+      guard let self, self.currentAccountId() == owner, let shared = self.widgetDefaults else { return }
       shared.set(true, forKey: "signed_in")
 
       if let listenData = listeningJson.data(using: .utf8),
@@ -1181,6 +1195,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
           var updated = item
           let rawCover = (item["cover"] as? String) ?? ""
           let cachedCover = rawCover.isEmpty ? "" : (self.cacheCoverImage(source: rawCover, authToken: authToken) ?? "")
+          guard self.currentAccountId() == owner else { return }
           updated["cover"] = cachedCover
           if (updated["id"] as? String)?.isEmpty != false {
             updated["id"] = "shelf_\(idx)"
@@ -1246,6 +1261,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
           var updated = item
           let rawCover = (item["cover"] as? String) ?? ""
           let cachedCover = rawCover.isEmpty ? "" : (self.cacheCoverImage(source: rawCover, authToken: authToken) ?? "")
+          guard self.currentAccountId() == owner else { return }
           updated["cover"] = cachedCover
           let fileId = (updated["fileId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? (item["id"] as? String)
@@ -1384,7 +1400,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       var downloaded: Data?
       var request = URLRequest(url: url)
       request.timeoutInterval = 8
-      if let authToken, !authToken.isEmpty {
+      // Third-party covers must never receive the signed-in reader's credentials.
+      if let authToken, !authToken.isEmpty, url.scheme == "https",
+         url.host?.lowercased() == "accomplished-clarity-production-b8bf7f4b.up.railway.app",
+         (url.port ?? 443) == 443, url.path.hasPrefix("/api/") {
         request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
       }
       URLSession.shared.dataTask(with: request) { data, _, _ in

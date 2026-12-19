@@ -1,3 +1,4 @@
+import '../../core/services/widget_routes.dart';
 import '../bookshelf/presentation/providers/book_size_provider.dart';
 import '../audiobook/services/audiobook_artwork_uri.dart';
 import '../audiobook/data/repositories/audiobook_repository.dart';
@@ -166,40 +167,10 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
-  static bool _isAllowedWidgetRoute(String route) {
-    if (!route.startsWith('/') ||
-        route.startsWith('//') ||
-        route.contains('..')) {
-      return false;
-    }
-    final path = Uri.tryParse(route)?.path;
-    const shellRoutes = {
-      '/home',
-      '/dashboard',
-      '/library',
-      '/audiobooks',
-      '/audiobooks/settings',
-      '/tracker/reading',
-      '/voice-recorder',
-      '/reading-activity',
-      '/statistics',
-      '/statistics/goals',
-      '/calendar',
-      '/bookshelves',
-    };
-    if (path != null && shellRoutes.contains(path)) return true;
-    return route.startsWith('/audiobooks/') ||
-        route.startsWith('/listen/') ||
-        route.startsWith('/reader/') ||
-        route.startsWith('/book/') ||
-        route.startsWith('/reading-activity/') ||
-        route.startsWith('/bookshelf/');
-  }
-
   Future<void> _openWidgetTarget() async {
     try {
       final route = await _widgets.invokeMethod<String>('takeRoute');
-      if (!mounted || route == null || !_isAllowedWidgetRoute(route)) return;
+      if (!mounted || route == null || !isAllowedWidgetRoute(route)) return;
       var targetRoute = route;
       final parsed = Uri.tryParse(route);
       if (parsed != null &&
@@ -354,8 +325,12 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
+  int _catalogGeneration = 0;
   Future<void> _publishWidgetCatalog() async {
-    if (!mounted || !usesMobileLocalLibrary) return;
+    if (!mounted || !nativeWidgetsEnabled) return;
+    final widgetAccountId = ref.read(authNotifierProvider).user?.id;
+    if (widgetAccountId == null || widgetAccountId.isEmpty) return;
+    final generation = ++_catalogGeneration;
     final books = ref.read(booksProvider).valueOrNull;
     if (books == null) return;
     final audiobooks = ref.read(visibleLocalAudiobooksProvider);
@@ -397,7 +372,6 @@ class _AppShellState extends ConsumerState<AppShell>
     // only status==currentlyReading, valid PDF/EPUB attachments, not deleted.
     // The complete eligible catalogue is published; widgets paginate it.
     final widgetBooks = CurrentlyReadingFilter.eligibleBooks(books);
-    final widgetAccountId = ref.read(authNotifierProvider).user?.id;
     final widgetDarkTheme = ref.read(themeProvider) == AppThemeChoice.dark;
 
     final pdfEntries = <Map<String, dynamic>>[];
@@ -632,8 +606,12 @@ class _AppShellState extends ConsumerState<AppShell>
       }
     }
 
+    if (!mounted ||
+        generation != _catalogGeneration ||
+        ref.read(authNotifierProvider).user?.id != widgetAccountId) return;
     try {
       await _widgets.invokeMethod<void>('updateCatalog', {
+        'accountId': widgetAccountId,
         if (isIos && authToken != null && authToken.isNotEmpty)
           'authToken': authToken,
         'pdfs': jsonEncode(pdfEntries),
@@ -645,6 +623,9 @@ class _AppShellState extends ConsumerState<AppShell>
       // Launcher bridge unavailable in non-mobile/test hosts.
     }
 
+    if (!mounted ||
+        generation != _catalogGeneration ||
+        ref.read(authNotifierProvider).user?.id != widgetAccountId) return;
     if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS)) {
@@ -673,7 +654,7 @@ class _AppShellState extends ConsumerState<AppShell>
                 'id': item['id'],
                 'title': item['title'],
                 'author': item['author'],
-                'cover': item['cover'],
+                if (!isIos) 'cover': item['cover'],
                 'route': item['route'],
               },
           ],
@@ -753,8 +734,7 @@ class _AppShellState extends ConsumerState<AppShell>
           'layout': scene.toLayoutJson(),
         });
       }
-      if (!mounted ||
-          ref.read(authNotifierProvider).user?.id != accountId) {
+      if (!mounted || ref.read(authNotifierProvider).user?.id != accountId) {
         return;
       }
       final catalog = BookshelfWidgetCatalog.build(
@@ -872,7 +852,7 @@ class _AppShellState extends ConsumerState<AppShell>
         ref.invalidate(booksProvider);
       }
     });
-    if (usesMobileLocalLibrary) {
+    if (nativeWidgetsEnabled) {
       _widgets.setMethodCallHandler((call) async {
         if (call.method == 'widgetRouteAvailable') await _openWidgetTarget();
         if (call.method == 'externalFileAvailable') await _openExternalFiles();
@@ -895,7 +875,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void dispose() {
-    if (usesMobileLocalLibrary) _widgets.setMethodCallHandler(null);
+    if (nativeWidgetsEnabled) _widgets.setMethodCallHandler(null);
     _folderTimer?.cancel();
     _libraryRefreshTimer?.cancel();
     _bookshelfSnapshotTimer?.cancel();
@@ -922,7 +902,7 @@ class _AppShellState extends ConsumerState<AppShell>
       if (usesMobileLocalLibrary) {
         unawaited(_reviewFolders(useBackgroundSnapshot: true));
       }
-      if (usesMobileLocalLibrary) {
+      if (nativeWidgetsEnabled) {
         unawaited(_openWidgetTarget());
         unawaited(_syncWidgetReaderPositionsToApp()
             .then((_) => _publishWidgetCatalog()));
@@ -940,7 +920,7 @@ class _AppShellState extends ConsumerState<AppShell>
           ref.invalidate(booksProvider);
       });
     }
-    if (usesMobileLocalLibrary) {
+    if (nativeWidgetsEnabled) {
       ref.listen(
         booksProvider,
         (_, __) => unawaited(
@@ -958,11 +938,14 @@ class _AppShellState extends ConsumerState<AppShell>
       );
       ref.listen(audiobookLibraryProvider,
           (_, __) => unawaited(_publishWidgetCatalog()));
-      ref.listen(bookshelfListProvider, (_, __) => _scheduleBookshelfSnapshot());
+      ref.listen(
+          bookshelfListProvider, (_, __) => _scheduleBookshelfSnapshot());
       ref.listen(bookSizeProvider, (_, __) => _scheduleBookshelfSnapshot());
       ref.listen(shelfDecorProvider, (_, __) => _scheduleBookshelfSnapshot());
-      ref.listen(shelfFigurinesProvider, (_, __) => _scheduleBookshelfSnapshot());
+      ref.listen(
+          shelfFigurinesProvider, (_, __) => _scheduleBookshelfSnapshot());
       ref.listen(themeProvider, (_, __) {
+        unawaited(_publishWidgetCatalog());
         _scheduleBookshelfSnapshot();
       });
     }

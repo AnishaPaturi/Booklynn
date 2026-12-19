@@ -1,4 +1,10 @@
-# Booklynn storage recovery plan
+# Historical storage investigation
+
+**Superseded by [the approved native-only storage policy](NATIVE_ONLY_STORAGE_POLICY.md).** The measurements below were taken before the reported reset. They are not current database usage. Do not provision a bucket, migrate files to cloud storage or run the binary test against production. The legacy loopback test is evidence of previous API behaviour, not acceptance for the native-only architecture.
+
+The active plan is to keep private files in persistent, account-specific native storage, sync structured metadata and stable fingerprints only, offer local relinking and backup, and test cloud rejection of binary uploads. Those changes remain pending. Audit live quotas, provider operations and data retention independently before any rollout.
+
+## Archived proposal
 
 Production remains unchanged. This plan has no execution approval. No production database changes, bucket provisioning, billing changes, artifact upload, main-branch push or deployment are part of the local work.
 
