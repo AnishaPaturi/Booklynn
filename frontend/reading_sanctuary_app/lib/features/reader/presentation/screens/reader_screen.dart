@@ -409,9 +409,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   Widget _speaker(ReaderFileType type, ReaderPosition? position) {
     return IconButton.filledTonal(
-      tooltip: _narrationPlaying ? 'Stop narration' : 'Read aloud',
+      tooltip: _narrationPlaying ? 'Narration controls' : 'Read aloud',
       icon: Icon(_narrationPlaying
-          ? Icons.stop_rounded
+          ? Icons.graphic_eq_rounded
           : Icons.volume_up_rounded),
       onPressed: () {
         final doc = ref.read(readerDocumentProvider(_args)).valueOrNull;
@@ -431,8 +431,26 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     return Consumer(
       builder: (context, ref, _) {
         final state = ref.watch(narrationControllerProvider(scope));
-        if (!state.hasSession || _narrationSheetOpen) {
-          return const SizedBox.shrink();
+        if (_narrationSheetOpen) return const SizedBox.shrink();
+        if (!state.hasSession) {
+          if (fileType != ReaderFileType.pdf && fileType != ReaderFileType.epub) {
+            return const SizedBox.shrink();
+          }
+          return Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: PointerInterceptor(
+                intercepting: fileType == ReaderFileType.epub,
+                child: FloatingActionButton.small(
+                  heroTag: null,
+                  tooltip: 'Start narration',
+                  onPressed: () => _openNarrationControls(fileType, doc),
+                  child: const Icon(Icons.play_arrow_rounded),
+                ),
+              ),
+            ),
+          );
         }
         return Column(
           mainAxisSize: MainAxisSize.min,
