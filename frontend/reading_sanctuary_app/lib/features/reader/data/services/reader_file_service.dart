@@ -14,12 +14,15 @@ class ReaderFileService {
   final String baseUrl;
   final String? Function() tokenProvider;
   final DownloadManager? downloadManager;
+  final bool localOnly;
 
   ReaderFileService({
     String? baseUrl,
     required this.tokenProvider,
     this.downloadManager,
-  }) : baseUrl = baseUrl ?? ApiConfig.baseUrl;
+    bool? localOnly,
+  }) : localOnly = localOnly ?? (!kIsWeb && (Platform.isAndroid || Platform.isIOS)),
+       baseUrl = baseUrl ?? ApiConfig.baseUrl;
 
   static final Map<String, Future<Uint8List>> _activeDownloads = {};
 
@@ -117,6 +120,12 @@ class ReaderFileService {
         fileId.startsWith('content://')) {
       throw const FileSystemException(
         'Booklynn could not open this local file. Check that it still exists and that storage access is allowed.',
+      );
+    }
+
+    if (localOnly) {
+      throw const FileSystemException(
+        'This book has no available file on this device. Import or relink your local copy from Library.',
       );
     }
 
