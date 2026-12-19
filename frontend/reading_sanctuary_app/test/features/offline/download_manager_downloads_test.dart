@@ -61,7 +61,9 @@ void main() {
     } catch (_) {}
   });
 
-  test('Tracks active downloads and moves to completed/recently downloaded on finish', () async {
+  test(
+      'Tracks active downloads and moves to completed/recently downloaded on finish',
+      () async {
     final bookData = utf8.encode('Sample ebook content for download testing.');
     final client = MockStreamClient(bytes: Uint8List.fromList(bookData));
 
@@ -102,7 +104,9 @@ void main() {
     expect(recent.first.isRecentlyDownloaded, isTrue);
   });
 
-  test('Discovered books do NOT appear in Recently Downloaded (Recently Downloaded ≠ Downloads Folder)', () async {
+  test(
+      'Discovered books do NOT appear in Recently Downloaded (Recently Downloaded ≠ Downloads Folder)',
+      () async {
     final manager = DownloadManager(
       localDb: localDb,
       customDownloadDirPath: tempDir.path,
@@ -142,7 +146,9 @@ void main() {
     expect(recent, isEmpty);
   });
 
-  test('Avoids duplicate entries when scanning discovered files matching app downloads', () async {
+  test(
+      'Avoids duplicate entries when scanning discovered files matching app downloads',
+      () async {
     final bookData = utf8.encode('Original app downloaded book data');
     final client = MockStreamClient(bytes: Uint8List.fromList(bookData));
 
@@ -192,7 +198,9 @@ void main() {
     expect(manager.getRecentlyDownloadedBooks().length, 1);
   });
 
-  test('Downloads ≠ Library: Removal from Downloads only vs Deleting physical file', () async {
+  test(
+      'Downloads ≠ Library: Removal from Downloads only vs Deleting physical file',
+      () async {
     final bookData = utf8.encode('File for deletion test');
     final client = MockStreamClient(bytes: Uint8List.fromList(bookData));
 
@@ -257,15 +265,13 @@ void main() {
     await manager.init();
 
     // Start download asynchronously
-    unawaited(
-      manager.downloadBookFile(
-        bookId: 'b-pause',
-        fileId: 'f-pause',
-        bookTitle: 'Pausable Book',
-        fileName: 'pausable.pdf',
-        format: 'PDF',
-        directDownloadUrl: 'https://example.com/pausable.pdf',
-      ),
+    final pending = manager.downloadBookFile(
+      bookId: 'b-pause',
+      fileId: 'f-pause',
+      bookTitle: 'Pausable Book',
+      fileName: 'pausable.pdf',
+      format: 'PDF',
+      directDownloadUrl: 'https://example.com/pausable.pdf',
     );
 
     // Wait for download task to register under parallel test load
@@ -282,10 +288,13 @@ void main() {
 
     // Cancel download
     await manager.cancelDownload('f-pause');
+    await pending;
     expect(manager.getTask('f-pause'), isNull);
   });
 
-  test('Preserves download metadata across application restarts and cleans ghost files', () async {
+  test(
+      'Preserves download metadata across application restarts and cleans ghost files',
+      () async {
     // Session 1: Download book
     final bookData = utf8.encode('Persistent book content');
     final client = MockStreamClient(bytes: Uint8List.fromList(bookData));

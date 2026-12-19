@@ -35,7 +35,7 @@ class DownloadManager extends ChangeNotifier {
 
   String? _preferredStorageRoot;
   final Map<String, DownloadTask> _tasks = {};
-  final Map<String, bool> _cancelledMap = {};
+  final Map<String, Object> _attempts = {};
   final Map<String, bool> _pausedMap = {};
   bool _initialized = false;
 
@@ -174,7 +174,8 @@ class DownloadManager extends ChangeNotifier {
     DownloadsSortOption sort = DownloadsSortOption.newestFirst,
   }) {
     final list = _tasks.values
-        .where((t) => t.isCompleted && t.isDiscovered && File(t.localPath).existsSync())
+        .where((t) =>
+            t.isCompleted && t.isDiscovered && File(t.localPath).existsSync())
         .toList();
     list.sort((a, b) => DownloadTask.compareByDate(
           a,
@@ -315,12 +316,16 @@ class DownloadManager extends ChangeNotifier {
     String? expectedChecksum,
   }) async {
     if (ApiConfig.iosCloudLibrary) {
-      throw StateError('Offline downloads are unavailable for the iOS cloud library.');
+      throw StateError(
+          'Offline downloads are unavailable for the iOS cloud library.');
     }
-    _cancelledMap[fileId] = false;
+    final attempt = Object();
+    _attempts[fileId] = attempt;
+    bool currentAttempt() => identical(_attempts[fileId], attempt);
     _pausedMap[fileId] = false;
 
     final targetDir = await _resolveDirectory(fileId);
+    if (!currentAttempt()) return;
     final targetPath = '$targetDir/$fileName';
 
     var current = DownloadTask(
@@ -368,6 +373,10 @@ class DownloadManager extends ChangeNotifier {
       request.headers.addAll(headers);
 
       final streamedResponse = await _httpClient.send(request);
+      if (!currentAttempt() || _pausedMap[fileId] == true) {
+        await streamedResponse.stream.listen(null).cancel();
+        return;
+      }
       if (streamedResponse.statusCode != 200) {
         throw Exception(
             'Download failed with HTTP ${streamedResponse.statusCode}');
@@ -391,20 +400,19 @@ class DownloadManager extends ChangeNotifier {
       int lastNotificationBytes = 0;
 
       await for (final chunk in streamedResponse.stream) {
-        if (_cancelledMap[fileId] == true) {
+        if (!currentAttempt()) {
           await sink.close();
-          if (await file.exists()) await file.delete();
-          current = current.copyWith(
-            status: DownloadStatus.cancelled,
-            errorMessage: 'Download cancelled by user',
-          );
-          _tasks[fileId] = current;
-          notifyListeners();
+          if (!_tasks.containsKey(fileId) &&
+              await file.exists() &&
+              !_attempts.containsKey(fileId)) {
+            await file.delete();
+          }
           return;
         }
 
         if (_pausedMap[fileId] == true) {
           await sink.close();
+          if (!currentAttempt()) return;
           current = current.copyWith(
             status: DownloadStatus.paused,
             downloadedBytes: bytesDownloaded,
@@ -432,6 +440,7 @@ class DownloadManager extends ChangeNotifier {
       await sink.close();
       sink = null;
       hashInput.close();
+      if (!currentAttempt() || _pausedMap[fileId] == true) return;
 
       // Checksum verification
       if (checksumToVerify != null && checksumToVerify.isNotEmpty) {
@@ -462,6 +471,7 @@ class DownloadManager extends ChangeNotifier {
           await sink.close();
         } catch (_) {}
       }
+      if (!currentAttempt() || _pausedMap[fileId] == true) return;
       debugPrint('DownloadManager error downloading $fileName: $e');
       final failedTask = current.copyWith(
         status: DownloadStatus.failed,
@@ -469,6 +479,8 @@ class DownloadManager extends ChangeNotifier {
       );
       _tasks[fileId] = failedTask;
       notifyListeners();
+    } finally {
+      if (currentAttempt()) _attempts.remove(fileId);
     }
   }
 
@@ -483,8 +495,13 @@ class DownloadManager extends ChangeNotifier {
 
   /// Cancels an active or paused download.
   Future<void> cancelDownload(String fileId) async {
-    _cancelledMap[fileId] = true;
     final task = _tasks[fileId];
+    if (task != null &&
+        !task.isPaused &&
+        task.status != DownloadStatus.downloading) return;
+    _attempts.remove(fileId);
+    _pausedMap.remove(fileId);
+    _tasks.remove(fileId);
     if (task != null) {
       try {
         final file = File(task.localPath);
@@ -492,7 +509,6 @@ class DownloadManager extends ChangeNotifier {
           await file.delete();
         }
       } catch (_) {}
-      _tasks.remove(fileId);
       await localDb.removeDownload(fileId);
       notifyListeners();
     }
