@@ -89,6 +89,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
   @override
   void dispose() {
     _textSearcher?.dispose();
+    _reflowScroll.dispose();
     super.dispose();
   }
 
@@ -643,6 +644,43 @@ class PdfReaderViewState extends State<PdfReaderView> {
     }
   }
 
+  final ScrollController _reflowScroll = ScrollController();
+  String? _lastReflowScrollKey;
+  DateTime? _manualReflowScroll;
+
+  void _followReflowText(String text, TextStyle style, double width) {
+    final sentence = _reflowSentence;
+    if (sentence == null || sentence.isEmpty ||
+        _reflowSpokenPage != _pageNumber || width <= 0) return;
+    final index = text.indexOf(sentence);
+    if (index < 0 || text.indexOf(sentence, index + 1) >= 0) return;
+    final offset = index + _reflowWordStart.clamp(0, sentence.length - 1);
+    final key = '$_pageNumber:$offset:$width:${style.fontSize}:${style.height}:${style.fontFamily}:${style.fontWeight}';
+    if (_lastReflowScrollKey == key) return;
+    _lastReflowScrollKey = key;
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textAlign: widget.settings.textAlign,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final y = painter.getOffsetForCaret(TextPosition(offset: offset), Rect.zero).dy + 20;
+    painter.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_reflow || !_reflowScroll.hasClients ||
+          _lastReflowScrollKey != key || _reflowSentence == null) return;
+      if (_manualReflowScroll != null &&
+          DateTime.now().difference(_manualReflowScroll!) < const Duration(seconds: 8)) return;
+      final position = _reflowScroll.position;
+      if (y >= position.pixels + 24 &&
+          y <= position.pixels + position.viewportDimension - 80) return;
+      final target = (y - position.viewportDimension * .3)
+          .clamp(0.0, position.maxScrollExtent).toDouble();
+      unawaited(_reflowScroll.animateTo(target,
+          duration: const Duration(milliseconds: 220), curve: Curves.easeOut));
+    });
+  }
+
   TextSpan _reflowSpan(String text) {
     final sentence = _reflowSentence;
     if (_reflowSpokenPage != _pageNumber || sentence == null ||
@@ -692,24 +730,38 @@ class PdfReaderViewState extends State<PdfReaderView> {
                     textAlign: TextAlign.center,
                   ));
                 }
-                return SingleChildScrollView(
-                  key: ValueKey(_pageNumber),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: settings.effectiveHorizontalPadding,
-                    vertical: 20,
-                  ),
-                  child: SelectableText.rich(
-                    _reflowSpan(text),
-                    textAlign: settings.textAlign,
-                    style: TextStyle(
-                      color: settings.themeMode.textColor,
-                      fontFamily: settings.effectiveFlutterFontFamily,
-                      fontSize: settings.fontSize,
-                      fontWeight: settings.effectiveFontWeight,
-                      height: settings.lineSpacing,
-                    ),
-                  ),
+                final style = TextStyle(
+                  color: settings.themeMode.textColor,
+                  fontFamily: settings.effectiveFlutterFontFamily,
+                  fontSize: settings.fontSize,
+                  fontWeight: settings.effectiveFontWeight,
+                  height: settings.lineSpacing,
                 );
+                return LayoutBuilder(builder: (context, constraints) {
+                  _followReflowText(text, style,
+                    constraints.maxWidth - 2 * settings.effectiveHorizontalPadding);
+                  return NotificationListener<ScrollUpdateNotification>(
+                    onNotification: (notification) {
+                      if (notification.dragDetails != null) {
+                        _manualReflowScroll = DateTime.now();
+                      }
+                      return false;
+                    },
+                    child: SingleChildScrollView(
+                      controller: _reflowScroll,
+                      key: ValueKey(_pageNumber),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: settings.effectiveHorizontalPadding,
+                        vertical: 20,
+                      ),
+                      child: SelectableText.rich(
+                        _reflowSpan(text),
+                        textAlign: settings.textAlign,
+                        style: style,
+                      ),
+                    ),
+                  );
+                });
               },
             ),
           ),
