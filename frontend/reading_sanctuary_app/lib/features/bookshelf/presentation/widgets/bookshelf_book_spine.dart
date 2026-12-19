@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/widgets/book_cover.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
 import '../../application/cover_palette_service.dart';
@@ -41,8 +40,9 @@ class BookshelfBookSpine extends ConsumerWidget {
   /// Height varies gently across volumes using edition seed and page count.
   static double heightFactorFor(Book book) {
     final seedBump = (editionSeed(book) ~/ 5 % 5) * 0.035;
-    final pageBump =
-        book.pages > 0 ? ((book.pages.clamp(120, 720) - 120) / 600.0) * 0.05 : 0.0;
+    final pageBump = book.pages > 0
+        ? ((book.pages.clamp(120, 720) - 120) / 600.0) * 0.05
+        : 0.0;
     return (0.83 + seedBump + pageBump).clamp(0.82, 1.03);
   }
 
@@ -65,18 +65,20 @@ class BookshelfBookSpine extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(coverPaletteProvider(book)).valueOrNull ??
+    final saved = ref.watch(spineArtworkProvider(book.id));
+    final art = saved.valueOrNull;
+    final colors = (art == null && !saved.isLoading
+            ? ref.watch(coverPaletteProvider(book)).valueOrNull
+            : null) ??
         CoverPaletteService.syncPaletteFor(book);
     final baseColor = colors[0];
     final highlightColor = colors.length > 1 ? colors[1] : baseColor;
     final shadowColor = colors.length > 2 ? colors[2] : baseColor;
 
-    final art = ref.watch(spineArtworkProvider(book.id)).valueOrNull;
     final sourceKind = ref.watch(spineSourceProvider(book.id)).valueOrNull ??
         (art != null ? 'user_upload' : 'designed_fallback');
     final radius = BorderRadius.circular(5);
-    final hasCover = book.effectiveCoverUrl?.isNotEmpty == true ||
-        book.id.startsWith('local-audio:');
+
     final isDark =
         ThemeData.estimateBrightnessForColor(baseColor) == Brightness.dark;
     final titleColor = isDark ? Colors.white : ClayColors.blackberrySlate;
@@ -151,31 +153,10 @@ class BookshelfBookSpine extends ConsumerWidget {
       return Stack(
         fit: StackFit.expand,
         children: [
-          if (hasCover)
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: SizedBox(
-                width: double.infinity,
-                height: height * .25,
-                child: ClipRRect(
-                  borderRadius:
-                      const BorderRadius.vertical(bottom: Radius.circular(4)),
-                  child: Opacity(
-                    opacity: 0.92,
-                    child: BookCover(
-                      book: book,
-                      borderRadius: 0,
-                      elevation: 0,
-                      aspectRatio: null,
-                    ),
-                  ),
-                ),
-              ),
-            ),
           Positioned(top: 7, left: 0, right: 0, child: buildBand(top: true)),
           Positioned.fill(
             top: 17,
-            bottom: hasCover ? height * .26 + 18 : 26,
+            bottom: width >= 30 ? 34 : 23,
             left: 2,
             right: 2,
             child: Center(
@@ -200,11 +181,11 @@ class BookshelfBookSpine extends ConsumerWidget {
               ),
             ),
           ),
-          if (authorSurname.isNotEmpty)
+          if (width >= 30 && authorSurname.isNotEmpty)
             Positioned(
               left: 3,
               right: 3,
-              bottom: hasCover ? height * .26 + 2 : 12,
+              bottom: 20,
               child: Center(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -222,9 +203,17 @@ class BookshelfBookSpine extends ConsumerWidget {
                 ),
               ),
             ),
-          if (!hasCover)
-            Positioned(
-                bottom: 6, left: 0, right: 0, child: buildBand(top: false)),
+          Positioned(
+              bottom: 10,
+              left: 0,
+              right: 0,
+              child: Icon(Icons.auto_awesome,
+                  size: 9,
+                  color: highlightColor.computeLuminance() > .6 && !isDark
+                      ? shadowColor
+                      : highlightColor)),
+          Positioned(
+              bottom: 6, left: 0, right: 0, child: buildBand(top: false)),
         ],
       );
     }

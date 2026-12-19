@@ -1,3 +1,4 @@
+import '../bookshelf/presentation/providers/book_size_provider.dart';
 import '../audiobook/services/audiobook_artwork_uri.dart';
 import '../audiobook/data/repositories/audiobook_repository.dart';
 import '../analytics/application/analytics_providers.dart';
@@ -77,7 +78,6 @@ class _AppShellState extends ConsumerState<AppShell>
     '/favorites',
     '/profile',
     '/settings',
-    '/journal',
     '/library/discover',
     '/audiobooks/settings',
     '/audiobooks/history',
@@ -725,6 +725,7 @@ class _AppShellState extends ConsumerState<AppShell>
                 shelf.bookIds.contains(book.id) && book.deletedAt == null)
             .toList();
         final scene = ShelfSceneBuilder.build(
+          sizes: ref.read(bookSizeProvider),
           shelf: shelf,
           books: books,
           decor: decor,
@@ -958,6 +959,7 @@ class _AppShellState extends ConsumerState<AppShell>
       ref.listen(audiobookLibraryProvider,
           (_, __) => unawaited(_publishWidgetCatalog()));
       ref.listen(bookshelfListProvider, (_, __) => _scheduleBookshelfSnapshot());
+      ref.listen(bookSizeProvider, (_, __) => _scheduleBookshelfSnapshot());
       ref.listen(shelfDecorProvider, (_, __) => _scheduleBookshelfSnapshot());
       ref.listen(shelfFigurinesProvider, (_, __) => _scheduleBookshelfSnapshot());
       ref.listen(themeProvider, (_, __) {

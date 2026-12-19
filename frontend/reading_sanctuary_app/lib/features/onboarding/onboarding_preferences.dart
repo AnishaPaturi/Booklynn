@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class OnboardingDraft {
-  final int stepIndex; // 0..13 corresponding to the 14 onboarding screens
+  final int stepIndex; // Preserve legacy 24-step drafts. The new state clamps for its own flow.
   final String medium;
   final int annualGoal;
   final String environment;
@@ -209,9 +209,9 @@ class OnboardingDraft {
   factory OnboardingDraft.fromJson(Map<String, dynamic> json) {
     final finishedRaw = json['finishedOn']?.toString();
     return OnboardingDraft(
-      stepIndex: (json['stepIndex'] as num?)?.toInt().clamp(0, 13) ?? 0,
+      stepIndex: (json['stepIndex'] as num?)?.toInt().clamp(0, 23) ?? 0,
       medium: json['medium']?.toString() ?? 'both',
-      annualGoal: (json['annualGoal'] as num?)?.toInt().clamp(1, 366) ?? 24,
+      annualGoal: (json['annualGoal'] as num?)?.toInt().clamp(0, 366) ?? 24,
       environment: json['environment']?.toString() ?? 'Sunlit Window',
       season: json['season']?.toString() ?? 'Autumn',
       companion: json['companion']?.toString() ?? '',

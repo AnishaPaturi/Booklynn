@@ -407,6 +407,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     await _openNarrationSheet(fileType, doc, _latestReaderPosition);
   }
 
+  Widget _speaker(ReaderFileType type, ReaderPosition? position) {
+    return IconButton.filledTonal(
+      tooltip: _narrationPlaying ? 'Stop narration' : 'Read aloud',
+      icon: Icon(_narrationPlaying
+          ? Icons.stop_rounded
+          : Icons.volume_up_rounded),
+      onPressed: () {
+        final doc = ref.read(readerDocumentProvider(_args)).valueOrNull;
+        if (doc != null) {
+          _openNarrationSheet(type, doc, position);
+        }
+      },
+    );
+  }
+
   Widget _buildNarrationOverlay(
     ReaderFileType fileType,
     ReaderDocument doc,
@@ -902,8 +917,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (snippet.length > 1200) {
       snippet = snippet.substring(0, 1200);
     }
-    final shouldCachePages = _lastIosCachedPage == null ||
-        (page - _lastIosCachedPage!).abs() >= 10;
+    final shouldCachePages =
+        _lastIosCachedPage == null || (page - _lastIosCachedPage!).abs() >= 10;
     if (shouldCachePages && (doc?.localFilePath?.isNotEmpty ?? false)) {
       _lastIosCachedPage = page;
     }
@@ -2076,89 +2091,94 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     child: BooklynnReaderShell(
                       fullScreen: settings.fullScreenMode,
                       child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!settings.fullScreenMode) ...[
-                          PointerInterceptor(
-                            intercepting: fileType == ReaderFileType.epub,
-                            child: BooklynnReaderHeader(
-                              isBookmarked: isCurrentBookmarked,
-                              isMusicPlaying: isMusicPlaying,
-                              onToggleBookmark: () =>
-                                  _handleToggleBookmark(bookmarks),
-                              onOpenMusic: () => ReaderMusicSheet.show(context),
-                              onOpenSettings: _openSettingsPanel,
-                              onOpenTableOfContents: () =>
-                                  _scaffoldKey.currentState?.openDrawer(),
-                              onOpenAnnotations: () =>
-                                  _scaffoldKey.currentState?.openEndDrawer(),
-                              onSearch: () => setState(
-                                  () => _isSearchOpen = !_isSearchOpen),
-                              onListenTts: () => _openNarrationSheet(
-                                  fileType, doc, currentPosition),
-                              onAskPage: !kIsWeb &&
-                                      (defaultTargetPlatform ==
-                                              TargetPlatform.android ||
-                                          defaultTargetPlatform ==
-                                              TargetPlatform.iOS) &&
-                                      fileType == ReaderFileType.pdf
-                                  ? () => _askAboutPdfPage(doc)
-                                  : null,
-                              onOverflowSelected: (action) =>
-                                  _handleOverflowAction(action, doc),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!settings.fullScreenMode) ...[
+                            PointerInterceptor(
+                              intercepting: fileType == ReaderFileType.epub,
+                              child: BooklynnReaderHeader(
+                                isBookmarked: isCurrentBookmarked,
+                                isMusicPlaying: isMusicPlaying,
+                                onToggleBookmark: () =>
+                                    _handleToggleBookmark(bookmarks),
+                                onOpenMusic: () =>
+                                    ReaderMusicSheet.show(context),
+                                onOpenSettings: _openSettingsPanel,
+                                onOpenTableOfContents: () =>
+                                    _scaffoldKey.currentState?.openDrawer(),
+                                onOpenAnnotations: () =>
+                                    _scaffoldKey.currentState?.openEndDrawer(),
+                                onSearch: () => setState(
+                                    () => _isSearchOpen = !_isSearchOpen),
+                                onListenTts: () => _openNarrationSheet(
+                                    fileType, doc, currentPosition),
+                                onAskPage: !kIsWeb &&
+                                        (defaultTargetPlatform ==
+                                                TargetPlatform.android ||
+                                            defaultTargetPlatform ==
+                                                TargetPlatform.iOS) &&
+                                        fileType == ReaderFileType.pdf
+                                    ? () => _askAboutPdfPage(doc)
+                                    : null,
+                                onOverflowSelected: (action) =>
+                                    _handleOverflowAction(action, doc),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          PointerInterceptor(
-                            intercepting: fileType == ReaderFileType.epub,
-                            child: BooklynnBookTitlePill(
-                              title: doc.bookTitle,
-                              onBack: _exitReader,
+                            const SizedBox(height: 12),
+                            PointerInterceptor(
+                              intercepting: fileType == ReaderFileType.epub,
+                              child: Row(children: [
+                                Expanded(
+                                    child: BooklynnBookTitlePill(
+                                        title: doc.bookTitle,
+                                        onBack: _exitReader)),
+                                _speaker(fileType,
+                                    currentPosition ?? doc.initialPosition),
+                              ]),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-                        Expanded(
-                          child: Listener(
-                            behavior: HitTestBehavior.translucent,
-                            onPointerDown: fileType == ReaderFileType.epub
-                                ? null
-                                : _onReaderPointerDown,
-                            onPointerMove: _onReaderPointerMove,
-                            onPointerUp: _onReaderPointerUp,
-                            onPointerCancel: (_) => _cancelFullScreenTap(),
-                            child: BooklynnInsetReadingWell(
-                              fullScreen: settings.fullScreenMode,
-                              themeMode: settings.themeMode,
-                              child: _buildReaderBody(
-                                  fileType, doc, settings, annotations),
-                            ),
-                          ),
-                        ),
-                        if (!settings.fullScreenMode) ...[
-                          const SizedBox(height: 14),
-                          PointerInterceptor(
-                            intercepting: fileType == ReaderFileType.epub,
-                            child: BooklynnReaderFooter(
-                              format: doc.fileFormat,
-                              currentPage: currentPosition?.pageNumber,
-                              totalPages: currentPosition?.totalPages,
-                              pageLabel: currentPosition?.pageLabel,
-                              progressPercentage:
-                                  currentPosition?.progressPercentage ?? 0.0,
-                              indicator: settings.activeIndicator,
-                              onPrevious: () => _flipPage(forward: false),
-                              onNext: () => _flipPage(forward: true),
-                              onTapProgress: () => _openProgressScrubber(
-                                fileType,
-                                settings,
-                                currentPosition,
+                            const SizedBox(height: 14),
+                          ],
+                          Expanded(
+                            child: Listener(
+                              behavior: HitTestBehavior.translucent,
+                              onPointerDown: fileType == ReaderFileType.epub
+                                  ? null
+                                  : _onReaderPointerDown,
+                              onPointerMove: _onReaderPointerMove,
+                              onPointerUp: _onReaderPointerUp,
+                              onPointerCancel: (_) => _cancelFullScreenTap(),
+                              child: BooklynnInsetReadingWell(
+                                fullScreen: settings.fullScreenMode,
+                                themeMode: settings.themeMode,
+                                child: _buildReaderBody(
+                                    fileType, doc, settings, annotations),
                               ),
                             ),
                           ),
+                          if (!settings.fullScreenMode) ...[
+                            const SizedBox(height: 14),
+                            PointerInterceptor(
+                              intercepting: fileType == ReaderFileType.epub,
+                              child: BooklynnReaderFooter(
+                                format: doc.fileFormat,
+                                currentPage: currentPosition?.pageNumber,
+                                totalPages: currentPosition?.totalPages,
+                                pageLabel: currentPosition?.pageLabel,
+                                progressPercentage:
+                                    currentPosition?.progressPercentage ?? 0.0,
+                                indicator: settings.activeIndicator,
+                                onPrevious: () => _flipPage(forward: false),
+                                onNext: () => _flipPage(forward: true),
+                                onTapProgress: () => _openProgressScrubber(
+                                  fileType,
+                                  settings,
+                                  currentPosition,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
+                      ),
                     ),
                   ),
                   Positioned.fill(
@@ -2337,6 +2357,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               TextButton.styleFrom(foregroundColor: foreground),
                           child: const Text('History'),
                         ),
+                        _speaker(fileType, position),
                         IconButton(
                           tooltip: 'Reading Music',
                           color: foreground,
@@ -2541,9 +2562,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         .updateFullScreenMode(!ref.read(provider).fullScreenMode);
   }
 
+  final _lastThemeGesture = Stopwatch();
+
   void _toggleEpubDayNight() {
     if (!mounted || _activeSelection != null || _isSearchOpen) return;
     final provider = bookReaderSettingsProvider(widget.bookId);
+    // The EPUB bridge and Flutter may report the same double tap.
+    _cancelFullScreenTap();
+    if (_lastThemeGesture.isRunning &&
+        _lastThemeGesture.elapsed < kDoubleTapTimeout) return;
+    _lastThemeGesture
+      ..reset()
+      ..start();
     final effective = _effectiveSettings(ref.read(provider));
     ref.read(provider.notifier).setThemeMode(
           effective.themeMode.isDark

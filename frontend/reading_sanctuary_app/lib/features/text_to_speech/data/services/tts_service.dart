@@ -129,22 +129,6 @@ class TtsService {
       await _tts.setPitch(1.0);
       await _tts.setVolume(_volume);
       await _tts.awaitSpeakCompletion(false);
-      if (_ios) {
-        try {
-          await _tts.setSharedInstance(true);
-          await _tts.setIosAudioCategory(
-            IosTextToSpeechAudioCategory.playback,
-            [
-              IosTextToSpeechAudioCategoryOptions.allowBluetooth,
-              IosTextToSpeechAudioCategoryOptions.allowBluetoothA2DP,
-              IosTextToSpeechAudioCategoryOptions.mixWithOthers,
-            ],
-            IosTextToSpeechAudioMode.spokenAudio,
-          );
-        } catch (e) {
-          debugPrint('iOS TTS audio category warning: $e');
-        }
-      }
       if (_android) _androidEngine = await _systemEngine();
     } catch (e) {
       debugPrint('TtsService init warning: $e');
@@ -382,6 +366,15 @@ class TtsService {
   Future<void> speak(String text) async {
     if (text.trim().isEmpty) return;
     if (await _tryPiper(text)) return;
+    // Recording and dictation replace the shared session's playback category.
+    if (_ios) {
+      await _tts.setIosAudioCategory(
+        IosTextToSpeechAudioCategory.playback,
+        [IosTextToSpeechAudioCategoryOptions.mixWithOthers],
+        IosTextToSpeechAudioMode.spokenAudio,
+      );
+      await _tts.setSharedInstance(true);
+    }
     narrationEngine.value = 'Playing device voice';
     if (_android) {
       _startupTimer?.cancel();

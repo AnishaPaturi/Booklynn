@@ -246,11 +246,11 @@ class ShelfDecorNotifier extends StateNotifier<List<PlacedShelfDecor>> {
     }
   }
 
-  Future<void> moveDecor(String instanceId, int newSlotIndex) async {
+  Future<void> moveDecor(String instanceId, int newSlotIndex, {String? shelfId}) async {
     state = [
       for (final d in state)
         if (d.instanceId == instanceId)
-          d.copyWith(slotIndex: newSlotIndex < 0 ? 0 : newSlotIndex)
+          d.copyWith(shelfId: shelfId, slotIndex: newSlotIndex < 0 ? 0 : newSlotIndex)
         else
           d,
     ];

@@ -34,25 +34,29 @@ const List<_StepMeta> _onboardingSteps = [
     number: 2,
     category: 'STORY MEDIUM',
     title: 'How do you love to experience stories?',
-    subtitle: 'Booklynn syncs PDF, EPUB, Audiobooks, TTS, and AI Multi-Voice seamlessly.',
+    subtitle:
+        'Booklynn syncs PDF, EPUB, Audiobooks, TTS, and AI Multi-Voice seamlessly.',
   ),
   _StepMeta(
     number: 3,
     category: 'ANNUAL GOAL',
     title: 'How many books would you like to read this year?',
-    subtitle: 'Choose a preset, drag the slider (0–366), or enter any custom target.',
+    subtitle:
+        'Choose a preset, drag the slider (0–366), or enter any custom target.',
   ),
   _StepMeta(
     number: 4,
     category: 'PACE PROJECTION',
     title: 'Here is your sustainable reading pace',
-    subtitle: 'We break your yearly target into gentle monthly and weekly milestones.',
+    subtitle:
+        'We break your yearly target into gentle monthly and weekly milestones.',
   ),
   _StepMeta(
     number: 5,
     category: 'ENVIRONMENT',
     title: 'Choose your sanctuary setting',
-    subtitle: 'Pair your bookshelf with an inspiring 2D/2.5D atmospheric backdrop.',
+    subtitle:
+        'Pair your bookshelf with an inspiring 2D/2.5D atmospheric backdrop.',
   ),
   _StepMeta(
     number: 6,
@@ -64,14 +68,16 @@ const List<_StepMeta> _onboardingSteps = [
     number: 7,
     category: 'COMPANION',
     title: 'Invite a cozy reading companion',
-    subtitle: 'Optional bookshelf companion keeping watch while you turn pages.',
+    subtitle:
+        'Optional bookshelf companion keeping watch while you turn pages.',
     optional: true,
   ),
   _StepMeta(
     number: 8,
     category: 'WALLS',
     title: 'Select your wall finish',
-    subtitle: 'Frames your wood shelves in signature lavender & pastel clay tones.',
+    subtitle:
+        'Frames your wood shelves in signature lavender & pastel clay tones.',
   ),
   _StepMeta(
     number: 9,
@@ -83,7 +89,8 @@ const List<_StepMeta> _onboardingSteps = [
     number: 10,
     category: 'LIGHTING',
     title: 'Dial in lamp ambience & shelf lighting',
-    subtitle: 'Control lamp color temperature, brightness, and warm shelf light strips.',
+    subtitle:
+        'Control lamp color temperature, brightness, and warm shelf light strips.',
   ),
   _StepMeta(
     number: 11,
@@ -103,27 +110,31 @@ const List<_StepMeta> _onboardingSteps = [
     number: 13,
     category: 'NAMEPLATE',
     title: 'Engrave your sanctuary nameplate',
-    subtitle: 'Personalize the brass or timber plaque mounted on your top shelf.',
+    subtitle:
+        'Personalize the brass or timber plaque mounted on your top shelf.',
     optional: true,
   ),
   _StepMeta(
     number: 14,
     category: 'SANCTUARY PREVIEW',
     title: 'Your bookshelf sanctuary is ready to stock',
-    subtitle: 'Inspect your 2D/2.5D configuration below before adding your first book.',
+    subtitle:
+        'Inspect your 2D/2.5D configuration below before adding your first book.',
   ),
   _StepMeta(
     number: 15,
     category: 'FIRST BOOK',
     title: 'Add your first book right now',
-    subtitle: 'Optional — enter a title and author, or skip straight to your goal habits.',
+    subtitle:
+        'Optional — enter a title and author, or skip straight to your goal habits.',
     optional: true,
   ),
   _StepMeta(
     number: 16,
     category: 'BOOK STATUS',
     title: 'Where are you with this read?',
-    subtitle: 'Helps organize your Home dashboard and Bookshelf tiers from day one.',
+    subtitle:
+        'Helps organize your Home dashboard and Bookshelf tiers from day one.',
     optional: true,
   ),
   _StepMeta(
@@ -136,27 +147,31 @@ const List<_StepMeta> _onboardingSteps = [
     number: 18,
     category: 'REMINDERS',
     title: 'Would you like gentle reading reminders?',
-    subtitle: 'Set a daily reading & listening nudge time or leave notifications off.',
+    subtitle:
+        'Set a daily reading & listening nudge time or leave notifications off.',
     optional: true,
   ),
   _StepMeta(
     number: 19,
     category: 'MOTIVATIONS',
     title: 'What brings you back to books?',
-    subtitle: 'Tailors Discover recommendations, Journal prompts, and Wrapped summaries.',
+    subtitle:
+        'Tailors Discover recommendations, Journal prompts, and Wrapped summaries.',
     optional: true,
   ),
   _StepMeta(
     number: 20,
     category: 'AVATAR',
     title: 'Choose your literary character avatar',
-    subtitle: 'Swipe, drag, or filter categories — reused identically in Edit Profile.',
+    subtitle:
+        'Swipe, drag, or filter categories — reused identically in Edit Profile.',
   ),
   _StepMeta(
     number: 21,
     category: 'IDENTITY',
     title: 'Introduce yourself as a reader',
-    subtitle: 'Pre-fills your Booklynn Sign-Up profile so you never enter details twice.',
+    subtitle:
+        'Pre-fills your Booklynn Sign-Up profile so you never enter details twice.',
   ),
   _StepMeta(
     number: 22,
@@ -169,13 +184,15 @@ const List<_StepMeta> _onboardingSteps = [
     number: 23,
     category: 'SOCIAL DISCOVERY',
     title: 'Connect with fellow readers',
-    subtitle: 'Control whether your public shelf & profile appear in club discovery.',
+    subtitle:
+        'Control whether your public shelf & profile appear in club discovery.',
   ),
   _StepMeta(
     number: 24,
     category: 'FINAL LAUNCH',
     title: 'Ready to save your sanctuary',
-    subtitle: 'Your avatar, goal, nameplate, and preferences will carry directly into Sign Up.',
+    subtitle:
+        'Your avatar, goal, nameplate, and preferences will carry directly into Sign Up.',
   ),
 ];
 
@@ -284,7 +301,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final isLast = _draft.stepIndex == _onboardingSteps.length - 1;
     final size = MediaQuery.sizeOf(context);
     final isWide = size.width >= 680;
-    final showShelfPreview = _draft.stepIndex >= 4 && _draft.stepIndex <= 13;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final showShelfPreview = !keyboard &&
+        size.height >= 660 &&
+        (_draft.stepIndex == 0 ||
+            (_draft.stepIndex >= 2 && _draft.stepIndex <= 15) ||
+            isLast);
 
     return Scaffold(
       body: Container(
@@ -292,7 +314,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: isWide ? 620 : double.infinity),
+              constraints:
+                  BoxConstraints(maxWidth: isWide ? 620 : double.infinity),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: BooklynnSpacing.md,
@@ -305,7 +328,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Row(
                       children: [
                         IconButton.filledTonal(
-                          tooltip: isFirst ? 'Back to Landing' : 'Previous step',
+                          tooltip:
+                              isFirst ? 'Back to Landing' : 'Previous step',
                           onPressed: () {
                             if (isFirst) {
                               context.go(_routeWithRedirect('/landing'));
@@ -341,8 +365,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 child: LinearProgressIndicator(
                                   value: (step.number) / 24,
                                   minHeight: 6,
-                                  backgroundColor:
-                                      palette.accentSoft.withValues(alpha: 0.55),
+                                  backgroundColor: palette.accentSoft
+                                      .withValues(alpha: 0.55),
                                   valueColor: AlwaysStoppedAnimation<Color>(
                                     palette.accent,
                                   ),
@@ -436,21 +460,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               ),
                             ),
                             const SizedBox(height: BooklynnSpacing.md),
-                            if (!isLast)
+                            if (keyboard)
+                              TextButton(
+                                  onPressed: () =>
+                                      FocusScope.of(context).unfocus(),
+                                  child: const Text("Done"))
+                            else if (!isLast)
                               Row(
                                 children: [
-                                  if (!isFirst) ...[
+                                  if (!isFirst && size.width >= 420) ...[
                                     Expanded(
                                       child: OutlinedButton(
                                         onPressed: () =>
                                             _goToStep(_draft.stepIndex - 1),
                                         style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 4),
                                           minimumSize:
                                               const Size.fromHeight(48),
-                                          side: BorderSide(color: palette.border),
+                                          side:
+                                              BorderSide(color: palette.border),
                                         ),
                                         child: Text(
                                           'Previous',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: BooklynnTypography.label(
                                             context,
                                             size: 14,
@@ -485,7 +519,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                         minimumSize: const Size.fromHeight(48),
                                       ),
                                       child: Text(
-                                        isFirst ? 'Begin Sanctuary Setup' : 'Continue',
+                                        isFirst
+                                            ? 'Begin Sanctuary Setup'
+                                            : 'Continue',
                                         style: BooklynnTypography.label(
                                           context,
                                           size: 15,
@@ -561,21 +597,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               palette: palette,
               icon: Icons.shelves,
               title: 'Physical 2D/2.5D Bookshelves',
-              subtitle: 'Real spine textures, covers, decorations & 3D 360° book viewing.',
+              subtitle:
+                  'Real spine textures, covers, decorations & 3D 360° book viewing.',
             ),
             const SizedBox(height: 10),
             _FeatureTile(
               palette: palette,
               icon: Icons.sync_rounded,
               title: '5-Mode Synced Reading',
-              subtitle: 'PDF, EPUB, Audiobooks, TTS, and AI Multi-Voice stay aligned automatically.',
+              subtitle:
+                  'PDF, EPUB, Audiobooks, TTS, and AI Multi-Voice stay aligned automatically.',
             ),
             const SizedBox(height: 10),
             _FeatureTile(
               palette: palette,
               icon: Icons.auto_stories_rounded,
               title: 'Journal, Voice Notes & Goals',
-              subtitle: 'Rich literary avatar, scrapbook journals, and honest reading streaks.',
+              subtitle:
+                  'Rich literary avatar, scrapbook journals, and honest reading streaks.',
             ),
           ],
         );
@@ -584,8 +623,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           palette: palette,
           options: const [
             ('read', 'Visual Reader', 'PDFs, EPUBs, annotations & highlights'),
-            ('listen', 'Audio Listener', 'Audiobooks, Standard TTS & AI Multi-Voice'),
-            ('both', 'Read & Listen (Synced)', 'Switch formats & live read-along effortlessly'),
+            (
+              'listen',
+              'Audio Listener',
+              'Audiobooks, Standard TTS & AI Multi-Voice'
+            ),
+            (
+              'both',
+              'Read & Listen (Synced)',
+              'Switch formats & live read-along effortlessly'
+            ),
           ],
           selected: _draft.medium,
           onSelect: (val) => _updateDraft(_draft.copyWith(medium: val)),
@@ -648,28 +695,33 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       case 4:
         final perMonth = (_draft.annualGoal / 12.0).toStringAsFixed(1);
         final perWeek = (_draft.annualGoal / 52.0).toStringAsFixed(1);
-        final minsPerDay = ((_draft.annualGoal * 300) / 365).round();
+        final goal = _draft.annualGoal;
         return Column(
           children: [
             _FeatureTile(
               palette: palette,
               icon: Icons.calendar_month_rounded,
-              title: '$perMonth books / month',
-              subtitle: 'Paced evenly across all 12 months.',
+              title: '${goal * 10} books in ten years',
+              subtitle:
+                  'About ${(goal * 10 * 4.9 / 100).toStringAsFixed(1)} metres of shelf space at 4.9 cm per book.',
             ),
             const SizedBox(height: 10),
             _FeatureTile(
               palette: palette,
               icon: Icons.view_week_rounded,
               title: '$perWeek books / week',
-              subtitle: 'Fits comfortably into busy weeks.',
+              subtitle: '$perMonth books per month.',
             ),
             const SizedBox(height: 10),
             _FeatureTile(
               palette: palette,
               icon: Icons.timer_outlined,
-              title: '~$minsPerDay mins / day estimate',
-              subtitle: 'Automatically adjusted by Booklynn reading speed tracking.',
+              title: goal > 0
+                  ? '${(365 / goal).toStringAsFixed(1)} days per book'
+                  : 'Read at your own pace',
+              subtitle: goal > 0
+                  ? 'Based on a 365-day year.'
+                  : 'You can set a goal later.',
             ),
           ],
         );
@@ -734,7 +786,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             const SizedBox(height: 14),
             Text(
               'Lamp brightness: ${(_draft.lampBrightness * 100).round()}%',
-              style: BooklynnTypography.label(context, size: 13.5, color: palette.ink),
+              style: BooklynnTypography.label(context,
+                  size: 13.5, color: palette.ink),
             ),
             Slider(
               value: _draft.lampBrightness,
@@ -804,15 +857,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 hintText: 'e.g. Anisha’s Archive',
                 border: OutlineInputBorder(),
               ),
-              onChanged: (v) =>
-                  _updateDraft(_draft.copyWith(nameplateText: v)),
+              onChanged: (v) => _updateDraft(_draft.copyWith(nameplateText: v)),
             ),
             const SizedBox(height: 12),
             _SingleChoiceWrap(
               options: const ['Antique Brass', 'Engraved Timber'],
               selected: _draft.nameplateStyle,
-              onSelect: (v) =>
-                  _updateDraft(_draft.copyWith(nameplateStyle: v)),
+              onSelect: (v) => _updateDraft(_draft.copyWith(nameplateStyle: v)),
             ),
           ],
         );
@@ -863,7 +914,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         );
       case 16:
         return _SingleChoiceWrap(
-          options: const ['Currently Reading', 'Want to Read', 'Completed', 'Paused'],
+          options: const [
+            'Currently Reading',
+            'Want to Read',
+            'Completed',
+            'Paused'
+          ],
           selected: _draft.firstBookStatus,
           onSelect: (v) => _updateDraft(_draft.copyWith(firstBookStatus: v)),
         );
@@ -871,13 +927,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(
+                  tooltip: 'One day fewer',
+                  onPressed: _draft.weeklyGoalDays > 1
+                      ? () => _updateDraft(_draft.copyWith(
+                          weeklyGoalDays: _draft.weeklyGoalDays - 1))
+                      : null,
+                  icon: const Icon(Icons.remove)),
+              Flexible(
+                  child: Text('Read on ${_draft.weeklyGoalDays} of 7 days',
+                      textAlign: TextAlign.center)),
+              IconButton(
+                  tooltip: 'One day more',
+                  onPressed: _draft.weeklyGoalDays < 7
+                      ? () => _updateDraft(_draft.copyWith(
+                          weeklyGoalDays: _draft.weeklyGoalDays + 1))
+                      : null,
+                  icon: const Icon(Icons.add)),
+            ]),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              alignment: WrapAlignment.center,
               children: List.generate(7, (idx) {
                 final d = idx + 1;
                 return ChoiceChip(
-                  label: Text('$d day${d == 1 ? '' : 's'}/wk'),
+                  label: Text('$d'),
                   selected: _draft.weeklyGoalDays == d,
                   onSelected: (_) =>
                       _updateDraft(_draft.copyWith(weeklyGoalDays: d)),
@@ -1009,8 +1083,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             'Let friends discover your public profile and shared reading shelves.',
           ),
           value: _draft.socialDiscovery,
-          onChanged: (v) =>
-              _updateDraft(_draft.copyWith(socialDiscovery: v)),
+          onChanged: (v) => _updateDraft(_draft.copyWith(socialDiscovery: v)),
         );
       case 24:
       default:
@@ -1053,6 +1126,18 @@ class _MiniShelf25DPreview extends StatelessWidget {
     required this.palette,
   });
 
+  static const _decorImages = {
+    0: 'monstera_pot',
+    1: 'fern_pot',
+    3: 'lavender_vase',
+    6: 'taper_candle',
+    7: 'lavender_jar_candle',
+    12: 'lavender_globe',
+    24: 'moon_black_cat',
+    25: 'lavender_owl',
+    28: 'classical_bust'
+  };
+
   Color get _timberColor {
     switch (draft.timber) {
       case 'Mahogany':
@@ -1067,6 +1152,32 @@ class _MiniShelf25DPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final wall = const {
+          'Warm Cream': Color(0xffffedcd),
+          'Forest Panel': Color(0xff648077),
+          'Stone Brick': Color(0xffaea4b2),
+          'Midnight Slate': Color(0xff353054)
+        }[draft.wallAppearance] ??
+        palette.accentSoft;
+    final ornaments = <int>[
+      for (final label in draft.decorations)
+        if (label != 'Pressed Bookends')
+          const {
+                'Brass Owl': 25,
+                'Pillar Candle': 7,
+                'Marble Bust': 28,
+                'Library Cat': 24,
+                'Brass Globe': 12
+              }[label] ??
+              6,
+      if (draft.plant != 'None')
+        const {
+              'Boston Fern': 1,
+              'Dried Lavender': 3,
+              'Trailing Ivy': 1
+            }[draft.plant] ??
+            0,
+    ];
     final tint = draft.lightingMode == 'Warm'
         ? const Color(0xFFFFD89B)
         : draft.lightingMode == 'Cool'
@@ -1110,27 +1221,62 @@ class _MiniShelf25DPreview extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Container(
-            height: 28,
+          AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 280),
+            height: 64,
             decoration: BoxDecoration(
-              color: palette.accentSoft.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(8),
-              border: draft.shelfLighting
-                  ? Border(top: BorderSide(color: tint.withValues(alpha: 0.9), width: 2))
-                  : null,
+              gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.lerp(wall, tint,
+                        draft.shelfLighting ? draft.lampBrightness * .65 : 0)!,
+                    wall,
+                    Color.lerp(wall, Colors.black, .28)!,
+                  ]),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                _spineRect(const Color(0xFF6C5CE7), 10, 22),
-                _spineRect(const Color(0xFFFF9E7D), 12, 24),
-                _spineRect(const Color(0xFFFDCB6E), 9, 20),
-                _spineRect(const Color(0xFF7E9377), 11, 23),
-                if (draft.decorations.isNotEmpty)
-                  Icon(Icons.auto_awesome, size: 14, color: palette.accent),
-              ],
-            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(
+                  child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.bottomLeft,
+                        child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (draft.decorations
+                                  .contains('Pressed Bookends'))
+                                _spineRect(_timberColor, 7, 34),
+                              for (var i = 0;
+                                  i <
+                                      (draft.annualGoal / 2)
+                                          .ceil()
+                                          .clamp(1, 26);
+                                  i++)
+                                _spineRect(
+                                    const [
+                                      Color(0xFF6C5CE7),
+                                      Color(0xFFFF9E7D),
+                                      Color(0xFFFDCB6E),
+                                      Color(0xFF7E9377)
+                                    ][i % 4],
+                                    8.0 + i % 5,
+                                    38.0 + (i * 7) % 20),
+                              if (draft.decorations
+                                  .contains('Pressed Bookends'))
+                                _spineRect(_timberColor, 7, 34),
+                            ]),
+                      ))),
+              for (final id in ornaments)
+                Image.asset('assets/images/decor/${_decorImages[id]}.png',
+                    key: ValueKey(id),
+                    width: 31,
+                    height: 42,
+                    alignment: Alignment.bottomCenter),
+            ]),
           ),
           Container(
             height: 6,

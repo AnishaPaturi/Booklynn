@@ -93,6 +93,18 @@ final class BooklynnVoiceRecorderIos {
     }
 
     let audioSession = AVAudioSession.sharedInstance()
+    if audioSession.recordPermission == .undetermined {
+      audioSession.requestRecordPermission { granted in
+        DispatchQueue.main.async {
+          if granted {
+            self.start(result: result)
+          } else {
+            result(FlutterError(code: "MIC", message: "Allow microphone access in Settings to record.", details: nil))
+          }
+        }
+      }
+      return
+    }
     guard audioSession.recordPermission == .granted else {
       result(FlutterError(code: "MIC", message: "Allow microphone access in Settings to record.", details: nil))
       return

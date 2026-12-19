@@ -106,6 +106,13 @@ class PdfReaderViewState extends State<PdfReaderView> {
     return text.isEmpty ? null : (page: page, text: text);
   }
 
+  Future<({String text, int? next})?> narrationPage(int page) async {
+    final document = _document;
+    if (document == null || page < 1 || page > document.pages.length) return null;
+    final text = (await document.pages[page - 1].loadText())?.fullText ?? '';
+    return (text: text, next: page < document.pages.length ? page + 1 : null);
+  }
+
   Future<void> showPageThumbnails() async {
     final document = _document;
     if (document == null || document.pages.isEmpty) {

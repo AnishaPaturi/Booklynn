@@ -51,7 +51,7 @@ class CoverImageCache {
 
 /// Tactile, upright 3D book cover supporting authenticated network/backend images,
 /// base64 data, and graceful fallbacks to procedural pastel clay artwork.
-final _deviceCoverProvider =
+final deviceCoverProvider =
     FutureProvider.family<Uint8List?, BookFile>((ref, file) async {
   if (file.format.isAudio) {
     return (await AudiobookMetadataService().readMetadata(file.id))
@@ -185,7 +185,7 @@ class BookCover extends StatelessWidget {
             .firstOrNull;
         if (file != null) {
           return Consumer(builder: (context, ref, _) {
-            final art = ref.watch(_deviceCoverProvider(file)).valueOrNull;
+            final art = ref.watch(deviceCoverProvider(file)).valueOrNull;
             return art == null
                 ? _buildAudiobookFallback()
                 : Image.memory(
@@ -222,19 +222,8 @@ class BookCover extends StatelessWidget {
     }
 
     // 2. HTTP / HTTPS or relative URL (authenticated retrieval)
-    String fullUrl = rawUrl;
-    if (rawUrl.startsWith('/')) {
-      final base = ApiConfig.baseUrl.replaceAll(RegExp(r'/$'), '');
-      if (rawUrl.startsWith('/api/v1/')) {
-        final rootBase = base.replaceAll(RegExp(r'/api/v1$'), '');
-        fullUrl = '$rootBase$rawUrl';
-      } else {
-        fullUrl = '$base$rawUrl';
-      }
-    }
-
-    return _AuthenticatedCoverImage(
-      url: fullUrl,
+    return AuthenticatedCoverImage(
+      url: resolveCoverUrl(rawUrl),
       fit: fit,
       fallbackBuilder: (_) => _buildAudiobookFallback(),
       loadingBuilder: (_) => _buildThemedLoadingPlaceholder(),
@@ -368,13 +357,28 @@ class BookCover extends StatelessWidget {
   }
 }
 
-class _AuthenticatedCoverImage extends ConsumerStatefulWidget {
+String resolveCoverUrl(String path) {
+  if (!path.startsWith('/')) return path;
+  final base = ApiConfig.baseUrl;
+  return path.startsWith('/api/v1/')
+      ? '${Uri.parse(base).origin}$path'
+      : '$base$path';
+}
+
+bool isBooklynnCover(String url) {
+  final uri = Uri.tryParse(url);
+  return uri != null && (uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.hasAuthority && uri.origin == Uri.parse(ApiConfig.baseUrl).origin;
+}
+
+class AuthenticatedCoverImage extends ConsumerStatefulWidget {
   final String url;
   final BoxFit fit;
   final WidgetBuilder fallbackBuilder;
   final WidgetBuilder loadingBuilder;
 
-  const _AuthenticatedCoverImage({
+  const AuthenticatedCoverImage({
+    super.key,
     required this.url,
     required this.fit,
     required this.fallbackBuilder,
@@ -382,12 +386,12 @@ class _AuthenticatedCoverImage extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<_AuthenticatedCoverImage> createState() =>
-      _AuthenticatedCoverImageState();
+  ConsumerState<AuthenticatedCoverImage> createState() =>
+      AuthenticatedCoverImageState();
 }
 
-class _AuthenticatedCoverImageState
-    extends ConsumerState<_AuthenticatedCoverImage> {
+class AuthenticatedCoverImageState
+    extends ConsumerState<AuthenticatedCoverImage> {
   Uint8List? _bytes;
   bool _isLoading = false;
   bool _hasError = false;
@@ -400,7 +404,7 @@ class _AuthenticatedCoverImageState
   }
 
   @override
-  void didUpdateWidget(covariant _AuthenticatedCoverImage oldWidget) {
+  void didUpdateWidget(covariant AuthenticatedCoverImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
       _loadImage();
@@ -437,7 +441,7 @@ class _AuthenticatedCoverImageState
           ref.read(authNotifierProvider).user?.token;
       final headers = <String, String>{
         'Accept': 'image/*',
-        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        if (isBooklynnCover(targetUrl) && token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
 
       final response = await http.get(Uri.parse(targetUrl), headers: headers);

@@ -158,6 +158,8 @@ class _StubAnnotationRepo implements AnnotationRepository {
 class _SilentSpeech extends TtsService {
   final List<String> spoken = [];
   @override
+  Future<bool> refreshSystemEngine({required double speechRate, required double pitch}) async => false;
+  @override
   Future<void> initialize() async {}
   @override
   Future<List<Map<String, String>>> getVoices() async => const [];
@@ -168,6 +170,16 @@ class _SilentSpeech extends TtsService {
       null;
   @override
   Future<void> speak(String text) async => spoken.add(text);
+  @override
+  Future<void> setSpeechRate(double rate) async {}
+  @override
+  Future<void> setPitch(double pitch) async {}
+  @override
+  Future<void> setVolume(double volume) async {}
+  @override
+  Future<void> setVoice(Map<String, String> voice) async {}
+  @override
+  Future<void> clearVoice() async {}
   @override
   Future<void> stop() async {}
   @override
@@ -297,11 +309,14 @@ void main() {
     );
 
     final envNotifier = ReadingEnvironmentNotifier();
+    final speech = _SilentSpeech();
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           readingEnvironmentProvider.overrideWith((ref) => envNotifier),
+          ttsServiceProvider.overrideWithValue(speech),
+          ttsRepositoryProvider.overrideWithValue(_StubTtsRepo()),
           readerRepositoryProvider.overrideWithValue(_StubReaderRepo()),
           annotationRepositoryProvider.overrideWithValue(_StubAnnotationRepo()),
           readerDocumentProvider(args).overrideWith((ref) async => doc),
@@ -323,6 +338,21 @@ void main() {
     expect(find.byType(BooklynnInsetReadingWell), findsOneWidget);
     expect(find.textContaining('Only in silence the word'), findsOneWidget);
 
+    await tester.tap(find.byTooltip('Read aloud'));
+    await tester.pump(const Duration(seconds: 10));
+    await _pumpFrames(tester, 8);
+    expect(find.byTooltip('Close narration controls'), findsOneWidget);
+    if (find.text('Option A · Standard TTS').evaluate().isEmpty) {
+      await tester.tap(find.text('Change mode'));
+      await _pumpFrames(tester, 8);
+    }
+    expect(find.text('Option A · Standard TTS'), findsOneWidget);
+    await tester.tap(find.text('Option A · Standard TTS'));
+    await tester.pump(const Duration(seconds: 60));
+    await _pumpFrames(tester, 30);
+    expect(speech.spoken, isNotEmpty);
+    expect(find.byType(TtsScreen), findsNothing);
+    expect(find.textContaining('Only in silence the word'), findsOneWidget);
     await tester.tap(find.byTooltip('Next'));
     await _pumpFrames(tester);
 

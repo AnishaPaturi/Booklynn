@@ -32,7 +32,8 @@ final analyticsRepositoryProvider = Provider<AnalyticsRepository>((ref) {
   );
 });
 
-final activityTrackingServiceProvider = Provider<ActivityTrackingService>((ref) {
+final activityTrackingServiceProvider =
+    Provider<ActivityTrackingService>((ref) {
   final repo = ref.watch(analyticsRepositoryProvider);
   final service = ActivityTrackingService(repo);
   ref.onDispose(() => service.dispose());
@@ -138,9 +139,8 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
   final res = await repo.getActivity(period: period, year: year);
   final now = DateTime.now();
   final todayKey = widgetDateKey(now);
-  final todayItem = res.dailyBreakdown
-      .where((item) => item.date == todayKey)
-      .firstOrNull;
+  final todayItem =
+      res.dailyBreakdown.where((item) => item.date == todayKey).firstOrNull;
   List<Map<String, Object?>> localRows = const [];
   try {
     final store = ref.read(readingActivityProvider);
@@ -281,14 +281,25 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
   Future<List<ReadingGoalResponse>> build() async {
     final repo = ref.read(analyticsRepositoryProvider);
     final goals = await repo.getGoals();
-    await _syncGoalWidgets(repo, goals);
+    // Publishing to a native widget must not hold the in-app summary open.
+    unawaited(_syncGoalWidgets(repo, goals));
     return goals;
   }
+
+  int _widgetGeneration = 0;
 
   Future<void> _syncGoalWidgets(
     AnalyticsRepository repo,
     List<ReadingGoalResponse> goals,
   ) async {
+    final generation = ++_widgetGeneration;
+    final String? owner;
+    try {
+      owner = ref.read(authNotifierProvider).user?.id;
+      if (owner == null) return;
+    } catch (_) {
+      return;
+    }
     ReadingGoalResponse? annual;
     ReadingGoalResponse? weekly;
     for (final g in goals) {
@@ -307,19 +318,18 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
         // Missing progress stays unavailable instead of showing a fake zero.
       }
     }
-    final annualCurrent = annual == null
-        ? 0
-        : (progress[annual.id]?.currentValue ?? 0);
-    final weeklyCurrent = weekly == null
-        ? 0
-        : (progress[weekly.id]?.currentValue ?? 0);
+    final annualCurrent =
+        annual == null ? 0 : (progress[annual.id]?.currentValue ?? 0);
+    final weeklyCurrent =
+        weekly == null ? 0 : (progress[weekly.id]?.currentValue ?? 0);
     try {
       final payload = buildGoalsData(
         goals: goals,
         progress: progress,
         now: DateTime.now(),
       );
-      final owner = ref.read(authNotifierProvider).user?.id;
+      if (generation != _widgetGeneration ||
+          owner != ref.read(authNotifierProvider).user?.id) return;
       final dark = ref.read(themeProvider) == AppThemeChoice.dark;
       await WidgetSnapshotService.publish(
         kind: WidgetKinds.goals,
@@ -327,7 +337,11 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
         darkTheme: dark,
         data: payload,
       );
-    } catch (_) {}
+      if (generation != _widgetGeneration ||
+          owner != ref.read(authNotifierProvider).user?.id) return;
+    } catch (_) {
+      return;
+    }
     unawaited(
       IOSWidgetService.updateGoals(
         annualCurrent: annualCurrent,

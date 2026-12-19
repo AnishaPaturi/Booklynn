@@ -442,9 +442,11 @@ class NarrationController extends StateNotifier<NarrationState> {
       clearError: true,
       clearNotice: true,
     );
-    await _loadPreferencesAndCache();
+    await _loadPreferencesAndCache()
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
     if (_disposed) return;
-    await _bindAudioMonitoring();
+    await _bindAudioMonitoring()
+        .timeout(const Duration(seconds: 4), onTimeout: () {});
   }
 
   @override
@@ -510,8 +512,11 @@ class NarrationController extends StateNotifier<NarrationState> {
     });
     if (_player == null) {
       try {
-        final session = await AudioSession.instance;
-        await session.configure(const AudioSessionConfiguration.speech());
+        final session =
+            await AudioSession.instance.timeout(const Duration(seconds: 2));
+        await session
+            .configure(const AudioSessionConfiguration.speech())
+            .timeout(const Duration(seconds: 2));
       } catch (_) {}
       _player = AudioPlayer();
       _playerStateSub = _player!.playerStateStream.listen((playerState) {
@@ -575,7 +580,8 @@ class NarrationController extends StateNotifier<NarrationState> {
     var prefs = const NarrationPreferences();
     var pronunciations = const <PronunciationRule>[];
     try {
-      final store = await AccountPreferences.getInstance();
+      final store = await AccountPreferences.getInstance()
+          .timeout(const Duration(seconds: 2));
       final raw = store.getString(_prefsKey());
       if (raw != null) {
         prefs = NarrationPreferences.fromJson(
@@ -663,12 +669,17 @@ class NarrationController extends StateNotifier<NarrationState> {
 
   Future<void> _savePreferences() async {
     try {
-      final store = await AccountPreferences.getInstance();
-      await store.setString(_prefsKey(), state.prefs.encode());
-      await store.setString(
-        'narration_pronunciations',
-        jsonEncode(state.pronunciations.map((r) => r.toJson()).toList()),
-      );
+      final store = await AccountPreferences.getInstance()
+          .timeout(const Duration(seconds: 2));
+      await store
+          .setString(_prefsKey(), state.prefs.encode())
+          .timeout(const Duration(seconds: 2));
+      await store
+          .setString(
+            'narration_pronunciations',
+            jsonEncode(state.pronunciations.map((r) => r.toJson()).toList()),
+          )
+          .timeout(const Duration(seconds: 2));
     } catch (_) {}
     unawaited(_remote.savePreferences(
       bookId: scope.bookId,
@@ -803,7 +814,8 @@ class NarrationController extends StateNotifier<NarrationState> {
   }
 
   Future<ExtractedNarrationDocument> _ensureExtraction() async {
-    final cached = await _loadCachedDocument();
+    final cached = await _loadCachedDocument()
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
     if (cached != null) return cached;
     if (_extractedChaptersCache.isNotEmpty) {
       return ExtractedNarrationDocument(
@@ -820,12 +832,14 @@ class NarrationController extends StateNotifier<NarrationState> {
     }
     _extractionInProgress = true;
     try {
-      final extracted = await _extractor.extract(
-        document: _document!,
-        skipHeadersFooters: state.prefs.skipHeadersFooters,
-        skipFootnotes: state.prefs.skipFootnotes,
-        skipReferences: state.prefs.skipReferences,
-      );
+      final extracted = await _extractor
+          .extract(
+            document: _document!,
+            skipHeadersFooters: state.prefs.skipHeadersFooters,
+            skipFootnotes: state.prefs.skipFootnotes,
+            skipReferences: state.prefs.skipReferences,
+          )
+          .timeout(const Duration(minutes: 2));
       _extractedChaptersCache = extracted.chapters;
       state = state.copyWith(documentId: extracted.documentId);
       return extracted;
@@ -839,7 +853,9 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (doc == null) return null;
     final tempDocId =
         'nar-${_fnv1a('${doc.bookId}:${doc.fileId}:${doc.fileFormat.trim().toUpperCase()}')}';
-    final cached = await _store.loadDocumentCache(tempDocId);
+    final cached = await _store
+        .loadDocumentCache(tempDocId)
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
     if (cached == null) return null;
     try {
       final chaptersRaw = (cached['chapters'] as List?) ?? const [];
@@ -1476,7 +1492,9 @@ class NarrationController extends StateNotifier<NarrationState> {
     List<NarrationChapter> base,
     ExtractedNarrationDocument extracted,
   ) async {
-    final cached = await _store.loadDocumentCache(extracted.documentId);
+    final cached = await _store
+        .loadDocumentCache(extracted.documentId)
+        .timeout(const Duration(seconds: 2), onTimeout: () => null);
     if (cached == null) return null;
     if (cached['textSignature'] != null &&
         (cached['textSignature'] as num?)?.toInt() !=
@@ -1524,17 +1542,19 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (docId.isEmpty) return;
     final totalChars =
         state.chapters.fold<int>(0, (sum, c) => sum + c.text.length);
-    await _store.saveDocumentCache(docId, {
-      'documentId': docId,
-      'textSignature': totalChars,
-      'documentType': state.documentType,
-      'narrativePerspective': state.narrativePerspective,
-      'analysisSource': state.analysisSource,
-      'totalChunks': state.totalChunks,
-      'cast': state.cast.map((c) => c.toJson()).toList(),
-      'chapters': state.chapters.map((c) => c.toJson()).toList(),
-      'savedAt': DateTime.now().toIso8601String(),
-    });
+    await _store
+        .saveDocumentCache(docId, {
+          'documentId': docId,
+          'textSignature': totalChars,
+          'documentType': state.documentType,
+          'narrativePerspective': state.narrativePerspective,
+          'analysisSource': state.analysisSource,
+          'totalChunks': state.totalChunks,
+          'cast': state.cast.map((c) => c.toJson()).toList(),
+          'chapters': state.chapters.map((c) => c.toJson()).toList(),
+          'savedAt': DateTime.now().toIso8601String(),
+        })
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
   }
 
   // ------------------------------------------------------------------
@@ -2698,8 +2718,14 @@ class NarrationController extends StateNotifier<NarrationState> {
     // The next extraction re-applies the new options.
     _extractedChaptersCache = const [];
     if (state.documentId.isNotEmpty) {
-      final cached = await _store.loadDocumentCache(state.documentId);
-      if (cached != null) await _store.removeDocument(state.documentId);
+      final cached = await _store
+          .loadDocumentCache(state.documentId)
+          .timeout(const Duration(seconds: 2), onTimeout: () => null);
+      if (cached != null) {
+        await _store
+            .removeDocument(state.documentId)
+            .timeout(const Duration(seconds: 2), onTimeout: () {});
+      }
     }
     state = state.copyWith(
       notice:
@@ -2751,7 +2777,9 @@ class NarrationController extends StateNotifier<NarrationState> {
         NarrationSynthChoice.expressiveElevenLabs;
     if (!expressive) {
       // Low-cost multi-voice and standard TTS only need cached document text.
-      final cached = await _store.loadDocumentCache(state.documentId);
+      final cached = await _store
+          .loadDocumentCache(state.documentId)
+          .timeout(const Duration(seconds: 2), onTimeout: () => null);
       final prepared = cached != null && state.chapters.any((c) => c.segments.isNotEmpty || state.mode == NarrationMode.standardTts)
           ? state.units.length
           : 0;
@@ -2766,14 +2794,21 @@ class NarrationController extends StateNotifier<NarrationState> {
       );
       return;
     }
-    final status = await _store.status(
-      state.documentId,
-      state.units.map((u) => u.segmentId).toList(),
-      (id) {
-        final unit = state.units.where((u) => u.segmentId == id).firstOrNull;
-        return unitVoiceId(unit) ?? 'default';
-      },
-    );
+    final status = await _store
+        .status(
+          state.documentId,
+          state.units.map((u) => u.segmentId).toList(),
+          (id) {
+            final unit =
+                state.units.where((u) => u.segmentId == id).firstOrNull;
+            return unitVoiceId(unit) ?? 'default';
+          },
+        )
+        .timeout(
+          const Duration(seconds: 2),
+          onTimeout: () =>
+              NarrationOfflineStatus(totalSegments: state.units.length),
+        );
     if (!mounted) return;
     state = state.copyWith(
       preparedUnits: status.preparedSegments,
@@ -3061,8 +3096,11 @@ class NarrationController extends StateNotifier<NarrationState> {
       'updatedAt': now.toUtc().toIso8601String(),
     };
     try {
-      final prefs = await AccountPreferences.getInstance();
-      await prefs.setString(_positionKey(), jsonEncode(payload));
+      final prefs = await AccountPreferences.getInstance()
+          .timeout(const Duration(seconds: 2));
+      await prefs
+          .setString(_positionKey(), jsonEncode(payload))
+          .timeout(const Duration(seconds: 2));
     } catch (_) {}
     _restoredSegmentId = unit.segmentId;
     _restoredPage = unit.pageNumber;
