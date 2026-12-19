@@ -45,9 +45,20 @@ public class BookUploadController {
         this.chunkedUploads = chunkedUploads;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${booklynn.storage.binary-uploads-enabled:false}")
+    private boolean binaryUploadsEnabled;
+
+    private void requireBinaryUploadsEnabled() {
+        if (!binaryUploadsEnabled) {
+            throw new ResponseStatusException(HttpStatus.GONE,
+                    "Cloud file uploads are retired. Import the file on your device.");
+        }
+    }
+
     @PostMapping("/upload-chunks")
     public ChunkedBookUploadService.Started startUpload(@RequestBody ChunkUploadRequest request,
             @AuthenticationPrincipal Jwt jwt) throws IOException {
+        requireBinaryUploadsEnabled();
         return chunkedUploads.start(UUID.fromString(jwt.getSubject()), request.fileName(), request.size(), request.requestId());
     }
 
@@ -60,6 +71,7 @@ public class BookUploadController {
     @PostMapping(value = "/upload-chunks/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Void> appendUpload(@PathVariable UUID id, @RequestParam long offset,
             @RequestParam("file") MultipartFile file, @AuthenticationPrincipal Jwt jwt) throws IOException {
+        requireBinaryUploadsEnabled();
         chunkedUploads.append(UUID.fromString(jwt.getSubject()), id, offset, file);
         return ResponseEntity.noContent().build();
     }
@@ -68,6 +80,7 @@ public class BookUploadController {
     public ResponseEntity<?> finishUpload(@PathVariable UUID id,
             @RequestParam(name = "async", defaultValue = "false") boolean async,
             @AuthenticationPrincipal Jwt jwt) throws IOException {
+        requireBinaryUploadsEnabled();
         UUID userId = UUID.fromString(jwt.getSubject());
         if (async) {
             return ResponseEntity.accepted().body(chunkedUploads.finishAsync(userId, id));
@@ -113,6 +126,7 @@ public class BookUploadController {
             @RequestParam(value = "shelfId", required = false) String shelfId,
             @AuthenticationPrincipal Jwt jwt) {
 
+        requireBinaryUploadsEnabled();
         UUID userId = UUID.fromString(jwt.getSubject());
 
         if (title != null && !title.isBlank()) {
@@ -141,6 +155,7 @@ public class BookUploadController {
             @PathVariable UUID bookId,
             @PathVariable UUID fileId,
             @AuthenticationPrincipal Jwt jwt) {
+        requireBinaryUploadsEnabled();
         UUID userId = UUID.fromString(jwt.getSubject());
         return ResponseEntity.ok()
                 .header("Cache-Control", "no-store")
@@ -166,6 +181,7 @@ public class BookUploadController {
             @Valid @RequestBody ConfirmBookRequest request,
             @AuthenticationPrincipal Jwt jwt) {
 
+        requireBinaryUploadsEnabled();
         UUID userId = UUID.fromString(jwt.getSubject());
         BookResponse response = bookUploadService.confirmBook(request, userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
