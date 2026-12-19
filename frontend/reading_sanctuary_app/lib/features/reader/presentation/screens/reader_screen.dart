@@ -200,7 +200,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     });
   }
 
-  bool _showFullScreenFooter = true;
+  bool _showFullScreenFooter = false;
   bool _showOrientationTray = false;
   bool _appliedKeepScreenOn = false;
   bool _appliedVolumeFlip = false;
@@ -525,7 +525,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (settings.fullScreenMode != _appliedFullScreen) {
       _cancelFullScreenTap();
       _appliedFullScreen = settings.fullScreenMode;
-      _showFullScreenFooter = true;
+      _showFullScreenFooter = false;
       _showOrientationTray = false;
       unawaited(
           ReaderPlatformService.setImmersiveReader(settings.fullScreenMode));
@@ -2322,7 +2322,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: settings.fullScreenMode ? 78 : 92,
+                    bottom: settings.fullScreenMode
+                        ? (_showFullScreenFooter ? 140 : 56)
+                        : 92,
                     child: _buildNarrationOverlay(
                         fileType, doc, settings.fullScreenMode),
                   ),
