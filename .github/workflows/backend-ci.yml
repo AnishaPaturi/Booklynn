@@ -48,8 +48,8 @@ jobs:
         working-directory: backend/reading-sanctuary-api
         run: |
           export READING_SANCTUARY_JWT_SECRET="$(openssl rand -base64 64 | tr -d '\n')"
-          ./mvnw -B test
+          mvn -B test
 
       - name: Build Package
         working-directory: backend/reading-sanctuary-api
-        run: ./mvnw -B package -DskipTests
+        run: mvn -B package -DskipTests
