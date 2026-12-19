@@ -30,6 +30,7 @@ class HttpBookRepository implements BookRepository {
   final bool localOnly;
   final bool syncLocalImports;
   final bool cloudMetadata;
+  final bool metadataOnlyImports;
   List<Book> _sessionBooks = const [];
   final LocalDeviceBooksService _localDeviceBooksService;
   final Future<List<Book>> Function()? legacyAudioBooks;
@@ -61,6 +62,7 @@ class HttpBookRepository implements BookRepository {
     this.localOnly = false,
     this.syncLocalImports = false,
     this.cloudMetadata = false,
+    this.metadataOnlyImports = false,
     this.legacyAudioBooks,
     this.deletedLegacyAudioBooks,
     LocalDeviceBooksService? localDeviceBooksService,
@@ -175,7 +177,7 @@ class HttpBookRepository implements BookRepository {
               }
               continue;
             }
-            if (_retired(remote.status) &&
+            if (!metadataOnlyImports && _retired(remote.status) &&
                 remote.files.isEmpty &&
                 local.files.every((file) => links.containsKey(file.id)) &&
                 !(local.files.isEmpty && local.status == remote.status)) {
@@ -426,6 +428,37 @@ class HttpBookRepository implements BookRepository {
             continue;
           }
         }
+        if (metadataOnlyImports && remoteBookId == null) {
+          try {
+            final response = await client.post('/books', body: {
+              'title': book.title,
+              'publisher': book.publisher ?? book.author,
+              'author': book.author,
+              'language': book.genre,
+              'description': book.description,
+              if (book.isbn != null) 'isbn': book.isbn,
+              'readingStatus': _statusToBackend(book.status),
+              'currentPage': book.currentPage,
+              if (book.pages > 0) 'totalPages': book.pages,
+              if ((book.audioDurationSeconds ?? 0) > 0)
+                'audioDurationSeconds': book.audioDurationSeconds,
+            });
+            if (_apiClient.tokenProvider() != token)
+              return 'Sync stopped because the account changed.';
+            if (response is! Map || response['id'] == null) {
+              failure ??= 'Could not register book metadata.';
+              continue;
+            }
+            remoteBookId = response['id'].toString();
+            links[book.id] = remoteBookId;
+            await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
+            uploaded++;
+          } catch (_) {
+            failure ??= 'Could not register book metadata.';
+          }
+        }
+        // Native local-first policy: never send attachment or cover bytes.
+        if (metadataOnlyImports) continue;
         final pending = prefs.getStringList(_retirementsKey) ?? [];
         final needsMetadataRecord = remoteBookId == null &&
             (book.files.isEmpty || _retired(book.status)) &&
@@ -1445,7 +1478,7 @@ class HttpBookRepository implements BookRepository {
     if (id == null || id.isEmpty) {
       throw const ServerException('Booklynn did not confirm the saved book.');
     }
-    if (book.coverImageUrl != null && _apiClient.tokenProvider() == token) {
+    if (!metadataOnlyImports && book.coverImageUrl != null && _apiClient.tokenProvider() == token) {
       final transport = http.Client();
       try {
         await _uploadEmbeddedCover(transport, id, book, token);
