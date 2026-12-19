@@ -171,7 +171,13 @@ class R02SpineService {
   }) {
     final lower = candidateText.toLowerCase();
     final hasSpineWord =
-        lower.contains('spine') || lower.contains('backstrip');
+        RegExp(r'\b(spine|spines|backstrip)\b').hasMatch(lower);
+    final coverOnly = RegExp(
+      r'\b(front[ _-]cover|cover[ _-]only)\b',
+    ).hasMatch(lower) &&
+        !RegExp(r'\b(full[ _-]jacket|wraparound|back[ _-]cover)\b')
+            .hasMatch(lower);
+    if (coverOnly) return false;
     if (!hasSpineWord) return false;
 
     final words = lower.split(RegExp(r'[^a-z0-9]+')).toSet();
@@ -307,6 +313,13 @@ class R02SpineService {
               title: cleanTitle,
               author: cleanAuthor,
             );
+            // Keep only candidates with explicit spine and book identity evidence.
+            // Cover-only references and unrelated search hits are not spine assets.
+            if (!strictSpine) continue;
+            if (mime != null &&
+                !const {'image/jpeg', 'image/png', 'image/webp'}.contains(mime.toLowerCase())) {
+              continue;
+            }
             // A search term is not evidence about the returned edition.
             final matchesEdition = equivalentIsbns(validIsbn).any(
               (isbn) => RegExp(
