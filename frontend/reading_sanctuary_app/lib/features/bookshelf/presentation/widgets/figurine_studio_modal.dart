@@ -692,7 +692,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
             builder: (ctx) => AlertDialog(
                   title: const Text('Preview with AI?'),
                   content: const Text(
-                      'Send this instruction, character name, book title and tier count to the AI provider for this edit?'),
+                      'Send this instruction, character name, book title, tier count and current pose, placement, scale, rotation, expression, accessory and joint settings to the AI provider for this edit?'),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx, false),
@@ -710,6 +710,19 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           'characterName': _nameController.text.trim(),
           'bookTitle': _bookController.text.trim(),
           'tierCount': widget.tierCount,
+          'currentState': {
+            'targetTierIndex': original.targetTierIndex,
+            'positionX': original.positionX,
+            'pose': original.pose,
+            'scale': original.scale,
+            'rotationYDeg': original.rotationYDeg,
+            'expression': original.expression,
+            'heldAccessory': original.heldAccessory,
+            'joints': {
+              for (final joint in figurineJointNames)
+                joint: original.jointDegrees(joint),
+            },
+          },
           'consentGranted': true,
         });
         Map<String, dynamic> ops = {};
