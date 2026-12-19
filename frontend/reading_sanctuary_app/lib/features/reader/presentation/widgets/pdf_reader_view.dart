@@ -70,6 +70,10 @@ class PdfReaderViewState extends State<PdfReaderView> {
 
   String? _emphasizedAnnotationId;
   int _narrationRevision = 0;
+  int? _reflowSpokenPage;
+  String? _reflowSentence;
+  int _reflowWordStart = 0;
+  int _reflowWordEnd = 0;
   int? _spokenPage;
   List<NormalizedRect> _spokenRects = [];
 
@@ -354,6 +358,11 @@ class PdfReaderViewState extends State<PdfReaderView> {
       int? page, String? sentence, int start, int end) async {
     final revision = ++_narrationRevision;
     if (!mounted) return;
+    _reflowSpokenPage = page;
+    _reflowSentence = sentence;
+    _reflowWordStart = start;
+    _reflowWordEnd = end;
+    if (_reflow) setState(() {});
     if (_spokenRects.isNotEmpty) {
       setState(() { _spokenRects = []; _spokenPage = null; });
     }
@@ -634,6 +643,30 @@ class PdfReaderViewState extends State<PdfReaderView> {
     }
   }
 
+  TextSpan _reflowSpan(String text) {
+    final sentence = _reflowSentence;
+    if (_reflowSpokenPage != _pageNumber || sentence == null ||
+        sentence.isEmpty) return TextSpan(text: text);
+    final index = text.indexOf(sentence);
+    if (index < 0 || text.indexOf(sentence, index + 1) >= 0) {
+      return TextSpan(text: text);
+    }
+    final valid = _reflowWordStart >= 0 &&
+        _reflowWordEnd > _reflowWordStart &&
+        _reflowWordEnd <= sentence.length;
+    final start = index + (valid ? _reflowWordStart : 0);
+    final end = index + (valid ? _reflowWordEnd : sentence.length);
+    return TextSpan(children: [
+      TextSpan(text: text.substring(0, start)),
+      TextSpan(text: text.substring(start, end),
+        style: const TextStyle(
+          backgroundColor: Color(0xFFE6B86A),
+          color: Color(0xFF382B25),
+        )),
+      TextSpan(text: text.substring(end)),
+    ]);
+  }
+
   Widget _buildReflow() {
     if (_reflowPage != _pageNumber || _reflowText == null) {
       _reflowPage = _pageNumber;
@@ -665,8 +698,8 @@ class PdfReaderViewState extends State<PdfReaderView> {
                     horizontal: settings.effectiveHorizontalPadding,
                     vertical: 20,
                   ),
-                  child: SelectableText(
-                    text,
+                  child: SelectableText.rich(
+                    _reflowSpan(text),
                     textAlign: settings.textAlign,
                     style: TextStyle(
                       color: settings.themeMode.textColor,
