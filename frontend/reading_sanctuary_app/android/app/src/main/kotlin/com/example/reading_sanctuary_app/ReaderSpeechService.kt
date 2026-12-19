@@ -20,6 +20,8 @@ class ReaderSpeechService : Service() {
     private lateinit var session: MediaSession
     private lateinit var wakeLock: PowerManager.WakeLock
     private var title = "Booklynn"
+    private var sourceLabel = "Read aloud"
+    private var subtitle: String? = null
     private var artworkUri: String? = null
     private var artwork: Bitmap? = null
     private var position = 0L
@@ -64,6 +66,8 @@ class ReaderSpeechService : Service() {
         when (intent?.action) {
             UPDATE -> {
                 title = intent.getStringExtra("title") ?: title
+                sourceLabel = intent.getStringExtra("source") ?: sourceLabel
+                subtitle = intent.getStringExtra("subtitle") ?: subtitle
                 val nextArtwork = intent.getStringExtra("artwork")
                 if (artworkUri != nextArtwork) {
                     artworkUri = nextArtwork
@@ -95,7 +99,8 @@ class ReaderSpeechService : Service() {
     private fun showControls(playing: Boolean) {
         session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Booklynn")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, sourceLabel)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, subtitle ?: sourceLabel)
             .apply {
                 if (duration > 0) putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
                 artwork?.let {
@@ -123,7 +128,7 @@ class ReaderSpeechService : Service() {
             .setLargeIcon(artwork)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
-            .setContentText("Read aloud")
+            .setContentText(if (subtitle.isNullOrBlank()) sourceLabel else "$sourceLabel · $subtitle")
             .setContentIntent(openApp)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)

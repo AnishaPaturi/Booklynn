@@ -61,14 +61,23 @@ public class M4bMetadataExtractor implements BookMetadataExtractor {
                 album = sanitize(tag.getFirst(FieldKey.ALBUM));
                 genre = sanitize(tag.getFirst(FieldKey.GENRE));
 
-                Artwork artwork = tag.getFirstArtwork();
-                if (artwork != null && artwork.getBinaryData() != null) {
+                for (Artwork artwork : tag.getArtworkList()) {
+                    if (artwork == null) continue;
                     byte[] data = artwork.getBinaryData();
-                    if (data.length > 0 && data.length <= 10 * 1024 * 1024) {
-                        String mime = artwork.getMimeType();
-                        if (mime == null || mime.isBlank()) mime = "image/jpeg";
-                        coverBase64 = "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(data);
+                    if (data == null || data.length < 8 || data.length > 10 * 1024 * 1024) continue;
+                    String mime = null;
+                    if ((data[0] & 255) == 255 && (data[1] & 255) == 216 && (data[2] & 255) == 255) {
+                        mime = "image/jpeg";
+                    } else if ((data[0] & 255) == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71
+                            && data[4] == 13 && data[5] == 10 && data[6] == 26 && data[7] == 10) {
+                        mime = "image/png";
                     }
+                    if (mime == null) continue;
+                    String candidate = "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(data);
+                    if (coverBase64 == null || artwork.getPictureType() == 3) {
+                        coverBase64 = candidate;
+                    }
+                    if (artwork.getPictureType() == 3) break;
                 }
             }
         } catch (Exception jaudioEx) {

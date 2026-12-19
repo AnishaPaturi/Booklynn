@@ -453,6 +453,8 @@ class MainActivity : AudioServiceActivity() {
                     intent.setAction(ReaderSpeechService.UPDATE)
                         .putExtra("playing", playing)
                         .putExtra("title", call.argument<String>("title"))
+                        .putExtra("source", call.argument<String>("source"))
+                        .putExtra("subtitle", call.argument<String>("subtitle"))
                         .putExtra("artwork", call.argument<String>("artwork"))
                         .putExtra("position", (call.argument<Number>("position")?.toLong() ?: 0L))
                         .putExtra("duration", (call.argument<Number>("duration")?.toLong() ?: 0L))

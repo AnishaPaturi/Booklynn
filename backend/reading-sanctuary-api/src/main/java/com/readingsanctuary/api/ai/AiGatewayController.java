@@ -37,7 +37,7 @@ public class AiGatewayController {
                 req.consentGranted());
     }
 
-    public record FigurineInstructionRequest(String instruction, String characterName, String bookTitle, Integer tierCount, boolean consentGranted) {}
+    public record FigurineInstructionRequest(String instruction, String characterName, String bookTitle, Integer tierCount, boolean consentGranted, Map<String, Object> currentState) {}
 
     @PostMapping("/figurines/parse-instruction")
     public Map<String, Object> parseFigurine(
@@ -49,7 +49,14 @@ public class AiGatewayController {
                 req.characterName(),
                 req.bookTitle(),
                 req.tierCount() != null ? req.tierCount() : 3,
-                req.consentGranted());
+                req.consentGranted(), req.currentState());
+    }
+
+    public record FigurinePhotoRequest(String imageBase64, String mimeType, boolean consentGranted) {}
+
+    @PostMapping("/figurines/analyze-photo")
+    public Map<String, Object> analyzeFigurinePhoto(@AuthenticationPrincipal Jwt jwt, @RequestBody FigurinePhotoRequest req) {
+        return gateway.analyzeFigurinePhoto(UUID.fromString(jwt.getSubject()), req.imageBase64(), req.mimeType(), req.consentGranted());
     }
 
     public record MultiVoiceAnalyzeRequest(UUID bookId, String bookTitle, String chapterText, boolean consentGranted) {}
@@ -109,26 +116,39 @@ public class AiGatewayController {
     }
 
     public record SynthesizeRequest(
-            UUID bookId,
+            String bookId,
             Integer chapterIndex,
             Integer segmentIndex,
             String characterName,
             String emotion,
             String voiceId,
             String text,
-            boolean approvedCost) {}
+            boolean approvedCost,
+            String documentKey,
+            String narrationSegmentId,
+            String deliveryStyle) {}
 
     @PostMapping("/elevenlabs/synthesize")
     public Map<String, Object> synthesize(
             @AuthenticationPrincipal Jwt jwt,
             @RequestBody SynthesizeRequest req) {
+        UUID bookUuid = null;
+        if (req.bookId() != null) {
+            try {
+                bookUuid = UUID.fromString(req.bookId().trim());
+            } catch (IllegalArgumentException ignored) {
+                // Local device books use non-UUID identifiers and are cached on-device.
+            }
+        }
+        String emotion = req.deliveryStyle() != null && !req.deliveryStyle().isBlank()
+                ? req.deliveryStyle() : req.emotion();
         return gateway.synthesizeElevenLabs(
                 UUID.fromString(jwt.getSubject()),
-                req.bookId(),
+                bookUuid,
                 req.chapterIndex() != null ? req.chapterIndex() : 0,
                 req.segmentIndex() != null ? req.segmentIndex() : 0,
                 req.characterName(),
-                req.emotion(),
+                emotion,
                 req.voiceId(),
                 req.text(),
                 req.approvedCost());

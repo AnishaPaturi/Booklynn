@@ -56,7 +56,11 @@ class _Speech extends TtsService {
           {required bool playing,
           String? artwork,
           int? position,
-          int? duration}) async =>
+          int? duration,
+          int? positionMs,
+          String? sourceLabel,
+          double? speed,
+          String? subtitle}) async =>
       mediaStates.add(playing);
 
   @override

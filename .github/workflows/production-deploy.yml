@@ -43,7 +43,9 @@ jobs:
         run: |
           chmod +x mvnw
           export READING_SANCTUARY_JWT_SECRET="$(openssl rand -base64 64 | tr -d '\n')"
-          ./mvnw -B test
+          # Use Maven provided on the GitHub-hosted runner instead of
+          # downloading a separate wrapper distribution during deployment.
+          mvn -B test
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2

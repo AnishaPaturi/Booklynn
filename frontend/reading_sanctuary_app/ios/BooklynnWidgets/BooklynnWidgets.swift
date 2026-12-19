@@ -3202,14 +3202,14 @@ struct BooklynnWidgetsBundle: WidgetBundle {
     TranscriptWidget()
     TodayActivityWidget()
     ReadingCalendarWidget()
-    if #available(iOS 17.0, *) {
-      #if canImport(AppIntents)
-      ReadingGoalsWidget()
-      PersonalBookshelfWidget()
-      #endif
-    } else {
-      ReadingGoalsLegacyWidget()
-      PersonalBookshelfLegacyWidget()
-    }
+    // The WidgetBundleBuilder does not support runtime availability branches.
+    // Register only the iOS 17+ intent widgets on supported deployments.
+    #if canImport(AppIntents)
+    ReadingGoalsWidget()
+    PersonalBookshelfWidget()
+    #else
+    ReadingGoalsLegacyWidget()
+    PersonalBookshelfLegacyWidget()
+    #endif
   }
 }

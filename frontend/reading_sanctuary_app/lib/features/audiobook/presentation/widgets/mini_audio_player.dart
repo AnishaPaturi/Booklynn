@@ -5,6 +5,8 @@ import '../providers/audiobook_provider.dart';
 import '../providers/audiobook_providers.dart';
 import '../widgets/audiobook_cover.dart';
 import '../../../text_to_speech/presentation/providers/tts_provider.dart';
+import '../../../narration/application/narration_controller.dart';
+import '../../../narration/presentation/widgets/narration_sheet.dart';
 
 class MiniAudioPlayer extends ConsumerWidget {
   const MiniAudioPlayer({super.key});
@@ -22,6 +24,27 @@ class MiniAudioPlayer extends ConsumerWidget {
     final bool isAudioActive =
         isNewAudioActive || audioState.currentTrack != null;
     final bool isTtsActive = ttsState.document != null;
+
+    final narrationScope = ref.watch(activeNarrationScopeProvider);
+    if (narrationScope != null) {
+      final narration = ref.watch(narrationControllerProvider(narrationScope));
+      if (narration.hasSession &&
+          (narration.playing || narration.paused || narration.isBusy)) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+          child: NarrationCompactBar(
+            scope: narrationScope,
+            onExpand: () {
+              final s = ref.read(narrationControllerProvider(narrationScope));
+              context.push(
+                '/reader/${Uri.encodeComponent(s.bookId)}/${Uri.encodeComponent(s.fileId)}'
+                '?title=${Uri.encodeComponent(s.title)}&format=${Uri.encodeComponent(s.format)}',
+              );
+            },
+          ),
+        );
+      }
+    }
 
     if (!isAudioActive && !isTtsActive) {
       return const SizedBox.shrink();

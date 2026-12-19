@@ -1800,12 +1800,18 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     configureRemoteCommandsIfNeeded()
     let playing = (args?["playing"] as? Bool) ?? false
     let title = (args?["title"] as? String) ?? "Booklynn Read Aloud"
+    let sourceLabel = (args?["source"] as? String) ?? "Booklynn narration"
+    let subtitle = (args?["subtitle"] as? String) ?? ""
+    let speed = (args?["speed"] as? NSNumber)?.doubleValue ?? 1.0
     let positionMs = (args?["position"] as? NSNumber)?.doubleValue ?? 0
     let durationMs = (args?["duration"] as? NSNumber)?.doubleValue ?? 0
 
     var info: [String: Any] = [
       MPMediaItemPropertyTitle: title,
-      MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
+      MPMediaItemPropertyArtist: sourceLabel,
+      MPMediaItemPropertyAlbumTitle: subtitle,
+      MPNowPlayingInfoPropertyPlaybackRate: playing ? speed : 0.0,
+      MPNowPlayingInfoPropertyDefaultPlaybackRate: speed,
     ]
     if durationMs > 0 {
       info[MPMediaItemPropertyPlaybackDuration] = durationMs / 1000.0

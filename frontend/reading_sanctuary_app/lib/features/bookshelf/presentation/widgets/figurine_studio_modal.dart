@@ -22,6 +22,18 @@ FigurineSpec applyFigurinePatch(
     FigurineSpec base, Map<String, dynamic> ops, int tiers) {
   Never invalid(String key) =>
       throw FormatException('Invalid figurine field: $key');
+  const allowed = {
+    'targetTierIndex', 'positionX', 'scale', 'rotationYDeg',
+    'hairColor', 'eyeColor', 'skinColor', 'outfitColor',
+    'pose', 'expression', 'heldAccessory', 'joints', 'summary',
+  };
+  for (final key in ops.keys) {
+    if (!allowed.contains(key)) invalid(key);
+  }
+  if (ops.containsKey('summary') && ops['summary'] is! String) {
+    invalid('summary');
+  }
+  if (tiers < 1) invalid('tierCount');
   double number(String key, dynamic value, num min, num max) {
     if (value is! num || !value.isFinite || value < min || value > max) {
       invalid(key);
@@ -89,8 +101,12 @@ const figurineJointNames = [
 
 class FigurineSpec {
   final Map<String, double> joints;
-  double angle(String joint) =>
-      (joints[joint] ?? 0).clamp(-85.0, 85.0) * math.pi / 180;
+  double jointDegrees(String joint) {
+    final value = joints[joint] ?? 0.0;
+    return value.isFinite ? value.clamp(-85.0, 85.0).toDouble() : 0.0;
+  }
+
+  double angle(String joint) => jointDegrees(joint) * math.pi / 180;
 
   final String? id;
   final int? version;
@@ -688,6 +704,71 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       if (result == null || !mounted) return;
       final bytes = result.files.single.bytes;
       if (bytes == null || bytes.isEmpty) throw const FormatException();
+      final original = _spec;
+      final jpeg = bytes.length >= 3 && bytes[0] == 255 &&
+          bytes[1] == 216 && bytes[2] == 255;
+      final png = bytes.length >= 8 &&
+          const [137, 80, 78, 71, 13, 10, 26, 10]
+              .asMap().entries.every((e) => bytes[e.key] == e.value);
+      if (bytes.length <= 2097152 && (jpeg || png) &&
+          ref.read(authNotifierProvider).isAuthenticated) {
+        final useAi = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Reference photo analysis'),
+            content: const Text(
+                'Send this photo to Gemini for suggested figurine colors? '
+                'This may use API quota. Local sampling keeps the photo on this device.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Local sampling')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Send to Gemini')),
+            ],
+          ),
+        );
+        if (!mounted || useAi == null) return;
+        if (useAi) {
+          final response = await ref.read(apiClientProvider).post(
+              '/ai-gateway/figurines/analyze-photo', body: {
+            'imageBase64': base64Encode(bytes),
+            'mimeType': jpeg ? 'image/jpeg' : 'image/png',
+            'consentGranted': true,
+          });
+          if (!mounted) return;
+          if (response is! Map || response['status'] != 'COMPLETED' ||
+              response['operations'] is! Map) {
+            throw const FormatException('Gemini photo analysis unavailable');
+          }
+          final ops = Map<String, dynamic>.from(response['operations'] as Map);
+          if (ops.isEmpty || !ops.keys.every(
+              (k) => const ['hairColor', 'skinColor', 'eyeColor', 'outfitColor'].contains(k))) {
+            throw const FormatException('No supported photo colors found');
+          }
+          final next = applyFigurinePatch(original, ops, widget.tierCount);
+          if (!identical(_spec, original)) return;
+          final approved = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Gemini color preview'),
+              content: Column(mainAxisSize: MainAxisSize.min, children: [
+                RiggedFigurineWidget(spec: next, size: 140),
+                const Text('Suggested colors only. Your pose and geometry are unchanged.'),
+              ]),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                    child: const Text('Apply')),
+              ],
+            ),
+          );
+          if (mounted && approved == true && identical(_spec, original)) {
+            setState(() => _pushHistory(next));
+          }
+          return;
+        }
+      }
       final provider = ResizeImage(MemoryImage(bytes),
           width: 192, height: 192, policy: ResizeImagePolicy.fit);
       final palette = await PaletteGenerator.fromImageProvider(provider,
@@ -699,7 +780,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           context: context,
           builder: (_) =>
               FigurineReferenceDialog(original: _spec, colors: colors));
-      if (mounted && next != null) setState(() => _pushHistory(next));
+      if (mounted && next != null && identical(_spec, original)) {
+        setState(() => _pushHistory(next));
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _statusNotice =
@@ -727,7 +810,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
             builder: (ctx) => AlertDialog(
                   title: const Text('Preview with AI?'),
                   content: const Text(
-                      'Send this instruction, character name, book title and tier count to the AI provider for this edit?'),
+                      'Send this instruction, character name, book title, tier count and current pose, placement, scale, rotation, expression, accessory and joint settings to the AI provider for this edit?'),
                   actions: [
                     TextButton(
                         onPressed: () => Navigator.pop(ctx, false),
@@ -745,6 +828,19 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           'characterName': _nameController.text.trim(),
           'bookTitle': _bookController.text.trim(),
           'tierCount': widget.tierCount,
+          'currentState': {
+            'targetTierIndex': original.targetTierIndex,
+            'positionX': original.positionX,
+            'pose': original.pose,
+            'scale': original.scale,
+            'rotationYDeg': original.rotationYDeg,
+            'expression': original.expression,
+            'heldAccessory': original.heldAccessory,
+            'joints': {
+              for (final joint in figurineJointNames)
+                joint: original.jointDegrees(joint),
+            },
+          },
           'consentGranted': true,
         });
         Map<String, dynamic> ops = {};
@@ -825,6 +921,10 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                 ],
               ));
       if (!mounted || accept != true) return;
+      if (!identical(_spec, original)) {
+        throw const FormatException(
+            'The figure changed during preview. Retry on the current version.');
+      }
       setState(() {
         _pushHistory(updated);
         _statusNotice = 'Preview applied. Save to keep this edit.';
@@ -1207,8 +1307,8 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                     min: -85,
                     max: 85,
                     divisions: 34,
-                    value: _spec.joints[joint] ?? 0,
-                    label: '${(_spec.joints[joint] ?? 0).round()}Ãƒâ€šÃ‚Â°',
+                    value: _spec.jointDegrees(joint),
+                    label: '${_spec.jointDegrees(joint).round()}°',
                     onChanged: (v) => setState(() => _spec =
                         _spec.copyWith(joints: {..._spec.joints, joint: v})),
                     onChangeEnd: (_) => setState(() => _pushHistory(_spec)),

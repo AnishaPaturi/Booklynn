@@ -106,6 +106,30 @@ class R02SpineService {
     return sum % 10 == 0;
   }
 
+  /// Equivalent identifiers for the same edition. 979 ISBNs have no ISBN-10.
+  static Set<String> equivalentIsbns(String? raw) {
+    final isbn = normalizeValidIsbn(raw);
+    if (isbn == null) return {};
+    final result = <String>{isbn};
+    if (isbn.length == 10) {
+      final prefix = '978${isbn.substring(0, 9)}';
+      var sum = 0;
+      for (var i = 0; i < prefix.length; i++) {
+        sum += int.parse(prefix[i]) * (i.isEven ? 1 : 3);
+      }
+      result.add('$prefix${(10 - sum % 10) % 10}');
+    } else if (isbn.startsWith('978')) {
+      final body = isbn.substring(3, 12);
+      var sum = 0;
+      for (var i = 0; i < body.length; i++) {
+        sum += int.parse(body[i]) * (10 - i);
+      }
+      final check = (11 - sum % 11) % 11;
+      result.add('$body${check == 10 ? 'X' : check.toString()}');
+    }
+    return result;
+  }
+
   /// Filters out digitized page scans, PDF/DJVU archives, and frontispiece scans
   /// that appear in Wikimedia Commons file search results.
   static bool isDocumentScan({
@@ -145,28 +169,33 @@ class R02SpineService {
     required String title,
     required String author,
   }) {
-    final lower = candidateText.toLowerCase();
+    String normalize(String value) =>
+        value.toLowerCase().replaceAll(RegExp("['’]"), '');
+    final lower = normalize(candidateText);
     final hasSpineWord =
-        lower.contains('spine') || lower.contains('backstrip');
+        RegExp(r'\b(spine|spines|backstrip)\b').hasMatch(lower);
+    final coverOnly = RegExp(
+      r'\b(front[ _-]cover|cover[ _-]only)\b',
+    ).hasMatch(lower) &&
+        !RegExp(r'\b(full[ _-]jacket|wraparound|back[ _-]cover)\b')
+            .hasMatch(lower);
+    if (coverOnly) return false;
     if (!hasSpineWord) return false;
 
-    final titleTokens = title
-        .toLowerCase()
+    final words = lower.split(RegExp(r'[^a-z0-9]+')).toSet();
+    final titleTokens = normalize(title)
         .split(RegExp(r'[^a-z0-9]+'))
-        .where((t) => t.length >= 3)
-        .toList();
+        .where((t) => t.isNotEmpty)
+        .toSet();
     if (titleTokens.isEmpty) return false;
-    final matchedTitleTokens =
-        titleTokens.where((t) => lower.contains(t)).length;
-    final titleOk = matchedTitleTokens >= (titleTokens.length > 1 ? 2 : 1);
+    final titleOk = titleTokens.every(words.contains);
 
-    final authorTokens = author
-        .toLowerCase()
+    final authorTokens = normalize(author)
         .split(RegExp(r'[^a-z0-9]+'))
         .where((t) => t.length >= 3)
-        .toList();
+        .toSet();
     final authorOk =
-        authorTokens.isEmpty || authorTokens.any((t) => lower.contains(t));
+        authorTokens.isNotEmpty && authorTokens.every(words.contains);
 
     return titleOk && authorOk;
   }
@@ -230,7 +259,7 @@ class R02SpineService {
 
     final queries = <String>[
       '$cleanTitle $cleanAuthor book spine'.trim(),
-      if (cleanIsbn.isNotEmpty) '$cleanIsbn book spine',
+      for (final isbn in equivalentIsbns(validIsbn)) '$isbn book spine',
     ];
 
     var anySucceeded = false;
@@ -284,11 +313,20 @@ class R02SpineService {
               title: cleanTitle,
               author: cleanAuthor,
             );
+            // Keep only candidates with explicit spine and book identity evidence.
+            // Cover-only references and unrelated search hits are not spine assets.
+            if (!strictSpine) continue;
+            if (mime != null &&
+                !const {'image/jpeg', 'image/png', 'image/webp'}.contains(mime.toLowerCase())) {
+              continue;
+            }
             // A search term is not evidence about the returned edition.
-            final matchesEdition = validIsbn != null && RegExp(
-              r'(?<![0-9Xx])' + validIsbn.split('').join(r'[ -]?') + r'(?![0-9Xx])',
-              caseSensitive:false,
-            ).hasMatch('$pageTitle $desc');
+            final matchesEdition = equivalentIsbns(validIsbn).any(
+              (isbn) => RegExp(
+                r'(?<![0-9Xx])' + isbn.split('').join(r'[ -]?') + r'(?![0-9Xx])',
+                caseSensitive: false,
+              ).hasMatch('$pageTitle $desc'),
+            );
             out.add(R02SpineDiscoveryCandidate(
               sourceLabel: 'Wikimedia Commons',
               imageUrl: url,
@@ -323,20 +361,37 @@ class R02SpineService {
     final headers = <String, String>{};
     final token = apiClient?.tokenProvider();
     final baseUrl = apiClient?.baseUrl;
+    final uri = Uri.parse(imageUrl);
+    final base = baseUrl == null ? null : Uri.tryParse(baseUrl);
+    if (uri.scheme != 'https' && uri.scheme != 'http') {
+      throw StateError('Unsupported image URL');
+    }
     if (token != null &&
         token.isNotEmpty &&
-        baseUrl != null &&
-        imageUrl.startsWith(baseUrl)) {
+        base != null &&
+        uri.origin == base.origin &&
+        uri.path.startsWith('${base.path.endsWith('/') ? base.path.substring(0, base.path.length - 1) : base.path}/spines/shared/')) {
       headers['Authorization'] = 'Bearer $token';
     }
-    final response = await _http
-        .get(Uri.parse(imageUrl), headers: headers)
+    const maxBytes = 6 * 1024 * 1024;
+    final request = http.Request('GET', uri)
+      ..headers.addAll(headers)
+      ..followRedirects = false;
+    final response = await _http.send(request)
         .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200 ||
-        response.bodyBytes.length > 6 * 1024 * 1024) {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream.timeout(const Duration(seconds: 12))) {
+      if (response.statusCode != 200 ||
+          (response.contentLength ?? 0) > maxBytes ||
+          bytes.length + chunk.length > maxBytes) {
+        throw StateError('Image unavailable or too large');
+      }
+      bytes.add(chunk);
+    }
+    if (response.statusCode != 200 || bytes.length == 0) {
       throw StateError('Image unavailable');
     }
-    return response.bodyBytes;
+    return bytes.takeBytes();
   }
 
   /// Stage D: Renders a crisp designed fallback spine (`designed_fallback`)

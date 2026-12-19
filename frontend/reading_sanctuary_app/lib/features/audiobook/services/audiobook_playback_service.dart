@@ -15,6 +15,7 @@ import 'audiobook_sleep_timer_service.dart';
 import 'audiobook_chapter_service.dart';
 import 'audiobook_history_service.dart';
 import 'audiobook_widget_service.dart';
+import '../../narration/application/narration_interruption.dart';
 
 class AudiobookPlaybackService {
   AudiobookPlayerHandler? _handler;
@@ -220,6 +221,9 @@ class AudiobookPlaybackService {
   Future<void> play() async {
     final handler = _handler;
     if (handler == null) return;
+    try {
+      await pauseActiveNarration?.call();
+    } catch (_) {}
     final request = ++_playRequest;
     await AudiobookMediaService.activate(handler);
     if (request != _playRequest) return;
@@ -308,6 +312,9 @@ class AudiobookPlaybackService {
   }
 
   Future<void> playChapter(int index) async {
+    try {
+      await pauseActiveNarration?.call();
+    } catch (_) {}
     final handler = _handler;
     if (handler == null || index < 0 || index >= _chapters.length) return;
     final chapter = _chapters[index];

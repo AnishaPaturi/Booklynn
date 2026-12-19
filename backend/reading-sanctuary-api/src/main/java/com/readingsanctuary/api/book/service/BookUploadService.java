@@ -670,6 +670,74 @@ public class BookUploadService {
         return toBookResponse(book);
     }
 
+    /**
+     * Recover missing embedded artwork from an audio file already owned by this
+     * account. This is an explicit operation, never an upload or cover override.
+     * Remote/DB-backed audio is staged in a disposable file for parsers that seek.
+     */
+    @Transactional
+    public BookResponse recoverAudioCover(UUID userId, UUID bookId, UUID fileId) {
+        Book book = bookRepository.findByIdAndCreatedBy_Id(bookId, userId)
+                .filter(b -> b.getDeletedAt() == null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found"));
+        if (book.getCoverStorageKey() != null && !book.getCoverStorageKey().isBlank()) {
+            return toBookResponse(book);
+        }
+        BookFile audio = fileRepository.findByIdAndBook_Id(fileId, bookId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Audio file not found"));
+        String format = audio.getFileFormat() == null ? "" : audio.getFileFormat().toLowerCase(Locale.ROOT);
+        if (!Set.of("mp3", "m4a", "m4b").contains(format)) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Only audiobook files can supply audio artwork");
+        }
+        Path staging = null;
+        try {
+            // No unbounded byte[]: keep the original source in Booklynn storage.
+            staging = java.nio.file.Files.createTempFile("booklynn-cover-recovery-", "." + format);
+            try (InputStream in = storageService.load(audio.getStorageKey()).getInputStream();
+                    var out = java.nio.file.Files.newOutputStream(staging)) {
+                byte[] buffer = new byte[64 * 1024];
+                long transferred = 0;
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    transferred += read;
+                    if (transferred > MAX_FILE_SIZE) {
+                        throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Audio exceeds supported recovery size");
+                    }
+                    out.write(buffer, 0, read);
+                }
+            }
+            ExtractedBookMetadata metadata = extractionService.extractMetadata(
+                    staging.toFile(), audio.getFileName(), format);
+            if (metadata.coverBase64() == null || metadata.coverBase64().isBlank()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "No embedded cover found in this audio file");
+            }
+            // Do not overwrite a pre-existing cover; saveExtractedCover validates
+            // the MIME signature and 5 MB limit before touching persistent state.
+            saveExtractedCover(book, metadata.coverBase64());
+            if (book.getCoverStorageKey() == null || book.getCoverStorageKey().isBlank()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Embedded artwork is not a supported image");
+            }
+            bookRepository.save(book);
+            if (changePublisher != null) {
+                changePublisher.publishUpdate(userId, "BOOK", bookId.toString(), 2L, toBookResponse(book));
+            }
+            return toBookResponse(book);
+        } catch (IOException e) {
+            log.warn("Audiobook cover recovery failed for book {}: {}", bookId, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not read stored audiobook");
+        } finally {
+            if (staging != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(staging);
+                } catch (IOException ignored) {
+                    log.warn("Temporary audiobook recovery file cleanup failed");
+                }
+            }
+        }
+    }
+
     private void saveExtractedCover(Book book, String coverBase64) {
         if (coverBase64 == null || coverBase64.isBlank()) {
             return;

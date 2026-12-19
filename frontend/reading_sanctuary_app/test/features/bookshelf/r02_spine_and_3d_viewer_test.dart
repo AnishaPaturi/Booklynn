@@ -112,17 +112,19 @@ void main() {
     final candidates = await service.discoverVerifiedSpines(
       _makeBook('Bone Year', "Ashley R. O'Donovan", isbn: '9780306406157'),
     );
-    expect(candidates, hasLength(2));
-    expect(candidates.first.editionVerified, isTrue);
-    expect(candidates.first.matchedIsbn, '9780306406157');
-    expect(candidates.last.matchedIsbn, isNull);
+    expect(candidates, hasLength(1));
+    expect(candidates.single.editionVerified, isTrue);
+    expect(candidates.single.matchedIsbn, '9780306406157');
+    expect(candidates.single.imageUrl, contains('spine.jpg'));
+    expect(candidates.any((candidate) => candidate.imageUrl.contains('cover.jpg')),
+        isFalse);
     final other = await service.discoverVerifiedSpines(
       _makeBook('Bone Year', "Ashley R. O'Donovan", isbn: '9780140328721'),
     );
-    expect(other.first.editionVerified, isFalse);
-    expect(other.first.matchedIsbn, isNull);
-    expect(candidates.first.imageUrl, contains('spine.jpg'));
-    expect(candidates.last.editionVerified, isFalse);
+    expect(other, hasLength(1));
+    expect(other.single.editionVerified, isFalse);
+    expect(other.single.matchedIsbn, isNull);
+
   });
 
   testWidgets(

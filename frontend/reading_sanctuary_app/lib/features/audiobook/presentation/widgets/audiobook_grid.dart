@@ -12,6 +12,7 @@ class AudiobookGridCard extends StatelessWidget {
   final Book? libraryBook;
   final PlaybackProgress? progress;
   final VoidCallback onTap;
+  final VoidCallback? onMoreOptions;
 
   const AudiobookGridCard({
     super.key,
@@ -19,6 +20,7 @@ class AudiobookGridCard extends StatelessWidget {
     this.libraryBook,
     required this.progress,
     required this.onTap,
+    this.onMoreOptions,
   });
 
   @override
@@ -153,6 +155,21 @@ class AudiobookGridCard extends StatelessWidget {
             ),
           ),
         ),
+        if (onMoreOptions != null)
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Material(
+              color: dark ? const Color(0xCC3D2E4C) : const Color(0xDDFBF3FF),
+              shape: const CircleBorder(),
+              child: IconButton(
+                icon: const Icon(Icons.more_vert_rounded),
+                iconSize: 19,
+                tooltip: 'Audiobook options',
+                onPressed: onMoreOptions,
+              ),
+            ),
+          ),
         const Positioned(
           right: -13,
           top: -7,

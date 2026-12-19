@@ -30,7 +30,8 @@ import com.readingsanctuary.api.book.dto.BookUploadResponse;
 
 @Service
 public class ChunkedBookUploadService {
-    public static final int CHUNK_BYTES = 4 * 1024 * 1024;
+    // Matches the existing Flutter client's maximum negotiated chunk size.
+    public static final int CHUNK_BYTES = 8 * 1024 * 1024;
     private static final long MAX_BYTES = 2L * 1024 * 1024 * 1024;
     private static final Duration EXPIRATION = Duration.ofHours(24);
     private static final Duration RESULT_EXPIRATION = Duration.ofMinutes(15);

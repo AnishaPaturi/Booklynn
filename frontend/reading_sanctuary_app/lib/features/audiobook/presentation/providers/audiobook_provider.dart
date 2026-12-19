@@ -6,6 +6,7 @@ import 'dart:convert';
 import '../../../home/presentation/providers/home_reading_progress_provider.dart';
 import '../../services/audiobook_metadata_service.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/network/network_providers.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../../shared/services/http_book_repository.dart';
 import 'dart:async';
@@ -228,6 +229,70 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
     });
   }
 
+  Timer? _ticketRenewal;
+  DateTime? _ticketExpires;
+  bool _renewingTicket = false;
+
+  Future<String> _requestPlaybackUrl(AudioTrack track) async {
+    final path = '/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
+    final response = await _ref.read(apiClientProvider).post(
+      '$path/playback-ticket', body: <String, dynamic>{},
+    );
+    final ticket = response is Map ? response['ticket'] : null;
+    final expires = response is Map ? response['expiresAt'] : null;
+    final expiry = expires is String ? DateTime.tryParse(expires) : null;
+    if (ticket is! String || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(ticket) ||
+        expiry == null || !expiry.isAfter(DateTime.now())) {
+      throw StateError('Could not authorize audiobook playback');
+    }
+    if (mounted && state.currentTrack?.fileId == track.fileId &&
+        state.currentTrack?.bookId == track.bookId) {
+      _ticketExpires = expiry;
+    }
+    return Uri.parse('${ApiConfig.baseUrl}$path/stream')
+        .replace(queryParameters: {'ticket': ticket}).toString();
+  }
+
+  void _scheduleTicketRenewal() {
+    _ticketRenewal?.cancel();
+    final expires = _ticketExpires;
+    if (!kIsWeb || expires == null) return;
+    final delay = expires.difference(DateTime.now()) - const Duration(minutes: 5);
+    _ticketRenewal = Timer(delay.isNegative ? Duration.zero : delay, () {
+      if (mounted && state.isPlaying) unawaited(_renewPlaybackTicket());
+    });
+  }
+
+  Future<void> _renewPlaybackTicket() async {
+    final track = state.currentTrack;
+    if (!kIsWeb || track == null || _renewingTicket || state.isLoading) return;
+    _renewingTicket = true;
+    try {
+      final url = await _requestPlaybackUrl(track);
+      if (!mounted || state.currentTrack != track) return;
+      final position = state.position;
+      final speed = state.playbackSpeed;
+      final resume = state.isPlaying;
+      await _playerService.pause();
+      if (!mounted || state.currentTrack != track) return;
+      _activitySampler.reset();
+      await _playerService.loadAudio(audioUrl: url, headers: const <String, String>{},
+          track: track, initialPosition: position, initialSpeed: speed);
+      if (!mounted || state.currentTrack != track) return;
+      _playerService.setChapters(state.chapters);
+      _scheduleTicketRenewal();
+      if (resume) await _playerService.play();
+    } catch (_) {
+      if (mounted && state.currentTrack == track) {
+        state = state.copyWith(isLoading: false, isPlaying: false,
+            status: AudioPlaybackStatus.error,
+            errorMessage: 'Playback authorization expired. Reopen the audiobook to retry.');
+      }
+    } finally {
+      _renewingTicket = false;
+    }
+  }
+
   Future<void> loadAudio({
     required AudioTrack track,
     bool autoPlay = false,
@@ -240,6 +305,8 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       if (autoPlay && !state.isLoading && !state.isPlaying) await play();
       return;
     }
+    _ticketRenewal?.cancel();
+    _ticketExpires = null;
     try {
       if (current != null && !state.isLoading) {
         await _playerService.pause();
@@ -264,13 +331,17 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         throw const FileSystemException(
             'The local audiobook file is missing. Import it again.');
       }
-      final audioUrl = isLocal
-          ? track.fileId
-          : '${ApiConfig.baseUrl}/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
+      final filePath = '/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
+      var audioUrl = isLocal ? track.fileId : '${ApiConfig.baseUrl}$filePath';
       final headers = <String, String>{
-        if (!isLocal && token != null && token.isNotEmpty)
+        if (!kIsWeb && !isLocal && token != null && token.isNotEmpty)
           'Authorization': 'Bearer $token',
       };
+      if (kIsWeb && !isLocal) {
+        audioUrl = await _requestPlaybackUrl(track);
+        if (!mounted || state.currentTrack?.fileId != track.fileId ||
+            state.currentTrack?.bookId != track.bookId) return;
+      }
       final saved = await _positionService.getPosition(
           bookId: track.bookId, fileId: track.fileId);
       final initialPosition = Duration(milliseconds: saved?.positionMs ?? 0);
@@ -303,28 +374,46 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       final duration = _playerService.player?.duration ??
           Duration(milliseconds: loaded.durationMs);
       final chapters = meta?.chapters ?? const [];
+      // Embedded markers are available for imported local audio. Cloud
+      // attachments currently expose a duration but not embedded chapter
+      // markers, so represent the file as one navigable part rather than
+      // showing an empty chapter sheet or inventing chapter boundaries.
       setChapters([
-        for (var i = 0; i < chapters.length; i++)
+        if (chapters.isEmpty)
           AudioChapter(
-            id: '${track.id}:$i',
+            id: 'track:${track.id}',
+            audiobookId: track.bookId,
             trackId: track.id,
-            title: chapters[i].title ?? 'Chapter ${i + 1}',
-            start: Duration(milliseconds: chapters[i].startMs),
-            end: Duration(
-                milliseconds: chapters[i].endMs ??
-                    (i + 1 < chapters.length
-                        ? chapters[i + 1].startMs
-                        : duration.inMilliseconds)),
-          ),
+            title: track.chapterTitle ?? track.title,
+            start: Duration.zero,
+            end: duration,
+          )
+        else
+          for (var i = 0; i < chapters.length; i++)
+            AudioChapter(
+              id: '${track.id}:$i',
+              audiobookId: track.bookId,
+              trackId: track.id,
+              title: chapters[i].title ?? 'Chapter ${i + 1}',
+              start: Duration(milliseconds: chapters[i].startMs),
+              end: Duration(
+                  milliseconds: chapters[i].endMs ??
+                      (i + 1 < chapters.length
+                          ? chapters[i + 1].startMs
+                          : duration.inMilliseconds)),
+            ),
       ]);
       state = state.copyWith(
           isLoading: false,
           playbackSpeed: speed,
           duration: duration,
           position: _playerService.player?.position ?? initialPosition,
-          currentChapterIndex: state.chapters
-              .lastIndexWhere((chapter) => initialPosition >= chapter.start)
-              .clamp(0, state.chapters.length));
+          currentChapterIndex: state.chapters.isEmpty
+              ? 0
+              : state.chapters
+                  .lastIndexWhere((chapter) => initialPosition >= chapter.start)
+                  .clamp(0, state.chapters.length - 1));
+      _scheduleTicketRenewal();
       if (autoPlay) unawaited(play());
     } catch (e) {
       if (!mounted ||
@@ -332,12 +421,12 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
               state.currentTrack?.fileId != track.fileId)) {
         return;
       }
-      debugPrint('Error loading audiobook: $e');
+      debugPrint('Error loading audiobook: ${e.runtimeType}');
       state = state.copyWith(
         isLoading: false,
         isPlaying: false,
         status: AudioPlaybackStatus.error,
-        errorMessage: 'Failed to load audio: $e',
+        errorMessage: 'Failed to load audio. Please retry playback.',
       );
     }
   }
@@ -345,6 +434,11 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   Future<void> play() async {
     if (state.isLoading || state.errorMessage != null) return;
     try {
+      if (kIsWeb && _ticketExpires != null &&
+          _ticketExpires!.difference(DateTime.now()) < const Duration(minutes: 5)) {
+        await _renewPlaybackTicket();
+        if (!mounted || state.errorMessage != null) return;
+      }
       await _playerService.play();
     } catch (error) {
       if (mounted) {
@@ -517,6 +611,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Future<void> stop() async {
+    _ticketRenewal?.cancel();
     _sleepTimer?.cancel();
     _sleepTicker?.cancel();
     await savePosition();
@@ -526,6 +621,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
 
   @override
   void dispose() {
+    _ticketRenewal?.cancel();
     _posSub?.cancel();
     _durSub?.cancel();
     _statusSub?.cancel();

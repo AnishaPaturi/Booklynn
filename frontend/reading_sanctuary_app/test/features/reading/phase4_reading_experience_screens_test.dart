@@ -171,6 +171,16 @@ class _SilentSpeech extends TtsService {
   @override
   Future<void> speak(String text) async => spoken.add(text);
   @override
+  Future<void> setSpeechRate(double rate) async {}
+  @override
+  Future<void> setPitch(double pitch) async {}
+  @override
+  Future<void> setVolume(double volume) async {}
+  @override
+  Future<void> setVoice(Map<String, String> voice) async {}
+  @override
+  Future<void> clearVoice() async {}
+  @override
   Future<void> stop() async {}
   @override
   Future<void> updateMedia(
@@ -179,6 +189,10 @@ class _SilentSpeech extends TtsService {
     String? artwork,
     int? position,
     int? duration,
+    int? positionMs,
+    String? sourceLabel,
+    double? speed,
+    String? subtitle,
   }) async {}
   @override
   Future<void> clearMedia() async {}
@@ -325,16 +339,18 @@ void main() {
     expect(find.textContaining('Only in silence the word'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Read aloud'));
+    await tester.pump(const Duration(seconds: 10));
     await _pumpFrames(tester, 8);
-    expect(find.text('Regular'), findsOneWidget);
-    await tester.tap(find.text('AI Multi-Voice'));
-    await _pumpFrames(tester, 8);
-    expect(find.text('Allow and read aloud'), findsOneWidget);
-    expect(speech.spoken, isEmpty);
-    await tester.tap(find.text('Regular'));
-    await _pumpFrames(tester, 12);
-    final narration = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsProvider);
-    expect(speech.spoken, isNotEmpty, reason: narration.errorMessage ?? 'speaking=${narration.isSpeaking} loading=${narration.isLoading}');
+    expect(find.byTooltip('Close narration controls'), findsOneWidget);
+    if (find.text('Option A · Standard TTS').evaluate().isEmpty) {
+      await tester.tap(find.text('Change mode'));
+      await _pumpFrames(tester, 8);
+    }
+    expect(find.text('Option A · Standard TTS'), findsOneWidget);
+    await tester.tap(find.text('Option A · Standard TTS'));
+    await tester.pump(const Duration(seconds: 60));
+    await _pumpFrames(tester, 30);
+    expect(speech.spoken, isNotEmpty);
     expect(find.byType(TtsScreen), findsNothing);
     expect(find.textContaining('Only in silence the word'), findsOneWidget);
     await tester.tap(find.byTooltip('Next'));

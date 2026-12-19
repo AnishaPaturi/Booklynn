@@ -1,4 +1,6 @@
 import '../../../../shared/services/providers.dart';
+import '../../../../shared/models/book.dart';
+import '../../../../core/network/network_providers.dart';
 import '../../../../shared/utils/book_file_navigation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +29,7 @@ class AudiobookLibraryPage extends ConsumerStatefulWidget {
 class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
+  final Set<String> _recoveringCoverIds = <String>{};
 
   @override
   void dispose() {
@@ -605,6 +608,8 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                                                   onTap: () =>
                                                       _openDetailsOrPlayer(
                                                           context, book),
+                                                  onMoreOptions: () =>
+                                                      _showBookOptions(context, book),
                                                 ),
                                               ),
                                             );
@@ -771,6 +776,35 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
     }
   }
 
+  Future<void> _recoverStoredCover(
+      BuildContext pageContext, Audiobook audiobook) async {
+    final attached = ref.read(attachedLibraryAudioProvider)[audiobook.id];
+    if (attached == null || attached.effectiveCoverUrl != null) return;
+    final audio = attached.files.where(
+      (file) => file.format.isAudio && file.id.trim().isNotEmpty,
+    ).firstOrNull;
+    if (audio == null || _recoveringCoverIds.contains(attached.id)) return;
+    setState(() => _recoveringCoverIds.add(attached.id));
+    try {
+      await ref.read(apiClientProvider).post(
+        '/api/v1/books/${attached.id}/files/${audio.id}/recover-cover',
+        body: <String, dynamic>{},
+      );
+      ref.invalidate(booksProvider);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Audiobook artwork recovered. Refreshing library…'),
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('No embedded artwork was recovered. Try another audio file or add a cover manually.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _recoveringCoverIds.remove(attached.id));
+    }
+  }
+
   void _showBookOptions(BuildContext pageContext, Audiobook book) {
     final isDark = Theme.of(pageContext).brightness == Brightness.dark;
     showModalBottomSheet(
@@ -799,6 +833,21 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
                   _openPlayer(pageContext, book, autoPlay: true);
                 },
               ),
+              if (ref.read(attachedLibraryAudioProvider)[book.id] case final libraryBook?
+                  when libraryBook.effectiveCoverUrl == null &&
+                      libraryBook.files.any((file) =>
+                          file.format.isAudio && file.id.trim().isNotEmpty))
+                ListTile(
+                  leading: const Icon(Icons.image_search_rounded),
+                  title: Text(_recoveringCoverIds.contains(libraryBook.id)
+                      ? 'Recovering artwork…'
+                      : 'Recover artwork from audio'),
+                  enabled: !_recoveringCoverIds.contains(libraryBook.id),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _recoverStoredCover(pageContext, book);
+                  },
+                ),
               if (!ref.read(attachedLibraryAudioProvider).containsKey(book.id))
                 ListTile(
                   leading: const Icon(Icons.delete_outline_rounded,

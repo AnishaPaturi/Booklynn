@@ -131,6 +131,22 @@ public class BookUploadController {
         return ResponseEntity.ok(response);
     }
 
+    /**
+     * Repair missing audiobook artwork using a file already in the user's
+     * library. Requires the same authenticated ownership as book uploads.
+     * Existing custom/extracted covers are preserved.
+     */
+    @PostMapping("/{bookId}/files/{fileId}/recover-cover")
+    public ResponseEntity<BookResponse> recoverAudioCover(
+            @PathVariable UUID bookId,
+            @PathVariable UUID fileId,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .body(bookUploadService.recoverAudioCover(userId, bookId, fileId));
+    }
+
     /** Retrieve already-persisted preparation metadata after a lost reply. */
     @GetMapping("/uploads/{id}/metadata")
     public BookUploadResponse preparedMetadata(@PathVariable UUID id,

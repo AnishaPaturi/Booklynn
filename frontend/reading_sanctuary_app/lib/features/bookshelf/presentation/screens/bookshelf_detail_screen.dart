@@ -293,9 +293,8 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
         orientation: nextOrient,
       );
     }).toList();
-    setState(() {
-      _draftConfig = cfg.copyWith(manualPlacements: list);
-    });
+    if (!cfg.manualPlacements.any((p) => p.bookId == bookId)) return;
+    _pushDraft(cfg.copyWith(manualPlacements: list));
   }
 
   void _setBookCompartmentInDraft(String bookId, int compartmentIndex) {
@@ -303,7 +302,9 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     if (cfg == null) return;
     final index = cfg.manualPlacements.indexWhere((p) => p.bookId == bookId);
     if (index < 0) return;
-    _moveBookInDraft(bookId, compartmentIndex * ShelfSlots.perTier - index);
+    final target = compartmentIndex * ShelfSlots.perTier;
+    if (compartmentIndex < 0 || target >= cfg.manualPlacements.length) return;
+    _moveBookInDraft(bookId, target - index);
   }
 
   Future<void> _saveConfig(
