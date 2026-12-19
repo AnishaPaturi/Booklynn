@@ -367,6 +367,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       format: doc.fileFormat,
       document: doc,
       host: NarrationHost(
+        onHighlight: (highlight) {
+          final viewer = _epubKey.currentState;
+          if (!mounted || viewer == null) return;
+          final exact = highlight != null &&
+              highlight.text == highlight.speechText;
+          unawaited(viewer.showNarrationHighlight(
+            highlight?.text,
+            exact ? highlight!.wordStart : 0,
+            exact ? highlight!.wordEnd : 0,
+          ));
+        },
         goToPdfPage: (page) async {
           _pdfKey.currentState?.goToPage(page);
         },
