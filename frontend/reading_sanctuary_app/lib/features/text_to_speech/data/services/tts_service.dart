@@ -32,6 +32,7 @@ class TtsService {
   bool _piperActive = false;
   int _piperRevision = 0;
   double _rate = 1;
+  double _volume = 1.0;
   bool preferPiper = true;
   final narrationEngine = ValueNotifier<String>('Voice engine ready');
   bool get supportsPiper => _android || kIsWeb;
@@ -126,7 +127,7 @@ class TtsService {
           (!_android || _piperUrl.isNotEmpty);
       await setSpeechRate(1.0);
       await _tts.setPitch(1.0);
-      await _tts.setVolume(1.0);
+      await _tts.setVolume(_volume);
       await _tts.awaitSpeakCompletion(false);
       if (_ios) {
         try {
@@ -316,6 +317,7 @@ class TtsService {
       final duration = await audio.setUrl(source.toString());
       if (revision != _piperRevision) return true;
       if (audio.speed != _rate) await audio.setSpeed(_rate);
+      if (audio.volume != _volume) await audio.setVolume(_volume);
       if (revision != _piperRevision) return true;
       final words = RegExp(r'\S+').allMatches(text).toList();
       var current = -1;
@@ -410,6 +412,10 @@ class TtsService {
     String? artwork,
     int? position,
     int? duration,
+    String? sourceLabel,
+    String? subtitle,
+    int? positionMs,
+    double? speed,
   }) async {
     if (!_isMobile || (!_mediaActive && !playing)) return;
     if (_mediaUpdateSucceeded &&
@@ -427,8 +433,11 @@ class TtsService {
         'title': title,
         'playing': playing,
         'artwork': artwork,
-        'position': position,
+        'position': positionMs ?? position,
         'duration': duration,
+        'source': sourceLabel,
+        'subtitle': subtitle,
+        'speed': speed,
       }).timeout(const Duration(seconds: 3));
     } catch (error) {
       if (_mediaPlaying == playing &&
@@ -479,6 +488,16 @@ class TtsService {
 
   Future<void> setPitch(double pitch) async {
     await _tts.setPitch(pitch);
+  }
+
+  Future<void> setVolume(double volume) async {
+    _volume = volume.clamp(0.0, 1.0).toDouble();
+    try {
+      await _tts.setVolume(_volume);
+    } catch (_) {}
+    try {
+      await _piperPlayer?.setVolume(_volume);
+    } catch (_) {}
   }
 
   Map<String, String> _parseVoice(Map<dynamic, dynamic> item) => {

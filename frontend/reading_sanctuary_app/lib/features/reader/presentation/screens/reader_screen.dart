@@ -49,6 +49,8 @@ import '../providers/reader_provider.dart';
 import '../providers/reader_settings_provider.dart';
 import '../providers/reading_progress_provider.dart';
 import '../../application/reader_music_service.dart';
+import '../../../narration/application/narration_controller.dart';
+import '../../../narration/presentation/widgets/narration_sheet.dart';
 import '../widgets/booklynn_reader_chrome.dart';
 import '../widgets/reader_music_sheet.dart';
 import '../widgets/dictionary_lookup_sheet.dart';
@@ -265,6 +267,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   double? _pendingBookProgress;
   ReaderTextSelectionState? _activeSelection;
   List<ReaderChapter> _chapters = const [];
+  bool _narrationSheetOpen = false;
+  Timer? _narrationFollowTimer;
+  ReaderPosition? _latestReaderPosition;
+  NarrationScope get _narrationScope =>
+      NarrationScope(widget.bookId, widget.fileId);
+  bool get _narrationPlaying {
+    try {
+      return ref.read(narrationControllerProvider(_narrationScope)).playing;
+    } catch (_) {
+      return false;
+    }
+  }
 
   bool _isSearchOpen = false;
   final TextEditingController _searchController = TextEditingController();
@@ -310,11 +324,132 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             bookTitle: widget.bookTitle,
             fileFormat: widget.fileFormat,
           );
-      ref.read(activityTrackingServiceProvider).startSession(
-            activityType: ActivityType.READING,
-            bookId: widget.bookId,
-            bookFileId: widget.fileId,
-          );
+      unawaited(_initNarrationSession());
+      if (!_narrationPlaying) {
+        ref.read(activityTrackingServiceProvider).startSession(
+              activityType: ActivityType.READING,
+              bookId: widget.bookId,
+              bookFileId: widget.fileId,
+            );
+      }
+    });
+  }
+
+  Future<void> _initNarrationSession() async {
+    try {
+      final doc = ref.read(readerDocumentProvider(_args)).valueOrNull;
+      if (doc == null || !mounted) return;
+      await _configureNarration(doc);
+      final pos = ref.read(readerCurrentPositionProvider);
+      if (pos != null) _latestReaderPosition = pos;
+      final unit =
+          ref.read(narrationControllerProvider(_narrationScope)).currentUnit;
+      if (unit == null) return;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted) return;
+      if (unit.pageNumber != null) {
+        _pdfKey.currentState?.goToPage(unit.pageNumber!);
+      } else if (unit.epubAnchor != null) {
+        await _epubKey.currentState?.toCfi(unit.epubAnchor!);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _configureNarration(ReaderDocument doc) async {
+    final controller =
+        ref.read(narrationControllerProvider(_narrationScope).notifier);
+    ref.read(activeNarrationScopeProvider.notifier).state = _narrationScope;
+    final pos = _latestReaderPosition ??
+        ref.read(readerCurrentPositionProvider) ??
+        doc.initialPosition;
+    await controller.configure(
+      title: doc.bookTitle,
+      format: doc.fileFormat,
+      document: doc,
+      host: NarrationHost(
+        goToPdfPage: (page) async {
+          _pdfKey.currentState?.goToPage(page);
+        },
+        goToEpubCfi: (cfi) async {
+          await _epubKey.currentState?.toCfi(cfi);
+        },
+        currentPdfPage: () =>
+            ref.read(readerCurrentPositionProvider)?.pageNumber,
+        currentEpubCfi: () =>
+            ref.read(readerCurrentPositionProvider)?.locationValue,
+      ),
+      initialPage: pos?.pageNumber,
+      initialCfi:
+          pos?.locationType == 'EPUB_CFI' ? pos?.locationValue : null,
+    );
+  }
+
+  Future<void> _openNarrationSheet(
+    ReaderFileType fileType,
+    ReaderDocument doc,
+    ReaderPosition? currentPosition,
+  ) async {
+    _latestReaderPosition = currentPosition;
+    await _configureNarration(doc);
+    if (!mounted) return;
+    setState(() => _narrationSheetOpen = true);
+    try {
+      await NarrationSheet.show(context, scope: _narrationScope);
+    } finally {
+      if (mounted) setState(() => _narrationSheetOpen = false);
+    }
+  }
+
+  Future<void> _openNarrationControls(
+    ReaderFileType fileType,
+    ReaderDocument doc,
+  ) async {
+    await _openNarrationSheet(fileType, doc, _latestReaderPosition);
+  }
+
+  Widget _buildNarrationOverlay(
+    ReaderFileType fileType,
+    ReaderDocument doc,
+    bool fullScreen,
+  ) {
+    final scope = _narrationScope;
+    return Consumer(
+      builder: (context, ref, _) {
+        final state = ref.watch(narrationControllerProvider(scope));
+        if (!state.hasSession || _narrationSheetOpen) {
+          return const SizedBox.shrink();
+        }
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NarrationCaption(scope: scope),
+            const SizedBox(height: 6),
+            NarrationCompactBar(
+              scope: scope,
+              onExpand: () => _openNarrationControls(fileType, doc),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _scheduleNarrationFollowCheck(ReaderPosition position) {
+    _narrationFollowTimer?.cancel();
+    if (!_narrationPlaying) return;
+    _narrationFollowTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (!mounted || !_narrationPlaying) return;
+      try {
+        final controller =
+            ref.read(narrationControllerProvider(_narrationScope).notifier);
+        controller.notifyUserNavigation(
+          pageNumber:
+              position.locationType == 'PDF_PAGE' ? position.pageNumber : null,
+          cfi: position.locationType == 'EPUB_CFI'
+              ? position.locationValue
+              : null,
+        );
+      } catch (_) {}
     });
   }
 
@@ -428,14 +563,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       _flushBookProgress();
       _flushIosWidgetSync();
       ref.read(readerPositionServiceProvider).flushPending();
-      ref.read(activityTrackingServiceProvider).closeSession();
+      if (!_narrationPlaying) {
+        ref.read(activityTrackingServiceProvider).closeSession();
+      }
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_resumeFromWidgetPosition());
-      ref.read(activityTrackingServiceProvider).startSession(
-            activityType: ActivityType.READING,
-            bookId: widget.bookId,
-            bookFileId: widget.fileId,
-          );
+      if (!_narrationPlaying) {
+        ref.read(activityTrackingServiceProvider).startSession(
+              activityType: ActivityType.READING,
+              bookId: widget.bookId,
+              bookFileId: widget.fileId,
+            );
+      }
     }
   }
 
@@ -457,11 +596,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           .read(readingProgressNotifierProvider(progressParams).notifier)
           .saveImmediately();
     } catch (_) {}
-    await ref.read(activityTrackingServiceProvider).closeSession();
+    if (!_narrationPlaying) {
+      await ref.read(activityTrackingServiceProvider).closeSession();
+    }
   }
 
   @override
   void dispose() {
+    _narrationFollowTimer?.cancel();
+    try {
+      ref
+          .read(narrationControllerProvider(_narrationScope).notifier)
+          .detachHost();
+    } catch (_) {}
     _iosWidgetSyncTimer?.cancel();
     _readingActivityTimer?.cancel();
     _cancelFullScreenTap();
@@ -693,12 +840,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             format: isPdf ? 'PDF' : 'EPUB',
             location: location,
             observed: now);
-        await store.time(
-            book: widget.bookId,
-            title: widget.bookTitle,
-            audio: false,
-            from: from,
-            to: now);
+        if (!_narrationPlaying) {
+          await store.time(
+              book: widget.bookId,
+              title: widget.bookTitle,
+              audio: false,
+              from: from,
+              to: now);
+        }
       } catch (error) {
         debugPrint('Could not persist reading activity: ${error.runtimeType}');
       }
@@ -777,6 +926,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   void _onPositionChanged(ReaderPosition position) {
+    _latestReaderPosition = position;
+    _scheduleNarrationFollowCheck(position);
     _trackVisibleLocation(position);
     _scheduleIosWidgetSync(position);
     _pendingHistoryPosition = position;
@@ -1827,7 +1978,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             if (!_sessionClosed) {
               _sessionClosed = true;
               ref.read(readerPositionServiceProvider).flushPending();
-              ref.read(activityTrackingServiceProvider).closeSession();
+              if (!_narrationPlaying) {
+                ref.read(activityTrackingServiceProvider).closeSession();
+              }
               try {
                 final progressParams = ReadingProgressParams(
                   bookFileId: widget.fileId,
@@ -1941,7 +2094,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                                   _scaffoldKey.currentState?.openEndDrawer(),
                               onSearch: () => setState(
                                   () => _isSearchOpen = !_isSearchOpen),
-                              onListenTts: () => _openTtsScreen(
+                              onListenTts: () => _openNarrationSheet(
                                   fileType, doc, currentPosition),
                               onAskPage: !kIsWeb &&
                                       (defaultTargetPlatform ==
@@ -2112,6 +2265,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         ),
                       ),
                     ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: settings.fullScreenMode ? 78 : 92,
+                    child: _buildNarrationOverlay(
+                        fileType, doc, settings.fullScreenMode),
+                  ),
                   if (_activeSelection != null)
                     _buildFloatingAnnotationToolbarOverlay(fileType),
                 ],
@@ -2284,36 +2444,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       ref.invalidate(homeReadingProgressProvider);
       navigator.maybePop();
     }
-  }
-
-  void _openTtsScreen(
-    ReaderFileType fileType,
-    ReaderDocument doc,
-    ReaderPosition? currentPosition,
-  ) {
-    final isMobile = !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS);
-    final page = isMobile && fileType == ReaderFileType.pdf
-        ? currentPosition?.pageNumber ?? doc.initialPosition?.pageNumber ?? 1
-        : null;
-    final cfi = (currentPosition ?? doc.initialPosition)?.locationValue;
-    final chapter = fileType == ReaderFileType.epub && isMobile && cfi != null
-        ? RegExp(r'^epubcfi\(/\d+/(\d+)').firstMatch(cfi)?.group(1)
-        : null;
-    final spineStep = int.tryParse(chapter ?? '');
-    context.pushNamed(
-      'readAloud',
-      pathParameters: {'bookId': widget.bookId},
-      queryParameters: {
-        'file': widget.fileId,
-        'title': doc.bookTitle,
-        'format': doc.fileFormat,
-        if (page != null) 'page': page.toString(),
-        if (spineStep != null && spineStep >= 2)
-          'chapter': (spineStep ~/ 2).toString(),
-      },
-    );
   }
 
   Future<void> _askAboutPdfPage(ReaderDocument doc) async {

@@ -177,6 +177,10 @@ class _SilentSpeech extends TtsService {
     String? artwork,
     int? position,
     int? duration,
+    int? positionMs,
+    String? sourceLabel,
+    double? speed,
+    String? subtitle,
   }) async {}
   @override
   Future<void> clearMedia() async {}
