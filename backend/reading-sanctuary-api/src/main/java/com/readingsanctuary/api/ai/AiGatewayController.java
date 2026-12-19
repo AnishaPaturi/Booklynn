@@ -52,6 +52,13 @@ public class AiGatewayController {
                 req.consentGranted(), req.currentState());
     }
 
+    public record FigurinePhotoRequest(String imageBase64, String mimeType, boolean consentGranted) {}
+
+    @PostMapping("/figurines/analyze-photo")
+    public Map<String, Object> analyzeFigurinePhoto(@AuthenticationPrincipal Jwt jwt, @RequestBody FigurinePhotoRequest req) {
+        return gateway.analyzeFigurinePhoto(UUID.fromString(jwt.getSubject()), req.imageBase64(), req.mimeType(), req.consentGranted());
+    }
+
     public record MultiVoiceAnalyzeRequest(UUID bookId, String bookTitle, String chapterText, boolean consentGranted) {}
 
     @PostMapping("/multivoice/analyze-chapter")
