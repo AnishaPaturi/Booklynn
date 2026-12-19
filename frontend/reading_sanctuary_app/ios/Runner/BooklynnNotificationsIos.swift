@@ -35,6 +35,17 @@ final class BooklynnNotificationsIos {
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any]
     switch call.method {
+    case "requestPermission":
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
+        DispatchQueue.main.async {
+          if let error = error {
+            result(FlutterError(code: "NOTIFICATION_PERMISSION", message: error.localizedDescription, details: nil))
+          } else {
+            if granted { self.scheduleDailyReminder() }
+            result(granted)
+          }
+        }
+      }
     case "state":
       getState(result: result)
     case "setOwner":
@@ -92,6 +103,10 @@ final class BooklynnNotificationsIos {
       scheduleDailyReminder()
       result(nil)
     case "publish":
+      if let owner = args?["owner"] as? String, owner != currentOwner() {
+        result(FlutterError(code: "ACCOUNT_CHANGED", message: "Notification account changed.", details: nil))
+        return
+      }
       guard let id = args?["id"] as? String,
             let category = args?["category"] as? String,
             let title = args?["title"] as? String,
@@ -184,7 +199,8 @@ final class BooklynnNotificationsIos {
     }
 
     var history = loadHistory(owner: owner)
-    if !history.contains(where: { ($0["id"] as? String) == id }) {
+    if history.contains(where: { ($0["id"] as? String) == id }) { return }
+    do {
       let item: [String: Any] = [
         "id": id,
         "category": category,
@@ -221,6 +237,12 @@ final class BooklynnNotificationsIos {
       }
     }
     saveHistory(history, owner: owner)
+    let center = UNUserNotificationCenter.current()
+    if let id = id {
+      center.removeDeliveredNotifications(withIdentifiers: ["booklynn-\(id)"])
+    } else {
+      center.removeAllDeliveredNotifications()
+    }
   }
 
   private func currentOwner() -> String {
