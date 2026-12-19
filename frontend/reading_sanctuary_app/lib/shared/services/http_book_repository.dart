@@ -430,7 +430,7 @@ class HttpBookRepository implements BookRepository {
         }
         if (metadataOnlyImports && remoteBookId == null) {
           try {
-            final response = await client.post('/books', body: {
+            final metadata = <String, dynamic>{
               'title': book.title,
               'publisher': book.publisher ?? book.author,
               'author': book.author,
@@ -442,7 +442,18 @@ class HttpBookRepository implements BookRepository {
               if (book.pages > 0) 'totalPages': book.pages,
               if ((book.audioDurationSeconds ?? 0) > 0)
                 'audioDurationSeconds': book.audioDurationSeconds,
-            });
+            };
+            final fingerprint = book.files
+                .map((file) => file.storageKey ?? '')
+                .where((key) => RegExp(r'^sha256:[a-fA-F0-9]{64}
+).hasMatch(key))
+                .firstOrNull;
+            final response = fingerprint == null
+                ? await client.post('/books', body: metadata)
+                : await client.post('/books/local-fingerprints', body: {
+                    'sha256': fingerprint.substring(7).toLowerCase(),
+                    'book': metadata,
+                  });
             if (_apiClient.tokenProvider() != token)
               return 'Sync stopped because the account changed.';
             if (response is! Map || response['id'] == null) {
