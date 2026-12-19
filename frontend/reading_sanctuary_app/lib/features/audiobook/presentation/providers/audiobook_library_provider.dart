@@ -216,6 +216,7 @@ final catalogBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
         formats: const [BookFormat.audiobook],
         addedAt: entry.value.dateAdded,
         coverColors: const [],
+        coverImageUrl: entry.value.coverPath,
       ),
   ]));
 });
