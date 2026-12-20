@@ -361,13 +361,18 @@ class EpubReaderViewState extends State<EpubReaderView> {
       }
     };
     function send(gesture) {
-      window.flutter_inappwebview?.callHandler('booklynnPageGesture', gesture);
+      const bridge = window.flutter_inappwebview || window.parent?.flutter_inappwebview;
+      bridge?.callHandler('booklynnPageGesture', gesture);
     }
     function attachDocument(doc) {
       if (!doc || doc.booklynnGestures) return;
       doc.booklynnGestures = true;
       if (continuousScroll && doc.documentElement) {
         doc.documentElement.style.touchAction = 'pan-y pinch-zoom';
+      }
+      // Disable browser double-tap zoom while retaining pan and pinch.
+      if (!continuousScroll && doc.documentElement) {
+        doc.documentElement.style.touchAction = 'manipulation';
       }
       let origin;
       doc.addEventListener('pointerdown', (event) => {
@@ -392,10 +397,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
           clearTimeout(timer);
           timer = null;
           const caret = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
-          const textNode = caret?.startContainer;
+          const position = !caret ? doc.caretPositionFromPoint?.(event.clientX, event.clientY) : null;
+          const textNode = caret?.startContainer ?? position?.offsetNode;
           let overText = false;
           if (textNode?.nodeType === 3 && textNode.length) {
-            const offset = Math.min(caret.startOffset, textNode.length - 1);
+            const offset = Math.min(caret?.startOffset ?? position?.offset ?? 0, textNode.length - 1);
             const character = doc.createRange();
             character.setStart(textNode, offset);
             character.setEnd(textNode, offset + 1);
@@ -800,7 +806,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     return GestureDetector(
       key: const Key('epub-reader-gesture'),
       behavior: HitTestBehavior.translucent,
-      onDoubleTap: widget.onPageDoubleTap,
+      // The embedded document owns double taps to preserve text selection.
       child: Stack(
         fit: StackFit.expand,
         children: [
