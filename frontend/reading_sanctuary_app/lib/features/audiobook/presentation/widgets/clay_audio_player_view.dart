@@ -82,7 +82,7 @@ class ClayAudioPlayerView extends StatelessWidget {
         color: Color(0xFFDDD7F7), // Soft pastel lavender clay background
       ),
       child: SafeArea(
-        bottom: false,
+        bottom: true,
         child: Stack(
           children: [
             // Floating Decorative 3D Clay Stars / Sparkles
@@ -205,16 +205,16 @@ class ClayAudioPlayerView extends StatelessWidget {
                       ),
                       padding: EdgeInsets.fromLTRB(
                         20,
-                        isCompact ? 16 : 24,
+                        isCompact ? 12 : 16,
                         20,
-                        isCompact ? 16 : 22,
+                        isCompact ? 12 : 16,
                       ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           LayoutBuilder(
                             builder: (context, constraints) {
-                              final size = math.min(240.0, constraints.maxWidth);
+                              final size = math.min(math.min(240.0, screenHeight * 0.28), constraints.maxWidth);
                               return SizedBox.square(
                                 dimension: size,
                                 child: AudiobookCover(
@@ -390,22 +390,7 @@ class ClayAudioPlayerView extends StatelessWidget {
 
                 const SizedBox(height: 10),
 
-                // Home Indicator Bar
-                Center(
-                  child: Container(
-                    width: 134,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF22174B).withValues(alpha: 0.8),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                ),
-
-                SizedBox(
-                    height: mediaQuery.padding.bottom > 0
-                        ? mediaQuery.padding.bottom
-                        : 8),
+                const SizedBox(height: 12),
               ],
               ),
             ),
