@@ -17,6 +17,7 @@ import '../../../../core/widgets/clay_components.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 
 part 'figurine_mesh.dart';
+part 'figurine_gallery.dart';
 
 FigurineSpec applyFigurinePatch(
     FigurineSpec base, Map<String, dynamic> ops, int tiers) {
@@ -637,7 +638,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     if (_historyIdx <= 0) return;
     setState(() {
       _historyIdx--;
+      final previousName = _spec.characterName;
       _spec = _history[_historyIdx];
+      if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
     });
   }
 
@@ -645,7 +648,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     if (_historyIdx >= _history.length - 1) return;
     setState(() {
       _historyIdx++;
+      final previousName = _spec.characterName;
       _spec = _history[_historyIdx];
+      if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
     });
   }
 
@@ -1115,6 +1120,30 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ),
             ],
             const SizedBox(height: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.grid_view),
+              label: Text('Browse ${figurinePresets.length} figurines'),
+              onPressed: () async {
+                final pick = await showModalBottomSheet<FigurineSpec>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => const FractionallySizedBox(
+                    heightFactor: .8, child: _FigureGallery()),
+                );
+                if (!mounted || pick == null) return;
+                final current = _spec.copyWith(characterName: _nameController.text);
+                _history[_historyIdx] = current;
+                _nameController.text = pick.characterName;
+                setState(() => _pushHistory(current.copyWith(
+                  characterName: pick.characterName, pose: pick.pose,
+                  expression: pick.expression, heldAccessory: pick.heldAccessory,
+                  clearHeldAccessory: pick.heldAccessory == null,
+                  hairColor: pick.hairColor, eyeColor: pick.eyeColor,
+                  skinColor: pick.skinColor, outfitColor: pick.outfitColor,
+                  joints: pick.joints, rotationYDeg: pick.rotationYDeg,
+                )));
+              },
+            ),
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(
