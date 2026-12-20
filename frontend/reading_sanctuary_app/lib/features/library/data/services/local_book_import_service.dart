@@ -148,8 +148,14 @@ class LocalBookImportService implements BookUploadService {
   static bool matchesMetadata(Book book, BookMetadata metadata) {
     final identity =
         bookEditionIdentity(metadata.title ?? '', metadata.author ?? '');
+    if (book.status == ReadingStatus.deleted) return false;
+    String isbnKey(String? value) => (value ?? '').toUpperCase().replaceAll(RegExp(r'[^0-9X]'), '');
+    final existingIsbn = isbnKey(book.isbn);
+    final incomingIsbn = isbnKey(metadata.isbn);
+    if (existingIsbn.isNotEmpty && incomingIsbn.isNotEmpty) {
+      return existingIsbn == incomingIsbn;
+    }
     return identity != null &&
-        book.status != ReadingStatus.deleted &&
         bookEditionIdentity(book.title, book.author) == identity;
   }
 
