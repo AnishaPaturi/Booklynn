@@ -100,7 +100,10 @@ String bookEditionKey(String value) =>
 
 String? bookEditionIdentity(String title, String author) {
   final name = bookEditionTitleKey(title);
-  final writer = bookEditionKey(author);
+  final parts = author.split(',');
+  final normalizedAuthor = parts.length == 2
+      ? '${parts[1].trim()} ${parts[0].trim()}' : author;
+  final writer = bookEditionKey(normalizedAuthor);
   if (name.isEmpty || {'', 'unknown', 'unknownauthor'}.contains(writer))
     return null;
   return '$name:$writer';
@@ -133,12 +136,11 @@ List<Book> groupBookEditions(List<Book> books) {
         ? book
         : current;
     final secondary = identical(primary, current) ? book : current;
-    final files = <BookFileFormat, BookFile>{
-      for (final item in secondary.files)
-        item.format:
-            item.copyWith(ownerBookId: item.ownerBookId ?? secondary.id),
-      for (final item in primary.files)
-        item.format: item.copyWith(ownerBookId: item.ownerBookId ?? primary.id),
+    final files = <String, BookFile>{
+      for (final source in [secondary, primary])
+        for (final item in source.files)
+          '${item.ownerBookId ?? source.id}:${item.id}:${item.format.name}':
+              item.copyWith(ownerBookId: item.ownerBookId ?? source.id),
     };
     grouped[key] = primary.copyWith(
       files: files.values.toList(),
