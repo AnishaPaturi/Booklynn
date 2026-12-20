@@ -567,7 +567,18 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
     required String shelfId,
     int tierCount = 3,
     FigurineSpec? initial,
-  }) {
+  }) async {
+    if (initial == null) {
+      initial = await showModalBottomSheet<FigurineSpec>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => const FractionallySizedBox(
+          heightFactor: .85,
+          child: _FigureGallery(),
+        ),
+      );
+      if (!context.mounted || initial == null) return null;
+    }
     return showModalBottomSheet<FigurineSpec>(
       context: context,
       isScrollControlled: true,
