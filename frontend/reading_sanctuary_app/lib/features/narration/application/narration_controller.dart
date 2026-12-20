@@ -496,9 +496,12 @@ class NarrationController extends StateNotifier<NarrationState> {
     } catch (error) {
       debugPrint('Narration TTS init warning: $error');
     }
-    _deviceVoices = await _tts
-        .getVoices()
-        .timeout(const Duration(seconds: 3), onTimeout: () => []);
+    try {
+      _deviceVoices = await _tts.getVoices()
+          .timeout(const Duration(seconds: 3), onTimeout: () => []);
+    } catch (error) {
+      debugPrint('Narration voice discovery failed: $error');
+    }
     if (!mounted) return;
     state = state.copyWith(availableVoices: _deviceVoices);
     _bindTtsCallbacks();
@@ -1766,7 +1769,14 @@ class NarrationController extends StateNotifier<NarrationState> {
   // ------------------------------------------------------------------
 
   Future<void> play() async {
-    if (state.units.isEmpty) return;
+    if (state.units.isEmpty || state.playing) return;
+    try {
+      await _tts.initialize().timeout(const Duration(seconds: 5));
+    } catch (error) {
+      if (mounted) _handlePlaybackFailure('Could not initialize narration: $error');
+      return;
+    }
+    if (!mounted || _disposed) return;
     _bindTtsCallbacks();
     try {
       await _ref.read(audiobookPlaybackServiceProvider).pause();
