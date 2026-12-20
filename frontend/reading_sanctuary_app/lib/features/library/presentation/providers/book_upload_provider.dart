@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 
@@ -78,11 +81,17 @@ final bookFilePickerServiceProvider = Provider<BookFilePickerService>((ref) {
 });
 
 final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
-  final isAuthenticated = ref.watch(
-    authNotifierProvider.select((state) => state.isAuthenticated),
-  );
-  if (!isAuthenticated && usesMobileLocalLibrary) {
-    return LocalBookImportService();
+  final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    return LocalBookImportService(
+      books: LocalDeviceBooksService(
+        preferences: () => AccountPreferences.forAccount(owner),
+      ),
+      directory: () async {
+        final root = await getApplicationSupportDirectory();
+        final scope = owner ?? 'signed-out';
+        if (!RegExp(r'^[a-zA-Z0-9_-]+
+    );
   }
   final apiClient = ref.watch(apiClientProvider);
   return BookUploadService(apiClient: apiClient);
@@ -92,6 +101,7 @@ final bookUploadServiceProvider = Provider<BookUploadService>((ref) {
 /// fallback's records to the account that started the import.
 final deviceBookImportServiceProvider =
     Provider<LocalBookImportService?>((ref) {
+  if (ref.watch(bookUploadServiceProvider) is LocalBookImportService) return null;
   if (!ApiConfig.iosCloudLibrary) return null;
   final owner =
       ref.watch(authNotifierProvider.select((state) => state.user?.id));
@@ -120,7 +130,8 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
   final BookUploadService _uploadService;
   final LocalBookImportService? _deviceService;
   BookUploadService get _activeService =>
-      state.onDevice ? _deviceService ?? _uploadService : _uploadService;
+      state.onDevice && _uploadService is! LocalBookImportService
+          ? _deviceService ?? _uploadService : _uploadService;
   final Ref _ref;
   int _operation = 0;
 
@@ -171,7 +182,8 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
     }
     final previous = state;
     final previousService = _activeService;
-    final service = onDevice ? _deviceService : _uploadService;
+    final service = onDevice && _uploadService is! LocalBookImportService
+        ? _deviceService ?? _uploadService : _uploadService;
     if (service == null) return;
     final operation = ++_operation;
     try {
