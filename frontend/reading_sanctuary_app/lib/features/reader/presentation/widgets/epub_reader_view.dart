@@ -457,15 +457,17 @@ class EpubReaderViewState extends State<EpubReaderView> {
     if (_isDisposed || _restoringWidgetPosition) return;
 
     _currentCfi = location.startCfi;
-    if (_locationsReady) {
+    if (_locationsReady && location.progress.isFinite &&
+        location.progress >= 0 && location.progress <= 1) {
       _lastProgress = (location.progress * 100).clamp(0.0, 100.0);
     }
 
     final position = ReaderPosition(
       locationType: 'EPUB_CFI',
       locationValue: location.startCfi,
-      pageNumber: location.chapterPage,
-      totalPages: location.chapterTotalPages,
+      // Chapter pagination is not whole-book pagination. Keep it in the label only.
+      pageNumber: null,
+      totalPages: null,
       pageLabel: location.printedPage != null && location.printedPage != 'NaN'
           ? 'Page ${location.printedPage}'
           : location.chapterPage != null && location.chapterTotalPages != null
