@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../data/models/audio_chapter.dart';
 import 'package:flutter/foundation.dart';
 import '../data/models/audio_track.dart';
@@ -274,6 +275,29 @@ class AudiobookImportService {
   }
 
   /// Commit discovered books with duplicate decisions to the local database
+  Future<List<AudioTrack>> _persistNativeTracks(List<AudioTrack> tracks) async {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return tracks;
+    final root = await AccountPreferences.documentsDirectory();
+    final folder = Directory('${root.path}/audiobook-media/${const Uuid().v4()}');
+    await folder.create(recursive: true);
+    try {
+      final saved = <AudioTrack>[];
+      for (final track in tracks) {
+        final source = File(track.filePath);
+        final extension = source.path.split('.').last.toLowerCase();
+        if (!RegExp(r'^[a-z0-9]{1,10}$').hasMatch(extension)) {
+          throw const FormatException('Invalid audio file extension');
+        }
+        final target = await source.copy('${folder.path}/${const Uuid().v4()}.$extension');
+        saved.add(track.copyWith(filePath: target.path));
+      }
+      return saved;
+    } catch (_) {
+      await folder.delete(recursive: true);
+      rethrow;
+    }
+  }
+
   Future<AudiobookImportResult> commitImportedBooks({
     required List<AudiobookDuplicateEntry> entries,
   }) async {
@@ -320,7 +344,7 @@ class AudiobookImportService {
 
         try {
           final bookToSave = disc.toAudiobook().copyWith(id: existingId);
-          final tracksToSave = disc.tracks
+          final tracksToSave = (await _persistNativeTracks(disc.tracks))
               .map((t) => t.copyWith(audiobookId: existingId))
               .toList();
 
@@ -352,7 +376,7 @@ class AudiobookImportService {
             disc.browserFiles.isNotEmpty || disc.chapters != null;
         final newBookId = preserveChapterIds ? disc.id : uuid.v4();
         final bookToSave = disc.toAudiobook().copyWith(id: newBookId);
-        final tracksToSave = disc.tracks
+        final tracksToSave = (await _persistNativeTracks(disc.tracks))
             .map((t) => t.copyWith(
                   id: preserveChapterIds ? t.id : uuid.v4(),
                   audiobookId: newBookId,
