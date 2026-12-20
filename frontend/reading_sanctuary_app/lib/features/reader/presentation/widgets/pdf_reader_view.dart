@@ -59,6 +59,9 @@ class PdfReaderViewState extends State<PdfReaderView> {
   int _pageNumber = 1;
   int _pageCount = 0;
   String? _emphasizedAnnotationId;
+  int _narrationRevision = 0;
+  int? _spokenPage;
+  List<NormalizedRect> _spokenRects = [];
   final Map<String, List<NormalizedRect>> _resolvedAnnotationRects = {};
 
   @override
@@ -322,6 +325,41 @@ class PdfReaderViewState extends State<PdfReaderView> {
         _resolveAnnotationGeometry(a);
       }
     }
+  }
+
+  Future<void> showNarrationHighlight(
+      int? page, String? sentence, int start, int end) async {
+    final revision = ++_narrationRevision;
+    if (!mounted) return;
+    if (page == null || sentence == null || sentence.isEmpty ||
+        !_controller.isReady || page < 1 || page > _controller.pages.length) {
+      setState(() { _spokenPage = null; _spokenRects = []; });
+      return;
+    }
+    final pdfPage = _controller.pages[page - 1];
+    final rects = <NormalizedRect>[];
+    try {
+      final structured = await pdfPage.loadStructuredText();
+      final full = structured.fullText;
+      final index = full.indexOf(sentence);
+      if (index >= 0 && full.indexOf(sentence, index + 1) < 0) {
+        final valid = start >= 0 && end > start && end <= sentence.length;
+        final range = structured.getRangeFromAB(
+          index + (valid ? start : 0),
+          index + (valid ? end : sentence.length) - 1);
+        for (final fragment in range.enumerateFragmentBoundingRects()) {
+          final rect = fragment.bounds.toRect(page: pdfPage);
+          rects.add(NormalizedRect(
+            left: (rect.left / pdfPage.width).clamp(0.0, 1.0),
+            top: (rect.top / pdfPage.height).clamp(0.0, 1.0),
+            width: (rect.width / pdfPage.width).clamp(0.0, 1.0),
+            height: (rect.height / pdfPage.height).clamp(0.0, 1.0),
+          ));
+        }
+      }
+    } catch (_) {}
+    if (!mounted || revision != _narrationRevision) return;
+    setState(() { _spokenPage = page; _spokenRects = rects; });
   }
 
   Future<void> _resolveAnnotationGeometry(BookAnnotation a) async {
@@ -764,6 +802,16 @@ class PdfReaderViewState extends State<PdfReaderView> {
           final searcher = _textSearcher;
           if (searcher != null) {
             searcher.pageTextMatchPaintCallback(canvas, pageRect, page);
+          }
+          if (_spokenPage == page.pageNumber) {
+            final paint = Paint()..color = const Color(0x66E6B86A);
+            for (final rect in _spokenRects) {
+              canvas.drawRect(Rect.fromLTWH(
+                pageRect.left + rect.left * pageRect.width,
+                pageRect.top + rect.top * pageRect.height,
+                rect.width * pageRect.width,
+                rect.height * pageRect.height), paint);
+            }
           }
           final pageHighlights = widget.annotations.where(
             (a) =>
