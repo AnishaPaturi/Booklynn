@@ -18,7 +18,8 @@ final readingProgressApiProvider = Provider<ReadingProgressApi>((ref) {
 
 final readingProgressRepositoryProvider =
     Provider<ReadingProgressRepository>((ref) {
-  final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  final owner =
+      ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final api = ref.watch(readingProgressApiProvider);
   return DefaultReadingProgressRepository(
     api: api,
@@ -118,7 +119,9 @@ class ReadingProgressState {
 
 class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
   final ReadingProgressRepository _repository;
+  final CanonicalSyncService? canonical;
   final String bookFileId;
+  final String? bookId;
   final String format;
 
   Timer? _saveDebounce;
@@ -126,7 +129,9 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
 
   ReadingProgressNotifier({
     required ReadingProgressRepository repository,
+    this.canonical,
     required this.bookFileId,
+    this.bookId,
     required this.format,
   })  : _repository = repository,
         super(
@@ -156,6 +161,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
       // The reader might have been closed while the request was running.
       if (!_canUpdateState) return;
 
+      if (!state.isRestoring) return;
       if (saved != null) {
         state = state.copyWith(
           currentPage: saved.currentPage ?? 1,
@@ -189,9 +195,10 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     required int totalPages,
     double scrollOffset = 0.0,
   }) {
-    if (!_canUpdateState || state.isRestoring) return;
+    if (!_canUpdateState) return;
 
-    final safeTotal = totalPages < 1 ? 1 : totalPages;
+    if (totalPages < 1 || page < 1 || page > totalPages) return;
+    final safeTotal = totalPages;
     final safePage = page.clamp(1, safeTotal);
 
     final percentage = safeTotal == 1
@@ -199,6 +206,8 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
         : ((safePage / safeTotal) * 100).clamp(0.0, 100.0);
 
     state = state.copyWith(
+      isRestoring: false,
+      isLoading: false,
       currentPage: safePage,
       totalPages: safeTotal,
       progressPercentage: percentage,
@@ -216,9 +225,10 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     int? pageNumber,
     int? totalPages,
   }) {
-    if (!_canUpdateState || state.isRestoring) return;
-
+    if (!_canUpdateState || cfi == null || !cfi.startsWith('epubcfi(')) return;
     state = state.copyWith(
+      isRestoring: false,
+      isLoading: false,
       chapterHref: chapterHref ?? state.chapterHref,
       epubCfi: cfi ?? state.epubCfi,
       progressPercentage: progressPercentage ?? state.progressPercentage,
@@ -279,10 +289,10 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
         _ => SyncReadingMode.epub,
       };
       unawaited(
-        CanonicalSyncService().updatePosition(
+        (canonical ?? CanonicalSyncService()).updatePosition(
           CanonicalReadingPosition(
-            bookId: snapshot.bookFileId,
-            pdfPage: state.currentPage,
+            bookId: bookId ?? snapshot.bookFileId,
+            pdfPage: mode == SyncReadingMode.pdf ? state.currentPage : null,
             epubCfi: state.epubCfi,
             audioTimestampMs: state.audioPositionMs ?? 0,
             overallPercentage: state.progressPercentage,
@@ -411,10 +421,12 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
 
 class ReadingProgressParams {
   final String bookFileId;
+  final String? bookId;
   final String format;
 
   const ReadingProgressParams({
     required this.bookFileId,
+    this.bookId,
     required this.format,
   });
 
@@ -423,11 +435,12 @@ class ReadingProgressParams {
       identical(this, other) ||
       other is ReadingProgressParams &&
           runtimeType == other.runtimeType &&
+          bookId == other.bookId &&
           bookFileId == other.bookFileId &&
           format == other.format;
 
   @override
-  int get hashCode => bookFileId.hashCode ^ format.hashCode;
+  int get hashCode => Object.hash(bookId, bookFileId, format);
 }
 
 final readingProgressNotifierProvider = StateNotifierProvider.autoDispose
@@ -437,6 +450,9 @@ final readingProgressNotifierProvider = StateNotifierProvider.autoDispose
   return ReadingProgressNotifier(
     repository: repo,
     bookFileId: params.bookFileId,
+    bookId: params.bookId,
+    canonical: CanonicalSyncService(
+        apiClient: ref.watch(apiClientProvider).boundToCurrentSession()),
     format: params.format,
   );
 });

@@ -64,7 +64,8 @@ class ReadingProgress {
 
     Map<String, dynamic> parsePositionData(dynamic value) {
       if (value == null) return {};
-      if (value is Map<String, dynamic>) return Map<String, dynamic>.from(value);
+      if (value is Map<String, dynamic>)
+        return Map<String, dynamic>.from(value);
       if (value is Map) return Map<String, dynamic>.from(value);
       if (value is String) {
         try {
@@ -80,20 +81,29 @@ class ReadingProgress {
       return {};
     }
 
+    final page = parseOptionalInt(json['currentPage']);
+    final total = parseOptionalInt(json['totalPages']);
+    var percentage = parseDouble(json['progressPercentage']);
+    if (json['format']?.toString().toUpperCase() == 'PDF' &&
+        page != null &&
+        total != null &&
+        page > 0 &&
+        page <= total) {
+      percentage = page / total * 100;
+    }
     return ReadingProgress(
       bookFileId: json['bookFileId']?.toString() ?? '',
       format: json['format']?.toString() ?? 'PDF',
-      currentPage: parseOptionalInt(json['currentPage']),
-      totalPages: parseOptionalInt(json['totalPages']),
+      currentPage: page,
+      totalPages: total,
       chapterHref: json['chapterHref']?.toString(),
       epubCfi: json['epubCfi']?.toString(),
       audioPositionMs: parseOptionalInt(json['audioPositionMs']),
       audioDurationMs: parseOptionalInt(json['audioDurationMs']),
-      progressPercentage: parseDouble(json['progressPercentage']),
+      progressPercentage: percentage,
       positionData: parsePositionData(json['positionData']),
       lastOpenedAt: parseDateTime(json['lastOpenedAt']),
-      updatedAt:
-          parseDateTime(json['updatedAt'] ?? json['clientUpdatedAt']),
+      updatedAt: parseDateTime(json['updatedAt'] ?? json['clientUpdatedAt']),
     );
   }
 
@@ -108,7 +118,8 @@ class ReadingProgress {
       'audioDurationMs': audioDurationMs,
       'progressPercentage': progressPercentage,
       'positionData': positionData.isNotEmpty ? jsonEncode(positionData) : '{}',
-      'clientUpdatedAt': (updatedAt ?? DateTime.now()).toUtc().toIso8601String(),
+      'clientUpdatedAt':
+          (updatedAt ?? DateTime.now()).toUtc().toIso8601String(),
     };
   }
 

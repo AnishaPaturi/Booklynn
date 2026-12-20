@@ -334,8 +334,7 @@ public class BookUploadService {
             String finalAuthor = (author != null && !author.isBlank()) ? author.trim() : metadata.author();
             String format = extension.toUpperCase(Locale.ROOT);
             userRepository.lockBookImports(userId);
-            Book book = findEdition(userId, metadata.title(), metadata.author())
-                    .or(() -> findEdition(userId, finalTitle, finalAuthor))
+            Book book = findEdition(userId, finalTitle, finalAuthor, metadata.isbn(), format)
                     .orElse(null);
             Optional<BookFile> existingFile = fileRepository.findFirstByBook_CreatedBy_IdAndChecksum(userId, checksum);
             if (existingFile.isPresent()) {
@@ -526,8 +525,8 @@ public class BookUploadService {
         User user = pending.getUser();
         userRepository.lockBookImports(userId);
         Book book = request.existingBookId() == null
-                ? findEdition(userId, pending.getTitle(), pending.getAuthor())
-                        .or(() -> findEdition(userId, request.title(), request.author()))
+                ? findEdition(userId, request.title(), request.author() == null || request.author().isBlank()
+                        ? pending.getAuthor() : request.author(), pending.getIsbn(), pending.getFileFormat())
                         .orElse(null)
                 : bookRepository.findByIdAndCreatedBy_Id(request.existingBookId(), userId)
                         .filter(existing -> existing.getDeletedAt() == null)
@@ -897,20 +896,46 @@ public class BookUploadService {
         }
     }
 
-    private Optional<Book> findEdition(UUID userId, String title, String author) {
+    private static String isbnKey(String value) {
+        String code = editionKey(value);
+        int sum = 0;
+        if (code.matches("[0-9]{9}[0-9x]")) {
+            for (int i = 0; i < 10; i++)
+                sum += (10 - i) * (code.charAt(i) == 'x' ? 10 : code.charAt(i) - '0');
+            if (sum % 11 == 0) return "978" + code.substring(0, 9);
+        } else if (code.matches("97[89][0-9]{10}")) {
+            for (int i = 0; i < 13; i++)
+                sum += (i % 2 == 0 ? 1 : 3) * (code.charAt(i) - '0');
+            if (sum % 10 == 0) return code.substring(0, 12);
+        }
+        return "";
+    }
+
+    private Optional<Book> findEdition(UUID userId, String title, String author, String isbn, String format) {
+        String incoming = isbnKey(isbn);
         String titleKey = editionTitleKey(title);
         String authorKey = editionKey(author);
         if (titleKey.isEmpty() || authorKey.isEmpty() || authorKey.equals("unknownauthor")
-                || authorKey.equals("unknown")) {
+                || authorKey.equals("unknown") || authorKey.equals("localfile")
+                || authorKey.equals("anonymous") || authorKey.equals("variousauthors")) {
             return Optional.empty();
         }
         List<Book> matches = bookRepository.findAllByCreatedBy_Id(userId).stream()
                 .filter(book -> !isDeleted(book) && editionTitleKey(book.getTitle()).equals(titleKey))
                 .filter(book -> book.getAuthors().stream().anyMatch(candidate -> editionKey(candidate.getName()).equals(authorKey))
-                        || editionKey(book.getPublisher()).equals(authorKey))
+                        || (book.getAuthors().isEmpty() && editionKey(book.getPublisher()).equals(authorKey)))
+                .filter(book -> incoming.isEmpty() || isbnKey(book.getIsbn()).isEmpty()
+                        || incoming.equals(isbnKey(book.getIsbn())) || fileRepository.findAllByBook_Id(book.getId()).stream()
+                        .noneMatch(f -> format.equalsIgnoreCase(f.getFileFormat())))
                 .sorted(java.util.Comparator.comparing(Book::getId))
                 .toList();
         if (matches.size() <= 1) return matches.stream().findFirst();
+        if (!incoming.isEmpty()) {
+            List<Book> exact = matches.stream().filter(b -> incoming.equals(isbnKey(b.getIsbn()))).toList();
+            if (exact.size() == 1) return Optional.of(exact.get(0));
+        }
+        if (matches.stream().map(b -> isbnKey(b.getIsbn())).filter(k -> !k.isEmpty()).distinct().count() > 1)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Choose which edition to attach this file to.");
         Book primary = null;
         int highestPriority = -1;
         for (Book match : matches) {
@@ -934,10 +959,10 @@ public class BookUploadService {
     }
 
     private static String editionTitleKey(String title) {
-        return title == null ? "" : editionKey(title.split(":", 2)[0]
-                .replaceFirst("(?i)\\s*[\\[(](unabridged|abridged|audiobook)[\\])]\\s*$", "")
+        return title == null ? "" : editionKey(title
+                .replaceFirst("(?i)\\s*[\\[(](unabridged|audiobook)[\\])]\\s*$", "")
                 .replaceFirst("(?i)\\s+(?:ggl|vlbs\\d+)\\s*$", "")
-                .strip().replaceFirst("(?i)^the\\s+", ""));
+                .strip());
     }
 
     private static String editionKey(String value) {
@@ -945,6 +970,8 @@ public class BookUploadService {
     }
 
     private void requireMissingFormat(Book book, String format) {
+        if ("mp3".equalsIgnoreCase(format) || "m4a".equalsIgnoreCase(format)
+                || "m4b".equalsIgnoreCase(format)) return;
         if (fileRepository.findAllByBook_Id(book.getId()).stream()
                 .anyMatch(file -> format.equalsIgnoreCase(file.getFileFormat()))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,

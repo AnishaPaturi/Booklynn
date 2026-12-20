@@ -109,6 +109,7 @@ class LocalBookImportService implements BookUploadService {
         title: audio?.album ?? audio?.title ?? epub?.title ?? title,
         author: audio?.albumArtist ?? audio?.artist ?? epub?.author,
         description: audio?.description ?? epub?.description,
+        isbn: epub?.isbn,
         language: epub?.language,
         pages: pdf?.$1 ?? epub?.pages,
         durationSeconds:
@@ -148,7 +149,16 @@ class LocalBookImportService implements BookUploadService {
   static bool matchesMetadata(Book book, BookMetadata metadata) {
     final identity =
         bookEditionIdentity(metadata.title ?? '', metadata.author ?? '');
-    return identity != null &&
+    final incoming = editionIsbn(metadata.isbn);
+    final existing = editionIsbn(book.isbn);
+    if (incoming != null &&
+        existing != null &&
+        incoming != existing &&
+        book.files.any((f) =>
+            f.format.label.toUpperCase() == metadata.format?.toUpperCase()))
+      return false;
+    return book.deletedAt == null &&
+        identity != null &&
         book.status != ReadingStatus.deleted &&
         bookEditionIdentity(book.title, book.author) == identity;
   }
@@ -186,8 +196,13 @@ class LocalBookImportService implements BookUploadService {
       throw StateError(
           'Several books match. Use Library import to select the entry.');
     }
+    if (existingBookId != null &&
+        (matches.isEmpty || !matchesMetadata(matches.single, metadata))) {
+      throw StateError('The selected edition changed. Select the book again.');
+    }
     final existing = matches.length == 1 ? matches.single : null;
-    if (existing?.files.any((item) => item.format == format) ?? false) {
+    if (!format.isAudio &&
+        (existing?.files.any((item) => item.format == format) ?? false)) {
       throw StateError('${format.label} is already attached to this book.');
     }
     final attachment = BookFile(
@@ -200,13 +215,9 @@ class LocalBookImportService implements BookUploadService {
     );
     final bookFormat = format.isAudio ? BookFormat.audiobook : BookFormat.ebook;
     final cover = metadata.coverBase64;
-    final reread = existing?.status == ReadingStatus.completed ||
-        existing?.status == ReadingStatus.dnf;
     final book = existing?.copyWith(
-          status: reread ? ReadingStatus.currentlyReading : null,
-          progress: reread ? 0 : null,
+          isbn: existing.isbn ?? metadata.isbn,
           audioDurationSeconds: metadata.durationSeconds,
-          clearDnf: reread,
           files: [...existing.files, attachment],
           pages: format == BookFileFormat.pdf || existing.pages <= 0
               ? metadata.pages
@@ -389,6 +400,12 @@ BookMetadata? readLocalEpubMetadata(String filePath) {
         .firstOrNull;
     return BookMetadata(
         pages: declaredPages ?? (listedPages > 0 ? listedPages : null),
+        isbn: elements
+            .where((e) => e.name.local == 'identifier')
+            .map((e) => e.innerText.trim().replaceFirst(
+                RegExp(r'^(?:urn:)?isbn:\s*', caseSensitive: false), ''))
+            .where((value) => editionIsbn(value) != null)
+            .firstOrNull,
         title: tag('title'),
         author: tag('creator'),
         description: readableMetadata(tag('description') ?? ''),

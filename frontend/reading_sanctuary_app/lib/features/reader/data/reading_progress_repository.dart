@@ -29,7 +29,8 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
   static const String _pendingSyncKey = 'sanctuary_pending_progress_sync';
 
   DefaultReadingProgressRepository(
-      {required ReadingProgressApi api, this.localOnly = false,
+      {required ReadingProgressApi api,
+      this.localOnly = false,
       Future<AccountPreferences> Function()? preferences})
       : _api = api,
         _preferences = preferences ?? AccountPreferences.getInstance;
@@ -61,13 +62,17 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
     try {
       final remoteId = await _remoteFileId(bookFileId);
       if (remoteId == null) return local;
-      final remote = (await _api.getProgress(remoteId))?.copyWith(bookFileId: bookFileId);
+      final remote =
+          (await _api.getProgress(remoteId))?.copyWith(bookFileId: bookFileId);
       if (remote != null) {
         // If remote is newer or local doesn't exist, save local cache
         if (local == null ||
             (remote.updatedAt != null &&
                 (local.updatedAt == null ||
                     remote.updatedAt!.isAfter(local.updatedAt!)))) {
+          final latest = await getLocalProgress(bookFileId);
+          if (latest != null && latest.updatedAt != local?.updatedAt)
+            return latest;
           await _saveLocalOnly(bookFileId, remote);
           return remote;
         }
@@ -108,6 +113,9 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
         final synced = (await _api.saveProgress(
                 remoteId, progressWithTimestamp.copyWith(bookFileId: remoteId)))
             .copyWith(bookFileId: bookFileId);
+        final latest = await getLocalProgress(bookFileId);
+        if (latest?.updatedAt?.isAfter(progressWithTimestamp.updatedAt!) ==
+            true) return latest!;
         await _saveLocalOnly(bookFileId, synced);
         await _clearPendingSync(bookFileId);
         return synced;
@@ -202,13 +210,18 @@ class DefaultReadingProgressRepository implements ReadingProgressRepository {
           final existing = await _api.getProgress(remoteId);
           final existingTime = existing?.updatedAt;
           final localTime = local.updatedAt;
-          final latest = existing != null && existingTime != null &&
-                  localTime != null && existingTime.isAfter(localTime)
+          final latest = existing != null &&
+                  existingTime != null &&
+                  localTime != null &&
+                  existingTime.isAfter(localTime)
               ? existing
-              : await _api.saveProgress(remoteId, local.copyWith(bookFileId: remoteId));
+              : await _api.saveProgress(
+                  remoteId, local.copyWith(bookFileId: remoteId));
           // A newer local edit can arrive while the request is in flight.
-          if ((await getLocalProgress(bookFileId))?.updatedAt != localTime) continue;
-          await _saveLocalOnly(bookFileId, latest.copyWith(bookFileId: bookFileId));
+          if ((await getLocalProgress(bookFileId))?.updatedAt != localTime)
+            continue;
+          await _saveLocalOnly(
+              bookFileId, latest.copyWith(bookFileId: bookFileId));
           await _clearPendingSync(bookFileId);
         } catch (e) {
           debugPrint('Sync pending record failed for $bookFileId: $e');

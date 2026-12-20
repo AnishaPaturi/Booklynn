@@ -10,6 +10,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:xml/xml.dart';
 
 import '../network/api_config.dart';
+import '../account_preferences.dart';
 import 'widget_data_builders.dart';
 
 class IOSWidgetService {
@@ -120,70 +121,24 @@ class IOSWidgetService {
     if (!supported) return;
     try {
       await initialize();
+      accountId ??= (await AccountPreferences.getInstance()).accountId;
+      if (accountId == null || accountId.isEmpty) return;
+      final issuedAt = DateTime.now();
       final cachedCover = await _cacheCover(coverPath, authToken: authToken);
       final speedLabel = speed != null ? '$speed×' : '';
       final remaining = durationMs > positionMs ? durationMs - positionMs : 0;
-      await HomeWidget.saveWidgetData<String>('now_playing_title', title);
-      await HomeWidget.saveWidgetData<String>('now_playing_author', author);
-      await HomeWidget.saveWidgetData<String>(
-        'now_playing_subtitle',
-        (subtitle != null && subtitle.isNotEmpty) ? subtitle : author,
-      );
-      await HomeWidget.saveWidgetData<String>(
-        'now_playing_narrator',
-        narrator ?? '',
-      );
-      if (coverPath == null || coverPath.isEmpty || cachedCover.isNotEmpty) {
-        await HomeWidget.saveWidgetData<String>(
-          'now_playing_cover',
-          cachedCover,
-        );
-      }
-      await HomeWidget.saveWidgetData<bool>('is_playing', isPlaying);
-      await HomeWidget.saveWidgetData<int>('position_ms', positionMs);
-      await HomeWidget.saveWidgetData<int>('duration_ms', durationMs);
-      await HomeWidget.saveWidgetData<String>('audiobook_id', audiobookId);
-      if (route != null && route.isNotEmpty) {
-        await HomeWidget.saveWidgetData<String>('now_playing_route', route);
-      }
-      if (speed != null) {
-        await HomeWidget.saveWidgetData<String>(
-          'now_playing_speed',
-          speedLabel,
-        );
-      }
-      await HomeWidget.saveWidgetData<String>(
-        'now_playing_chapter_title',
-        chapterTitle ?? '',
-      );
-      await HomeWidget.saveWidgetData<int>(
-        'now_playing_chapter_number',
-        chapterNumber ?? 0,
-      );
-      await HomeWidget.saveWidgetData<int>(
-        'now_playing_chapter_count',
-        chapterCount ?? 0,
-      );
-      await HomeWidget.saveWidgetData<bool>('now_playing_buffering', buffering);
-      await HomeWidget.saveWidgetData<String>(
-        'now_playing_error',
-        errorMessage ?? '',
-      );
-      await HomeWidget.saveWidgetData<int>('skip_backward_ms', skipBackwardMs);
-      await HomeWidget.saveWidgetData<int>('skip_forward_ms', skipForwardMs);
       final envelope = jsonEncode(buildWidgetEnvelope(
         kind: WidgetKinds.nowPlaying,
         accountId: accountId,
-        dataVersion: DateTime.now().millisecondsSinceEpoch,
-        updatedAt: DateTime.now(),
+        dataVersion: issuedAt.millisecondsSinceEpoch,
+        updatedAt: issuedAt,
         darkTheme: darkTheme,
         data: {
           'title': title,
           'author': author,
           'narrator': narrator ?? '',
-          'subtitle': (subtitle != null && subtitle.isNotEmpty)
-              ? subtitle
-              : author,
+          'subtitle':
+              (subtitle != null && subtitle.isNotEmpty) ? subtitle : author,
           'cover': cachedCover,
           'route': route ?? '',
           'audiobookId': audiobookId,
@@ -204,8 +159,8 @@ class IOSWidgetService {
         },
       ));
       await _bridgeChannel.invokeMethod<void>('saveWidgetSnapshot', {
-        'kind':WidgetKinds.nowPlaying,
-        'json':envelope,
+        'kind': WidgetKinds.nowPlaying,
+        'json': envelope,
       });
     } catch (e) {
       debugPrint('IOSWidgetService nowPlaying error: $e');
@@ -220,6 +175,8 @@ class IOSWidgetService {
     try {
       await initialize();
 
+      final owner = (await AccountPreferences.getInstance()).accountId;
+      if (owner == null) return;
       final catalog = <Map<String, String>>[];
       for (var i = 0; i < recentBooks.length && i < 8; i++) {
         final book = recentBooks[i];
@@ -241,34 +198,10 @@ class IOSWidgetService {
         });
       }
 
-      await HomeWidget.saveWidgetData<String>(
-        'listening_catalog',
-        jsonEncode(catalog),
-      );
-
-      for (var i = 0; i < 3; i++) {
-        final book = i < catalog.length ? catalog[i] : const <String, String>{};
-        await HomeWidget.saveWidgetData<String>(
-          'shelf_${i}_id',
-          book['id'] ?? '',
-        );
-        await HomeWidget.saveWidgetData<String>(
-          'shelf_${i}_title',
-          book['title'] ?? '',
-        );
-        await HomeWidget.saveWidgetData<String>(
-          'shelf_${i}_cover',
-          book['cover'] ?? '',
-        );
-        await HomeWidget.saveWidgetData<String>(
-          'shelf_${i}_route',
-          book['route'] ?? '',
-        );
-      }
-
-      await _reloadKinds([
-        'AudiobookShelfWidget',
-      ]);
+      await _bridgeChannel.invokeMethod<void>('syncAudioShelf', {
+        'accountId': owner,
+        'listening': jsonEncode(catalog),
+      });
     } catch (e) {
       debugPrint('IOSWidgetService shelf error: $e');
     }
@@ -298,12 +231,16 @@ class IOSWidgetService {
 
   /// Queues full EPUB extraction without blocking catalog publishing.
   static void ensureEpubWidgetPagesCached({
+    required String accountId,
+    double? percentage,
     required String fileId,
     required String localFilePath,
     int currentPage = 1,
   }) {
     if (!supported || fileId.isEmpty || localFilePath.isEmpty) return;
     final job = _EpubCacheJob(
+      accountId: accountId,
+      percentage: percentage,
       fileId: fileId,
       localFilePath: localFilePath,
       currentPage: currentPage,
@@ -327,9 +264,14 @@ class IOSWidgetService {
         await initialize();
         final epub = await _getOrExtractEpubBundle(job.localFilePath);
         if (epub == null || epub.pages.isEmpty) return;
-        final clampedPage = job.currentPage.clamp(1, epub.totalPages);
+        final clampedPage = job.percentage == null
+            ? job.currentPage.clamp(1, epub.totalPages)
+            : 1 +
+                ((epub.totalPages - 1) * job.percentage!.clamp(0, 100) / 100)
+                    .round();
         await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
           'fileId': job.fileId,
+          'accountId': job.accountId,
           'currentPage': clampedPage,
           'totalPages': epub.totalPages,
           'pages': epub.pages,
@@ -351,6 +293,7 @@ class IOSWidgetService {
 
   static Future<void> updateReader({
     required String title,
+    required String accountId,
     required String text,
     required int page,
     String? bookId,
@@ -363,7 +306,8 @@ class IOSWidgetService {
     String? authToken,
     bool cachePages = true,
   }) async {
-    if (!supported) return;
+    if (!supported || accountId.isEmpty) return;
+    final issuedAt = DateTime.now().millisecondsSinceEpoch;
     try {
       await initialize();
       final resolvedFormat = (format ?? 'PDF').toUpperCase();
@@ -435,41 +379,12 @@ class IOSWidgetService {
         cachedCover = await _cacheCover(coverPath, authToken: authToken);
       }
 
-      await HomeWidget.saveWidgetData<bool>('reader_browsing', false);
-      await HomeWidget.saveWidgetData<String>('reader_title', title);
-      await HomeWidget.saveWidgetData<String>('reader_text', resolvedText);
-      await HomeWidget.saveWidgetData<int>('reader_page', resolvedPage);
-      if (bookId != null) {
-        await HomeWidget.saveWidgetData<String>('reader_book_id', bookId);
-      }
-      if (fileId != null) {
-        await HomeWidget.saveWidgetData<String>('reader_file_id', fileId);
-      }
-      await HomeWidget.saveWidgetData<String>('reader_format', resolvedFormat);
-      if (resolvedTotalPages != null) {
-        await HomeWidget.saveWidgetData<int>(
-          'reader_total_pages',
-          resolvedTotalPages,
-        );
-      }
-      if (resolvedProgress != null) {
-        await HomeWidget.saveWidgetData<double>(
-          'reader_progress',
-          resolvedProgress,
-        );
-      }
-      if (route != null) {
-        await HomeWidget.saveWidgetData<String>('reader_route', route);
-      }
-      if (cachedCover.isNotEmpty) {
-        await HomeWidget.saveWidgetData<String>('reader_cover', cachedCover);
-      }
-
       if (fileId != null && fileId.isNotEmpty) {
         try {
           await _bridgeChannel.invokeMethod<void>('syncReaderPosition', {
             if (bookId != null) 'bookId': bookId,
             'fileId': fileId,
+            'accountId': accountId,
             'title': title,
             'format': resolvedFormat,
             'page': resolvedPage,
@@ -477,7 +392,9 @@ class IOSWidgetService {
             if (resolvedProgress != null) 'progress': resolvedProgress,
             'text': resolvedText,
             if (route != null) 'route': route,
-            'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+            'updatedAtMs': issuedAt,
+            'cover': cachedCover,
+            'downloaded': localFilePath?.isNotEmpty == true,
           });
         } on MissingPluginException {
           // Ignore when running without native bridge.
@@ -495,10 +412,11 @@ class IOSWidgetService {
           try {
             await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
               'fileId': fileId,
+              'accountId': accountId,
               'localFilePath': localFilePath,
               'currentPage': resolvedPage,
               'format': 'PDF',
-              'syncPosition': true,
+              'syncPosition': false,
             });
           } on MissingPluginException {
             // Ignore when running without native plugin.
@@ -511,12 +429,13 @@ class IOSWidgetService {
           try {
             await _bridgeChannel.invokeMethod<void>('cacheReaderPages', {
               'fileId': fileId,
+              'accountId': accountId,
               'currentPage': resolvedPage,
               'totalPages': epubBundle.totalPages,
               'pages': epubBundle.pages,
               'spineIndices': epubBundle.spineIndices,
               'format': 'EPUB',
-              'syncPosition': true,
+              'syncPosition': false,
             });
           } on MissingPluginException {
             // Ignore when running without native plugin.
@@ -757,6 +676,8 @@ class IOSWidgetService {
   }
 
   static Future<void> clearAll() async {
+    _epubCacheQueue.clear();
+    _epubBundleCache.clear();
     if (!supported) return;
     try {
       await initialize();
@@ -846,7 +767,11 @@ class IOSWidgetService {
 }
 
 class _EpubCacheJob {
+  final String accountId;
+  final double? percentage;
   const _EpubCacheJob({
+    required this.accountId,
+    this.percentage,
     required this.fileId,
     required this.localFilePath,
     required this.currentPage,

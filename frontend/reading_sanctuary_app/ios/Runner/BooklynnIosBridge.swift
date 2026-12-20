@@ -29,7 +29,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     let spineIndices: [String: NSNumber]?
     let totalPages: Int
     let currentPage: Int
-    let syncPosition: Bool
+    let owner: String
   }
 
   private static let maxReaderCatalogBooks = 24
@@ -101,6 +101,8 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
   private var pendingFolderPickerResult: FlutterResult?
   private var remoteCommandsConfigured = false
   private var speechMediaActive = false
+  private var speechCover: String?
+  private var speechArtwork: MPMediaItemArtwork?
 
   private let speechEngine = AVAudioEngine()
   private var dictationTask: SFSpeechRecognitionTask?
@@ -724,7 +726,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       result(sorted)
     case "syncStreak":
       let argOwner = (args?["accountId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard let active = owner, argOwner == nil || argOwner == active else {
+      guard let active = owner, argOwner == active else {
         result(nil)
         return
       }
@@ -794,6 +796,11 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         return
       }
       extractAudioMetadata(path: path, result: result)
+    case "syncAudioShelf":
+      guard let owner, owner == (args?["accountId"] as? String),
+            let listening = args?["listening"] as? String else { result(nil); return }
+      updateSharedCatalogs(owner: owner, pdfsJson: "", listeningJson: listening, authToken: nil)
+      result(nil)
     case "updateCatalog":
       guard let catalogOwner = owner, args?["accountId"] as? String == catalogOwner else {
         result(nil)
@@ -845,6 +852,13 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         return
       }
       shared.set(owner, forKey: "widget_account_id")
+      if kind == "now_playing", let payload = envelope["data"] as? [String: Any] {
+        let keys = ["title":"now_playing_title","author":"now_playing_author","subtitle":"now_playing_subtitle",
+                    "cover":"now_playing_cover","route":"now_playing_route","audiobookId":"audiobook_id",
+                    "isPlaying":"is_playing","positionMs":"position_ms","durationMs":"duration_ms",
+                    "speed":"now_playing_speed","skipBackwardMs":"skip_backward_ms","skipForwardMs":"skip_forward_ms"]
+        for (field,key) in keys { shared.set(payload[field], forKey:key) }
+      }
       shared.set(json, forKey: "widget_snapshot_\(kind)")
       shared.set(envelope["theme"] as? String ?? "light", forKey: "widget_snapshot_theme")
       shared.set(true, forKey: "signed_in")
@@ -863,16 +877,18 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       reloadWidgets(kinds: kindMap[kind])
       result(nil)
     case "saveBookshelfImage":
-      guard let fileName = args?["fileName"] as? String,
+      guard let owner, owner == (args?["accountId"] as? String),
+            owner == shared?.string(forKey: "widget_account_id"),
+            let fileName = args?["fileName"] as? String,
             let base64 = args?["base64"] as? String,
             let container = BooklynnWidgetGroup.containerURL else {
         result("")
         return
       }
       let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
-      let safeName = String(fileName.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
+      let safeName = owner.utf8.map { String(format: "%02x", $0) }.joined() + "_" + String(fileName.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
       guard !safeName.isEmpty,
-            let decoded = Data(base64Encoded: base64), !decoded.isEmpty else {
+            let decoded = Data(base64Encoded: base64), UIImage(data: decoded) != nil else {
         result("")
         return
       }
@@ -917,7 +933,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         }
       }
     case "cacheReaderPages":
-      guard let fileId = args?["fileId"] as? String, !fileId.isEmpty else {
+      guard let account = owner, account == (args?["accountId"] as? String), let fileId = args?["fileId"] as? String, !fileId.isEmpty else {
         result(nil)
         return
       }
@@ -929,12 +945,12 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         spineIndices: args?["spineIndices"] as? [String: NSNumber],
         totalPages: (args?["totalPages"] as? NSNumber)?.intValue ?? 0,
         currentPage: (args?["currentPage"] as? NSNumber)?.intValue ?? 1,
-        syncPosition: (args?["syncPosition"] as? Bool) ?? false
+        owner: account
       )
       enqueueReaderCache(job)
       result(nil)
     case "syncReaderPosition":
-      guard let fileId = args?["fileId"] as? String, !fileId.isEmpty,
+      guard let account = owner, account == (args?["accountId"] as? String), let fileId = args?["fileId"] as? String, !fileId.isEmpty,
             let shared else {
         result(nil)
         return
@@ -951,6 +967,15 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       let progress = (args?["progress"] as? NSNumber)?.doubleValue
       let updatedAtMs = (args?["updatedAtMs"] as? NSNumber)?.int64Value
         ?? Int64(Date().timeIntervalSince1970 * 1000.0)
+      if shared.string(forKey: "reader_file_id") == fileId,
+         let previous = shared.object(forKey: "reader_updated_at_ms") as? NSNumber,
+         previous.int64Value > updatedAtMs {
+        result(nil)
+        return
+      }
+      shared.set(args?["cover"] as? String ?? "", forKey: "reader_cover")
+      shared.set("", forKey: "reader_text")
+      shared.set(0, forKey: "reader_total_pages")
       let cachedText = BooklynnReaderCache.loadPageText(fileId: fileId, page: page)
       let cachedImage = BooklynnReaderCache.loadPageImage(fileId: fileId, page: page)
       let effectiveText = (cachedText?.isEmpty == false) ? (cachedText ?? text) : text
@@ -963,7 +988,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       shared.set(0, forKey: "reader_char_offset")
       if !bookId.isEmpty { shared.set(bookId, forKey: "reader_book_id") }
       shared.set(fileId, forKey: "reader_file_id")
-      shared.set(true, forKey: "reader_downloaded")
+      shared.set((args?["downloaded"] as? Bool) == true || cachedTotal > 0, forKey: "reader_downloaded")
       if !title.isEmpty { shared.set(title, forKey: "reader_title") }
       shared.set(format, forKey: "reader_format")
       if !route.isEmpty { shared.set(route, forKey: "reader_route") }
@@ -984,17 +1009,8 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       } else {
         shared.removeObject(forKey: "reader_page_image")
       }
-      BooklynnReaderCache.saveWidgetPosition(
-        defaults: shared,
-        fileId: fileId,
-        page: page,
-        totalPages: totalPages,
-        format: format,
-        spineIndex: BooklynnReaderCache.loadSpineIndex(fileId: fileId, page: page),
-        textAnchor: effectiveText.isEmpty ? nil : String(effectiveText.prefix(110)),
-        updatedAtMs: updatedAtMs,
-        charOffset: 0
-      )
+      // Only navigation originating in the widget belongs in the inbound queue.
+      // App updates carry CFIs that cannot be reconstructed from cached pages.
       BooklynnReaderCache.updateCatalogEntry(
         defaults: shared,
         fileId: fileId,
@@ -1007,13 +1023,13 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       reloadWidgets(kinds: ["ReaderWidget"])
       result(nil)
     case "getWidgetReaderPositions":
-      guard let shared else {
+      guard let shared, let owner, shared.string(forKey: "widget_account_id") == owner else {
         result([:])
         return
       }
       result(BooklynnReaderCache.allWidgetPositions(defaults: shared))
     case "getWidgetReaderPosition":
-      guard let fileId = args?["fileId"] as? String, !fileId.isEmpty,
+      guard let owner, shared?.string(forKey: "widget_account_id") == owner, let fileId = args?["fileId"] as? String, !fileId.isEmpty,
             let shared else {
         result(nil)
         return
@@ -1186,6 +1202,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
   private func updateSharedCatalogs(owner: String, pdfsJson: String, listeningJson: String, authToken: String?) {
     widgetIOQueue.async { [weak self] in
       guard let self, self.currentAccountId() == owner, let shared = self.widgetDefaults else { return }
+      shared.set(owner, forKey: "widget_account_id")
       shared.set(true, forKey: "signed_in")
 
       if let listenData = listeningJson.data(using: .utf8),
@@ -1250,6 +1267,11 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
             if let primaryDur { shared.set(primaryDur, forKey: "duration_ms") }
             shared.set(primaryIsPlaying, forKey: "is_playing")
           }
+        } else if !shared.bool(forKey: "is_playing") {
+          for key in ["now_playing_title","now_playing_author","now_playing_cover","now_playing_route",
+                      "now_playing_subtitle","audiobook_id","position_ms","duration_ms","widget_snapshot_now_playing"] {
+            shared.removeObject(forKey: key)
+          }
         }
       }
 
@@ -1257,10 +1279,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
          let rawPdfs = try? JSONSerialization.jsonObject(with: pdfData) as? [[String: Any]] {
         var resolvedPdfs: [[String: Any]] = []
         var activeFileIds: Set<String> = []
-        for item in rawPdfs.prefix(BooklynnIosBridge.maxReaderCatalogBooks) {
+        for (index, item) in rawPdfs.enumerated() {
           var updated = item
           let rawCover = (item["cover"] as? String) ?? ""
-          let cachedCover = rawCover.isEmpty ? "" : (self.cacheCoverImage(source: rawCover, authToken: authToken) ?? "")
+          let cachedCover = rawCover.isEmpty || index >= BooklynnIosBridge.maxReaderCatalogBooks ? "" : (self.cacheCoverImage(source: rawCover, authToken: authToken) ?? "")
           guard self.currentAccountId() == owner else { return }
           updated["cover"] = cachedCover
           let fileId = (updated["fileId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -1275,6 +1297,12 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
             let downloaded = (item["downloaded"] as? Bool) ?? !localPath.isEmpty
             updated["downloaded"] = downloaded
             var page = max(1, (updated["page"] as? NSNumber)?.intValue ?? 1)
+            if format == "EPUB", let total = BooklynnReaderCache.totalPages(fileId: fileId), total > 0,
+               let percent = (item["overallProgress"] as? NSNumber)?.doubleValue, percent.isFinite {
+              page = 1 + Int((min(100, max(0, percent)) / 100 * Double(total - 1)).rounded())
+              updated["page"] = page
+              updated["totalPages"] = total
+            }
             let incomingUpdatedAtMs = (updated["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
             if let savedWidgetPos = BooklynnReaderCache.savedWidgetPosition(defaults: shared, fileId: fileId),
                let widgetPage = (savedWidgetPos["page"] as? NSNumber)?.intValue,
@@ -1300,7 +1328,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
                 spineIndices: nil,
                 totalPages: 0,
                 currentPage: page,
-                syncPosition: false
+                owner: owner
               ))
             }
             if let pageText = BooklynnReaderCache.loadPageText(fileId: fileId, page: page),
@@ -1316,6 +1344,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
           resolvedPdfs.append(updated)
         }
 
+        guard self.currentAccountId() == owner else { return }
         // Evict caches and saved positions for books that left the shelf.
         var positions = BooklynnReaderCache.allWidgetPositions(defaults: shared)
         var positionsChanged = false
@@ -1478,8 +1507,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
   }
 
   private func performReaderCache(_ job: ReaderCacheJob) {
+    guard currentAccountId() == job.owner, widgetDefaults?.string(forKey: "widget_account_id") == job.owner else { return }
     if let pages = job.pages, !pages.isEmpty {
       cacheSuppliedReaderPages(
+        owner: job.owner,
         fileId: job.fileId,
         pages: pages,
         spineIndices: job.spineIndices,
@@ -1487,50 +1518,15 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         currentPage: job.currentPage
       )
     } else if job.format == "PDF", let localPath = job.localPath, !localPath.isEmpty {
-      cachePdfReaderPages(fileId: job.fileId, localPath: localPath, currentPage: job.currentPage)
+      cachePdfReaderPages(owner: job.owner, fileId: job.fileId, localPath: localPath, currentPage: job.currentPage)
     } else {
       return
     }
 
-    guard job.syncPosition, let shared = widgetDefaults else { return }
-    let resolvedTotal = max(job.totalPages, BooklynnReaderCache.totalPages(fileId: job.fileId) ?? 0)
-    let clampedPage = resolvedTotal > 0 ? min(resolvedTotal, max(1, job.currentPage)) : max(1, job.currentPage)
-    let pageText = BooklynnReaderCache.loadPageText(fileId: job.fileId, page: clampedPage)
-    let pageImage = BooklynnReaderCache.loadPageImage(fileId: job.fileId, page: clampedPage)
-    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-    BooklynnReaderCache.saveWidgetPosition(
-      defaults: shared,
-      fileId: job.fileId,
-      page: clampedPage,
-      totalPages: resolvedTotal,
-      format: job.format,
-      spineIndex: BooklynnReaderCache.loadSpineIndex(fileId: job.fileId, page: clampedPage),
-      textAnchor: pageText.map { String($0.prefix(110)) },
-      updatedAtMs: nowMs
-    )
-    BooklynnReaderCache.updateCatalogEntry(
-      defaults: shared,
-      fileId: job.fileId,
-      page: clampedPage,
-      totalPages: resolvedTotal,
-      text: pageText,
-      updatedAtMs: nowMs
-    )
-    shared.set(nowMs, forKey: "reader_updated_at_ms")
-    shared.set(true, forKey: "reader_downloaded")
+    guard currentAccountId() == job.owner, let shared = widgetDefaults,
+          shared.string(forKey: "widget_account_id") == job.owner else { return }
     if shared.string(forKey: "reader_file_id") == job.fileId {
-      shared.set(clampedPage, forKey: "reader_page")
-      if resolvedTotal > 0 {
-        shared.set(resolvedTotal, forKey: "reader_total_pages")
-        shared.set(min(100.0, max(0.0, Double(clampedPage) * 100.0 / Double(resolvedTotal))), forKey: "reader_progress")
-      }
-      if let pageText, !pageText.isEmpty {
-        shared.set(pageText, forKey: "reader_text")
-        shared.removeObject(forKey: "reader_page_image")
-      } else if let pageImage {
-        shared.set("", forKey: "reader_text")
-        shared.set(pageImage, forKey: "reader_page_image")
-      }
+      shared.set(true, forKey: "reader_downloaded")
     }
     shared.synchronize()
     DispatchQueue.main.async { [weak self] in
@@ -1546,6 +1542,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
   }
 
   private func cacheSuppliedReaderPages(
+    owner: String,
     fileId: String,
     pages: [String: String],
     spineIndices: [String: NSNumber]? = nil,
@@ -1561,10 +1558,12 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
     var writtenPages: Set<Int> = []
     for (key, text) in pages where !text.isEmpty {
+      guard widgetDefaults?.string(forKey: "widget_account_id") == owner else { return }
       guard let page = Int(key), page >= 1 else { continue }
       BooklynnReaderCache.writePageText(fileId: fileId, page: page, text: text)
       writtenPages.insert(page)
     }
+    guard widgetDefaults?.string(forKey: "widget_account_id") == owner else { return }
     let images = (BooklynnReaderCache.metadata(fileId: fileId)?["images"] as? [String: String]) ?? [:]
     BooklynnReaderCache.writeMetadata(
       fileId: fileId,
@@ -1581,6 +1580,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
 
     if let shared = widgetDefaults,
        shared.string(forKey: "reader_file_id") == fileId,
+       shared.integer(forKey: "reader_page") == currentPage,
        let pageText = BooklynnReaderCache.loadPageText(fileId: fileId, page: max(1, currentPage)),
        !pageText.isEmpty {
       shared.set(pageText, forKey: "reader_text")
@@ -1588,7 +1588,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
   }
 
-  private func cachePdfReaderPages(fileId: String, localPath: String, currentPage: Int) {
+  private func cachePdfReaderPages(owner: String, fileId: String, localPath: String, currentPage: Int) {
     var folderRoot: URL?
     var accessing = false
     let fileURL: URL
@@ -1623,12 +1623,12 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-    let safePrefix = BooklynnReaderCache.safeKey(for: fileId)
     let clampedCurrent = min(doc.pageCount, max(1, currentPage))
     var images: [String: String] = [:]
     var writtenPages: Set<Int> = []
 
     for pageNum in 1...doc.pageCount {
+      guard widgetDefaults?.string(forKey: "widget_account_id") == owner else { return }
       guard let page = doc.page(at: pageNum - 1) else { continue }
       let cleaned = (page.string ?? "")
         .replacingOccurrences(of: "[ \\t]*[\\r\\n]+[ \\t]*", with: " ", options: .regularExpression)
@@ -1641,7 +1641,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         continue
       }
 
-      let relImage = "widget_reader_pages/\(safePrefix)/page_\(pageNum).jpg"
+      let relImage = BooklynnReaderCache.imageRelativePath(fileId: fileId, page: pageNum)
       let imgURL = container.appendingPathComponent(relImage)
       if !FileManager.default.fileExists(atPath: imgURL.path) {
         let bounds = page.bounds(for: .mediaBox)
@@ -1659,6 +1659,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       }
     }
 
+    guard widgetDefaults?.string(forKey: "widget_account_id") == owner else { return }
     BooklynnReaderCache.writeMetadata(
       fileId: fileId,
       format: "PDF",
@@ -1683,7 +1684,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
 
     if let shared = widgetDefaults,
-       shared.string(forKey: "reader_file_id") == fileId {
+       shared.string(forKey: "reader_file_id") == fileId, shared.integer(forKey: "reader_page") == clampedCurrent {
       if let pageText = BooklynnReaderCache.loadPageText(fileId: fileId, page: clampedCurrent), !pageText.isEmpty {
         shared.set(pageText, forKey: "reader_text")
         shared.removeObject(forKey: "reader_page_image")
@@ -1836,12 +1837,36 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       info[MPMediaItemPropertyPlaybackDuration] = durationMs / 1000.0
       info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = positionMs / 1000.0
     }
+    let cover = args?["artwork"] as? String
+    if speechCover != cover {
+      speechCover = cover
+      speechArtwork = nil
+      if let cover, !cover.isEmpty {
+        let owner = currentAccountId()
+        widgetIOQueue.async { [weak self] in
+          guard let self, let path = self.cacheCoverImage(source: cover),
+                let url = BooklynnWidgetGroup.coverFileURL(relativePath: path),
+                let image = UIImage(contentsOfFile: url.path) else { return }
+          DispatchQueue.main.async {
+            guard self.speechMediaActive, self.speechCover == cover, self.currentAccountId() == owner else { return }
+            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            self.speechArtwork = artwork
+            var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+            current[MPMediaItemPropertyArtwork] = artwork
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = current
+          }
+        }
+      }
+    }
+    if let speechArtwork { info[MPMediaItemPropertyArtwork] = speechArtwork }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
   }
 
   private func stopNowPlaying() {
     guard speechMediaActive else { return }
     speechMediaActive = false
+    speechCover = nil
+    speechArtwork = nil
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
   }
 

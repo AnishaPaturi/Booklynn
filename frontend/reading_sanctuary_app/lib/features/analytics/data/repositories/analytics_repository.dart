@@ -20,13 +20,17 @@ import '../models/reading_streak.dart';
 import '../models/yearly_wrap_up.dart';
 
 abstract class AnalyticsRepository {
-  Future<AnalyticsOverviewResponse> getOverview({DateTime? from, DateTime? to, String? timezone});
-  Future<DailyActivityResponse> getActivity({String period = 'MONTH', int? year, int? month, String? timezone});
+  Future<AnalyticsOverviewResponse> getOverview(
+      {DateTime? from, DateTime? to, String? timezone});
+  Future<DailyActivityResponse> getActivity(
+      {String period = 'MONTH', int? year, int? month, String? timezone});
   Future<StreakResponse> getStreaks({String? timezone});
-  Future<CalendarMonthData> getCalendar({int? year, int? month, String? timezone});
+  Future<CalendarMonthData> getCalendar(
+      {int? year, int? month, String? timezone});
   Future<StreakResponse> toggleStreakFreeze({DateTime? date, String? timezone});
   Future<StreakResponse> markTodayComplete({String? timezone});
-  Future<ReadingPaceResponse> getReadingPace({int? year, DateTime? from, DateTime? to});
+  Future<ReadingPaceResponse> getReadingPace(
+      {int? year, DateTime? from, DateTime? to});
   Future<BooksCompletedResponse> getBooksCompleted({int? year});
   Future<GenreAnalyticsResponse> getGenres({int? year});
   Future<AuthorAnalyticsResponse> getAuthors({int? year});
@@ -35,21 +39,27 @@ abstract class AnalyticsRepository {
 
   Future<List<ReadingGoalResponse>> getGoals({bool? activeOnly});
   Future<ReadingGoalResponse> createGoal(ReadingGoalRequest request);
-  Future<ReadingGoalResponse> updateGoal(String goalId, ReadingGoalRequest request);
+  Future<ReadingGoalResponse> updateGoal(
+      String goalId, ReadingGoalRequest request);
   Future<void> deleteGoal(String goalId);
   Future<GoalProgressResponse> getGoalProgress(String goalId);
 
   Future<ActivitySessionResponse> startSession(ActivitySessionRequest request);
-  Future<ActivitySessionResponse> sendHeartbeat(String sessionId, ActivityHeartbeatRequest request);
-  Future<ActivitySessionResponse> closeSession(String sessionId, CloseSessionRequest request);
-  Future<List<ActivitySessionResponse>> getSessionHistory({int page = 0, int size = 20});
+  Future<ActivitySessionResponse> sendHeartbeat(
+      String sessionId, ActivityHeartbeatRequest request);
+  Future<ActivitySessionResponse> closeSession(
+      String sessionId, CloseSessionRequest request);
+  Future<List<ActivitySessionResponse>> getSessionHistory(
+      {int page = 0, int size = 20});
 }
 
 class HttpAnalyticsRepository implements AnalyticsRepository {
   final String baseUrl;
   final String? Function() tokenProvider;
 
+  final String? widgetOwner;
   HttpAnalyticsRepository({
+    this.widgetOwner,
     String? baseUrl,
     required this.tokenProvider,
   }) : baseUrl = baseUrl ?? _resolveBaseUrl();
@@ -66,7 +76,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<AnalyticsOverviewResponse> getOverview({DateTime? from, DateTime? to, String? timezone}) async {
+  Future<AnalyticsOverviewResponse> getOverview(
+      {DateTime? from, DateTime? to, String? timezone}) async {
     final token = tokenProvider();
     if (token == null || token.isEmpty) {
       return const AnalyticsOverviewResponse(
@@ -83,20 +94,26 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
         booksCompletedThisYear: 0,
       );
     }
-    final uri = Uri.parse('$baseUrl/analytics/overview').replace(queryParameters: {
+    final uri =
+        Uri.parse('$baseUrl/analytics/overview').replace(queryParameters: {
       if (from != null) 'from': from.toIso8601String(),
       if (to != null) 'to': to.toIso8601String(),
       'timezone': timezone ?? _deviceTimeZone(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return AnalyticsOverviewResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return AnalyticsOverviewResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw StateError('Failed to load overview (${res.statusCode})');
   }
 
   @override
-  Future<DailyActivityResponse> getActivity({String period = 'MONTH', int? year, int? month, String? timezone}) async {
+  Future<DailyActivityResponse> getActivity(
+      {String period = 'MONTH',
+      int? year,
+      int? month,
+      String? timezone}) async {
     final token = tokenProvider();
     if (token == null || token.isEmpty) {
       return DailyActivityResponse(
@@ -110,7 +127,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
         dailyBreakdown: const [],
       );
     }
-    final uri = Uri.parse('$baseUrl/analytics/activity').replace(queryParameters: {
+    final uri =
+        Uri.parse('$baseUrl/analytics/activity').replace(queryParameters: {
       'period': period,
       if (year != null) 'year': year.toString(),
       if (month != null) 'month': month.toString(),
@@ -118,7 +136,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return DailyActivityResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return DailyActivityResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw StateError('Failed to load activity (${res.statusCode})');
   }
@@ -130,7 +149,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     List<String>? entries;
     try {
       entries = await const MethodChannel('booklynn/launcher_widgets')
-          .invokeListMethod<String>(mark ? 'markReadingCheckIn' : 'getReadingCheckIns');
+          .invokeListMethod<String>(
+              mark ? 'markReadingCheckIn' : 'getReadingCheckIns');
     } on MissingPluginException {
       return null;
     } on PlatformException {
@@ -159,9 +179,12 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       if (run > longest) longest = run;
       previous = parsed;
     }
-    final thisYear = ordered.where((date) => date.startsWith('${today.year}-')).toList();
-    final activeLastWeek = List.generate(7, (i) => key(today.subtract(Duration(days: i))))
-        .where(dates.contains).length;
+    final thisYear =
+        ordered.where((date) => date.startsWith('${today.year}-')).toList();
+    final activeLastWeek =
+        List.generate(7, (i) => key(today.subtract(Duration(days: i))))
+            .where(dates.contains)
+            .length;
     const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
     return StreakResponse(
       currentStreakDays: current,
@@ -206,7 +229,9 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       'totalActiveDays': response.totalActiveDaysThisYear,
     };
     if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (widgetOwner == null) return;
       await IOSWidgetService.updateStreak(
+        accountId: widgetOwner,
         streak: response.currentStreakDays,
         checkedInToday: response.isTodayComplete,
         activeDates: response.activeDatesThisYear,
@@ -233,12 +258,14 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     final token = tokenProvider();
     if (token == null || token.isEmpty) return null;
     try {
-      final uri = Uri.parse('$baseUrl/analytics/streaks').replace(queryParameters: {
+      final uri =
+          Uri.parse('$baseUrl/analytics/streaks').replace(queryParameters: {
         'timezone': timezone ?? _deviceTimeZone(),
       });
       final res = await http.get(uri, headers: _headers());
       if (res.statusCode == 200) {
-        final parsed = StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        final parsed = StreakResponse.fromJson(
+            jsonDecode(res.body) as Map<String, dynamic>);
         unawaited(_syncDeviceStreak(parsed));
         return parsed;
       }
@@ -278,7 +305,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       cursor = cursor.subtract(oneDay);
     }
 
-    final unionDates = <String>{...activeDates, ...frozenDates}.toList()..sort();
+    final unionDates = <String>{...activeDates, ...frozenDates}.toList()
+      ..sort();
     int longest = 0;
     int run = 0;
     DateTime? prev;
@@ -306,7 +334,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     }.toList()
       ..sort();
     final frozenSet = remote.frozenDays.toSet();
-    final computed = _recomputeConsecutiveStreak(mergedDates.toSet(), frozenSet);
+    final computed =
+        _recomputeConsecutiveStreak(mergedDates.toSet(), frozenSet);
     final currentStreakDays = [
       computed.current,
       remote.currentStreakDays,
@@ -332,9 +361,10 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
           remote.momentumDaysActiveLast7 > local.momentumDaysActiveLast7
               ? remote.momentumDaysActiveLast7
               : local.momentumDaysActiveLast7,
-      momentumStatus: remote.momentumDaysActiveLast7 >= local.momentumDaysActiveLast7
-          ? remote.momentumStatus
-          : local.momentumStatus,
+      momentumStatus:
+          remote.momentumDaysActiveLast7 >= local.momentumDaysActiveLast7
+              ? remote.momentumStatus
+              : local.momentumStatus,
       weeklyActivity: remote.weeklyActivity.isNotEmpty
           ? remote.weeklyActivity
           : local.weeklyActivity,
@@ -367,33 +397,39 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<CalendarMonthData> getCalendar({int? year, int? month, String? timezone}) async {
+  Future<CalendarMonthData> getCalendar(
+      {int? year, int? month, String? timezone}) async {
     final y = year ?? DateTime.now().year;
     final m = month ?? DateTime.now().month;
     try {
-      final uri = Uri.parse('$baseUrl/analytics/calendar').replace(queryParameters: {
+      final uri =
+          Uri.parse('$baseUrl/analytics/calendar').replace(queryParameters: {
         'year': y.toString(),
         'month': m.toString(),
         'timezone': timezone ?? _deviceTimeZone(),
       });
       final res = await http.get(uri, headers: _headers());
       if (res.statusCode == 200) {
-        return CalendarMonthData.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        return CalendarMonthData.fromJson(
+            jsonDecode(res.body) as Map<String, dynamic>);
       }
     } catch (_) {}
     return CalendarMonthData.local(y, m);
   }
 
   @override
-  Future<StreakResponse> toggleStreakFreeze({DateTime? date, String? timezone}) async {
+  Future<StreakResponse> toggleStreakFreeze(
+      {DateTime? date, String? timezone}) async {
     try {
-      final uri = Uri.parse('$baseUrl/analytics/freeze').replace(queryParameters: {
+      final uri =
+          Uri.parse('$baseUrl/analytics/freeze').replace(queryParameters: {
         if (date != null) 'date': date.toIso8601String().split('T').first,
         'timezone': timezone ?? _deviceTimeZone(),
       });
       final res = await http.post(uri, headers: _headers());
       if (res.statusCode == 200) {
-        final parsed = StreakResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+        final parsed = StreakResponse.fromJson(
+            jsonDecode(res.body) as Map<String, dynamic>);
         unawaited(_syncDeviceStreak(parsed));
         return parsed;
       }
@@ -436,7 +472,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<ReadingPaceResponse> getReadingPace({int? year, DateTime? from, DateTime? to}) async {
+  Future<ReadingPaceResponse> getReadingPace(
+      {int? year, DateTime? from, DateTime? to}) async {
     final token = tokenProvider();
     if (token == null || token.isEmpty) {
       return const ReadingPaceResponse(
@@ -454,7 +491,8 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return ReadingPaceResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ReadingPaceResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw StateError('Failed to load reading pace (${res.statusCode})');
   }
@@ -469,12 +507,14 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
         monthlyBreakdown: const [],
       );
     }
-    final uri = Uri.parse('$baseUrl/analytics/books-completed').replace(queryParameters: {
+    final uri = Uri.parse('$baseUrl/analytics/books-completed')
+        .replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return BooksCompletedResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return BooksCompletedResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw StateError('Failed to load books completed (${res.statusCode})');
   }
@@ -488,12 +528,14 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
         topGenres: [],
       );
     }
-    final uri = Uri.parse('$baseUrl/analytics/genres').replace(queryParameters: {
+    final uri =
+        Uri.parse('$baseUrl/analytics/genres').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return GenreAnalyticsResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return GenreAnalyticsResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw StateError('Failed to load genres (${res.statusCode})');
   }
@@ -507,12 +549,14 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
         topAuthors: [],
       );
     }
-    final uri = Uri.parse('$baseUrl/analytics/authors').replace(queryParameters: {
+    final uri =
+        Uri.parse('$baseUrl/analytics/authors').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return AuthorAnalyticsResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return AuthorAnalyticsResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw StateError('Failed to load authors (${res.statusCode})');
   }
@@ -533,12 +577,14 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
         averageListeningSpeed: 1.0,
       );
     }
-    final uri = Uri.parse('$baseUrl/analytics/listening').replace(queryParameters: {
+    final uri =
+        Uri.parse('$baseUrl/analytics/listening').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
-      return ListeningAnalyticsResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ListeningAnalyticsResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw StateError('Failed to load listening analytics (${res.statusCode})');
   }
@@ -548,16 +594,20 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       getWrappedReport(year: year);
 
   Future<YearlyWrapUpResponse> getWrappedReport({int? year, int? month}) async {
-    final uri = Uri.parse('$baseUrl/analytics/wrap-up').replace(queryParameters: {
+    final uri =
+        Uri.parse('$baseUrl/analytics/wrap-up').replace(queryParameters: {
       if (year != null) 'year': year.toString(),
       if (month != null) 'month': month.toString(),
       'timezone': _deviceTimeZone(),
     });
-    final res = await http.get(uri, headers: _headers()).timeout(const Duration(seconds: 20));
+    final res = await http
+        .get(uri, headers: _headers())
+        .timeout(const Duration(seconds: 20));
     if (res.statusCode != 200) {
       throw StateError('Could not load Booklynn Wrapped.');
     }
-    final report = YearlyWrapUpResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    final report = YearlyWrapUpResponse.fromJson(
+        jsonDecode(res.body) as Map<String, dynamic>);
     if (month != null && report.month != month) {
       throw StateError('Monthly Wrapped is unavailable on this server.');
     }
@@ -572,7 +622,9 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
       final list = jsonDecode(res.body) as List<dynamic>;
-      return list.map((e) => ReadingGoalResponse.fromJson(e as Map<String, dynamic>)).toList();
+      return list
+          .map((e) => ReadingGoalResponse.fromJson(e as Map<String, dynamic>))
+          .toList();
     }
     return const [];
   }
@@ -585,20 +637,23 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       body: jsonEncode(request.toJson()),
     );
     if (res.statusCode == 201 || res.statusCode == 200) {
-      return ReadingGoalResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ReadingGoalResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to create goal: ${res.statusCode} ${res.body}');
   }
 
   @override
-  Future<ReadingGoalResponse> updateGoal(String goalId, ReadingGoalRequest request) async {
+  Future<ReadingGoalResponse> updateGoal(
+      String goalId, ReadingGoalRequest request) async {
     final res = await http.put(
       Uri.parse('$baseUrl/analytics/goals/$goalId'),
       headers: _headers(),
       body: jsonEncode(request.toJson()),
     );
     if (res.statusCode == 200) {
-      return ReadingGoalResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ReadingGoalResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to update goal: ${res.statusCode} ${res.body}');
   }
@@ -621,60 +676,72 @@ class HttpAnalyticsRepository implements AnalyticsRepository {
       headers: _headers(),
     );
     if (res.statusCode == 200) {
-      return GoalProgressResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return GoalProgressResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to fetch goal progress: ${res.statusCode}');
   }
 
   @override
-  Future<ActivitySessionResponse> startSession(ActivitySessionRequest request) async {
+  Future<ActivitySessionResponse> startSession(
+      ActivitySessionRequest request) async {
     final res = await http.post(
       Uri.parse('$baseUrl/analytics/sessions/start'),
       headers: _headers(),
       body: jsonEncode(request.toJson()),
     );
     if (res.statusCode == 201 || res.statusCode == 200) {
-      return ActivitySessionResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ActivitySessionResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to start session: ${res.statusCode} ${res.body}');
   }
 
   @override
-  Future<ActivitySessionResponse> sendHeartbeat(String sessionId, ActivityHeartbeatRequest request) async {
+  Future<ActivitySessionResponse> sendHeartbeat(
+      String sessionId, ActivityHeartbeatRequest request) async {
     final res = await http.post(
       Uri.parse('$baseUrl/analytics/sessions/$sessionId/heartbeat'),
       headers: _headers(),
       body: jsonEncode(request.toJson()),
     );
     if (res.statusCode == 200) {
-      return ActivitySessionResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ActivitySessionResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to send heartbeat: ${res.statusCode} ${res.body}');
   }
 
   @override
-  Future<ActivitySessionResponse> closeSession(String sessionId, CloseSessionRequest request) async {
+  Future<ActivitySessionResponse> closeSession(
+      String sessionId, CloseSessionRequest request) async {
     final res = await http.post(
       Uri.parse('$baseUrl/analytics/sessions/$sessionId/close'),
       headers: _headers(),
       body: jsonEncode(request.toJson()),
     );
     if (res.statusCode == 200) {
-      return ActivitySessionResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      return ActivitySessionResponse.fromJson(
+          jsonDecode(res.body) as Map<String, dynamic>);
     }
     throw Exception('Failed to close session: ${res.statusCode} ${res.body}');
   }
 
   @override
-  Future<List<ActivitySessionResponse>> getSessionHistory({int page = 0, int size = 20}) async {
-    final uri = Uri.parse('$baseUrl/analytics/sessions/history').replace(queryParameters: {
+  Future<List<ActivitySessionResponse>> getSessionHistory(
+      {int page = 0, int size = 20}) async {
+    final uri = Uri.parse('$baseUrl/analytics/sessions/history')
+        .replace(queryParameters: {
       'page': page.toString(),
       'size': size.toString(),
     });
     final res = await http.get(uri, headers: _headers());
     if (res.statusCode == 200) {
       final list = jsonDecode(res.body) as List<dynamic>;
-      return list.map((e) => ActivitySessionResponse.fromJson(e as Map<String, dynamic>)).toList();
+      return list
+          .map((e) =>
+              ActivitySessionResponse.fromJson(e as Map<String, dynamic>))
+          .toList();
     }
     return const [];
   }

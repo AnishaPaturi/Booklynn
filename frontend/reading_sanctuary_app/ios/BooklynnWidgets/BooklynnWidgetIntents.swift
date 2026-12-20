@@ -1029,21 +1029,19 @@ enum BooklynnReaderCache {
     guard let url = metadataFileURL(fileId: fileId),
           let data = try? Data(contentsOf: url),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      // Fall back to the previous non-account-scoped cache location.
-      guard let legacy = legacyMetadataFileURL(fileId: fileId),
-            let data = try? Data(contentsOf: legacy),
-            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-        return nil
-      }
-      return obj
+      // Unowned legacy pages must be rebuilt by the signed-in app.
+      return nil
     }
     return obj
   }
 
   private static func loadLegacyObject(fileId: String) -> [String: Any]? {
-    guard let url = legacyCacheFileURL(fileId: fileId),
+    guard let defaults = BooklynnWidgetGroup.defaults, defaults.bool(forKey: "signed_in"),
+          let owner = defaults.string(forKey: "widget_account_id"), !owner.isEmpty,
+          let url = legacyCacheFileURL(fileId: fileId),
           let data = try? Data(contentsOf: url),
-          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          (obj["accountId"] as? String) == owner else {
       return nil
     }
     return obj
@@ -1181,13 +1179,7 @@ enum BooklynnReaderCache {
        !text.isEmpty {
       return text
     }
-    if let legacyDir = legacyDirectoryURL(fileId: fileId) {
-      let legacyText = legacyDir.appendingPathComponent("page_\(max(1, page)).txt")
-      if let text = try? String(contentsOf: legacyText, encoding: .utf8), !text.isEmpty {
-        return text
-      }
-    }
-    return (loadLegacyObject(fileId: fileId)?["pages"] as? [String: String])?["\(page)"]
+    return nil
   }
 
   static func loadPageImage(fileId: String, page: Int) -> String? {
@@ -1302,9 +1294,12 @@ enum BooklynnReaderCache {
     charOffset: Int? = nil
   ) {
     var all = allWidgetPositions(defaults: defaults)
-    let progress = totalPages > 0
-      ? min(100.0, max(0.0, Double(page) * 100.0 / Double(totalPages)))
-      : 0.0
+    let progress: Double
+    if format.uppercased() == "EPUB" {
+      progress = totalPages > 1 ? min(99.4, max(0, Double(page - 1) * 100 / Double(totalPages - 1))) : 0
+    } else {
+      progress = totalPages > 0 ? min(100, max(0, Double(page) * 100 / Double(totalPages))) : 0
+    }
     var entry: [String: Any] = [
       "page": page,
       "totalPages": totalPages,

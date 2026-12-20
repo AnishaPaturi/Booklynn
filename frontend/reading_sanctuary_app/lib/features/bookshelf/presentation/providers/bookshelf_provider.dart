@@ -28,7 +28,8 @@ final bookshelfRepositoryProvider = Provider<BookshelfRepository>((ref) {
   );
 });
 
-class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel>>> {
+class BookshelfListNotifier
+    extends StateNotifier<AsyncValue<List<BookshelfModel>>> {
   final BookshelfRepository _repository;
 
   BookshelfListNotifier({required BookshelfRepository repository})
@@ -165,9 +166,10 @@ class BookshelfListNotifier extends StateNotifier<AsyncValue<List<BookshelfModel
   }
 }
 
-final bookshelfListNotifierProvider =
-    StateNotifierProvider<BookshelfListNotifier, AsyncValue<List<BookshelfModel>>>((ref) {
-  return BookshelfListNotifier(repository: ref.watch(bookshelfRepositoryProvider));
+final bookshelfListNotifierProvider = StateNotifierProvider<
+    BookshelfListNotifier, AsyncValue<List<BookshelfModel>>>((ref) {
+  return BookshelfListNotifier(
+      repository: ref.watch(bookshelfRepositoryProvider));
 });
 
 /// Returns a flat list of shelves or empty list if loading/error
@@ -177,7 +179,8 @@ final bookshelfListProvider = Provider<List<BookshelfModel>>((ref) {
 });
 
 /// Family provider to fetch a single shelf by its ID
-final bookshelfByIdProvider = Provider.family<BookshelfModel?, String>((ref, id) {
+final bookshelfByIdProvider =
+    Provider.family<BookshelfModel?, String>((ref, id) {
   final shelves = ref.watch(bookshelfListProvider);
   try {
     return shelves.firstWhere((s) => s.id == id);
@@ -187,11 +190,12 @@ final bookshelfByIdProvider = Provider.family<BookshelfModel?, String>((ref, id)
 });
 
 /// Family provider to get all Book entities belonging to a specific bookshelf
-final booksByShelfProvider = Provider.family<List<Book>, String>((ref, shelfId) {
+final booksByShelfProvider =
+    Provider.family<List<Book>, String>((ref, shelfId) {
   final shelf = ref.watch(bookshelfByIdProvider(shelfId));
   if (shelf == null || shelf.bookIds.isEmpty) return [];
   final booksAsync = ref.watch(catalogBooksProvider);
   final allBooks = booksAsync.valueOrNull ?? [];
   final idsSet = shelf.bookIds.toSet();
-  return allBooks.where((b) => idsSet.contains(b.id)).toList();
+  return allBooks.where((b) => b.belongsToShelf(idsSet)).toList();
 });

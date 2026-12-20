@@ -87,7 +87,8 @@ class CurrentlyReadingFilter {
     if (book.deletedAt != null) return false;
     return book.files.any(
       (file) =>
-          file.format == BookFileFormat.pdf || file.format == BookFileFormat.epub,
+          file.format == BookFileFormat.pdf ||
+          file.format == BookFileFormat.epub,
     );
   }
 
@@ -103,7 +104,8 @@ class CurrentlyReadingFilter {
 
   static List<BookFile> readerFiles(Book book) => book.files
       .where((file) =>
-          file.format == BookFileFormat.pdf || file.format == BookFileFormat.epub)
+          file.format == BookFileFormat.pdf ||
+          file.format == BookFileFormat.epub)
       .toList();
 }
 
@@ -186,14 +188,10 @@ class StreakMath {
     int longestFallback = 0,
     DailyActivityResponse? activity,
   }) {
-    final active = activeDates
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toSet();
-    final frozen = frozenDates
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toSet();
+    final active =
+        activeDates.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+    final frozen =
+        frozenDates.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
     final today = _utcDay(now);
     final todayKey = _key(today);
     final yesterday = today.subtract(const Duration(days: 1));
@@ -239,7 +237,8 @@ class StreakMath {
         .reduce((a, b) => a > b ? a : b);
 
     final byDate = <String, DailyActivityItem>{
-      for (final item in activity?.dailyBreakdown ?? const <DailyActivityItem>[])
+      for (final item
+          in activity?.dailyBreakdown ?? const <DailyActivityItem>[])
         item.date: item,
     };
     final week = <WidgetWeekDay>[];
@@ -257,9 +256,8 @@ class StreakMath {
         pagesRead: item?.pagesRead ?? 0,
       ));
     }
-    final lastActive = active.isNotEmpty
-        ? (active.toList()..sort()).last
-        : null;
+    final lastActive =
+        active.isNotEmpty ? (active.toList()..sort()).last : null;
     final monthPrefix =
         '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-';
     final monthActive = active.where((d) => d.startsWith(monthPrefix)).toList()
@@ -305,15 +303,15 @@ Map<String, dynamic> buildTodayActivityData({
     }
   }
   final hasServerToday = activityLoaded && todayItem != null;
-  final hasServerZero =
-      activityLoaded && activity != null && todayItem == null;
+  final hasServerZero = activityLoaded && activity != null && todayItem == null;
   final serverToday = todayItem;
   final weekDays = activity?.dailyBreakdown ?? const <DailyActivityItem>[];
-  final previousActivity = weekDays.where((item) => item.date == widgetDateKey(widgetCalendarDay(now, -1))).firstOrNull;
+  final previousActivity = weekDays
+      .where((item) => item.date == widgetDateKey(widgetCalendarDay(now, -1)))
+      .firstOrNull;
 
-  final localToday = localRows
-      .where((row) => (row['day'] as String?) == todayKey)
-      .toList();
+  final localToday =
+      localRows.where((row) => (row['day'] as String?) == todayKey).toList();
   final localPages = localToday
       .where((row) {
         final kind = (row['kind'] as String?) ?? '';
@@ -326,7 +324,8 @@ Map<String, dynamic> buildTodayActivityData({
   int localSeconds(bool listening) => localToday
       .where((row) =>
           (row['kind'] as String?) == (listening ? 'LISTENING' : 'READING'))
-      .fold<int>(0, (sum, row) => sum + ((row['seconds'] as num?)?.toInt() ?? 0));
+      .fold<int>(
+          0, (sum, row) => sum + ((row['seconds'] as num?)?.toInt() ?? 0));
   final localChaptersListened = localToday
       .where((row) => (row['kind'] as String?) == 'CHAPTER')
       .map((row) => row['id'])
@@ -563,11 +562,10 @@ Map<String, dynamic> buildGoalsData({
     final current = p?.currentValue ?? 0;
     final target = p?.targetValue ?? goal.targetValue;
     final available = p != null || goal.targetValue > 0;
-    final percent = target > 0
-        ? ((current * 100.0 / target).clamp(0.0, 100.0)).round()
-        : 0;
-    final end = DateTime.utc(
-        goal.endDate.year, goal.endDate.month, goal.endDate.day);
+    final percent =
+        target > 0 ? ((current * 100.0 / target).clamp(0.0, 100.0)).round() : 0;
+    final end =
+        DateTime.utc(goal.endDate.year, goal.endDate.month, goal.endDate.day);
     final daysRemaining = end.difference(today).inDays;
     final expired = daysRemaining < 0;
     final completed = target > 0 && current >= target;
@@ -729,8 +727,7 @@ Map<String, dynamic> buildCalendarData({
   };
   final firstWeekday = DateTime.utc(year, now.month, 1).weekday; // 1 = Mon
   final daysInMonth = DateTime.utc(year, now.month + 1, 0).day;
-  final activeDays =
-      monthDays.values.where((d) => d.active).length;
+  final activeDays = monthDays.values.where((d) => d.active).length;
   final monthReadingMinutes =
       monthDays.values.fold<int>(0, (s, d) => s + d.readingMinutes);
   final monthListeningMinutes =
@@ -858,7 +855,7 @@ class BookshelfWidgetCatalog {
         'bookCount': count,
         'route': '/bookshelf/${Uri.encodeComponent(id)}',
         'snapshot': snapshot,
-        'empty': count == 0 || snapshot.isEmpty,
+        'empty': count == 0 && snapshot.isEmpty && shelf['decorated'] != true,
         'isSmart': shelf['isSmart'] == true,
         'layoutStyle': shelf['layoutStyle']?.toString() ?? 'shelf',
       };

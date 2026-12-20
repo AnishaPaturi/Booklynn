@@ -113,6 +113,7 @@ class WidgetSnapshotService {
   /// returns the relative path stored in the widget snapshot.
   static Future<String> saveBookshelfImage({
     required String fileName,
+    String? accountId,
     required Uint8List bytes,
   }) async {
     if (!_supported || bytes.isEmpty) return '';
@@ -121,6 +122,7 @@ class WidgetSnapshotService {
         'saveBookshelfImage',
         {
           'fileName': fileName,
+          'accountId': accountId,
           'base64': base64Encode(bytes),
         },
       );

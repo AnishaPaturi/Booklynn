@@ -142,7 +142,7 @@ class HttpReaderRepository implements ReaderRepository {
     final page = (widgetPos['page'] as num?)?.toInt();
     if (page == null || page < 1) return basePosition;
     final updatedAtMs = (widgetPos['updatedAtMs'] as num?)?.toInt() ?? 0;
-    if (basePosition != null && localUpdatedAtMs > updatedAtMs) {
+    if (basePosition != null && localUpdatedAtMs >= updatedAtMs) {
       return basePosition;
     }
     final totalPages =
@@ -153,6 +153,8 @@ class HttpReaderRepository implements ReaderRepository {
             ? (page * 100.0 / totalPages).clamp(0.0, 100.0)
             : basePosition?.progressPercentage ?? 0.0);
     return ReaderPosition(
+      spineIndex: (widgetPos['spineIndex'] as num?)?.toInt(),
+      textAnchor: widgetPos['textAnchor'] as String?,
       locationType: format == 'EPUB' ? 'EPUB_WIDGET_ANCHOR' : 'PDF_PAGE',
       locationValue: format == 'EPUB' ? 'widget:${page - 1}' : 'page=$page',
       pageNumber: page,
@@ -194,6 +196,19 @@ class HttpReaderRepository implements ReaderRepository {
       );
       if (progressRes.statusCode == 200 && progressRes.body.isNotEmpty) {
         final data = jsonDecode(progressRes.body) as Map<String, dynamic>;
+        final remoteTime = DateTime.tryParse(
+                    (data['clientUpdatedAt'] ?? data['updatedAt'] ?? '')
+                        .toString())
+                ?.millisecondsSinceEpoch ??
+            0;
+        if (localPosition != null &&
+            (localUpdatedAtMs > remoteTime ||
+                (localPosition.locationType == 'EPUB_CFI' &&
+                    !(data['epubCfi']?.toString().startsWith('epubcfi(') ??
+                        false)))) {
+          return _mergeIosWidgetPosition(
+              fileId, localPosition, localUpdatedAtMs);
+        }
         final rp = ReaderPosition(
           locationType: data['format'] == 'EPUB' ? 'EPUB_CFI' : 'PDF_PAGE',
           locationValue:
@@ -204,7 +219,7 @@ class HttpReaderRepository implements ReaderRepository {
               (data['progressPercentage'] as num?)?.toDouble() ?? 0.0,
         );
         await saveLocalPosition(bookId: bookId, fileId: fileId, position: rp);
-        return await _mergeIosWidgetPosition(fileId, rp, localUpdatedAtMs);
+        return await _mergeIosWidgetPosition(fileId, rp, remoteTime);
       }
 
       // 2. Fallback to books/.../reading-position endpoint

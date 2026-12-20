@@ -115,9 +115,10 @@ class CanonicalReadingPosition {
 
   factory CanonicalReadingPosition.fromJson(
       String bookId, Map<String, dynamic> j) {
-    final overall = ((j['overall_percentage'] ?? j['overallPercentage']) as num?)
-            ?.toDouble() ??
-        0.0;
+    final overall =
+        ((j['overall_percentage'] ?? j['overallPercentage']) as num?)
+                ?.toDouble() ??
+            0.0;
     final furthest =
         ((j['furthest_percentage'] ?? j['furthestPercentage']) as num?)
                 ?.toDouble() ??
@@ -182,7 +183,7 @@ class CanonicalReadingPosition {
 /// persistence + debounced Railway cloud synchronization.
 class CanonicalSyncService {
   final ApiClient? apiClient;
-  final Map<String, Timer> _debounceTimers = {};
+  static final Map<(String?, String), Timer> _debounceTimers = {};
 
   CanonicalSyncService({this.apiClient});
 
@@ -224,18 +225,46 @@ class CanonicalSyncService {
     bool intentionalBackward = false,
   }) async {
     final prefs = await AccountPreferences.getInstance();
+    final key = (prefs.accountId, next.bookId);
+    CanonicalReadingPosition? prior;
+    try {
+      final raw = prefs.getString(_cacheKey(next.bookId));
+      if (raw != null)
+        prior = CanonicalReadingPosition.fromJson(
+            next.bookId, jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {}
+    final reading = next.lastActiveMode == SyncReadingMode.pdf ||
+        next.lastActiveMode == SyncReadingMode.epub;
     final updated = next.copyWith(
-      furthestPercentage: next.overallPercentage > next.furthestPercentage
-          ? next.overallPercentage
-          : next.furthestPercentage,
+      pdfPage: next.pdfPage ?? prior?.pdfPage,
+      epubCfi: next.epubCfi ?? prior?.epubCfi,
+      ttsSegmentId: next.ttsSegmentId ?? prior?.ttsSegmentId,
+      multivoiceSegmentId:
+          next.multivoiceSegmentId ?? prior?.multivoiceSegmentId,
+      audioTimestampMs:
+          reading ? prior?.audioTimestampMs : next.audioTimestampMs,
+      wordOffset: reading ? prior?.wordOffset : next.wordOffset,
+      version: prior?.version ?? next.version,
+      furthestPercentage: [
+        next.overallPercentage,
+        next.furthestPercentage,
+        prior?.furthestPercentage ?? 0.0
+      ].reduce((a, b) => a > b ? a : b),
     );
     await prefs.setString(
-        _cacheKey(next.bookId), jsonEncode(updated.toPayload()));
+        _cacheKey(next.bookId),
+        jsonEncode({
+          ...updated.toPayload(),
+          'furthestPercentage': updated.furthestPercentage,
+          'version': updated.version
+        }));
 
     final client = apiClient;
     if (client != null && !next.bookId.startsWith('local')) {
       Future<void> push() async {
         try {
+          if ((await AccountPreferences.getInstance()).accountId !=
+              prefs.accountId) return;
           await client.put(
             '/sync/canonical/${next.bookId}',
             body: updated.toPayload(intentionalBackward: intentionalBackward),
@@ -244,12 +273,14 @@ class CanonicalSyncService {
       }
 
       if (immediateCloudSync) {
-        _debounceTimers[next.bookId]?.cancel();
+        _debounceTimers.remove(key)?.cancel();
         await push();
       } else {
-        _debounceTimers[next.bookId]?.cancel();
-        _debounceTimers[next.bookId] =
-            Timer(const Duration(seconds: 4), push);
+        _debounceTimers.remove(key)?.cancel();
+        _debounceTimers[key] = Timer(const Duration(seconds: 4), () {
+          _debounceTimers.remove(key);
+          unawaited(push());
+        });
       }
     }
     return updated;

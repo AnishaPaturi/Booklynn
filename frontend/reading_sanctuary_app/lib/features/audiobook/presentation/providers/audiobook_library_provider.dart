@@ -191,9 +191,16 @@ final catalogBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
   final books = ref.watch(booksProvider);
   final local = ref.watch(standaloneLibraryAudiobooksProvider);
   final database = ref.watch(audiobookLibraryLocalDatasourceProvider);
+  final visible = ref.watch(visibleLocalAudiobooksProvider);
   if (local.isEmpty && !books.hasValue) return books;
   return AsyncData(groupBookEditions([
-    ...?books.valueOrNull,
+    for (final book in books.valueOrNull ?? const <Book>[])
+      if (visible.any((audio) =>
+          matchesAudiobookEdition(book, audio) &&
+          !local.containsKey('local-audio:${audio.id}')))
+        book.copyWith(formats: {...book.formats, BookFormat.audiobook}.toList())
+      else
+        book,
     for (final entry in local.entries)
       Book(
         id: entry.key,
@@ -243,13 +250,12 @@ final combinedAudiobooksProvider = Provider<List<Audiobook>>((ref) {
         author: entry.value.author,
         description: entry.value.description,
         coverPath: entry.value.effectiveCoverUrl,
-        totalDurationMs: (entry.value.files
-                    .firstWhere((file) =>
-                        file.format.isAudio && file.id.trim().isNotEmpty)
-                    .durationSeconds ??
-                0) *
-            1000,
-        totalTracks: 1,
+        totalDurationMs: entry.value.files
+            .where((f) => f.format.isAudio)
+            .fold<int>(0, (sum, f) => sum + (f.durationSeconds ?? 0) * 1000),
+        totalTracks: entry.value.files
+            .where((f) => f.format.isAudio && f.id.isNotEmpty)
+            .length,
         status: switch (entry.value.status) {
           ReadingStatus.currentlyReading => AudiobookStatus.current,
           ReadingStatus.completed => AudiobookStatus.completed,

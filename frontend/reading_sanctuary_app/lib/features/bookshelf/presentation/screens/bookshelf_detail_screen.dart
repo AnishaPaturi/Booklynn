@@ -910,6 +910,12 @@ class _ArrangeModeDeck extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final byId = {for (final b in books) b.id: b};
+    for (final book in books) {
+      for (final file in book.files) {
+        final owner = file.ownerBookId;
+        if (owner != null) byId.putIfAbsent(owner, () => book);
+      }
+    }
     final items = config.manualPlacements
         .where((p) => byId.containsKey(p.bookId))
         .toList();

@@ -135,7 +135,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     unawaited(_saveShelfBookOrders());
 
     if (customShelf != null) {
-      final existingCfg = ShelfArrangementConfig.fromBookshelfModel(customShelf);
+      final existingCfg =
+          ShelfArrangementConfig.fromBookshelfModel(customShelf);
       final placements = [
         for (var i = 0; i < orderedIds.length; i++)
           BookPlacementSpec(
@@ -171,7 +172,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         : null;
     if (fromShelfId == targetShelf.id) return;
     try {
-      await ref.read(bookshelfListNotifierProvider.notifier).moveBookBetweenShelves(
+      await ref
+          .read(bookshelfListNotifierProvider.notifier)
+          .moveBookBetweenShelves(
             fromShelfId: fromShelfId,
             toShelfId: targetShelf.id,
             bookId: payload.book.id,
@@ -591,8 +594,10 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                 ),
                                 IconButton(
                                   tooltip: 'Add 3D Figurine',
-                                  icon: const Icon(Icons.accessibility_new_rounded,
-                                      size: 18, color: ClayColors.primaryPurple),
+                                  icon: const Icon(
+                                      Icons.accessibility_new_rounded,
+                                      size: 18,
+                                      color: ClayColors.primaryPurple),
                                   onPressed: () {
                                     Navigator.of(ctx).pop();
                                     FigurineStudioModal.show(
@@ -727,7 +732,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     // Filter custom shelves
     final filteredShelves = allShelves.where((shelf) {
       final idsSet = shelf.bookIds.toSet();
-      final shelfBooks = allBooks.where((b) => idsSet.contains(b.id)).toList();
+      final shelfBooks =
+          allBooks.where((b) => b.belongsToShelf(idsSet)).toList();
       return _matchesShelfOrBooks(shelf.name, shelfBooks);
     }).toList();
 
@@ -832,7 +838,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                   sliver: SliverToBoxAdapter(
                                     child: LibraryHeader(
                                       title: 'My Book Shelves',
-                                      subtitle: 'A little world for your stories.',
+                                      subtitle:
+                                          'A little world for your stories.',
                                       showMenuButton: !isWide,
                                       onMenuTap: () => _scaffoldKey.currentState
                                           ?.openDrawer(),
@@ -947,14 +954,15 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                 onBookLongPress: (b) =>
                                                     _openMoveBookToShelfSheet(
                                                         b),
-                                                onReorderBook: (oldIdx, newIdx) =>
-                                                    _reorderWithinShelf(
-                                                        'system:all',
-                                                        ordered,
-                                                        oldIdx,
-                                                        newIdx),
-                                                onAddBooksTap: () =>
-                                                    context.push('/library/add'),
+                                                onReorderBook:
+                                                    (oldIdx, newIdx) =>
+                                                        _reorderWithinShelf(
+                                                            'system:all',
+                                                            ordered,
+                                                            oldIdx,
+                                                            newIdx),
+                                                onAddBooksTap: () => context
+                                                    .push('/library/add'),
                                               );
                                             }(),
                                           // Shelf: Currently Reading
@@ -973,11 +981,11 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                     'system:currently_reading',
                                                 title:
                                                     'Currently Reading / Listening',
-                                                bookCount:
-                                                    currentlyReadingBooks
-                                                        .length,
+                                                bookCount: currentlyReadingBooks
+                                                    .length,
                                                 books: ordered,
-                                                icon: Icons.auto_stories_rounded,
+                                                icon:
+                                                    Icons.auto_stories_rounded,
                                                 accentColor:
                                                     ClayColors.primaryPurple,
                                                 decorationType:
@@ -987,20 +995,21 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                 onBookLongPress: (b) =>
                                                     _openMoveBookToShelfSheet(
                                                         b),
-                                                onReorderBook: (oldIdx, newIdx) =>
+                                                onReorderBook: (oldIdx,
+                                                        newIdx) =>
                                                     _reorderWithinShelf(
                                                         'system:currently_reading',
                                                         ordered,
                                                         oldIdx,
                                                         newIdx),
-                                                onAcceptBookDrop:
-                                                    (payload, _) =>
-                                                        _handleDropToStatusShelf(
-                                                            payload,
-                                                            ReadingStatus
-                                                                .currentlyReading),
-                                                onAddBooksTap: () =>
-                                                    context.push('/library/add'),
+                                                onAcceptBookDrop: (payload,
+                                                        _) =>
+                                                    _handleDropToStatusShelf(
+                                                        payload,
+                                                        ReadingStatus
+                                                            .currentlyReading),
+                                                onAddBooksTap: () => context
+                                                    .push('/library/add'),
                                               );
                                             }(),
 
@@ -1031,20 +1040,21 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                 onBookLongPress: (b) =>
                                                     _openMoveBookToShelfSheet(
                                                         b),
-                                                onReorderBook: (oldIdx, newIdx) =>
+                                                onReorderBook: (oldIdx,
+                                                        newIdx) =>
                                                     _reorderWithinShelf(
                                                         'system:want_to_read',
                                                         ordered,
                                                         oldIdx,
                                                         newIdx),
-                                                onAcceptBookDrop:
-                                                    (payload, _) =>
-                                                        _handleDropToStatusShelf(
-                                                            payload,
-                                                            ReadingStatus
-                                                                .wantToRead),
-                                                onAddBooksTap: () =>
-                                                    context.push('/library/add'),
+                                                onAcceptBookDrop: (payload,
+                                                        _) =>
+                                                    _handleDropToStatusShelf(
+                                                        payload,
+                                                        ReadingStatus
+                                                            .wantToRead),
+                                                onAddBooksTap: () => context
+                                                    .push('/library/add'),
                                               );
                                             }(),
 
@@ -1074,20 +1084,21 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                 onBookLongPress: (b) =>
                                                     _openMoveBookToShelfSheet(
                                                         b),
-                                                onReorderBook: (oldIdx, newIdx) =>
-                                                    _reorderWithinShelf(
-                                                        'system:completed',
-                                                        ordered,
-                                                        oldIdx,
-                                                        newIdx),
-                                                onAcceptBookDrop:
-                                                    (payload, _) =>
-                                                        _handleDropToStatusShelf(
-                                                            payload,
-                                                            ReadingStatus
-                                                                .completed),
-                                                onAddBooksTap: () =>
-                                                    context.push('/library/add'),
+                                                onReorderBook:
+                                                    (oldIdx, newIdx) =>
+                                                        _reorderWithinShelf(
+                                                            'system:completed',
+                                                            ordered,
+                                                            oldIdx,
+                                                            newIdx),
+                                                onAcceptBookDrop: (payload,
+                                                        _) =>
+                                                    _handleDropToStatusShelf(
+                                                        payload,
+                                                        ReadingStatus
+                                                            .completed),
+                                                onAddBooksTap: () => context
+                                                    .push('/library/add'),
                                               );
                                             }(),
 
@@ -1116,17 +1127,18 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                 onBookLongPress: (b) =>
                                                     _openMoveBookToShelfSheet(
                                                         b),
-                                                onReorderBook: (oldIdx, newIdx) =>
-                                                    _reorderWithinShelf(
-                                                        'system:dnf',
-                                                        ordered,
-                                                        oldIdx,
-                                                        newIdx),
-                                                onAcceptBookDrop:
-                                                    (payload, _) =>
-                                                        _handleDropToStatusShelf(
-                                                            payload,
-                                                            ReadingStatus.dnf),
+                                                onReorderBook:
+                                                    (oldIdx, newIdx) =>
+                                                        _reorderWithinShelf(
+                                                            'system:dnf',
+                                                            ordered,
+                                                            oldIdx,
+                                                            newIdx),
+                                                onAcceptBookDrop: (payload,
+                                                        _) =>
+                                                    _handleDropToStatusShelf(
+                                                        payload,
+                                                        ReadingStatus.dnf),
                                                 onHeaderTap: () => context
                                                     .push('/tracker/dnf'),
                                                 onAddBooksTap: () => context
@@ -1144,7 +1156,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   shelf.bookIds.toSet();
                                               final shelfBooks = allBooks
                                                   .where((b) =>
-                                                      idsSet.contains(b.id))
+                                                      b.belongsToShelf(idsSet))
                                                   .toList();
                                               final filteredShelfBooks =
                                                   _applyShelfOrder(
@@ -1153,8 +1165,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                 customShelf: shelf,
                                               );
                                               final figurines = ref.watch(
-                                                      shelfFigurinesProvider)[
-                                                  shelf.id] ??
+                                                          shelfFigurinesProvider)[
+                                                      shelf.id] ??
                                                   const <FigurineSpec>[];
 
                                               return BookshelfSection.fromModel(
@@ -1166,8 +1178,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                     _showBookPreview(b,
                                                         shelf: shelf),
                                                 onBookLongPress: (b) =>
-                                                    _openMoveBookToShelfSheet(
-                                                        b,
+                                                    _openMoveBookToShelfSheet(b,
                                                         fromShelf: shelf),
                                                 onFigurineTap: (fig) =>
                                                     FigurineStudioModal.show(
@@ -1175,18 +1186,19 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   shelfId: shelf.id,
                                                   initial: fig,
                                                 ),
-                                                onReorderBook: (oldIdx, newIdx) =>
-                                                    _reorderWithinShelf(
+                                                onReorderBook:
+                                                    (oldIdx, newIdx) =>
+                                                        _reorderWithinShelf(
                                                   'custom:${shelf.id}',
                                                   filteredShelfBooks,
                                                   oldIdx,
                                                   newIdx,
                                                   customShelf: shelf,
                                                 ),
-                                                onAcceptBookDrop:
-                                                    (payload, _) =>
-                                                        _handleDropToCustomShelf(
-                                                            payload, shelf),
+                                                onAcceptBookDrop: (payload,
+                                                        _) =>
+                                                    _handleDropToCustomShelf(
+                                                        payload, shelf),
                                                 onHeaderTap: () =>
                                                     _openShelfDetail(shelf),
                                                 onAddBooksTap: () =>
