@@ -83,9 +83,15 @@ class WidgetSnapshotService {
           envelopeJson,
         );
         await HomeWidget.saveWidgetData<bool>('signed_in', signedIn);
+        await HomeWidget.saveWidgetData<String>('widget_snapshot_theme', darkTheme ? 'dark' : 'light');
+        await HomeWidget.saveWidgetData<String>('widget_account_id', signedIn ? accountId : null);
         final kinds = reloadIosKinds ?? WidgetKinds.iosReloadKinds[kind] ?? const [];
         for (final iosKind in kinds) {
-          await HomeWidget.updateWidget(iOSName: iosKind);
+          try {
+            await HomeWidget.updateWidget(iOSName: iosKind);
+          } catch (error) {
+            debugPrint('WidgetSnapshotService reload $iosKind: $error');
+          }
         }
         return;
       }
