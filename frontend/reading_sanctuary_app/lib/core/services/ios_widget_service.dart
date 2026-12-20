@@ -30,6 +30,7 @@ class IOSWidgetService {
     'TodayActivityWidget',
     'ReadingGoalsWidget',
     'ReadingCalendarWidget',
+    'PersonalBookshelfWidget',
   ];
 
   static bool get supported =>
@@ -89,7 +90,11 @@ class IOSWidgetService {
 
   static Future<void> _reloadKinds(List<String> kinds) async {
     for (final kind in kinds) {
-      await HomeWidget.updateWidget(iOSName: kind);
+      try {
+        await HomeWidget.updateWidget(iOSName: kind);
+      } catch (error) {
+        debugPrint('IOSWidgetService reload $kind failed: $error');
+      }
     }
   }
 
