@@ -209,7 +209,8 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
     let routeParam = components.queryItems?.first(where: { $0.name == "route" })?.value
     let resolvedRoute: String?
-    if let routeParam, routeParam.hasPrefix("/") {
+    if let routeParam, routeParam.hasPrefix("/"), !routeParam.hasPrefix("//"),
+       !routeParam.contains("\\"), URLComponents(string: routeParam)?.host == nil {
       resolvedRoute = routeParam
     } else if url.host == "widget" {
       resolvedRoute = "/home"
@@ -1012,6 +1013,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     case "takeRoute":
       if let route = pendingWidgetRoute {
         pendingWidgetRoute = nil
+        defaults.removeObject(forKey: "booklynn_widget_route")
         result(route)
         return
       }
