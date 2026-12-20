@@ -123,7 +123,11 @@ class WidgetSnapshotService {
           'base64': base64Encode(bytes),
         },
       );
-      return result ?? '';
+      if (result == null || result.isEmpty) {
+        debugPrint('Bookshelf widget image was not saved to shared storage');
+        return '';
+      }
+      return result;
     } on MissingPluginException {
       return '';
     } on PlatformException catch (error) {
