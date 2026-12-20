@@ -355,7 +355,7 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   Future<void> _publishWidgetCatalog() async {
-    if (!mounted || !usesMobileLocalLibrary) return;
+    if (!mounted || !(!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android))) return;
     final books = ref.read(booksProvider).valueOrNull;
     if (books == null) return;
     final audiobooks = ref.read(visibleLocalAudiobooksProvider);
@@ -872,14 +872,15 @@ class _AppShellState extends ConsumerState<AppShell>
         ref.invalidate(booksProvider);
       }
     });
-    if (usesMobileLocalLibrary) {
+    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android)) {
       _widgets.setMethodCallHandler((call) async {
         if (call.method == 'widgetRouteAvailable') await _openWidgetTarget();
-        if (call.method == 'externalFileAvailable') await _openExternalFiles();
+        if (usesMobileLocalLibrary && call.method == 'externalFileAvailable') await _openExternalFiles();
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(_openExternalFiles());
+        if (usesMobileLocalLibrary) unawaited(_openExternalFiles());
         unawaited(_openWidgetTarget());
+        _scheduleBookshelfSnapshot();
         unawaited(_syncWidgetReaderPositionsToApp()
             .then((_) => _publishWidgetCatalog()));
       });
@@ -895,7 +896,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void dispose() {
-    if (usesMobileLocalLibrary) _widgets.setMethodCallHandler(null);
+    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android)) _widgets.setMethodCallHandler(null);
     _folderTimer?.cancel();
     _libraryRefreshTimer?.cancel();
     _bookshelfSnapshotTimer?.cancel();
@@ -922,8 +923,9 @@ class _AppShellState extends ConsumerState<AppShell>
       if (usesMobileLocalLibrary) {
         unawaited(_reviewFolders(useBackgroundSnapshot: true));
       }
-      if (usesMobileLocalLibrary) {
+      if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android)) {
         unawaited(_openWidgetTarget());
+        _scheduleBookshelfSnapshot();
         unawaited(_syncWidgetReaderPositionsToApp()
             .then((_) => _publishWidgetCatalog()));
       }
@@ -940,7 +942,8 @@ class _AppShellState extends ConsumerState<AppShell>
           ref.invalidate(booksProvider);
       });
     }
-    if (usesMobileLocalLibrary) {
+    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android)) {
+      ref.listen(catalogBooksProvider, (_, __) => _scheduleBookshelfSnapshot());
       ref.listen(
         booksProvider,
         (_, __) => unawaited(
