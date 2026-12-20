@@ -969,16 +969,18 @@ class _AppShellState extends ConsumerState<AppShell>
     final location = widget.location;
     final segments = Uri.parse(location).pathSegments;
     final isReaderRoute = segments.length >= 2 && segments.first == 'reader';
+    final isAudioPlayer = segments.length == 3 &&
+        segments.first == 'audiobooks' && segments.last == 'player';
     final immersiveReader = isReaderRoute &&
         ref.watch(bookReaderSettingsProvider(segments[1])).fullScreenMode;
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 850;
-    final showMenu = !isReaderRoute &&
+    final showMenu = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
         !_pagesWithMenu.contains(location);
     final hasHeaderMenu =
         location == '/voice-recorder' || location == '/audiobooks/read-aloud';
-    final showBar = !isReaderRoute &&
+    final showBar = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
         location != '/calendar' &&
         (isWide || !_pagesWithMobileBar.contains(location));
@@ -1045,7 +1047,7 @@ class _AppShellState extends ConsumerState<AppShell>
             key: const ValueKey('route-content'),
             child: widget.child,
           ),
-          if (!immersiveReader && segments.firstOrNull != 'read-aloud')
+          if (!isAudioPlayer && !immersiveReader && segments.firstOrNull != 'read-aloud')
             const MiniAudioPlayer(),
           if (showBar)
             SafeArea(
