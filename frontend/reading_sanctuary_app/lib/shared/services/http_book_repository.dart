@@ -449,7 +449,8 @@ class HttpBookRepository implements BookRepository {
             };
             final fingerprint = book.files
                 .map((file) => file.storageKey ?? '')
-                .where((key) => RegExp(r'^sha256:[a-fA-F0-9]{64})
+                .where((key) => key.length == 71 && key.startsWith('sha256:') &&
+                    !RegExp('[^a-fA-F0-9]').hasMatch(key.substring(7)))
                 .firstOrNull;
             final response = fingerprint == null
                 ? await client.post('/books', body: metadata)
