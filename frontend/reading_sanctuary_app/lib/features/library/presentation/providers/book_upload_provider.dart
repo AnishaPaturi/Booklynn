@@ -288,7 +288,7 @@ class BookUploadNotifier extends StateNotifier<BookUploadState> {
       // The backend has already saved the book.
       // Refresh the server-backed Library state.
       // Do not create another book using addBook().
-      if (state.onDevice) {
+      if (_activeService is LocalBookImportService) {
         _ref.read(booksProvider.notifier).publishLocalImport(confirmedBook);
       }
       _ref.invalidate(booksProvider);
