@@ -373,14 +373,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           final epub = _epubKey.currentState;
           if (epub != null) {
             unawaited(epub.showNarrationHighlight(highlight?.text,
-                exact ? highlight!.wordStart : 0,
-                exact ? highlight!.wordEnd : 0));
+                exact ? highlight.wordStart : 0,
+                exact ? highlight.wordEnd : 0));
           }
           final pdf = _pdfKey.currentState;
           if (pdf != null) {
             unawaited(pdf.showNarrationHighlight(highlight?.pageNumber,
-                highlight?.text, exact ? highlight!.wordStart : 0,
-                exact ? highlight!.wordEnd : 0));
+                highlight?.text, exact ? highlight.wordStart : 0,
+                exact ? highlight.wordEnd : 0));
           }
         },
         goToPdfPage: (page) async {
