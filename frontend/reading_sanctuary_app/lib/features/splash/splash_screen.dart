@@ -167,189 +167,154 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
     final palette = BooklynnPalette.of(context);
 
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ink = dark ? const Color(0xFFF1E8FF) : const Color(0xFF49336F);
     return Scaffold(
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          _SplashBackdrop(
-            palette: palette,
-            showEmblem: true,
-          ),
-          IgnorePointer(
-            ignoring: !_restoreFailed,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: BooklynnSpacing.lg,
-                  vertical: BooklynnSpacing.xl,
-                ),
-                child: Column(
-                  children: [
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 16,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.surface.withValues(alpha: 0.88),
-                        borderRadius:
-                            BorderRadius.circular(BooklynnSpacing.radiusCard),
-                        border: Border.all(color: palette.border),
-                        boxShadow: [
-                          BoxShadow(
-                            color: palette.shadow,
-                            blurRadius: 24,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: Image.asset(
-                                  'assets/images/booklynn_logo.png',
-                                  width: 38,
-                                  height: 38,
-                                  errorBuilder: (_, __, ___) => Icon(
-                                    Icons.menu_book_rounded,
-                                    color: palette.accent,
-                                    size: 32,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                'Booklynn',
-                                style: BooklynnTypography.display(
-                                  context,
-                                  size: 30,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _restoreFailed
-                                ? 'We could not verify your session automatically.'
-                                : _slowLoad
-                                    ? 'Opening your personal reading sanctuary...'
-                                    : 'Every story, one home.',
-                            textAlign: TextAlign.center,
-                            style: BooklynnTypography.body(
-                              context,
-                              size: 13.5,
-                            ),
-                          ),
-                          if (_restoreFailed) ...[
-                            const SizedBox(height: 14),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
-                              alignment: WrapAlignment.center,
-                              children: [
-                                FilledButton.icon(
-                                  onPressed: _startMonitoringSession,
-                                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                                  label: const Text('Retry Session'),
-                                ),
-                                OutlinedButton(
-                                  onPressed: () {
-                                    _navigated = true;
-                                    context.go('/login');
-                                  },
-                                  child: const Text('Log In'),
-                                ),
-                              ],
-                            ),
-                          ] else ...[
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: 120,
-                              child: LinearProgressIndicator(
-                                minHeight: 3,
-                                backgroundColor: palette.accentSoft,
-                                color: palette.accent,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: BooklynnSpacing.md),
-                  ],
+      body: Container(
+        decoration: BoxDecoration(gradient: palette.backgroundGradient),
+        child: SafeArea(
+          child: LayoutBuilder(builder: (context, constraints) {
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(height: constraints.maxHeight * .14),
+                      _AnimatedOpenBook(color: palette.warmGold),
+                      const SizedBox(height: 20),
+                      Text('BOOKLYNN', textAlign: TextAlign.center,
+                        style: BooklynnTypography.display(context, size: 30)
+                            .copyWith(letterSpacing: 5, color: ink)),
+                      const SizedBox(height: 10),
+                      Text('Your world, between the pages.',
+                        textAlign: TextAlign.center,
+                        style: BooklynnTypography.body(context, size: 14)
+                            .copyWith(fontStyle: FontStyle.italic, color: ink)),
+                      SizedBox(height: constraints.maxHeight * .16),
+                      if (_restoreFailed) ...[
+                        const Text('We could not verify your session automatically.',
+                          textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        Wrap(spacing: 10, alignment: WrapAlignment.center, children: [
+                          FilledButton(onPressed: _startMonitoringSession,
+                            child: const Text('Retry Session')),
+                          OutlinedButton(onPressed: () {
+                            _navigated = true;
+                            context.go('/login');
+                          }, child: const Text('Log In')),
+                        ]),
+                      ] else ...[
+                        SizedBox(width: 80, child: LinearProgressIndicator(
+                          minHeight: 3, borderRadius: BorderRadius.circular(8),
+                          backgroundColor: palette.accentSoft, color: palette.accent)),
+                        const SizedBox(height: 14),
+                        Text(_slowLoad ? 'Opening your reading sanctuary…' : 'Every story, one home.',
+                          textAlign: TextAlign.center,
+                          style: BooklynnTypography.body(context, size: 12)),
+                      ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
-        ],
+            );
+          }),
+        ),
       ),
     );
   }
 }
 
-class _SplashBackdrop extends StatelessWidget {
-  const _SplashBackdrop({
-    required this.palette,
-    required this.showEmblem,
-  });
-
-  final BooklynnPalette palette;
-  final bool showEmblem;
-
+class _AnimatedOpenBook extends StatefulWidget {
+  const _AnimatedOpenBook({required this.color});
+  final Color color;
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(gradient: palette.backgroundGradient),
-      child: showEmblem
-          ? Center(
-              child: Container(
-                width: 140,
-                height: 178,
-                decoration: BoxDecoration(
-                  color: palette.leatherPlum,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: palette.warmGold.withValues(alpha: 0.7),
-                    width: 2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadow,
-                      blurRadius: 28,
-                      offset: const Offset(0, 14),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.auto_stories_rounded,
-                      size: 46,
-                      color: palette.warmGold,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'BOOKLYNN',
-                      style: TextStyle(
-                        fontFamily: 'Nunito',
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                        letterSpacing: 1.8,
-                        color: palette.warmGold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          : const SizedBox.shrink(),
-    );
+  State<_AnimatedOpenBook> createState() => _AnimatedOpenBookState();
+}
+
+class _AnimatedOpenBookState extends State<_AnimatedOpenBook>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 2600));
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _animation.stop();
+      _animation.value = 0;
+    } else if (!_animation.isAnimating) {
+      _animation.repeat();
+    }
   }
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _animation,
+    builder: (_, __) => CustomPaint(
+      size: const Size(180, 150),
+      painter: _OpenBookPainter(_animation.value, widget.color),
+    ),
+  );
+}
+
+class _OpenBookPainter extends CustomPainter {
+  const _OpenBookPainter(this.phase, this.gold);
+  final double phase;
+  final Color gold;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 180, size.height / 150);
+    final paint = Paint()..color = const Color(0x22705A99);
+    canvas.drawOval(const Rect.fromLTWH(25, 128, 130, 12), paint);
+    Path page(bool right, double edge) => Path()
+      ..moveTo(90, 48)
+      ..quadraticBezierTo((90 + edge) / 2, 22, edge, 34)
+      ..lineTo(edge, 105)
+      ..quadraticBezierTo((90 + edge) / 2, 94, 90, 120)
+      ..close();
+    for (final right in [false, true]) {
+      final edge = right ? 166.0 : 14.0;
+      final p = page(right, edge);
+      canvas.drawPath(p, paint..color = const Color(0xFFB6A3DC));
+      canvas.save();
+      canvas.translate(0, -6);
+      canvas.drawPath(p, paint..color = const Color(0xFFFFF5DD));
+      canvas.drawPath(p, paint..color = const Color(0xFFC5AC83)
+        ..style = PaintingStyle.stroke..strokeWidth = 1);
+      paint.style = PaintingStyle.fill;
+      for (var i = 0; i < 4; i++) {
+        final y = 48.0 + i * 12;
+        final line = Path()..moveTo(right ? 102 : 26, y + (right ? 7 : 0))
+          ..quadraticBezierTo(right ? 132 : 52, y - 5, right ? 154 : 78, y + (right ? 0 : 7));
+        canvas.drawPath(line, paint..color = const Color(0xFFBBA98E)
+          ..style = PaintingStyle.stroke..strokeWidth = 1.2);
+        paint.style = PaintingStyle.fill;
+      }
+      canvas.restore();
+    }
+    if (phase > .08 && phase < .92) {
+      final edge = 166 - 152 * phase;
+      canvas.drawPath(page(edge > 90, edge), paint..color = const Color(0xFFFFFAEB));
+    }
+    for (final point in [const Offset(90, 12), const Offset(24, 12), const Offset(157, 19)]) {
+      final r = point.dx == 90 ? 7.0 : 4.0;
+      final star = Path()..moveTo(point.dx, point.dy-r)
+        ..lineTo(point.dx+2, point.dy-2)..lineTo(point.dx+r, point.dy)
+        ..lineTo(point.dx+2, point.dy+2)..lineTo(point.dx, point.dy+r)
+        ..lineTo(point.dx-2, point.dy+2)..lineTo(point.dx-r, point.dy)
+        ..lineTo(point.dx-2, point.dy-2)..close();
+      canvas.drawPath(star, paint..color = gold);
+    }
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(covariant _OpenBookPainter oldDelegate) =>
+      oldDelegate.phase != phase || oldDelegate.gold != gold;
 }
