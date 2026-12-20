@@ -455,7 +455,7 @@ class ShelfSnapshotRenderer {
       _paintDecor(canvas, scene, item, assetImages[item.assetId]);
     }
     for (final fig in scene.figurines) {
-      _paintFigurine(canvas, fig);
+      _paintFigurine(canvas, fig, fig.spec.artwork < 0 ? null : await CollectibleArt.load(fig.spec.artwork));
     }
     _paintLighting(canvas, scene);
 
@@ -627,10 +627,10 @@ class ShelfSnapshotRenderer {
     );
   }
 
-  static void _paintFigurine(Canvas canvas, ShelfSnapshotFigurine fig) {
+  static void _paintFigurine(Canvas canvas, ShelfSnapshotFigurine fig, CollectibleArt? art) {
     canvas.save();
     canvas.translate(fig.x, fig.y);
-    paintShelfFigure(
+    if (art != null) {art.paint(canvas, Size(96 * .78 * fig.scale, 96 * fig.scale), fig.spec);} else paintShelfFigure(
         canvas, Size(96 * .78 * fig.scale, 96 * fig.scale), fig.spec);
     canvas.restore();
   }

@@ -1,96 +1,31 @@
 part of 'figurine_studio_modal.dart';
 
-final figurinePresets = List<FigurineSpec>.generate(100, (i) {
+const _characters = [
+  ('Xaden Riorson', 'Fourth Wing'),
+  ('Rhysand', 'A Court of Thorns and Roses'),
+  ('Cassian', 'A Court of Thorns and Roses'),
+  ('Azriel', 'A Court of Thorns and Roses'),
+  ('Alex Volkov', 'Twisted Love'),
+  ('Rhys Larsen', 'Twisted Games'),
+  ('Aaron Warner', 'Shatter Me'),
+  ('Ryan Shay', 'The Right Move'),
+  ('Garrett Graham', 'The Deal'),
+];
+
+final figurinePresets =
+    List<FigurineSpec>.generate(100 + _characters.length, (i) {
+  if (i >= 100) {
+    final (name, title) = _characters[i - 100];
+    return FigurineSpec(artwork: i, characterName: name, bookTitle: title);
+  }
   const names = [
-    'Mira',
-    'Jasper',
-    'Iris',
-    'Rowan',
-    'Noor',
-    'Theo',
-    'Lyra',
-    'Kai',
-    'Zara',
-    'Finn'
+    'Selene Briar Aurelia Ember Lilac Frost Marina Sol Tide Lyric Raven Elion Reed Talon Amethyst Odette Fern Aria Opal Astra Ziya Leon Nyx Flora Saffron',
+    'Pip Mochi Nova Bao Blossom Frosty Scout Ripple Cosmos Pearl Snowdrop Bramble Bandit Honey Inky Wisp Chai Pippin Gumdrop Sprout Lotus Maple Atlas Moss Echo',
+    'Kael Ivara Soren Torin Isla Rowan Elara Magnus Ren Sylvan Shade Orion Lark Basil Kestrel Ash Zahra Finn Anvil Vesper Hector Merlin Dorian Freya Aegis',
+    'Hazel Thimble Clover Biscuit Acorn Pond Button Rosehip Prickle Nell Daisy Burrow Fawn Woolly Sunny Puddle Morel Dozy Sage Spiral Ginger Digger Robin June Hoot'
   ];
-  const houses = [
-    'Moonvale',
-    'Emberfall',
-    'Mosswood',
-    'Starling',
-    'Tideglass',
-    'Rosecroft',
-    'Goldleaf',
-    'Frostmere',
-    'Nightshade',
-    'Suncrest'
-  ];
-  const coats = [
-    0x6855AD,
-    0xAE412C,
-    0x247052,
-    0x365498,
-    0x147C87,
-    0xAD446C,
-    0xBB7923,
-    0x5497C4,
-    0x493454,
-    0xE59838
-  ];
-  const hair = [
-    0x211C24,
-    0x7D3929,
-    0xE9C78F,
-    0x46312A,
-    0xD4CBE7,
-    0x322A4B,
-    0xBE6448,
-    0x234149,
-    0x733955,
-    0x96683B
-  ];
-  const skin = [0x986047, 0xE3AA80, 0x704334, 0xF5CEAE, 0xBA8057];
-  const poses = [
-    'HOLDING_BOOK',
-    'LEANING',
-    'STANDING',
-    'SITTING_EDGE',
-    'DANGLING_LEGS',
-    'SITTING_BOOK_STACK',
-    'STANDING',
-    'LEANING',
-    'SITTING_BOOK_STACK',
-    'STANDING'
-  ];
-  const props = [
-    'open_book',
-    'lantern',
-    'sword',
-    null,
-    null,
-    'open_book',
-    'lantern',
-    null,
-    null,
-    'sword'
-  ];
-  const moods = ['SERENE', 'SMIRK', 'FIERCE', 'NEUTRAL', 'BROODING'];
-  final h = i ~/ 10, n = i % 10, p = (n + h * 3) % 10;
-  Color shade(int rgb) => Color(0xff000000 | rgb);
   return FigurineSpec(
-    characterName: '${names[n]} ${houses[h]}',
-    outfitColor: shade(coats[h]),
-    hairColor: shade(hair[(n + h) % 10]),
-    skinColor: shade(skin[(n + 2 * h) % 5]),
-    eyeColor: shade(coats[(n + 4) % 10]),
-    pose: poses[p],
-    expression: moods[(n + 4 * h) % 5],
-    heldAccessory: props[p],
-    rotationYDeg: [-16.0, 0.0, 16.0][i % 3],
-    joints: props[p] == 'open_book'
-        ? const {}
-        : {'Left elbow': 12.0 * (n % 5), 'Left shoulder': 6.0 * (h % 4)},
-  );
+      artwork: i, characterName: names[i ~/ 25].split(' ')[i % 25]);
 }, growable: false);
 
 class _FigureGallery extends StatelessWidget {
@@ -108,7 +43,8 @@ class _FigureGallery extends StatelessWidget {
                     maxCrossAxisExtent: 160, mainAxisExtent: 160),
                 itemCount: figurinePresets.length,
                 itemBuilder: (context, index) {
-                  final figure = figurinePresets[index];
+                  final figure =
+                      figurinePresets[(100 + index) % figurinePresets.length];
                   return InkWell(
                       onTap: () => Navigator.pop(context, figure),
                       child: Column(children: [
@@ -120,4 +56,112 @@ class _FigureGallery extends StatelessWidget {
                       ]));
                 }))
       ]));
+}
+
+class CollectibleArt {
+  final ui.Image image;
+  final Rect source;
+  final List<(double, double, double)> strips;
+  CollectibleArt(this.image, this.source, this.strips);
+  static final _sheets = <int, Future<List<CollectibleArt>>>{};
+  static Future<CollectibleArt> load(int id) async =>
+      (await _sheets.putIfAbsent(id ~/ 25, () => _read(id ~/ 25)))[id % 25];
+
+  static Future<List<CollectibleArt>> _read(int sheet) async {
+    final data = await rootBundle.load('assets/images/collectibles$sheet.png');
+    final codec = await ui.instantiateImageCodec(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    final im = (await codec.getNextFrame()).image;
+    codec.dispose();
+    final pixels = (await im.toByteData())!;
+    final columns = sheet == 4 ? 3 : 5;
+    final w = im.width / columns;
+    // The character sheet has uneven transparent gutters.
+    final rows = sheet == 4
+        ? [0, 405, 813, im.height]
+        : List.generate(6, (r) => (im.height * r / 5).round());
+    return List.generate(columns * columns, (i) {
+      final row = i ~/ columns;
+      final x = (i % columns * w).round(), y = rows[row];
+      final h = (rows[row + 1] - y).toDouble();
+      final strips = <(double, double, double)>[];
+      for (int j = 0; j < h.floor(); j += 2) {
+        int a = 0, b = w.floor() - 1;
+        bool clear(int k) =>
+            pixels.getUint8(((y + j) * im.width + x + k) * 4 + 3) < 120;
+        while (a < b && clear(a)) {
+          a++;
+        }
+        while (b > a && clear(b)) {
+          b--;
+        }
+        if (a < b) strips.add((j / h, a / w, b / w));
+      }
+      return CollectibleArt(
+          im,
+          Rect.fromLTWH(
+              x.toDouble(), y.toDouble(), w.floorToDouble(), h.floorToDouble()),
+          strips);
+    });
+  }
+
+  void paint(Canvas c, Size size, FigurineSpec spec) {
+    final d = size.shortestSide;
+    c.save();
+    c.translate(size.width / 2, size.height - d);
+    c.scale(d);
+    final ink = Paint()..filterQuality = FilterQuality.medium;
+    if (!spec.relief) {
+      c.drawImageRect(image, source, const Rect.fromLTWH(-.5, 0, 1, 1), ink);
+    } else {
+      final angle = spec.rotationYDeg * math.pi / 180;
+      final co = math.cos(angle), si = math.sin(angle);
+      // Rounded cross sections form a gold-edged, double-sided relief.
+      double depth(double u) =>
+          .045 + .095 * math.sqrt(math.max(0, 1 - 4 * (u - .5) * (u - .5)));
+      final metal = Paint();
+      for (final (y, l, r) in strips) {
+        final edge = si * co >= 0 ? l : r;
+        final center = (edge - .5) * co;
+        final radius = depth(edge) * si.abs();
+        metal.shader = ui.Gradient.linear(
+            Offset(center - radius - .001, y),
+            Offset(center + radius + .001, y),
+            const [Color(0xff79502b), Color(0xffffdf93), Color(0xff95602f)],
+            const [0, .5, 1]);
+        c.drawRect(
+            Rect.fromLTRB(
+                center - radius, y, center + radius, y + 2.6 / source.height),
+            metal);
+      }
+      final points = <Offset>[], uv = <Offset>[];
+      final indices = <int>[];
+      for (int i = 0; i <= 64; i++) {
+        final u = i / 64;
+        final x = (u - .5) * co.abs() + depth(u) * (co < 0 ? -si : si);
+        points.addAll([Offset(x, 0), Offset(x, 1)]);
+        final sx = source.left + u * source.width;
+        uv.addAll([Offset(sx, source.top), Offset(sx, source.bottom)]);
+        final a = i * 2;
+        if (i < 64) indices.addAll([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+      }
+      final mesh = ui.Vertices(ui.VertexMode.triangles, points,
+          textureCoordinates: uv, indices: indices);
+      ink.shader = ui.ImageShader(
+          image, TileMode.clamp, TileMode.clamp, Matrix4.identity().storage);
+      c.drawVertices(mesh, BlendMode.srcOver, ink);
+      mesh.dispose();
+    }
+    c.restore();
+  }
+}
+
+class _ArtPainter extends CustomPainter {
+  final CollectibleArt art;
+  final FigurineSpec spec;
+  _ArtPainter(this.art, this.spec);
+  @override
+  void paint(Canvas c, Size s) => art.paint(c, s, spec);
+  @override
+  bool shouldRepaint(_ArtPainter old) => old.spec != spec || old.art != art;
 }

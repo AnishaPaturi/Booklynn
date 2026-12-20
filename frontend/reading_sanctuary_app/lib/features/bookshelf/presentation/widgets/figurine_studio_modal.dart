@@ -1,5 +1,7 @@
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'dart:async';
+import 'dart:ui' as ui;
+import 'package:flutter/services.dart' show rootBundle;
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -117,6 +119,8 @@ class FigurineSpec {
   final String bookTitle;
   final String authorName;
   final String seriesName;
+  final int artwork;
+  final bool relief;
   final String appearanceDescription;
   final String pose;
   final String expression;
@@ -131,6 +135,7 @@ class FigurineSpec {
   final Color eyeColor;
 
   const FigurineSpec({
+    this.artwork = -1, this.relief = false,
     this.joints = const {},
     this.id,
     this.version,
@@ -155,6 +160,7 @@ class FigurineSpec {
   });
 
   FigurineSpec copyWith({
+    int? artwork, bool? relief,
     Map<String, double>? joints,
     String? id,
     int? version,
@@ -179,6 +185,7 @@ class FigurineSpec {
     Color? eyeColor,
   }) =>
       FigurineSpec(
+        artwork: artwork ?? this.artwork, relief: relief ?? this.relief,
         joints: joints ?? this.joints,
         id: id ?? this.id,
         version: version ?? this.version,
@@ -205,6 +212,7 @@ class FigurineSpec {
       );
 
   Map<String, dynamic> toRigJson() => {
+        if (artwork >= 0) ...{'artwork': artwork, 'relief': relief},
         'joints': joints,
         'expression': expression,
         'heldAccessory': heldAccessory,
@@ -215,6 +223,7 @@ class FigurineSpec {
       };
 
   Map<String, dynamic> toStorageJson() => {
+        if (artwork >= 0) ...{'artwork': artwork, 'relief': relief},
         'id': id,
         'version': version,
         'pendingSync': pendingSync,
@@ -256,7 +265,10 @@ class FigurineSpec {
       return fallback;
     }
 
+    final art = rig['artwork'] ?? row['artwork'];
     return FigurineSpec(
+      artwork: art is int && art >= 0 && art < figurinePresets.length ? art : -1,
+      relief: (rig['relief'] ?? row['relief']) == true,
       id: row['id']?.toString(),
       version: ((row['current_version'] ?? row['version']) as num?)?.toInt(),
       pendingSync: row['pendingSync'] == true,
@@ -453,7 +465,10 @@ class RiggedFigurineWidget extends StatelessWidget {
       child: SizedBox(
         width: size * 0.78,
         height: size,
-        child: CustomPaint(
+        child: spec.artwork >= 0 ? FutureBuilder<CollectibleArt>(
+          future: CollectibleArt.load(spec.artwork),
+          builder: (_, result) => result.hasData ? CustomPaint(painter: _ArtPainter(result.requireData,spec)) : const SizedBox.shrink(),
+        ) : CustomPaint(
           painter: _FigureMesh(spec),
         ),
       ),
@@ -639,7 +654,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     setState(() {
       _historyIdx--;
       final previousName = _spec.characterName;
+      final previousBook = _spec.bookTitle;
       _spec = _history[_historyIdx];
+      if (previousBook != _spec.bookTitle && _bookController.text == previousBook) _bookController.text = _spec.bookTitle;
       if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
     });
   }
@@ -649,7 +666,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     setState(() {
       _historyIdx++;
       final previousName = _spec.characterName;
+      final previousBook = _spec.bookTitle;
       _spec = _history[_historyIdx];
+      if (previousBook != _spec.bookTitle && _bookController.text == previousBook) _bookController.text = _spec.bookTitle;
       if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
     });
   }
@@ -1079,7 +1098,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
             const SizedBox(height: 8),
             // Live Volumetric 3D Preview
             GestureDetector(
-              onHorizontalDragUpdate: (d) => setState(() {
+              onHorizontalDragUpdate: _spec.artwork >= 0 && !_spec.relief ? null : (d) => setState(() {
                 _spec = _spec.copyWith(
                   rotationYDeg: (_spec.rotationYDeg + d.delta.dx * 1.1)
                       .clamp(-180.0, 180.0),
@@ -1100,7 +1119,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                   children: [
                     RiggedFigurineWidget(spec: _spec, size: 120),
                     Text(
-                      'Tier ${_spec.targetTierIndex + 1} Ãƒâ€šÃ‚Â· ${_spec.pose} Ãƒâ€šÃ‚Â· ${_spec.rotationYDeg.round()}Ãƒâ€šÃ‚Â° (Drag to rotate 360Ãƒâ€šÃ‚Â°)',
+                      _spec.artwork >= 0 ? (_spec.relief ? 'Drag to rotate the 3D relief' : '2D illustration') : 'Tier ${_spec.targetTierIndex + 1} · ${_spec.pose} · Drag to rotate',
                       style: GoogleFonts.inter(
                           fontSize: 11, color: const Color(0xFF5D4E7B)),
                     ),
@@ -1131,11 +1150,14 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                     heightFactor: .8, child: _FigureGallery()),
                 );
                 if (!mounted || pick == null) return;
-                final current = _spec.copyWith(characterName: _nameController.text);
+                final current = _spec.copyWith(characterName: _nameController.text, bookTitle: _bookController.text);
                 _history[_historyIdx] = current;
                 _nameController.text = pick.characterName;
+                if (pick.bookTitle.isNotEmpty && _bookController.text.trim().isEmpty) {
+                  _bookController.text = pick.bookTitle;
+                }
                 setState(() => _pushHistory(current.copyWith(
-                  characterName: pick.characterName, pose: pick.pose,
+                  artwork: pick.artwork, bookTitle: _bookController.text, relief: false, characterName: pick.characterName, pose: pick.pose,
                   expression: pick.expression, heldAccessory: pick.heldAccessory,
                   clearHeldAccessory: pick.heldAccessory == null,
                   hairColor: pick.hairColor, eyeColor: pick.eyeColor,
@@ -1162,6 +1184,16 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ),
             ),
             const SizedBox(height: 10),
+            if (_spec.artwork >= 0)
+              Wrap(spacing: 8, children: [
+                for (final mode in [false,true])
+                  ChoiceChip(label: Text(mode ? '3D relief' : '2D artwork'),
+                    selected: _spec.relief == mode,
+                    onSelected: (_) => setState(() => _pushHistory(_spec.copyWith(relief:mode)))),
+                TextButton(onPressed: () => setState(() => _pushHistory(_spec.copyWith(artwork:-1,relief:false))),
+                  child: const Text('Switch to poseable doll')),
+              ])
+            else ...[
             TextButton.icon(
               onPressed: _readingPhoto || _applyingAi ? null : _referencePhoto,
               icon: const Icon(Icons.palette_outlined),
@@ -1311,6 +1343,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ],
             ),
             const SizedBox(height: 10),
+            ],
             Row(
               children: [
                 Text('Tier:', style: GoogleFonts.inter(fontSize: 12.5)),
@@ -1327,7 +1360,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                   ),
               ],
             ),
-            ExpansionTile(title: const Text('Adjust joints'), children: [
+            if (_spec.artwork < 0) ExpansionTile(title: const Text('Adjust joints'), children: [
               for (final joint in figurineJointNames)
                 Row(children: [
                   SizedBox(width: 112, child: Text(joint)),
