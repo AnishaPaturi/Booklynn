@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import '../../core/account_preferences.dart';
 import '../../core/sync/providers/sync_providers.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
@@ -20,12 +22,14 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
   ref.watch(authTokenProvider);
   Future<AccountPreferences> preferences() =>
       AccountPreferences.forAccount(owner);
+  final nativeLocal = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
   return HttpBookRepository(
     apiClient: ref.watch(apiClientProvider).boundToCurrentSession(),
     preferences: preferences,
     localDeviceBooksService: LocalDeviceBooksService(preferences: preferences),
     localOnly: !isAuthenticated,
-    syncLocalImports: usesMobileLocalLibrary || ApiConfig.iosCloudLibrary,
+    syncLocalImports: nativeLocal || usesMobileLocalLibrary || ApiConfig.iosCloudLibrary,
+    metadataOnlyImports: nativeLocal,
     cloudMetadata: ApiConfig.iosCloudLibrary,
   );
 });
