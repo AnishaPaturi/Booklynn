@@ -32,10 +32,15 @@ workflows:
       - name: Package IPA for Sideloadly
         script: |
           cd frontend/reading_sanctuary_app/build/ios/iphoneos
+          test -d Runner.app/PlugIns/BooklynnWidgets.appex || { echo "Missing Booklynn widget extension"; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' Runner.app/PlugIns/BooklynnWidgets.appex/Info.plist | grep -Fx com.apple.widgetkit-extension
+          echo "Widget extension bundle identifier:"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Runner.app/PlugIns/BooklynnWidgets.appex/Info.plist
           mkdir -p Payload
           rm -rf Payload/Runner.app
           cp -R Runner.app Payload/
           ditto -c -k --keepParent Payload booklynn-ios-unsigned.ipa
+          unzip -Z1 booklynn-ios-unsigned.ipa | grep -Fx 'Payload/Runner.app/PlugIns/BooklynnWidgets.appex/Info.plist'
     artifacts:
       - frontend/reading_sanctuary_app/build/ios/iphoneos/booklynn-ios-unsigned.ipa
 
