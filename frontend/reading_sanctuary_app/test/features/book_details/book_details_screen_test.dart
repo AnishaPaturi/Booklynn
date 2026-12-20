@@ -136,7 +136,12 @@ void main() {
 
     expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
     expect(find.text('Edit'), findsWidgets);
-    expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
+    expect(find.byTooltip('More actions'), findsOneWidget);
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Move to Deleted'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Move to Deleted'))).pop();
+    await tester.pumpAndSettle();
     expect(find.byTooltip('Add favorite'), findsOneWidget);
     await tester.tap(find.byTooltip('Add favorite'));
     await tester.pumpAndSettle();
@@ -152,6 +157,9 @@ void main() {
     expect(find.text('PDF'), findsOneWidget);
     expect(find.text('EPUB'), findsOneWidget);
     expect(find.text('Audiobook'), findsOneWidget);
+    expect(find.text('Narration'), findsOneWidget);
+    expect(find.text('Standard TTS'), findsOneWidget);
+    expect(find.text('AI Multi-Voice'), findsOneWidget);
 
     expect(find.text('Read Now'), findsOneWidget);
     expect(find.text('Text-to-Speech'), findsOneWidget);
