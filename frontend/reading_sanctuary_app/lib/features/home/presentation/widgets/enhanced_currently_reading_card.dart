@@ -49,40 +49,39 @@ class _EnhancedCurrentlyReadingCardState
     final progress = widget.progress;
     final palette = BookshelfTheme.paletteForId(book.id);
 
-    final int totalPages =
-        (progress?.totalPages != null && progress!.totalPages! > 0)
-            ? progress.totalPages!
-            : (book.pages > 0 ? book.pages : 100);
-
-    final int currentPage = (progress?.currentPage != null &&
-            progress!.currentPage! > 0)
-        ? progress.currentPage!.clamp(0, totalPages)
-        : (book.currentPage > 0 ? book.currentPage.clamp(0, totalPages) : 0);
-
-    final double progressFraction =
-        totalPages > 0 ? (currentPage / totalPages).clamp(0.0, 1.0) : 0.0;
-    final int progressPct = (progressFraction * 100).round();
-
-    // Start date & days spent reading
-    final startDate = book.startDate ?? book.addedAt;
-    final now = DateTime.now();
-    final daysSpent = now.difference(startDate).inDays.clamp(1, 9999);
-
-    // Average pages per day
-    final double avgPagesPerDay =
-        daysSpent > 0 ? (currentPage / daysSpent) : 0.0;
-    final int remainingPages = (totalPages - currentPage).clamp(0, totalPages);
-
-    // Estimated remaining days
-    String remainingDaysText;
-    if (avgPagesPerDay > 0.1 && remainingPages > 0) {
-      final daysRem = (remainingPages / avgPagesPerDay).ceil();
-      remainingDaysText = '$daysRem ${daysRem == 1 ? 'day' : 'days'}';
-    } else if (remainingPages == 0) {
-      remainingDaysText = 'Completed';
-    } else {
-      remainingDaysText = 'Not enough reading data';
-    }
+    // EPUB pagination is layout-dependent; a transient 1/1 is not a book length.
+    final isEpub = progress?.format.toUpperCase() == 'EPUB' ||
+        (progress == null && book.files.any((file) => file.format == BookFileFormat.epub) &&
+            !book.files.any((file) => file.format == BookFileFormat.pdf));
+    final reportedTotal = progress?.totalPages ?? 0;
+    final totalPages = !isEpub && reportedTotal > 1
+        ? reportedTotal
+        : book.pages > 1 ? book.pages : 0;
+    final hasPages = totalPages > 0;
+    final invalidPagination = reportedTotal == 1 && book.pages != 1;
+    final rawFraction = progress != null && !invalidPagination
+        ? progress.progressPercentage / 100
+        : invalidPagination && book.progress >= 1 && book.status != ReadingStatus.completed
+            ? 0.0 : book.progress;
+    final progressFraction = (book.status == ReadingStatus.completed
+        ? 1.0 : rawFraction).clamp(0.0, 1.0).toDouble();
+    final currentPage = hasPages
+        ? (!isEpub && reportedTotal == totalPages && progress?.currentPage != null
+            ? progress!.currentPage! : (progressFraction * totalPages).round())
+            .clamp(0, totalPages)
+        : 0;
+    final progressPct = (progressFraction * 100).round();
+    final startDate = book.startDate;
+    final daysSpent = startDate == null ? 0 :
+        DateTime.now().difference(startDate).inDays.clamp(1, 9999);
+    final avgPagesPerDay = hasPages && daysSpent > 0
+        ? currentPage / daysSpent : 0.0;
+    final remainingPages = totalPages - currentPage;
+    final remainingDaysText = book.status == ReadingStatus.completed
+        ? 'Completed'
+        : !hasPages || avgPagesPerDay <= 0 || remainingPages <= 0
+            ? 'Not enough data'
+            : '${(remainingPages / avgPagesPerDay).ceil()} days';
 
     // Format label
     final isAudio = book.formats.contains(BookFormat.audiobook) &&
@@ -209,7 +208,7 @@ class _EnhancedCurrentlyReadingCardState
             children: [
               Flexible(
                 child: Text(
-                  '$progressPct% Completed',
+                  invalidPagination && progressFraction == 0 && book.status != ReadingStatus.completed ? 'Progress unavailable' : '$progressPct% read',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.plusJakartaSans(
@@ -222,7 +221,7 @@ class _EnhancedCurrentlyReadingCardState
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  'Page $currentPage of $totalPages',
+                  hasPages ? '${isEpub ? 'Est. ' : ''}Page $currentPage of $totalPages' : 'Page count unavailable',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
@@ -251,12 +250,12 @@ class _EnhancedCurrentlyReadingCardState
             ),
             child: Slider(
               value: progressFraction,
-              onChanged: (v) => _onSliderChanged(v, totalPages),
+              onChanged: hasPages && !isEpub ? (v) => _onSliderChanged(v, totalPages) : null,
             ),
           ),
 
           // 4. Page Increase/Decrease Stepper Controls [-] [Page] [+]
-          Row(
+          if (hasPages && !isEpub) Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton.filledTonal(
@@ -334,17 +333,17 @@ class _EnhancedCurrentlyReadingCardState
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     _buildMetaItem(
-                        'Started', DateFormat.yMMMd().format(startDate)),
-                    _buildMetaItem('Days Spent',
-                        '$daysSpent ${daysSpent == 1 ? 'day' : 'days'}'),
+                        'Started', startDate == null ? 'Not recorded' : DateFormat.yMMMd().format(startDate)),
+                    _buildMetaItem('Days since start',
+                        daysSpent == 0 ? 'Not recorded' : '$daysSpent ${daysSpent == 1 ? 'day' : 'days'}'),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _buildMetaItem('Average',
-                        '${avgPagesPerDay.toStringAsFixed(1)} pages/day'),
+                    _buildMetaItem('Average (estimate)',
+                        !hasPages || daysSpent == 0 ? 'Not enough data' : '${avgPagesPerDay.toStringAsFixed(1)} pages/day'),
                     _buildMetaItem('Estimated Remaining', remainingDaysText),
                   ],
                 ),
