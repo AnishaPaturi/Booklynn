@@ -450,31 +450,15 @@ class IOSWidgetService {
       await HomeWidget.saveWidgetData<String>('reader_title', title);
       await HomeWidget.saveWidgetData<String>('reader_text', resolvedText);
       await HomeWidget.saveWidgetData<int>('reader_page', resolvedPage);
-      if (bookId != null) {
-        await HomeWidget.saveWidgetData<String>('reader_book_id', bookId);
-      }
-      if (fileId != null) {
-        await HomeWidget.saveWidgetData<String>('reader_file_id', fileId);
-      }
+      await HomeWidget.saveWidgetData<String>('reader_book_id', bookId);
+      await HomeWidget.saveWidgetData<String>('reader_file_id', fileId);
       await HomeWidget.saveWidgetData<String>('reader_format', resolvedFormat);
-      if (resolvedTotalPages != null) {
-        await HomeWidget.saveWidgetData<int>(
-          'reader_total_pages',
-          resolvedTotalPages,
-        );
-      }
-      if (resolvedProgress != null) {
-        await HomeWidget.saveWidgetData<double>(
-          'reader_progress',
-          resolvedProgress,
-        );
-      }
-      if (route != null) {
-        await HomeWidget.saveWidgetData<String>('reader_route', route);
-      }
-      if (cachedCover.isNotEmpty) {
-        await HomeWidget.saveWidgetData<String>('reader_cover', cachedCover);
-      }
+      await HomeWidget.saveWidgetData<int>('reader_total_pages', resolvedTotalPages);
+      await HomeWidget.saveWidgetData<double>('reader_progress', resolvedProgress);
+      await HomeWidget.saveWidgetData<String>('reader_route', route);
+      await HomeWidget.saveWidgetData<String>('reader_cover', cachedCover);
+      await HomeWidget.saveWidgetData<int>('reader_updated_at_ms', DateTime.now().millisecondsSinceEpoch);
+      await _reloadKinds(['ReaderWidget']);
 
       if (fileId != null && fileId.isNotEmpty) {
         try {
