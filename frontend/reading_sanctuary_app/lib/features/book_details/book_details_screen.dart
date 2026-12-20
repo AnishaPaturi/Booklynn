@@ -514,11 +514,13 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 child: Stack(
                   children: [
                     SafeArea(
+                      top: false,
+                      bottom: false,
                       child: Column(
                         children: [
                           // Top Clay Action Bar: Back | Edit | Delete | Favorite
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                             child: Center(
                               child: ConstrainedBox(
                                 constraints:
@@ -551,17 +553,12 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                               _openEditMetadata(context, b),
                                         ),
                                         const SizedBox(width: 8),
-                                        _ClayTopSquareBtn(
-                                          icon: Icons.delete_outline_rounded,
-                                          tooltip: 'Move to Deleted',
-                                          colors: const [
-                                            Color(0xFFF18B76),
-                                            Color(0xFFDE624B),
+                                        PopupMenuButton<String>(
+                                          tooltip: 'More actions',
+                                          onSelected: (_) => _handleDeleteBook(context, b),
+                                          itemBuilder: (_) => const [
+                                            PopupMenuItem(value: 'delete', child: Text('Move to Deleted')),
                                           ],
-                                          iconColor: const Color(0xFF6B1D16),
-                                          shadowColor: const Color(0x38A13222),
-                                          onTap: () =>
-                                              _handleDeleteBook(context, b),
                                         ),
                                         const SizedBox(width: 8),
                                         _ClayTopSquareBtn(
@@ -600,14 +597,14 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                       const BoxConstraints(maxWidth: 760),
                                   child: Padding(
                                     padding: const EdgeInsets.fromLTRB(
-                                        20, 8, 20, 32),
+                                        12, 4, 12, 32),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.stretch,
                                       children: [
                                         // Hero Book Card (Cream Clay Container)
                                         _ClayDetailsCreamCard(
-                                          padding: const EdgeInsets.all(18),
+                                          padding: const EdgeInsets.all(12),
                                           child: Row(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
@@ -616,8 +613,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                 onTap: () => _showEnlargedCover(
                                                     context, b),
                                                 child: Container(
-                                                  width: 112,
-                                                  height: 158,
+                                                  width: 88,
+                                                  height: 132,
                                                   padding:
                                                       const EdgeInsets.fromLTRB(
                                                           5, 4, 5, 8),
@@ -660,7 +657,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                   ),
                                                 ),
                                               ),
-                                              const SizedBox(width: 16),
+                                              const SizedBox(width: 12),
                                               Expanded(
                                                 child: Column(
                                                   crossAxisAlignment:
@@ -670,7 +667,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                       b.title,
                                                       style: detailsTheme
                                                           .textTheme
-                                                          .headlineSmall
+                                                          .titleLarge
                                                           ?.copyWith(
                                                         fontWeight:
                                                             FontWeight.w800,
@@ -720,6 +717,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                             ),
                                                           ),
                                                         ),
+                                                        if (b.pages > 0 || hasReadableDoc)
                                                         Container(
                                                           padding:
                                                               const EdgeInsets
@@ -925,30 +923,43 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                           ),
                                         ),
                                         const SizedBox(height: 10),
-                                        Wrap(
-                                          spacing: 10,
-                                          runSpacing: 10,
-                                          children: [
-                                            for (var i = 0;
-                                                i < formats.length;
-                                                i++)
-                                              SizedBox(
-                                                width: 108,
-                                                child: _ClayFormatTile(
-                                                  label: formats[i].$1,
-                                                  icon: formats[i].$2,
-                                                  available: formats[i].$3,
-                                                  selected: format == i,
-                                                  index: i,
-                                                  onTap: formats[i].$3
-                                                      ? () => setState(() =>
-                                                          _selectedFormat = i)
-                                                      : null,
-                                                ),
+                                        LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            final width = (constraints.maxWidth - 16) / 3;
+                                            Widget tile(int i, double tileWidth) => SizedBox(
+                                              width: tileWidth,
+                                              child: _ClayFormatTile(
+                                                label: formats[i].$1,
+                                                icon: formats[i].$2,
+                                                available: formats[i].$3,
+                                                selected: format == i,
+                                                index: i,
+                                                onTap: formats[i].$3
+                                                    ? () => setState(() => _selectedFormat = i)
+                                                    : null,
                                               ),
-                                          ],
+                                            );
+                                            return Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Wrap(spacing: 8, runSpacing: 8, children: [
+                                                  for (var i = 0; i < formats.length; i++)
+                                                    if (i != 3 && i != 4) tile(i, width),
+                                                ]),
+                                                if (hasReadableDoc) ...[
+                                                  const SizedBox(height: 12),
+                                                  Text('Narration', style: detailsTheme.textTheme.titleSmall),
+                                                  const SizedBox(height: 6),
+                                                  Wrap(spacing: 8, children: [
+                                                    tile(3, (constraints.maxWidth - 8) / 2),
+                                                    tile(4, (constraints.maxWidth - 8) / 2),
+                                                  ]),
+                                                ],
+                                              ],
+                                            );
+                                          },
                                         ),
-                                        const SizedBox(height: 18),
+                                        const SizedBox(height: 12),
 
                                         // 2x2 Action Pill Grid
                                         LayoutBuilder(
@@ -2163,7 +2174,7 @@ class _ClayFormatTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2171,8 +2182,9 @@ class _ClayFormatTile extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     label,
+                    textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
-                      fontSize: 13,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: fgColor,
                     ),
