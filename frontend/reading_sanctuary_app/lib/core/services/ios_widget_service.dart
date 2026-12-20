@@ -276,6 +276,9 @@ class IOSWidgetService {
         );
       }
 
+      // The native view prefers the versioned snapshot over the legacy catalog.
+      // Invalidate the previous snapshot only after all legacy entries are saved.
+      await HomeWidget.saveWidgetData<String>('widget_snapshot_shelf', null);
       await _reloadKinds([
         'AudiobookShelfWidget',
       ]);
