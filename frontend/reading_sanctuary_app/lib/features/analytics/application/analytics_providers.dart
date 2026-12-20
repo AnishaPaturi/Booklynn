@@ -136,11 +136,21 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
   final repo = ref.watch(analyticsRepositoryProvider);
   final period = ref.watch(activityPeriodProvider);
   final year = ref.watch(selectedAnalyticsYearProvider);
-  final res = await repo.getActivity(period: period, year: year);
+  final owner = ref.watch(authNotifierProvider).user?.id;
   final now = DateTime.now();
-  final todayKey = widgetDateKey(now);
-  final todayItem =
-      res.dailyBreakdown.where((item) => item.date == todayKey).firstOrNull;
+  final selectedActivity = repo.getActivity(period: period, year: year);
+  // Attach an error handler immediately while the widget fetch runs.
+  final selectedResult = selectedActivity.then<Object>((value) => value,
+      onError: (Object error, StackTrace stack) => AsyncError<DailyActivityResponse>(error, stack));
+  DailyActivityResponse? todayActivity;
+  try {
+    if (period == 'MONTH' && year == now.year) {
+      final result = await selectedResult;
+      if (result is DailyActivityResponse) todayActivity = result;
+    } else {
+      todayActivity = await repo.getActivity(period: 'MONTH', year: now.year);
+    }
+  } catch (_) {}
   List<Map<String, Object?>> localRows = const [];
   try {
     final store = ref.read(readingActivityProvider);
@@ -163,14 +173,18 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
   final books = _safeWatchLibraryBooks(ref);
   final payload = buildTodayActivityData(
     now: now,
-    activity: res,
+    activity: todayActivity,
     localRows: localRows,
     books: books,
     goals: goals,
     goalProgress: progress,
-    activityLoaded: true,
+    activityLoaded: todayActivity != null,
   );
-  final owner = ref.read(authNotifierProvider).user?.id;
+  if (owner == null || owner != ref.read(authNotifierProvider).user?.id) {
+    final result = await selectedResult;
+    if (result is AsyncError<DailyActivityResponse>) Error.throwWithStackTrace(result.error, result.stackTrace);
+    return result as DailyActivityResponse;
+  }
   final dark = ref.read(themeProvider) == AppThemeChoice.dark;
   unawaited(WidgetSnapshotService.publish(
     kind: WidgetKinds.today,
@@ -181,7 +195,7 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
   ));
   unawaited(
     IOSWidgetService.updateTodayActivity(
-      pagesRead: todayItem?.pagesRead ?? 0,
+      pagesRead: payload['pagesRead'] as int? ?? 0,
       chaptersListened: payload['chaptersListened'] as int? ?? 0,
       readingMinutes: payload['readingMinutes'] as int? ?? 0,
       listeningMinutes: payload['listeningMinutes'] as int? ?? 0,
@@ -189,9 +203,11 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
   );
   final streak = ref.read(readingStreakProvider).valueOrNull;
   if (streak != null) {
-    unawaited(publishStreakAndCalendarSnapshots(ref, streak, activity: res));
+    unawaited(publishStreakAndCalendarSnapshots(ref, streak, activity: todayActivity));
   }
-  return res;
+  final result = await selectedResult;
+  if (result is AsyncError<DailyActivityResponse>) Error.throwWithStackTrace(result.error, result.stackTrace);
+  return result as DailyActivityResponse;
 });
 
 final annualActivityHeatmapProvider =
