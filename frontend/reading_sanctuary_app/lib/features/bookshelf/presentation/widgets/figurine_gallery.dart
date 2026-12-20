@@ -36,6 +36,14 @@ class _FigureGallery extends StatelessWidget {
         ListTile(
             title: Text('Figurines (${figurinePresets.length})'),
             trailing: CloseButton()),
+        ListTile(
+          leading: const Icon(Icons.person_add_alt_1),
+          title: const Text('Create custom figurine'),
+          onTap: () => Navigator.pop(
+            context,
+            const FigurineSpec(characterName: 'Custom Reader Figurine'),
+          ),
+        ),
         Expanded(
             child: GridView.builder(
                 padding: const EdgeInsets.all(12),
