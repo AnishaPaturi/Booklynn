@@ -2087,22 +2087,40 @@ class NarrationController extends StateNotifier<NarrationState> {
     );
     state = state.copyWith(highlight: highlight);
     if (state.followEnabled) {
-      _host?.onHighlight?.call(highlight);
-      if (unit.pageNumber != null) {
-        final current = _host?.currentPdfPage?.call();
-        if (current != unit.pageNumber) {
-          unawaited(_host?.goToPdfPage?.call(unit.pageNumber!) ??
-              Future<void>.value());
-        }
-      } else if (unit.epubAnchor != null) {
-        final cfi = unit.epubAnchor!;
-        final currentCfi = _host?.currentEpubCfi?.call();
-        if (currentCfi == null || !currentCfi.startsWith(_cfiPrefix(cfi))) {
-          unawaited(_host?.goToEpubCfi?.call(cfi) ?? Future<void>.value());
-        }
-      }
+      unawaited(_followNarrationHighlight(highlight));
     }
     _lastPublishedProgress = state.progressPercentage.round();
+  }
+
+  bool _followingNavigation = false;
+
+  Future<void> _followNarrationHighlight(NarrationHighlight highlight) async {
+    final host = _host;
+    if (host == null || _followingNavigation) return;
+    final page = highlight.pageNumber;
+    final cfi = highlight.epubAnchor;
+    _followingNavigation = true;
+    try {
+      if (page != null && host.currentPdfPage?.call() != page) {
+        await host.goToPdfPage?.call(page);
+      } else if (page == null && cfi != null &&
+          !(host.currentEpubCfi?.call() ?? '').startsWith(_cfiPrefix(cfi))) {
+        await host.goToEpubCfi?.call(cfi);
+      }
+    } catch (error) {
+      debugPrint('Narration reader navigation failed: $error');
+      return;
+    } finally {
+      _followingNavigation = false;
+    }
+    if (!mounted || _host != host || !state.followEnabled || !state.playing) return;
+    final latest = state.highlight;
+    if (latest == null) return;
+    if (latest.pageNumber != page || latest.epubAnchor != cfi) {
+      unawaited(_followNarrationHighlight(latest));
+      return;
+    }
+    host.onHighlight?.call(latest);
   }
 
   static String _cfiPrefix(String cfi) {
