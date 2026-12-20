@@ -467,7 +467,24 @@ class RiggedFigurineWidget extends StatelessWidget {
         height: size,
         child: spec.artwork >= 0 ? FutureBuilder<CollectibleArt>(
           future: CollectibleArt.load(spec.artwork),
-          builder: (_, result) => result.hasData ? CustomPaint(painter: _ArtPainter(result.requireData,spec)) : const SizedBox.shrink(),
+          builder: (_, result) {
+            if (result.hasData) {
+              return CustomPaint(painter: _ArtPainter(result.requireData, spec));
+            }
+            if (result.hasError) {
+              return Semantics(
+                label: 'Artwork unavailable for ${spec.characterName}',
+                child: const Center(child: Icon(Icons.broken_image_outlined)),
+              );
+            }
+            return const Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            );
+          },
         ) : CustomPaint(
           painter: _FigureMesh(spec),
         ),
