@@ -29,7 +29,8 @@ public class LocalFingerprintController {
 
     public record Registration(
         @NotNull @Pattern(regexp = "[a-fA-F0-9]{64}") String sha256,
-        @NotNull @Valid CreateBookRequest book) {}
+        @Valid CreateBookRequest book,
+        UUID existingBookId) {}
 
     @PostMapping
     @Transactional
@@ -49,9 +50,26 @@ public class LocalFingerprintController {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Matching book is in Trash. Restore it before importing.");
             }
-            return books.getBookById((UUID) row.get("book_id"), owner);
+            UUID matchedId = (UUID) row.get("book_id");
+            if (request.existingBookId() != null && !request.existingBookId().equals(matchedId)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "File already linked to another book");
+            }
+            return books.getBookById(matchedId, owner);
         }
-        BookResponse created = books.createBook(request.book(), owner);
+        if (request.existingBookId() != null) {
+            var target = db.queryForList(
+                "select id from books where id=? and created_by=? and deleted_at is null",
+                request.existingBookId(), owner);
+            if (target.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Active book not found");
+            }
+        } else if (request.book() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Book metadata required");
+        }
+        BookResponse created = request.existingBookId() == null
+            ? books.createBook(request.book(), owner)
+            : books.getBookById(request.existingBookId(), owner);
         db.update("insert into local_file_fingerprints(user_id,book_id,sha256) values (?,?,?)",
                   owner, created.id(), hash);
         return created;
