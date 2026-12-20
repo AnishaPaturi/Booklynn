@@ -473,7 +473,32 @@ class HttpBookRepository implements BookRepository {
           }
         }
         // Native local-first policy: never send attachment or cover bytes.
-        if (metadataOnlyImports) continue;
+        if (metadataOnlyImports) {
+          final targetId = remoteBookId;
+          if (targetId != null && book.status != ReadingStatus.deleted) {
+            for (final file in book.files) {
+              final key = file.storageKey ?? '';
+              if (key.length != 71 || !key.startsWith('sha256:') ||
+                  RegExp('[^a-fA-F0-9]').hasMatch(key.substring(7))) continue;
+              if (_apiClient.tokenProvider() != token)
+                return 'Sync stopped because the account changed.';
+              try {
+                final response = await client.post('/books/local-fingerprints', body: {
+                  'sha256': key.substring(7).toLowerCase(),
+                  'existingBookId': targetId,
+                });
+                if (_apiClient.tokenProvider() != token)
+                  return 'Sync stopped because the account changed.';
+                if (response is! Map || response['id']?.toString() != targetId) {
+                  failure ??= 'Could not link local attachment.';
+                }
+              } catch (_) {
+                failure ??= 'Could not link local attachment.';
+              }
+            }
+          }
+          continue;
+        }
         final pending = prefs.getStringList(_retirementsKey) ?? [];
         final needsMetadataRecord = remoteBookId == null &&
             (book.files.isEmpty || _retired(book.status)) &&
