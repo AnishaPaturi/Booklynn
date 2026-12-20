@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:reading_sanctuary_app/core/services/widget_routes.dart';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,72 @@ import 'package:reading_sanctuary_app/core/services/widget_snapshot_service.dart
 import 'package:reading_sanctuary_app/features/analytics/data/models/daily_activity.dart';
 
 void main() {
+  test('native widget channels stay active for iOS cloud libraries', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(nativeWidgetsEnabled, isTrue);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(nativeWidgetsEnabled, isTrue);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    expect(nativeWidgetsEnabled, isFalse);
+  });
+
+  test(
+      'widget navigation resolves stable destinations and rejects malformed links',
+      () {
+    for (final link in [
+      '/reader/book1/file2?title=The%20Book',
+      '/listen/book1/audio2',
+      '/audiobooks/track/player',
+      '/bookshelf/s1',
+      '/reading-activity',
+      '/reading-activity/calendar?date=2026-12-19',
+      '/statistics/goals',
+      '/voice-recorder?dictate=1'
+    ]) {
+      expect(isAllowedWidgetRoute(link), isTrue, reason: link);
+    }
+    for (final link in [
+      '//outside.example',
+      'https://outside.example',
+      '/reader/id',
+      '/bookshelf/',
+      '/reader/id/%2F',
+      '/book/../home',
+      '/book/%2e%2e/home',
+      '/statistics/not-a-screen',
+      '/bookshelf/id/missing'
+    ]) {
+      expect(isAllowedWidgetRoute(link), isFalse, reason: link);
+    }
+  });
+  test('local calendar windows include leap day and cross year boundaries', () {
+    expect(widgetDateKey(widgetCalendarDay(DateTime(2024, 3, 1, 0, 15), -1)),
+        '2024-02-29');
+    expect(widgetDateKey(widgetCalendarDay(DateTime(2026, 1, 1), -1)),
+        '2025-12-31');
+  });
+
+  test('widget identities include the personal bookshelf and never overlap',
+      () {
+    expect(WidgetKinds.all.toSet().length, 9);
+    expect(WidgetKinds.iosReloadKinds.keys, unorderedEquals(WidgetKinds.all));
+    expect(
+        WidgetKinds.iosReloadKinds.values.expand((v) => v).toSet().length, 9);
+  });
+  test('unknown and signed-out publications cannot retain account data',
+      () async {
+    WidgetSnapshotService.resetForTests();
+    await WidgetSnapshotService.publish(
+        kind: 'unknown', accountId: 'a', data: const {});
+    expect(WidgetSnapshotService.lastPublished('unknown'), isNull);
+    await WidgetSnapshotService.publish(
+        kind: WidgetKinds.voice, accountId: 'a', data: const {});
+    await WidgetSnapshotService.publish(
+        kind: WidgetKinds.voice, signedIn: false, data: const {});
+    expect(WidgetSnapshotService.lastPublished(WidgetKinds.voice), isNull);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   final now = DateTime(2024, 2, 29, 10, 30);
 
@@ -28,7 +96,8 @@ void main() {
       expect(envelope['updatedAtMs'], now.millisecondsSinceEpoch);
     });
 
-    test('service encodes the same envelope and keeps the last payload', () async {
+    test('service encodes the same envelope and keeps the last payload',
+        () async {
       await WidgetSnapshotService.publish(
         kind: WidgetKinds.voice,
         accountId: 'acct-2',

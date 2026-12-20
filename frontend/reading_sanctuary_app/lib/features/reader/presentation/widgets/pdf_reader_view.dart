@@ -59,9 +59,6 @@ class PdfReaderViewState extends State<PdfReaderView> {
   int _pageNumber = 1;
   int _pageCount = 0;
   String? _emphasizedAnnotationId;
-  int _narrationRevision = 0;
-  int? _spokenPage;
-  List<NormalizedRect> _spokenRects = [];
   final Map<String, List<NormalizedRect>> _resolvedAnnotationRects = {};
 
   @override
@@ -109,9 +106,66 @@ class PdfReaderViewState extends State<PdfReaderView> {
     return text.isEmpty ? null : (page: page, text: text);
   }
 
+  int _markRevision = 0;
+  int? _spokenPage;
+  Future<PdfPageText>? _spokenText;
+  List<Rect> _spokenRects = const [];
+
+  Future<void> markSpeech(
+      int? number, String text, int start, int end, int offset) async {
+    final revision = ++_markRevision;
+    _spokenRects = const [];
+    if (!mounted || !_controller.isReady) return;
+    _controller.invalidate();
+    if (number == null ||
+        number < 1 ||
+        number > _controller.pages.length ||
+        text.isEmpty) return;
+    final page = _controller.pages[number - 1];
+    if (_spokenPage != number) {
+      _spokenPage = number;
+      _spokenText = null;
+    }
+    try {
+      final source = await (_spokenText ??= page.loadStructuredText());
+      if (!mounted || revision != _markRevision || !_controller.isReady) return;
+      // Keep UTF-16 source indices while matching across line breaks, punctuation and hyphenation.
+      final token = RegExp(r'[\p{L}\p{N}]', unicode: true);
+      final raw = token.allMatches(source.fullText).toList();
+      final spoken = token.allMatches(text).toList();
+      if (spoken.isEmpty) return;
+      final haystack = raw.map((m) => m[0]!.toLowerCase()).join();
+      final needle = spoken.map((m) => m[0]!.toLowerCase()).join();
+      int at = -1;
+      for (int k = haystack.indexOf(needle);
+          k >= 0 && k + spoken.length <= raw.length;
+          k = haystack.indexOf(needle, k + 1)) {
+        if (at < 0 ||
+            (raw[k].start - offset).abs() < (raw[at].start - offset).abs())
+          at = k;
+      }
+      if (at < 0) return;
+      final first = end > start ? spoken.indexWhere((m) => m.end > start) : 0;
+      final last = end > start
+          ? spoken.lastIndexWhere((m) => m.start < end)
+          : spoken.length - 1;
+      if (first < 0 || last < first) return;
+      final selection =
+          source.getRangeFromAB(raw[at + first].start, raw[at + last].end - 1);
+      _spokenRects = [
+        for (final fragment in selection.enumerateFragmentBoundingRects())
+          fragment.bounds.toRect(page: page)
+      ];
+      _controller.invalidate();
+    } catch (_) {
+      if (revision == _markRevision) _spokenText = null;
+    }
+  }
+
   Future<({String text, int? next})?> narrationPage(int page) async {
     final document = _document;
-    if (document == null || page < 1 || page > document.pages.length) return null;
+    if (document == null || page < 1 || page > document.pages.length)
+      return null;
     final text = (await document.pages[page - 1].loadText())?.fullText ?? '';
     return (text: text, next: page < document.pages.length ? page + 1 : null);
   }
@@ -325,41 +379,6 @@ class PdfReaderViewState extends State<PdfReaderView> {
         _resolveAnnotationGeometry(a);
       }
     }
-  }
-
-  Future<void> showNarrationHighlight(
-      int? page, String? sentence, int start, int end) async {
-    final revision = ++_narrationRevision;
-    if (!mounted) return;
-    if (page == null || sentence == null || sentence.isEmpty ||
-        !_controller.isReady || page < 1 || page > _controller.pages.length) {
-      setState(() { _spokenPage = null; _spokenRects = []; });
-      return;
-    }
-    final pdfPage = _controller.pages[page - 1];
-    final rects = <NormalizedRect>[];
-    try {
-      final structured = await pdfPage.loadStructuredText();
-      final full = structured.fullText;
-      final index = full.indexOf(sentence);
-      if (index >= 0 && full.indexOf(sentence, index + 1) < 0) {
-        final valid = start >= 0 && end > start && end <= sentence.length;
-        final range = structured.getRangeFromAB(
-          index + (valid ? start : 0),
-          index + (valid ? end : sentence.length) - 1);
-        for (final fragment in range.enumerateFragmentBoundingRects()) {
-          final rect = fragment.bounds.toRect(page: pdfPage);
-          rects.add(NormalizedRect(
-            left: (rect.left / pdfPage.width).clamp(0.0, 1.0),
-            top: (rect.top / pdfPage.height).clamp(0.0, 1.0),
-            width: (rect.width / pdfPage.width).clamp(0.0, 1.0),
-            height: (rect.height / pdfPage.height).clamp(0.0, 1.0),
-          ));
-        }
-      }
-    } catch (_) {}
-    if (!mounted || revision != _narrationRevision) return;
-    setState(() { _spokenPage = page; _spokenRects = rects; });
   }
 
   Future<void> _resolveAnnotationGeometry(BookAnnotation a) async {
@@ -803,15 +822,16 @@ class PdfReaderViewState extends State<PdfReaderView> {
           if (searcher != null) {
             searcher.pageTextMatchPaintCallback(canvas, pageRect, page);
           }
-          if (_spokenPage == page.pageNumber) {
-            final paint = Paint()..color = const Color(0x66E6B86A);
+          if (page.pageNumber == _spokenPage && _spokenRects.isNotEmpty) {
+            canvas.save();
+            canvas.translate(pageRect.left, pageRect.top);
+            canvas.scale(
+                pageRect.width / page.width, pageRect.height / page.height);
+            final ink = Paint()..color = const Color(0x80FFBC36);
             for (final rect in _spokenRects) {
-              canvas.drawRect(Rect.fromLTWH(
-                pageRect.left + rect.left * pageRect.width,
-                pageRect.top + rect.top * pageRect.height,
-                rect.width * pageRect.width,
-                rect.height * pageRect.height), paint);
+              canvas.drawRect(rect, ink);
             }
+            canvas.restore();
           }
           final pageHighlights = widget.annotations.where(
             (a) =>

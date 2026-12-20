@@ -1,5 +1,7 @@
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'dart:async';
+import 'dart:ui' as ui;
+import 'package:flutter/services.dart' show rootBundle;
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -11,11 +13,13 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/account_preferences.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../core/widgets/clay_components.dart';
 import '../../../authentication/presentation/providers/auth_provider.dart';
 
 part 'figurine_mesh.dart';
+part 'figurine_gallery.dart';
 
 FigurineSpec applyFigurinePatch(
     FigurineSpec base, Map<String, dynamic> ops, int tiers) {
@@ -108,11 +112,15 @@ class FigurineSpec {
   double angle(String joint) => jointDegrees(joint) * math.pi / 180;
 
   final String? id;
+  final int? version;
+  final bool pendingSync;
   final String shelfId;
   final String characterName;
   final String bookTitle;
   final String authorName;
   final String seriesName;
+  final int artwork;
+  final bool relief;
   final String appearanceDescription;
   final String pose;
   final String expression;
@@ -127,8 +135,11 @@ class FigurineSpec {
   final Color eyeColor;
 
   const FigurineSpec({
+    this.artwork = -1, this.relief = false,
     this.joints = const {},
     this.id,
+    this.version,
+    this.pendingSync = false,
     this.shelfId = '',
     required this.characterName,
     this.bookTitle = '',
@@ -149,8 +160,11 @@ class FigurineSpec {
   });
 
   FigurineSpec copyWith({
+    int? artwork, bool? relief,
     Map<String, double>? joints,
     String? id,
+    int? version,
+    bool? pendingSync,
     String? shelfId,
     String? characterName,
     String? bookTitle,
@@ -171,8 +185,11 @@ class FigurineSpec {
     Color? eyeColor,
   }) =>
       FigurineSpec(
+        artwork: artwork ?? this.artwork, relief: relief ?? this.relief,
         joints: joints ?? this.joints,
         id: id ?? this.id,
+        version: version ?? this.version,
+        pendingSync: pendingSync ?? this.pendingSync,
         shelfId: shelfId ?? this.shelfId,
         characterName: characterName ?? this.characterName,
         bookTitle: bookTitle ?? this.bookTitle,
@@ -195,6 +212,7 @@ class FigurineSpec {
       );
 
   Map<String, dynamic> toRigJson() => {
+        if (artwork >= 0) ...{'artwork': artwork, 'relief': relief},
         'joints': joints,
         'expression': expression,
         'heldAccessory': heldAccessory,
@@ -205,7 +223,10 @@ class FigurineSpec {
       };
 
   Map<String, dynamic> toStorageJson() => {
+        if (artwork >= 0) ...{'artwork': artwork, 'relief': relief},
         'id': id,
+        'version': version,
+        'pendingSync': pendingSync,
         'shelfId': shelfId,
         'characterName': characterName,
         'bookTitle': bookTitle,
@@ -244,8 +265,13 @@ class FigurineSpec {
       return fallback;
     }
 
+    final art = rig['artwork'] ?? row['artwork'];
     return FigurineSpec(
+      artwork: art is int && art >= 0 && art < figurinePresets.length ? art : -1,
+      relief: (rig['relief'] ?? row['relief']) == true,
       id: row['id']?.toString(),
+      version: ((row['current_version'] ?? row['version']) as num?)?.toInt(),
+      pendingSync: row['pendingSync'] == true,
       shelfId: (row['shelf_id'] ?? row['shelfId'] ?? '').toString(),
       characterName:
           (row['character_name'] ?? row['characterName'] ?? 'Reader Figurine')
@@ -308,42 +334,61 @@ class ShelfFigurinesNotifier
     loadAll();
   }
 
-  Future<void> loadAll() async {
-    try {
-      final prefs = await _prefsFactory();
-      final cachedRaw = prefs.getString(_cacheKey);
-      if (cachedRaw != null && cachedRaw.isNotEmpty) {
-        final decoded = jsonDecode(cachedRaw);
-        if (decoded is Map && mounted) {
-          final map = <String, List<FigurineSpec>>{};
-          decoded.forEach((k, v) {
-            if (v is List) {
-              map[k.toString()] = v
-                  .whereType<Map<String, dynamic>>()
-                  .map(FigurineSpec.fromBackendMap)
-                  .toList();
-            }
-          });
-          state = map;
+  int _revision = 0;
+  Future<bool> loadAll() async {
+    final revision = ++_revision;
+    if (state.isEmpty) {
+      try {
+        final prefs = await _prefsFactory();
+        final cachedRaw = prefs.getString(_cacheKey);
+        if (cachedRaw != null && cachedRaw.isNotEmpty) {
+          final decoded = jsonDecode(cachedRaw);
+          if (decoded is Map && mounted && revision == _revision) {
+            final map = <String, List<FigurineSpec>>{};
+            decoded.forEach((k, v) {
+              if (v is List) {
+                map[k.toString()] = v
+                    .whereType<Map<String, dynamic>>()
+                    .map(FigurineSpec.fromBackendMap)
+                    .toList();
+              }
+            });
+            state = map;
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     final client = _apiClient;
-    if (!_isAuthenticated || client == null) return;
+    if (!_isAuthenticated ||
+        client == null ||
+        !mounted ||
+        revision != _revision) {
+      return false;
+    }
     try {
       final remote = await client.get('/shelves-studio/figurines');
-      if (remote is List && mounted) {
+      if (remote is List && mounted && revision == _revision) {
         final grouped = <String, List<FigurineSpec>>{};
         for (final raw in remote.whereType<Map<String, dynamic>>()) {
           final fig = FigurineSpec.fromBackendMap(raw);
           if (fig.shelfId.isEmpty) continue;
           grouped.putIfAbsent(fig.shelfId, () => []).add(fig);
         }
+        for (final draft in state.values.expand((items) => items)) {
+          if (!draft.pendingSync && !(draft.id?.startsWith('local_') ?? false)) {
+            continue;
+          }
+          final items = grouped.putIfAbsent(draft.shelfId, () => []);
+          items.removeWhere((item) => item.id == draft.id);
+          items.add(draft);
+        }
         state = grouped;
         await _saveCache(grouped);
+        return true;
       }
     } catch (_) {}
+    return false;
   }
 
   Future<void> _saveCache(Map<String, List<FigurineSpec>> map) async {
@@ -357,12 +402,14 @@ class ShelfFigurinesNotifier
     } catch (_) {}
   }
 
-  void upsertLocal(FigurineSpec spec) {
+  void upsertLocal(FigurineSpec spec, {String? previousId}) {
+    _revision++;
     final shelfKey = spec.shelfId;
     if (shelfKey.isEmpty) return;
     final current = List<FigurineSpec>.from(state[shelfKey] ?? const []);
-    final idx =
-        spec.id != null ? current.indexWhere((f) => f.id == spec.id) : -1;
+    final idx = spec.id != null
+        ? current.indexWhere((f) => f.id == (previousId ?? spec.id))
+        : -1;
     final withId = spec.id == null
         ? spec.copyWith(
             id: 'local_fig_${DateTime.now().millisecondsSinceEpoch}')
@@ -379,6 +426,7 @@ class ShelfFigurinesNotifier
   }
 
   void removeLocal(String shelfId, String figurineId) {
+    _revision++;
     final current = List<FigurineSpec>.from(state[shelfId] ?? const [])
       ..removeWhere((f) => f.id == figurineId);
     final next = Map<String, List<FigurineSpec>>.from(state)
@@ -417,7 +465,10 @@ class RiggedFigurineWidget extends StatelessWidget {
       child: SizedBox(
         width: size * 0.78,
         height: size,
-        child: CustomPaint(
+        child: spec.artwork >= 0 ? FutureBuilder<CollectibleArt>(
+          future: CollectibleArt.load(spec.artwork),
+          builder: (_, result) => result.hasData ? CustomPaint(painter: _ArtPainter(result.requireData,spec)) : const SizedBox.shrink(),
+        ) : CustomPaint(
           painter: _FigureMesh(spec),
         ),
       ),
@@ -525,6 +576,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
   final TextEditingController _bookController = TextEditingController();
   final TextEditingController _aiPromptController = TextEditingController();
   bool _applyingAi = false;
+  bool _saveAsCopy = false;
   bool _saving = false;
   String? _statusNotice;
 
@@ -574,6 +626,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
         .copyWith(shelfId: widget.shelfId);
     _nameController.text = _spec.characterName;
     _bookController.text = _spec.bookTitle;
+    if (_spec.pendingSync) {
+      _statusNotice = 'Saved on this device. Apply to retry cloud sync.';
+    }
     _pushHistory(_spec);
   }
 
@@ -598,7 +653,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     if (_historyIdx <= 0) return;
     setState(() {
       _historyIdx--;
+      final previousName = _spec.characterName;
+      final previousBook = _spec.bookTitle;
       _spec = _history[_historyIdx];
+      if (previousBook != _spec.bookTitle && _bookController.text == previousBook) _bookController.text = _spec.bookTitle;
+      if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
     });
   }
 
@@ -606,7 +665,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     if (_historyIdx >= _history.length - 1) return;
     setState(() {
       _historyIdx++;
+      final previousName = _spec.characterName;
+      final previousBook = _spec.bookTitle;
       _spec = _history[_historyIdx];
+      if (previousBook != _spec.bookTitle && _bookController.text == previousBook) _bookController.text = _spec.bookTitle;
+      if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
     });
   }
 
@@ -924,6 +987,8 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
         final body = {
           'shelfId': widget.shelfId,
           'characterName': finalSpec.characterName,
+          if (!_saveAsCopy && finalSpec.version != null)
+            'expectedVersion': finalSpec.version,
           'bookTitle': finalSpec.bookTitle,
           'tierIndex': finalSpec.targetTierIndex,
           'positionX': finalSpec.positionX,
@@ -934,16 +999,39 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           'instructionText': _aiPromptController.text.trim(),
         };
         final client = ref.read(apiClientProvider);
-        final res =
-            (finalSpec.id != null && !finalSpec.id!.startsWith('local_'))
-                ? await client.put('/shelves-studio/figurines/${finalSpec.id}',
-                    body: body)
-                : await client.post('/shelves-studio/figurines', body: body);
+        final res = (!_saveAsCopy &&
+                finalSpec.id != null &&
+                !finalSpec.id!.startsWith('local_'))
+            ? await client.put('/shelves-studio/figurines/${finalSpec.id}',
+                body: body)
+            : await client.post('/shelves-studio/figurines', body: body);
         if (res is Map && res['id'] != null) {
-          savedSpec = finalSpec.copyWith(id: res['id'].toString());
+          savedSpec = finalSpec.copyWith(
+              id: res['id'].toString(),
+              version: (res['version'] as num?)?.toInt(),
+              pendingSync: false);
+        } else {
+          throw const FormatException('Missing cloud save confirmation.');
         }
       } catch (e) {
         if (!mounted) return;
+        if (e is ApiException && e.statusCode == 409) {
+          setState(() {
+            _saving = false;
+            _statusNotice =
+                'Another device edited this figure. Save a separate copy or cancel and refresh.';
+            _saveAsCopy = true;
+          });
+          return;
+        }
+        if (_saveAsCopy) {
+          setState(() {
+            _saving = false;
+            _statusNotice = 'Could not save the separate copy. Please retry.';
+          });
+          return;
+        }
+        savedSpec = savedSpec.copyWith(pendingSync: true);
         setState(() {
           _saving = false;
           _statusNotice =
@@ -958,8 +1046,13 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       }
     }
 
-    ref.read(shelfFigurinesProvider.notifier).upsertLocal(savedSpec);
     if (!mounted) return;
+    ref
+        .read(shelfFigurinesProvider.notifier)
+        .upsertLocal(savedSpec, previousId: finalSpec.id);
+    if (_saveAsCopy) {
+      unawaited(ref.read(shelfFigurinesProvider.notifier).loadAll());
+    }
     Navigator.of(context).pop(savedSpec);
   }
 
@@ -1005,7 +1098,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
             const SizedBox(height: 8),
             // Live Volumetric 3D Preview
             GestureDetector(
-              onHorizontalDragUpdate: (d) => setState(() {
+              onHorizontalDragUpdate: _spec.artwork >= 0 && !_spec.relief ? null : (d) => setState(() {
                 _spec = _spec.copyWith(
                   rotationYDeg: (_spec.rotationYDeg + d.delta.dx * 1.1)
                       .clamp(-180.0, 180.0),
@@ -1026,7 +1119,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                   children: [
                     RiggedFigurineWidget(spec: _spec, size: 120),
                     Text(
-                      'Tier ${_spec.targetTierIndex + 1} Ãƒâ€šÃ‚Â· ${_spec.pose} Ãƒâ€šÃ‚Â· ${_spec.rotationYDeg.round()}Ãƒâ€šÃ‚Â° (Drag to rotate 360Ãƒâ€šÃ‚Â°)',
+                      _spec.artwork >= 0 ? (_spec.relief ? 'Drag to rotate the 3D relief' : '2D illustration') : 'Tier ${_spec.targetTierIndex + 1} · ${_spec.pose} · Drag to rotate',
                       style: GoogleFonts.inter(
                           fontSize: 11, color: const Color(0xFF5D4E7B)),
                     ),
@@ -1046,6 +1139,33 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ),
             ],
             const SizedBox(height: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.grid_view),
+              label: Text('Browse ${figurinePresets.length} figurines'),
+              onPressed: () async {
+                final pick = await showModalBottomSheet<FigurineSpec>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => const FractionallySizedBox(
+                    heightFactor: .8, child: _FigureGallery()),
+                );
+                if (!mounted || pick == null) return;
+                final current = _spec.copyWith(characterName: _nameController.text, bookTitle: _bookController.text);
+                _history[_historyIdx] = current;
+                _nameController.text = pick.characterName;
+                if (pick.bookTitle.isNotEmpty && _bookController.text.trim().isEmpty) {
+                  _bookController.text = pick.bookTitle;
+                }
+                setState(() => _pushHistory(current.copyWith(
+                  artwork: pick.artwork, bookTitle: _bookController.text, relief: false, characterName: pick.characterName, pose: pick.pose,
+                  expression: pick.expression, heldAccessory: pick.heldAccessory,
+                  clearHeldAccessory: pick.heldAccessory == null,
+                  hairColor: pick.hairColor, eyeColor: pick.eyeColor,
+                  skinColor: pick.skinColor, outfitColor: pick.outfitColor,
+                  joints: pick.joints, rotationYDeg: pick.rotationYDeg,
+                )));
+              },
+            ),
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(
@@ -1064,6 +1184,16 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ),
             ),
             const SizedBox(height: 10),
+            if (_spec.artwork >= 0)
+              Wrap(spacing: 8, children: [
+                for (final mode in [false,true])
+                  ChoiceChip(label: Text(mode ? '3D relief' : '2D artwork'),
+                    selected: _spec.relief == mode,
+                    onSelected: (_) => setState(() => _pushHistory(_spec.copyWith(relief:mode)))),
+                TextButton(onPressed: () => setState(() => _pushHistory(_spec.copyWith(artwork:-1,relief:false))),
+                  child: const Text('Switch to poseable doll')),
+              ])
+            else ...[
             TextButton.icon(
               onPressed: _readingPhoto || _applyingAi ? null : _referencePhoto,
               icon: const Icon(Icons.palette_outlined),
@@ -1213,6 +1343,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ],
             ),
             const SizedBox(height: 10),
+            ],
             Row(
               children: [
                 Text('Tier:', style: GoogleFonts.inter(fontSize: 12.5)),
@@ -1229,7 +1360,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                   ),
               ],
             ),
-            ExpansionTile(title: const Text('Adjust joints'), children: [
+            if (_spec.artwork < 0) ExpansionTile(title: const Text('Adjust joints'), children: [
               for (final joint in figurineJointNames)
                 Row(children: [
                   SizedBox(width: 112, child: Text(joint)),
@@ -1291,7 +1422,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                       backgroundColor: ClayColors.deepPurple,
                       foregroundColor: Colors.white,
                     ),
-                    child: Text(_saving ? 'Saving...' : 'Apply to Shelf'),
+                    child: Text(_saving
+                        ? 'Saving...'
+                        : _saveAsCopy
+                            ? 'Save a copy'
+                            : 'Apply to Shelf'),
                   ),
                 ),
               ],

@@ -26,7 +26,8 @@ void main() {
     GoogleSignInManager.resetForTesting();
   });
 
-  test('ReaderPlatformService supports iOS screen, brightness, and share bridges',
+  test(
+      'ReaderPlatformService supports iOS screen, brightness, and share bridges',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final messenger =
@@ -171,6 +172,7 @@ void main() {
       author: 'Frank Herbert',
       coverPath: '/api/v1/books/1/cover',
       authToken: 'tok-123',
+      accountId: 'acct-1',
       isPlaying: true,
       positionMs: 5000,
       durationMs: 100000,
@@ -178,18 +180,21 @@ void main() {
       route: '/audiobooks/book-1/player',
       speed: 1.5,
     );
-    expect(savedData['now_playing_title'], 'Dune');
-    expect(savedData['now_playing_cover'], 'widget_covers/test.jpg');
-    expect(savedData['now_playing_speed'], '1.5×');
-    expect(
-      updatedKinds,
-      containsAll([
-        'AudiobookNowPlayingWidget',
-        'AudiobookShelfWidget',
-      ]),
-    );
+    final call =
+        bridgeCalls.singleWhere((call) => call.method == 'saveWidgetSnapshot');
+    final raw = call.arguments['json'] as String;
+    final envelope = jsonDecode(raw) as Map;
+    expect(envelope['kind'], 'now_playing');
+    expect(envelope['data']['title'], 'Dune');
+    expect(envelope['data']['cover'], 'widget_covers/test.jpg');
+    expect(envelope['data']['speed'], '1.5\u00D7');
+    expect(envelope['accountId'], 'acct-1');
+    expect(envelope['data']['audiobookId'], 'book-1');
+    expect(raw, isNot(contains('tok-123')));
+    expect(savedData.containsKey('signed_in'), isFalse);
 
     await IOSWidgetService.updateReader(
+      accountId: 'acct-1',
       title: 'The Odyssey',
       text: 'Sing in me, Muse...',
       page: 3,
@@ -199,9 +204,19 @@ void main() {
       totalPages: 42,
       progressPercentage: 7.1,
     );
-    expect(savedData['reader_title'], 'The Odyssey');
-    expect(savedData['reader_format'], 'EPUB');
-    expect(savedData['reader_route'], contains('/reader/b1/f1'));
+    final readerCall = bridgeCalls.lastWhere(
+      (c) => c.method == 'syncReaderPosition',
+    );
+    final readerArgs = Map<String, dynamic>.from(
+      readerCall.arguments as Map,
+    );
+    expect(readerArgs['title'], 'The Odyssey');
+    expect(readerArgs['format'], 'EPUB');
+    expect(readerArgs['route'], contains('/reader/b1/f1'));
+    expect(readerArgs['accountId'], 'acct-1');
+    expect(readerArgs['fileId'], 'f1');
+    expect(readerArgs['page'], 3);
+    expect(readerArgs['progress'], 7.1);
     expect(
       bridgeCalls.where((c) => c.method == 'syncReaderPosition'),
       isNotEmpty,
@@ -254,13 +269,15 @@ void main() {
 
     await IOSWidgetService.clearAll();
     expect(savedData['signed_in'], isFalse);
+    expect(updatedKinds, contains('PersonalBookshelfWidget'));
     expect(
       bridgeCalls.where((c) => c.method == 'refreshAfterSignOut'),
       isNotEmpty,
     );
   });
 
-  test('IOSWidgetService.updateStreak falls back to HomeWidget when bridge is absent',
+  test(
+      'IOSWidgetService.updateStreak falls back to HomeWidget when bridge is absent',
       () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final messenger =
@@ -296,7 +313,8 @@ void main() {
       frozenDates: const [],
     );
 
-    expect(savedData['signed_in'], isTrue);
+    expect(savedData.containsKey('signed_in'), isFalse,
+        reason: 'Legacy writes must never establish a signed-in session');
     expect(savedData['reading_streak'], 3);
     expect(savedData['streak_checked_in_today'], isTrue);
     expect(savedData['streak_synced_date'],
@@ -351,6 +369,7 @@ void main() {
         final repo = HttpAnalyticsRepository(
           baseUrl: 'https://example.test/api/v1',
           tokenProvider: () => 'jwt-token',
+          widgetOwner: 'acct-1',
         );
         final streak = await repo.getStreaks();
         await Future<void>.delayed(Duration.zero);
@@ -358,6 +377,7 @@ void main() {
         expect(streak.currentStreakDays, 3);
         expect(syncCalls, isNotEmpty);
         expect(syncCalls.last['streak'], 3);
+        expect(syncCalls.last['accountId'], 'acct-1');
         expect(syncCalls.last['checkedInToday'], isTrue);
         expect(syncCalls.last['frozenDates'], ['2026-12-09']);
       },

@@ -117,7 +117,7 @@ public class ReadingProgressService {
         }
         if (request.progressPercentage() != null) {
             progress.setProgressPercentage(request.progressPercentage());
-        } else if (progress.getCurrentPage() != null && progress.getTotalPages() != null && progress.getTotalPages() > 0) {
+        } else if ("PDF".equalsIgnoreCase(format) && progress.getCurrentPage() != null && progress.getTotalPages() != null && progress.getTotalPages() > 0) {
             double pct = ((double) progress.getCurrentPage() / progress.getTotalPages()) * 100.0;
             progress.setProgressPercentage(BigDecimal.valueOf(Math.min(100.0, Math.max(0.0, pct))));
         }
@@ -140,11 +140,19 @@ public class ReadingProgressService {
                 book.setStartedAt(LocalDate.now());
             }
         }
-        if (saved.getCurrentPage() != null) {
-            book.setCurrentPage(saved.getCurrentPage());
-        }
-        if (saved.getTotalPages() != null) {
-            book.setTotalPages(saved.getTotalPages());
+        // EPUB locations are not printed pages. Keep the bibliographic page count.
+        if ("PDF".equalsIgnoreCase(format)) {
+            if (saved.getTotalPages() != null && saved.getTotalPages() > 0) {
+                book.setTotalPages(saved.getTotalPages());
+            }
+            if (saved.getCurrentPage() != null && saved.getCurrentPage() > 0 &&
+                    (book.getTotalPages() == null || saved.getCurrentPage() <= book.getTotalPages())) {
+                book.setCurrentPage(saved.getCurrentPage());
+            }
+        } else if ("EPUB".equalsIgnoreCase(format) && request.progressPercentage() != null
+                && book.getTotalPages() != null && book.getTotalPages() > 0) {
+            double pct = Math.max(0, Math.min(100, saved.getProgressPercentage().doubleValue()));
+            book.setCurrentPage((int) Math.floor(book.getTotalPages() * pct / 100.0));
         }
         bookRepository.save(book);
 

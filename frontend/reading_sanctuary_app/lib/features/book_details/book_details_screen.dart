@@ -201,7 +201,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 icon: Icons.error_outline, message: 'Could not load book.'),
           ),
           data: (books) {
-            final matches = books.where((b) => b.id == widget.bookId);
+            final matches = books.where((b) => b.hasRecord(widget.bookId));
             if (matches.isEmpty) {
               return Scaffold(
                 backgroundColor: ClayColors.background,
@@ -273,7 +273,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 localAudioMatches.length == 1 ? localAudioMatches.single : null;
             final hasAttachedAudio =
                 attachments.any((file) => file.format.isAudio);
-            final hasReadableDoc = attachments.any((file) => !file.format.isAudio);
+            final hasReadableDoc =
+                attachments.any((file) => !file.format.isAudio);
             final formats = [
               (
                 'PDF',
@@ -395,7 +396,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                       '/multi-voice/${Uri.encodeComponent(b.id)}?title=${Uri.encodeQueryComponent(b.title)}&author=${Uri.encodeQueryComponent(b.author)}',
                     );
                   } else if (format == 3) {
-                    final docFile = b.files.where((f) => !f.format.isAudio).firstOrNull;
+                    final docFile =
+                        b.files.where((f) => !f.format.isAudio).firstOrNull;
                     if (docFile != null) {
                       context.pushNamed(
                         'readAloud',
@@ -752,7 +754,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                         InkWell(
                                                           borderRadius:
                                                               BorderRadius
-                                                                  .circular(999),
+                                                                  .circular(
+                                                                      999),
                                                           onTap: () =>
                                                               context.push(
                                                             '/series-details?title=${Uri.encodeQueryComponent(b.series ?? b.title)}&author=${Uri.encodeQueryComponent(b.author)}&isbn=${Uri.encodeQueryComponent(b.isbn ?? '')}',
@@ -763,7 +766,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                                     .symmetric(
                                                                     horizontal:
                                                                         10,
-                                                                    vertical: 4),
+                                                                    vertical:
+                                                                        4),
                                                             decoration:
                                                                 BoxDecoration(
                                                               color: const Color(
@@ -777,7 +781,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                                       0xFFCBBEF0)),
                                                             ),
                                                             child: Text(
-                                                              (b.series != null &&
+                                                              (b.series !=
+                                                                          null &&
                                                                       b.series!
                                                                           .trim()
                                                                           .isNotEmpty)

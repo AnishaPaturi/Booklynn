@@ -113,8 +113,7 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                   ),
                   if (state.hasSession && !showChooser)
                     TextButton(
-                      onPressed: () =>
-                          setState(() => _chooserOverride = true),
+                      onPressed: () => setState(() => _chooserOverride = true),
                       child: const Text('Change mode'),
                     ),
                   IconButton(
@@ -150,8 +149,8 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
     );
   }
 
-  Widget _buildModeChooser(NarrationController controller, Color onSurface,
-      bool isDark) {
+  Widget _buildModeChooser(
+      NarrationController controller, Color onSurface, bool isDark) {
     final state = controller.currentState;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -422,8 +421,7 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
               unit.speechText,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 13, height: 1.4, color: onSurface),
+              style: TextStyle(fontSize: 13, height: 1.4, color: onSurface),
             )
           else if (state.chapters.isEmpty && !state.isBusy)
             Text(
@@ -524,10 +522,10 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
     return member.voiceName ?? member.voiceId;
   }
 
-  Widget _buildTransport(BuildContext context,
-      NarrationController controller, Color onSurface) {
+  Widget _buildTransport(
+      BuildContext context, NarrationController controller, Color onSurface) {
     final state = controller.currentState;
-    final enabled = state.units.isNotEmpty;
+    final enabled = state.units.isNotEmpty && !state.isBusy;
     final canChapter = state.chapters.length > 1;
     final iconColor = onSurface;
     return Column(
@@ -572,25 +570,20 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             TextButton.icon(
-              onPressed: enabled && canChapter
-                  ? controller.previousChapter
-                  : null,
+              onPressed:
+                  enabled && canChapter ? controller.previousChapter : null,
               icon: const Icon(Icons.menu_book_rounded, size: 17),
               label: const Text('Prev chapter'),
             ),
             const SizedBox(width: 4),
             TextButton.icon(
-              onPressed: enabled
-                  ? () => unawaited(controller.stop())
-                  : null,
+              onPressed: enabled ? () => unawaited(controller.stop()) : null,
               icon: const Icon(Icons.stop_circle_outlined, size: 17),
               label: const Text('Stop'),
             ),
             const SizedBox(width: 4),
             TextButton.icon(
-              onPressed: enabled && canChapter
-                  ? controller.nextChapter
-                  : null,
+              onPressed: enabled && canChapter ? controller.nextChapter : null,
               icon: const Icon(Icons.menu_book_rounded, size: 17),
               label: const Text('Next chapter'),
             ),
@@ -634,7 +627,8 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                       fontWeight: FontWeight.w700,
                       color: onSurface)),
               const Spacer(),
-              Text('${speed.toStringAsFixed(speed == 1.0 || speed == 2.0 || speed == 0.5 ? 1 : 2)}×',
+              Text(
+                  '${speed.toStringAsFixed(speed == 1.0 || speed == 2.0 || speed == 0.5 ? 1 : 2)}×',
                   style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -673,13 +667,16 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
     );
   }
 
-  Widget _buildStandardSettings(BuildContext context,
-      NarrationController controller, Color onSurface, Color muted, bool isDark) {
+  Widget _buildStandardSettings(
+      BuildContext context,
+      NarrationController controller,
+      Color onSurface,
+      Color muted,
+      bool isDark) {
     final state = controller.currentState;
     final voice = state.selectedVoice;
-    final voices = state.availableVoices
-        .where(TtsVoiceFilter.installed)
-        .toList();
+    final voices =
+        state.availableVoices.where(TtsVoiceFilter.installed).toList();
     final locales = <String>{
       for (final v in voices)
         if ((v['locale'] ?? '').isNotEmpty) v['locale']!
@@ -743,8 +740,7 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                 ),
                 IconButton(
                   tooltip: 'Preview voice',
-                  onPressed: () =>
-                      unawaited(controller.previewStandardVoice()),
+                  onPressed: () => unawaited(controller.previewStandardVoice()),
                   icon: const Icon(Icons.play_circle_outline_rounded),
                 ),
               ],
@@ -774,9 +770,7 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
             const SizedBox(width: 6),
             Text(state.prefs.pitch.toStringAsFixed(2),
                 style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: _purple)),
+                    fontSize: 12, fontWeight: FontWeight.w700, color: _purple)),
           ],
         ),
         Row(
@@ -805,16 +799,21 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
     final parts = <String>[];
     if ((voice['locale'] ?? '').isNotEmpty) parts.add(voice['locale']!);
     final features = (voice['features'] ?? '').toLowerCase();
-    if (features.contains('network')) parts.add('requires network');
+    if (features.contains('network'))
+      parts.add('requires network');
     else if (features.isNotEmpty) parts.add('offline');
     return parts.join(' · ');
   }
 
-  Widget _buildMultiVoiceSettings(BuildContext context,
-      NarrationController controller, Color onSurface, Color muted, bool isDark) {
+  Widget _buildMultiVoiceSettings(
+      BuildContext context,
+      NarrationController controller,
+      Color onSurface,
+      Color muted,
+      bool isDark) {
     final state = controller.currentState;
-    final expressive = state.prefs.synthChoice ==
-        NarrationSynthChoice.expressiveElevenLabs;
+    final expressive =
+        state.prefs.synthChoice == NarrationSynthChoice.expressiveElevenLabs;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -857,8 +856,8 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                       const SizedBox(height: 6),
                       OutlinedButton.icon(
                         onPressed: state.mode == NarrationMode.aiMultiVoice
-                            ? () => unawaited(
-                                controller.grantAiConsentAndUpgrade())
+                            ? () =>
+                                unawaited(controller.grantAiConsentAndUpgrade())
                             : null,
                         icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                         label: const Text('Use AI analysis'),
@@ -879,7 +878,8 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                 groupValue: state.prefs.synthChoice,
                 title: const Text('Device voices (low cost, offline friendly)',
                     style: TextStyle(fontSize: 13)),
-                subtitle: Text('Uses installed device voices for each character.',
+                subtitle: Text(
+                    'Uses installed device voices for each character.',
                     style: TextStyle(fontSize: 11.5, color: muted)),
                 onChanged: (v) {
                   if (v != null) unawaited(controller.setSynthChoice(v));
@@ -958,8 +958,7 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                   unawaited(controller.previewCastVoice(member.speakerId)),
               onChangeVoice: () =>
                   _showCastVoicePicker(context, controller, member),
-              onMerge: member.roleType == 'NARRATOR' ||
-                      state.cast.length < 2
+              onMerge: member.roleType == 'NARRATOR' || state.cast.length < 2
                   ? null
                   : () => _showMergeDialog(context, controller, member),
             ),
@@ -1030,8 +1029,7 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
                     ? !active
                     : state.prefs.sleepTimerMinutes == minutes && active,
                 visualDensity: VisualDensity.compact,
-                onSelected: (_) =>
-                    unawaited(controller.setSleepTimer(minutes)),
+                onSelected: (_) => unawaited(controller.setSleepTimer(minutes)),
               ),
           ],
         ),
@@ -1129,13 +1127,13 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
     );
   }
 
-  Widget _buildOfflineSection(NarrationController controller,
-      Color onSurface, Color muted, bool isDark) {
+  Widget _buildOfflineSection(NarrationController controller, Color onSurface,
+      Color muted, bool isDark) {
     final state = controller.currentState;
     final offline = state.offline;
     final mb = offline.estimatedBytes / (1024 * 1024);
-    final expressive = state.prefs.synthChoice ==
-        NarrationSynthChoice.expressiveElevenLabs;
+    final expressive =
+        state.prefs.synthChoice == NarrationSynthChoice.expressiveElevenLabs;
     final ready = offline.totalSegments > 0 && offline.complete;
     return _ExpandableSection(
       icon: Icons.download_for_offline_outlined,
@@ -1226,13 +1224,14 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
           SwitchListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            title:
-                const Text('Skip repeated headers and footers', style: TextStyle(fontSize: 13)),
-            subtitle: Text('Removes repeated page headers, footers and page numbers.',
+            title: const Text('Skip repeated headers and footers',
+                style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+                'Removes repeated page headers, footers and page numbers.',
                 style: TextStyle(fontSize: 11.5, color: muted)),
             value: state.prefs.skipHeadersFooters,
-            onChanged: (v) => unawaited(controller.setSkipOptions(
-                skipHeadersFooters: v)),
+            onChanged: (v) =>
+                unawaited(controller.setSkipOptions(skipHeadersFooters: v)),
           ),
           SwitchListTile(
             dense: true,
@@ -1245,8 +1244,10 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
           SwitchListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            title: const Text('Skip reference list', style: TextStyle(fontSize: 13)),
-            subtitle: Text('Stops before the references or bibliography section.',
+            title: const Text('Skip reference list',
+                style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+                'Stops before the references or bibliography section.',
                 style: TextStyle(fontSize: 11.5, color: muted)),
             value: state.prefs.skipReferences,
             onChanged: (v) =>
@@ -1284,9 +1285,7 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
         builder: (sheetContext, setSheetState) {
           final filtered = selectedLocale == 'all'
               ? voices
-              : voices
-                  .where((v) => v['locale'] == selectedLocale)
-                  .toList();
+              : voices.where((v) => v['locale'] == selectedLocale).toList();
           final current = controller.currentState.selectedVoice;
           return SafeArea(
             child: SizedBox(
@@ -1469,8 +1468,8 @@ class _NarrationSheetState extends ConsumerState<NarrationSheet> {
             SimpleDialogOption(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                unawaited(
-                    controller.mergeCharacters(source.speakerId, target.speakerId));
+                unawaited(controller.mergeCharacters(
+                    source.speakerId, target.speakerId));
               },
               child: Text(
                   '${target.displayName}${target.roleType == 'NARRATOR' ? ' (Narrator)' : ''}'),
@@ -1578,8 +1577,7 @@ class NarrationCompactBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final controller =
-        ref.watch(narrationControllerProvider(scope).notifier);
+    final controller = ref.watch(narrationControllerProvider(scope).notifier);
     final state = ref.watch(narrationControllerProvider(scope));
     if (!state.hasSession) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1592,7 +1590,7 @@ class NarrationCompactBar extends ConsumerWidget {
             .where((c) => c.speakerId == unit.speakerId)
             .firstOrNull
             ?.displayName;
-    final enabled = state.units.isNotEmpty;
+    final enabled = state.units.isNotEmpty && !state.isBusy;
     final subtitle = [
       if (state.mode != null) state.mode!.label,
       if (state.currentChapterLabel.isNotEmpty) state.currentChapterLabel,
@@ -1617,15 +1615,26 @@ class NarrationCompactBar extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: _lavender,
-                borderRadius: BorderRadius.circular(14),
+            if (state.errorMessage != null)
+              IconButton(
+                  tooltip: 'Retry narration',
+                  onPressed: controller.retryCurrent,
+                  icon: const Icon(Icons.refresh_rounded))
+            else if (!state.followEnabled)
+              IconButton(
+                  tooltip: 'Follow spoken text',
+                  onPressed: controller.resumeFollowing,
+                  icon: const Icon(Icons.my_location_rounded))
+            else
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _lavender,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.graphic_eq_rounded, color: _purple),
               ),
-              child: const Icon(Icons.graphic_eq_rounded, color: _purple),
-            ),
             const SizedBox(width: 8),
             Expanded(
               child: GestureDetector(
@@ -1649,13 +1658,16 @@ class NarrationCompactBar extends ConsumerWidget {
                           color: onSurface),
                     ),
                     Text(
-                      state.buffering
-                          ? 'Buffering…'
-                          : state.notice != null
-                              ? state.notice!
-                              : subtitle.isEmpty
-                                  ? state.sourceLabel
-                                  : subtitle,
+                      state.errorMessage ??
+                          (state.isBusy
+                              ? state.statusMessage
+                              : state.buffering
+                                  ? 'Buffering…'
+                                  : state.notice != null
+                                      ? state.notice!
+                                      : subtitle.isEmpty
+                                          ? state.sourceLabel
+                                          : subtitle),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1666,11 +1678,14 @@ class NarrationCompactBar extends ConsumerWidget {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
-                        value: (state.progressPercentage / 100)
-                            .clamp(0.0, 1.0),
+                        semanticsLabel: 'Narration progress',
+                        value: state.isBusy
+                            ? (state.totalChunks > 0
+                                ? state.analyzedChunks / state.totalChunks
+                                : null)
+                            : (state.progressPercentage / 100).clamp(0.0, 1.0),
                         minHeight: 3,
-                        backgroundColor:
-                            isDark ? Colors.white24 : _lavender,
+                        backgroundColor: isDark ? Colors.white24 : _lavender,
                         valueColor:
                             const AlwaysStoppedAnimation<Color>(_purple),
                       ),
@@ -1682,7 +1697,9 @@ class NarrationCompactBar extends ConsumerWidget {
             IconButton(
               tooltip: 'Previous sentence',
               visualDensity: VisualDensity.compact,
-              onPressed: enabled ? controller.previousSentence : null,
+              onPressed: enabled && state.currentIndex > 0
+                  ? controller.previousSentence
+                  : null,
               icon: Icon(Icons.skip_previous_rounded, color: onSurface),
             ),
             IconButton(
@@ -1699,7 +1716,9 @@ class NarrationCompactBar extends ConsumerWidget {
             IconButton(
               tooltip: 'Next sentence',
               visualDensity: VisualDensity.compact,
-              onPressed: enabled ? controller.nextSentence : null,
+              onPressed: enabled && state.currentIndex + 1 < state.units.length
+                  ? controller.nextSentence
+                  : null,
               icon: Icon(Icons.skip_next_rounded, color: onSurface),
             ),
             IconButton(
@@ -1744,8 +1763,9 @@ class NarrationCaption extends ConsumerWidget {
           color: surface.withValues(alpha: 0.95),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color:
-                highlight.isDialogue ? _orange.withValues(alpha: 0.5) : _purple.withValues(alpha: 0.25),
+            color: highlight.isDialogue
+                ? _orange.withValues(alpha: 0.5)
+                : _purple.withValues(alpha: 0.25),
           ),
           boxShadow: const [
             BoxShadow(
@@ -1759,8 +1779,7 @@ class NarrationCaption extends ConsumerWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           text: TextSpan(
-            style: TextStyle(
-                fontSize: 13, height: 1.35, color: onSurface),
+            style: TextStyle(fontSize: 13, height: 1.35, color: onSurface),
             children: [
               if (state.mode == NarrationMode.aiMultiVoice)
                 TextSpan(
@@ -1894,8 +1913,8 @@ class _StatusCard extends StatelessWidget {
               const SizedBox(
                 width: 16,
                 height: 16,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: _purple),
+                child:
+                    CircularProgressIndicator(strokeWidth: 2, color: _purple),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1963,9 +1982,7 @@ class _MessageCard extends StatelessWidget {
               Expanded(
                 child: Text(text,
                     style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.35,
-                        color: onSurface)),
+                        fontSize: 12.5, height: 1.35, color: onSurface)),
               ),
             ],
           ),
@@ -1995,9 +2012,7 @@ class _SectionTitle extends StatelessWidget {
           const SizedBox(width: 6),
           Text(title,
               style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: onSurface)),
+                  fontSize: 13, fontWeight: FontWeight.w700, color: onSurface)),
         ],
       ),
     );
@@ -2178,8 +2193,7 @@ class _ExpandableSection extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             onTap: onToggle,
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 children: [
                   Icon(icon, size: 18, color: _purple),
@@ -2231,7 +2245,8 @@ class _TransportButton extends StatelessWidget {
       tooltip: tooltip,
       iconSize: 26,
       onPressed: onTap,
-      icon: Icon(icon, color: onTap == null ? color.withValues(alpha: 0.3) : color),
+      icon: Icon(icon,
+          color: onTap == null ? color.withValues(alpha: 0.3) : color),
     );
   }
 }
@@ -2276,9 +2291,7 @@ class _PlayButton extends StatelessWidget {
                       strokeWidth: 2.5, color: Colors.white),
                 )
               : Icon(
-                  playing
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded,
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                   color: Colors.white,
                   size: 34,
                 ),

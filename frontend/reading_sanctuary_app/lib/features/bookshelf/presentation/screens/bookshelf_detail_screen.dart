@@ -680,7 +680,17 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                         ),
                         PopupMenuButton<String>(
                           onSelected: (val) async {
-                            if (val == 'snapshot') {
+                            if (val == 'refreshFigures') {
+                              final ok = await ref
+                                  .read(shelfFigurinesProvider.notifier)
+                                  .loadAll();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                    content: Text(ok
+                                        ? 'Figurines refreshed. Local drafts are preserved.'
+                                        : 'Could not refresh. Check your connection and sign-in.')));
+                              }
+                            } else if (val == 'snapshot') {
                               await _exportVisibleShelf();
                             } else if (val == 'decor') {
                               await ShelfDecorTraySheet.show(
@@ -740,6 +750,9 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                             }
                           },
                           itemBuilder: (_) => const [
+                            PopupMenuItem(
+                                value: 'refreshFigures',
+                                child: Text('Refresh figurines')),
                             PopupMenuItem(
                                 value: 'snapshot',
                                 child: Text('Export visible shelf as PNG')),
@@ -897,6 +910,12 @@ class _ArrangeModeDeck extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final byId = {for (final b in books) b.id: b};
+    for (final book in books) {
+      for (final file in book.files) {
+        final owner = file.ownerBookId;
+        if (owner != null) byId.putIfAbsent(owner, () => book);
+      }
+    }
     final items = config.manualPlacements
         .where((p) => byId.containsKey(p.bookId))
         .toList();

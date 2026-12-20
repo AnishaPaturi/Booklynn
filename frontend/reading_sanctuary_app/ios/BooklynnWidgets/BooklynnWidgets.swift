@@ -12,24 +12,24 @@ enum WidgetConfig {
   static let appGroup = BooklynnWidgetGroup.appGroupId
   static var defaults: UserDefaults? { BooklynnWidgetGroup.defaults }
 
-  static let inkPrimary = Color(red: 0.145, green: 0.110, blue: 0.259)
-  static let inkHeading = Color(red: 0.169, green: 0.137, blue: 0.290)
-  static let inkSecondary = Color(red: 0.318, green: 0.267, blue: 0.435)
+  static let inkPrimary = Color(red: 56.0/255, green: 43.0/255, blue: 37.0/255)
+  static let inkHeading = Color(red: 56.0/255, green: 43.0/255, blue: 37.0/255)
+  static let inkSecondary = Color(red: 139.0/255, green: 96.0/255, blue: 70.0/255)
   static let inkMuted = Color(red: 0.278, green: 0.243, blue: 0.369)
   static let inkLight = Color(red: 0.965, green: 0.957, blue: 0.996)
 
-  static let peach = Color(red: 1.0, green: 0.620, blue: 0.490)
+  static let peach = Color(red: 197.0/255, green: 143.0/255, blue: 124.0/255)
   static let gold = Color(red: 0.949, green: 0.780, blue: 0.369)
-  static let lilacTrack = Color(red: 0.886, green: 0.851, blue: 0.941)
+  static let lilacTrack = Color(red: 168.0/255, green: 181.0/255, blue: 162.0/255)
   static let purpleTop = Color(red: 0.545, green: 0.475, blue: 0.957)
   static let purpleMid = Color(red: 0.424, green: 0.361, blue: 0.906)
   static let purpleBottom = Color(red: 0.286, green: 0.216, blue: 0.647)
   static let lavenderTop = Color(red: 1.0, green: 0.976, blue: 0.992)
   static let lavenderMid = Color(red: 0.933, green: 0.886, blue: 0.980)
   static let lavenderBottom = Color(red: 0.835, green: 0.784, blue: 0.961)
-  static let warmTop = Color(red: 0.988, green: 0.984, blue: 0.976)
-  static let warmMid = Color(red: 0.961, green: 0.945, blue: 0.925)
-  static let warmBottom = Color(red: 0.929, green: 0.902, blue: 0.878)
+  static let warmTop = Color(red: 250.0/255, green: 246.0/255, blue: 239.0/255)
+  static let warmMid = Color(red: 237.0/255, green: 224.0/255, blue: 208.0/255)
+  static let warmBottom = Color(red: 212.0/255, green: 184.0/255, blue: 150.0/255)
   static let parchmentTop = Color(red: 1.0, green: 0.992, blue: 0.976)
   static let parchmentMid = Color(red: 0.980, green: 0.957, blue: 0.894)
   static let parchmentBottom = Color(red: 0.945, green: 0.906, blue: 0.816)
@@ -144,8 +144,15 @@ struct TodayData {
   let previousListeningMinutes: Int
   let availability: String
 
-  static func load(defaults d: UserDefaults?) -> TodayData {
-    if let data = BooklynnWidgetGroup.snapshotPayload(kind: "today", defaults: d) {
+  static func load(defaults d: UserDefaults?, ignoreSnapshot: Bool = false) -> TodayData {
+    if !ignoreSnapshot, let data = BooklynnWidgetGroup.snapshotPayload(kind: "today", defaults: d) {
+      let formatter = DateFormatter()
+      formatter.locale = Locale(identifier: "en_US_POSIX")
+      formatter.calendar = Calendar(identifier: .gregorian)
+      formatter.dateFormat = "yyyy-MM-dd"
+      if let date = data["date"] as? String, !date.isEmpty, date != formatter.string(from: Date()) {
+        return load(defaults: nil, ignoreSnapshot: true)
+      }
       let weekItems = (data["week"] as? [[String: Any]] ?? []).map { item in
         TodayWeekPoint(
           date: (item["date"] as? String) ?? "",
@@ -570,19 +577,18 @@ struct BooklynnEntry: TimelineEntry {
     shelfId: String? = nil
   ) -> BooklynnEntry {
     let d = WidgetConfig.defaults
-    let hasSignedInFlag = d?.object(forKey: "signed_in") != nil
-    let signedIn = hasSignedInFlag ? (d?.bool(forKey: "signed_in") ?? false) : true
+    let signedIn = BooklynnWidgetGroup.isSignedIn
     let darkTheme = (d?.string(forKey: "widget_snapshot_theme") ?? "") == "dark"
 
     var shelf: [ShelfBook] = []
     let shelfPayload = BooklynnWidgetGroup.snapshotPayload(kind: "shelf", defaults: d)
     var shelfItems: [[String: Any]] = []
-    if let books = shelfPayload?["books"] as? [[String: Any]] {
-      shelfItems = books
-    } else if let rawCatalog = d?.string(forKey: "listening_catalog"),
+    if let rawCatalog = d?.string(forKey: "listening_catalog"),
               let data = rawCatalog.data(using: .utf8),
               let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
       shelfItems = items
+    } else if let books = shelfPayload?["books"] as? [[String: Any]] {
+      shelfItems = books
     }
     for (idx, item) in shelfItems.enumerated() {
       let title = (item["title"] as? String) ?? ""
@@ -1110,14 +1116,32 @@ struct BooklynnWidgetView: View {
 
   var body: some View {
     if #available(iOS 17.0, *) {
-      content
+      routedContent
         .containerBackground(for: .widget) {
           WidgetConfig.background(type, dark: entry.darkTheme)
         }
     } else {
-      content
+      routedContent
         .padding(14)
         .background(WidgetConfig.background(type, dark: entry.darkTheme))
+    }
+  }
+
+  @ViewBuilder
+  private var routedContent: some View {
+    if BooklynnWidgetGroup.containerURL == nil {
+      VStack(spacing: 6) {
+        Image(systemName: "books.vertical")
+        Text("Booklynn").bold()
+        Text("Shared storage unavailable. Check widget access in Settings.")
+          .font(.caption).multilineTextAlignment(.center).minimumScaleFactor(0.75)
+      }
+      .widgetURL(WidgetConfig.routeURL("/home"))
+    } else if !entry.signedIn {
+      signedOutView(message: "Open Booklynn to sign in or refresh.")
+        .widgetURL(WidgetConfig.routeURL("/home"))
+    } else {
+      content.widgetURL(WidgetConfig.routeURL(defaultRoute))
     }
   }
 
@@ -2322,7 +2346,7 @@ struct BooklynnWidgetView: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .contentShape(Rectangle())
-      .widgetURL(WidgetConfig.routeURL("/statistics/goals"))
+
     }
   }
 

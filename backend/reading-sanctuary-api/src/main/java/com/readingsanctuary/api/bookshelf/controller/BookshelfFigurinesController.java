@@ -4,6 +4,9 @@ import java.math.BigDecimal;
 import java.util.*;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -65,7 +68,15 @@ public class BookshelfFigurinesController {
     public record FigurineDto(UUID shelfId, String characterName, String bookTitle, String authorName,
                               String seriesName, String appearanceDescription, Integer tierIndex,
                               double positionX, String pose, double scale, double rotationDeg,
-                              String rigConfigJson, String instructionText) {}
+                              String rigConfigJson, String instructionText, Integer expectedVersion) {}
+
+    private void validateShelf(UUID userId, UUID shelfId) {
+        if (shelfId != null && !Boolean.TRUE.equals(db.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM bookshelves WHERE id = ? AND user_id = ?)",
+                Boolean.class, shelfId, userId))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Shelf not found");
+        }
+    }
 
     @GetMapping("/figurines")
     public List<Map<String, Object>> listFigurines(@AuthenticationPrincipal Jwt jwt) {
@@ -80,9 +91,11 @@ public class BookshelfFigurinesController {
             """, userId);
     }
 
+    @Transactional
     @PostMapping("/figurines")
     public Map<String, Object> createFigurine(@AuthenticationPrincipal Jwt jwt, @RequestBody FigurineDto dto) {
         UUID userId = UUID.fromString(jwt.getSubject());
+        validateShelf(userId, dto.shelfId());
         UUID id = UUID.randomUUID();
         int tier = dto.tierIndex() != null ? dto.tierIndex() : 0;
         String pose = Objects.requireNonNullElse(dto.pose(), "STANDING");
@@ -101,23 +114,30 @@ public class BookshelfFigurinesController {
         return Map.of("id", id, "version", 1, "saved", true);
     }
 
+    @Transactional
     @PutMapping("/figurines/{id}")
     public Map<String, Object> updateFigurine(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody FigurineDto dto) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        Integer ver = db.queryForObject(
-                "SELECT current_version FROM figurine_profiles WHERE id = ? AND user_id = ?",
-                Integer.class, id, userId);
-        int nextVer = (ver != null ? ver : 0) + 1;
+        validateShelf(userId, dto.shelfId());
+        Integer ver = db.queryForList(
+                "SELECT current_version FROM figurine_profiles WHERE id = ? AND user_id = ? FOR UPDATE",
+                Integer.class, id, userId).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Figurine not found"));
+        if (dto.expectedVersion() != null && !dto.expectedVersion().equals(ver)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Figurine changed on another device");
+        }
+        int nextVer = ver + 1;
         int tier = dto.tierIndex() != null ? dto.tierIndex() : 0;
         String pose = Objects.requireNonNullElse(dto.pose(), "STANDING");
         String rig = Objects.requireNonNullElse(dto.rigConfigJson(), "{}");
         db.update("""
             UPDATE figurine_profiles
                SET shelf_id = COALESCE(?, shelf_id),
+                   character_name = COALESCE(?, character_name), book_title = COALESCE(?, book_title),
                    tier_index = ?, position_x = ?, pose = ?, scale = ?, rotation_deg = ?,
                    rig_config_json = ?::jsonb, current_version = ?, updated_at = CURRENT_TIMESTAMP
              WHERE id = ? AND user_id = ?
-            """, dto.shelfId(), tier, dto.positionX(), pose, dto.scale() > 0 ? dto.scale() : 1.0,
+            """, dto.shelfId(), dto.characterName(), dto.bookTitle(), tier, dto.positionX(), pose, dto.scale() > 0 ? dto.scale() : 1.0,
                 dto.rotationDeg(), rig, nextVer, id, userId);
         db.update("""
             INSERT INTO figurine_versions (figurine_id, version, instruction_text, rig_config_json, pose, tier_index, position_x)

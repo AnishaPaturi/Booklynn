@@ -44,6 +44,7 @@ class NarrationScope {
 }
 
 class NarrationHighlight {
+  final int sourceOffset;
   final String? segmentId;
   final String text;
   final String speechText;
@@ -59,6 +60,7 @@ class NarrationHighlight {
   final String deliveryStyle;
 
   const NarrationHighlight({
+    this.sourceOffset = 0,
     this.segmentId,
     required this.text,
     required this.speechText,
@@ -75,9 +77,7 @@ class NarrationHighlight {
   });
 
   String get spokenWord {
-    if (wordEnd <= wordStart ||
-        wordStart < 0 ||
-        wordEnd > speechText.length) {
+    if (wordEnd <= wordStart || wordStart < 0 || wordEnd > speechText.length) {
       return '';
     }
     return speechText.substring(wordStart, wordEnd);
@@ -200,7 +200,8 @@ class NarrationState {
 
   bool get hasSession => mode != null;
   bool get hasUnits => units.isNotEmpty;
-  bool get isBusy => stage == NarrationStage.extracting ||
+  bool get isBusy =>
+      stage == NarrationStage.extracting ||
       stage == NarrationStage.analyzingStructure ||
       stage == NarrationStage.analyzingChunks;
   bool get isPaused => paused && !playing;
@@ -216,8 +217,7 @@ class NarrationState {
     final within = unit == null || unit.speechText.isEmpty
         ? 0.0
         : (wordEnd / unit.speechText.length).clamp(0.0, 1.0);
-    return (((currentIndex + within) / units.length) * 100)
-        .clamp(0.0, 100.0);
+    return (((currentIndex + within) / units.length) * 100).clamp(0.0, 100.0);
   }
 
   String get sourceLabel => switch (mode) {
@@ -311,8 +311,7 @@ class NarrationState {
       highlight: clearHighlight ? null : (highlight ?? this.highlight),
       cast: cast ?? this.cast,
       availableVoices: availableVoices ?? this.availableVoices,
-      selectedVoice:
-          clearVoice ? null : (selectedVoice ?? this.selectedVoice),
+      selectedVoice: clearVoice ? null : (selectedVoice ?? this.selectedVoice),
       pronunciations: pronunciations ?? this.pronunciations,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       notice: clearNotice ? null : (notice ?? this.notice),
@@ -346,14 +345,15 @@ class NarrationController extends StateNotifier<NarrationState> {
 
   NarrationController({required Ref ref, required this.scope})
       : _ref = ref,
-        super(NarrationState(bookId: scope.bookId, fileId: scope.fileId)) {
-    pauseActiveNarration = () async {
-      if (state.playing) await pause();
-    };
-  }
+        super(NarrationState(bookId: scope.bookId, fileId: scope.fileId)) {}
 
   final NarrationDocumentExtractor _extractor = NarrationDocumentExtractor();
-  final Set<String> _preparingIds = {};
+  final _synthesis = <(String, String, String), Future<NarrationAudioEntry?>>{};
+  bool _ownsSpeech = false;
+  bool _awaitingSpeech = false;
+  Duration? _resumeAudio;
+  int _saveGeneration = 0;
+  int _playToken = 0;
   AudioPlayer? _player;
   StreamSubscription<PlayerState>? _playerStateSub;
   StreamSubscription<Duration>? _positionSub;
@@ -379,6 +379,7 @@ class NarrationController extends StateNotifier<NarrationState> {
   // ignore: unused_field
   bool _ttsSpeaking = false;
   int _revision = 0;
+  int _preparationRevision = 0;
   int _utteranceBaseOffset = 0;
   // ignore: unused_field
   int _lastPublishedProgress = -1;
@@ -415,7 +416,9 @@ class NarrationController extends StateNotifier<NarrationState> {
   String _positionKey() =>
       'narration_last_position:${scope.bookId}:${scope.fileId}';
 
+  String? _artwork;
   Future<void> configure({
+    String? artwork,
     required String title,
     required String format,
     required ReaderDocument document,
@@ -425,6 +428,13 @@ class NarrationController extends StateNotifier<NarrationState> {
     int? initialChapterIndex,
     int? initialOffset,
   }) async {
+    _artwork = artwork;
+    if (artwork != null && artwork.startsWith('data:image/')) {
+      unawaited(audiobookArtworkUri(artwork).then((uri) {
+        if (mounted && uri != null && _artwork == artwork)
+          _artwork = uri.toString();
+      }));
+    }
     final sameDoc = state.documentId.isNotEmpty &&
         state.bookId == scope.bookId &&
         state.fileId == scope.fileId;
@@ -457,7 +467,7 @@ class NarrationController extends StateNotifier<NarrationState> {
   @override
   void dispose() {
     _disposed = true;
-    pauseActiveNarration = null;
+    if (_ownsSpeech) pauseActiveNarration = null;
     _teardown();
     super.dispose();
   }
@@ -480,7 +490,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     try {
       await _player?.stop();
     } catch (_) {}
-    final tts = _ttsIfAlive;
+    final tts = _ownsSpeech ? _ttsIfAlive : null;
     tts?.onStart = null;
     tts?.onComplete = null;
     tts?.onProgress = null;
@@ -509,7 +519,6 @@ class NarrationController extends StateNotifier<NarrationState> {
     }
     if (!mounted) return;
     state = state.copyWith(availableVoices: _deviceVoices);
-    _bindTtsCallbacks();
     _audiobookSub ??= _ref
         .read(audiobookPlaybackServiceProvider)
         .playbackStatusStream
@@ -532,6 +541,7 @@ class NarrationController extends StateNotifier<NarrationState> {
         if (playerState.processingState == ProcessingState.completed &&
             state.playing &&
             _usingExpressivePlayer) {
+          _usingExpressivePlayer = false;
           unawaited(_onUnitComplete());
         } else if (playerState.processingState == ProcessingState.buffering ||
             playerState.processingState == ProcessingState.loading) {
@@ -548,20 +558,27 @@ class NarrationController extends StateNotifier<NarrationState> {
 
   void _bindTtsCallbacks() {
     _tts.onStart = () {
+      if (!_awaitingSpeech || !mounted || !state.playing) return;
       _ttsSpeaking = true;
       if (!mounted || !state.playing) return;
       if (state.buffering) state = state.copyWith(buffering: false);
     };
     _tts.onComplete = () {
+      if (!_awaitingSpeech || !_ttsSpeaking || _usingExpressivePlayer) return;
+      _awaitingSpeech = false;
       _ttsSpeaking = false;
       if (!mounted || !state.playing) return;
       unawaited(_onUnitComplete());
     };
     _tts.onProgress = (progress) {
+      if (!_awaitingSpeech) return;
+      _ttsSpeaking = true;
       if (!mounted || !state.playing || _usingExpressivePlayer) return;
       _applyTtsProgress(progress);
     };
     _tts.onError = (message) {
+      if (!_awaitingSpeech) return;
+      _awaitingSpeech = false;
       _ttsSpeaking = false;
       if (!mounted || !state.playing) return;
       debugPrint('Narration speech error: $message');
@@ -670,8 +687,8 @@ class NarrationController extends StateNotifier<NarrationState> {
       if (_restoredOffset == null && canonical.wordOffset > 0) {
         _restoredOffset = canonical.wordOffset;
       }
-      _restoredSegmentId ??= canonical.multivoiceSegmentId ??
-          canonical.ttsSegmentId;
+      _restoredSegmentId ??=
+          canonical.multivoiceSegmentId ?? canonical.ttsSegmentId;
     } catch (_) {}
   }
 
@@ -807,8 +824,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     state = state.copyWith(
       chapters: state.chapters
           .map((c) => c.copyWith(
-              segments: const [],
-              status: NarrationAnalysisStatus.pending))
+              segments: const [], status: NarrationAnalysisStatus.pending))
           .toList(),
       units: const [],
       currentIndex: resumeIndex,
@@ -836,7 +852,8 @@ class NarrationController extends StateNotifier<NarrationState> {
       );
     }
     if (_extractionInProgress) {
-      throw const NarrationExtractionException('Extraction is already running.');
+      throw const NarrationExtractionException(
+          'Extraction is already running.');
     }
     _extractionInProgress = true;
     try {
@@ -881,7 +898,8 @@ class NarrationController extends StateNotifier<NarrationState> {
           .toList();
       if (chapters.isEmpty) return null;
       _extractedChaptersCache = chapters;
-      state = state.copyWith(documentId: cached['documentId']?.toString() ?? tempDocId);
+      state = state.copyWith(
+          documentId: cached['documentId']?.toString() ?? tempDocId);
       return ExtractedNarrationDocument(
         documentId: cached['documentId']?.toString() ?? tempDocId,
         bookId: scope.bookId,
@@ -1044,7 +1062,8 @@ class NarrationController extends StateNotifier<NarrationState> {
 
       // Reuse device-cached analysis for offline playback and to avoid re-billing.
       if (!_upgradeToAiPending) {
-        final cached = await _restoreCachedAnalysis(existingChapters, extracted);
+        final cached =
+            await _restoreCachedAnalysis(existingChapters, extracted);
         if (cached != null && mounted && revision == _revision) {
           state = state.copyWith(
             chapters: cached,
@@ -1104,16 +1123,14 @@ class NarrationController extends StateNotifier<NarrationState> {
         }
       } else {
         // Deterministic whole-document structure.
-        final sample = extracted.chapters
-            .map((c) => c.text)
-            .join('\n\n');
-        documentType =
-            NarrationSegmenter.detectDocumentType(sample, null);
+        final sample = extracted.chapters.map((c) => c.text).join('\n\n');
+        documentType = NarrationSegmenter.detectDocumentType(sample, null);
         final seed = NarrationSegmenter.segment(
           documentId: extracted.documentId,
           chapterIndex: 0,
           chapterId: 'structure',
-          sourceText: sample.length > 24000 ? sample.substring(0, 24000) : sample,
+          sourceText:
+              sample.length > 24000 ? sample.substring(0, 24000) : sample,
           documentType: documentType,
         );
         perspective = seed.narrativePerspective;
@@ -1156,13 +1173,19 @@ class NarrationController extends StateNotifier<NarrationState> {
       final chapterSource = <int, String>{};
       var processed = 0;
       String priorContext = '';
-      var playbackStarted = false;
+      // Publish a complete sequence once. Starting a partial sequence changes
+      // the playback revision and used to cancel analysis of later chapters.
       var aiReachable = consent;
       _autoStartPending = _autoStartPending || state.playing;
 
       for (final chunk in plan) {
         if (!mounted || revision != _revision) return;
         final chapter = chunk.chapter;
+        if (chapterSource[chapter.chapterIndex] == 'DETERMINISTIC' &&
+            !aiReachable) {
+          processed++;
+          continue;
+        }
         NarrationChunkResponse? response;
         if (aiReachable) {
           response = await _remote.analyzeChunk(
@@ -1183,7 +1206,9 @@ class NarrationController extends StateNotifier<NarrationState> {
             consentGranted: consent,
             useAi: true,
           );
-          if (response == null) aiReachable = false;
+          if (!mounted || revision != _revision) return;
+          if (response == null || response.segments.isEmpty)
+            aiReachable = false;
         }
         List<NarrationSegment> chunkSegments;
         if (response != null && response.segments.isNotEmpty) {
@@ -1222,42 +1247,12 @@ class NarrationController extends StateNotifier<NarrationState> {
           chapterSegments[chapter.chapterIndex] = local.segments;
           chapterSource[chapter.chapterIndex] = 'DETERMINISTIC';
           processed++;
-          priorContext = local.segments.isEmpty
-              ? ''
-              : local.segments.last.text;
+          priorContext = local.segments.isEmpty ? '' : local.segments.last.text;
           state = state.copyWith(
             analyzedChunks: processed,
             statusMessage:
                 'Analyzed ${chapter.title} (${processed}/${plan.length} parts)',
           );
-          final updated = _mergeChapterSegments(
-            existingChapters,
-            chapterSegments,
-            castMap,
-          );
-          final savedUnits = _multiVoiceUnitsFrom(updated, castMap);
-          final idx = await _preserveCurrentPosition(savedUnits, revision);
-          if (!mounted || revision != _revision) return;
-          state = state.copyWith(
-            chapters: updated,
-            cast: castMap.values.toList(),
-            units: savedUnits,
-            currentIndex: idx,
-            provisional: processed < plan.length,
-            analysisSource: analysisSource,
-            documentType: documentType,
-            usingAiProvider: analysisSource == 'GEMINI',
-          );
-          if (!playbackStarted &&
-              state.mode == NarrationMode.aiMultiVoice &&
-              _autoStartPending &&
-              savedUnits.isNotEmpty) {
-            playbackStarted = true;
-            await _ensureCastAndVoices(forceAuto: false);
-            if (!mounted || revision != _revision) return;
-            _autoStartPending = false;
-            unawaited(play());
-          }
           continue;
         }
         final existingList = chapterSegments[chapter.chapterIndex] ?? [];
@@ -1303,34 +1298,6 @@ class NarrationController extends StateNotifier<NarrationState> {
           statusMessage:
               'Analyzed ${chapter.title} (${processed}/${plan.length} parts)',
         );
-        final updated = _mergeChapterSegments(
-          existingChapters,
-          chapterSegments,
-          castMap,
-        );
-        final savedUnits = _multiVoiceUnitsFrom(updated, castMap);
-        final idx = await _preserveCurrentPosition(savedUnits, revision);
-        if (!mounted || revision != _revision) return;
-        state = state.copyWith(
-          chapters: updated,
-          cast: castMap.values.toList(),
-          units: savedUnits,
-          currentIndex: idx,
-          provisional: processed < plan.length,
-          analysisSource: analysisSource,
-          documentType: documentType,
-          usingAiProvider: analysisSource == 'GEMINI',
-        );
-        if (!playbackStarted &&
-            state.mode == NarrationMode.aiMultiVoice &&
-            _autoStartPending &&
-            savedUnits.any((u) => u.chapterIndex == chapter.chapterIndex)) {
-          playbackStarted = true;
-          await _ensureCastAndVoices(forceAuto: false);
-          if (!mounted || revision != _revision) return;
-          _autoStartPending = false;
-          unawaited(play());
-        }
       }
 
       if (!mounted || revision != _revision) return;
@@ -1516,14 +1483,18 @@ class NarrationController extends StateNotifier<NarrationState> {
           .map((m) => NarrationChapter.fromJson(Map<String, dynamic>.from(m)))
           .where((c) => c.segments.isNotEmpty)
           .toList();
-      if (loaded.isEmpty) return null;
+      if (loaded.length != base.length || loaded.isEmpty) return null;
+      if (base.any((chapter) => !loaded.any((c) =>
+          c.chapterIndex == chapter.chapterIndex &&
+          c.chapterId == chapter.chapterId &&
+          c.text == chapter.text &&
+          c.epubAnchor == chapter.epubAnchor))) return null;
       final byIndex = {for (final c in loaded) c.chapterIndex: c};
-      final merged = base
-          .map((c) => byIndex[c.chapterIndex] ?? c)
-          .toList();
+      final merged = base.map((c) => byIndex[c.chapterIndex] ?? c).toList();
       final cachedCast = ((cached['cast'] as List?) ?? const [])
           .whereType<Map>()
-          .map((m) => NarrationCastMember.fromJson(Map<String, dynamic>.from(m)))
+          .map(
+              (m) => NarrationCastMember.fromJson(Map<String, dynamic>.from(m)))
           .toList();
       if (cachedCast.isNotEmpty) {
         state = state.copyWith(
@@ -1550,19 +1521,17 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (docId.isEmpty) return;
     final totalChars =
         state.chapters.fold<int>(0, (sum, c) => sum + c.text.length);
-    await _store
-        .saveDocumentCache(docId, {
-          'documentId': docId,
-          'textSignature': totalChars,
-          'documentType': state.documentType,
-          'narrativePerspective': state.narrativePerspective,
-          'analysisSource': state.analysisSource,
-          'totalChunks': state.totalChunks,
-          'cast': state.cast.map((c) => c.toJson()).toList(),
-          'chapters': state.chapters.map((c) => c.toJson()).toList(),
-          'savedAt': DateTime.now().toIso8601String(),
-        })
-        .timeout(const Duration(seconds: 2), onTimeout: () {});
+    await _store.saveDocumentCache(docId, {
+      'documentId': docId,
+      'textSignature': totalChars,
+      'documentType': state.documentType,
+      'narrativePerspective': state.narrativePerspective,
+      'analysisSource': state.analysisSource,
+      'totalChunks': state.totalChunks,
+      'cast': state.cast.map((c) => c.toJson()).toList(),
+      'chapters': state.chapters.map((c) => c.toJson()).toList(),
+      'savedAt': DateTime.now().toIso8601String(),
+    }).timeout(const Duration(seconds: 2), onTimeout: () {});
   }
 
   // ------------------------------------------------------------------
@@ -1616,8 +1585,8 @@ class NarrationController extends StateNotifier<NarrationState> {
     } catch (_) {}
     if (!mounted) return;
 
-    final expressive = state.prefs.synthChoice ==
-        NarrationSynthChoice.expressiveElevenLabs;
+    final expressive =
+        state.prefs.synthChoice == NarrationSynthChoice.expressiveElevenLabs;
     if (expressive && _elevenLabsVoices.isEmpty) {
       final voices = await _remote.fetchElevenLabsVoices();
       if (!mounted) return;
@@ -1634,6 +1603,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     _castDeviceIndex.clear();
     _deviceVoiceForCast.clear();
     var nextDeviceIndex = 0;
+    final assignedCloud = <String>{};
     var nextCloudIndex = 0;
     final updated = <NarrationCastMember>[];
     final ordered = [...cast]..sort((a, b) {
@@ -1644,16 +1614,25 @@ class NarrationController extends StateNotifier<NarrationState> {
     for (final member in ordered) {
       var next = member;
       final missingVoice = (member.voiceId == null || member.voiceId!.isEmpty);
-      if (forceAuto || missingVoice || (!member.isUserOverride && _upgradeToAiPending)) {
+      if (forceAuto ||
+          missingVoice ||
+          (!member.isUserOverride && _upgradeToAiPending)) {
         if (useExpressive) {
           final pool = _elevenLabsVoices;
           final wanted = member.gender.toLowerCase();
           final gendered = pool.where((v) {
             final g = (v['gender'] ?? '').toString().toLowerCase();
-            return wanted.isNotEmpty && wanted != 'neutral' && g.contains(wanted);
+            return wanted.isNotEmpty && wanted != 'neutral' && g == wanted;
           }).toList();
           final source = gendered.isNotEmpty ? gendered : pool;
-          final chosen = source[nextCloudIndex % source.length];
+          final chosen = source
+                  .where((v) => !assignedCloud.contains(v['voiceId']))
+                  .firstOrNull ??
+              pool
+                  .where((v) => !assignedCloud.contains(v['voiceId']))
+                  .firstOrNull ??
+              source[nextCloudIndex % source.length];
+          assignedCloud.add(chosen['voiceId'].toString());
           nextCloudIndex++;
           next = next.copyWith(
             voiceProvider: 'ELEVENLABS',
@@ -1661,9 +1640,15 @@ class NarrationController extends StateNotifier<NarrationState> {
             voiceName: (chosen['name'] ?? chosen['voiceId'])?.toString(),
             accent: chosen['accent']?.toString(),
             gender: member.gender == 'NEUTRAL'
-                ? ((chosen['gender'] ?? '').toString().toLowerCase().contains('female')
+                ? ((chosen['gender'] ?? '')
+                        .toString()
+                        .toLowerCase()
+                        .contains('female')
                     ? 'FEMALE'
-                    : (chosen['gender'] ?? '').toString().toLowerCase().contains('male')
+                    : (chosen['gender'] ?? '')
+                            .toString()
+                            .toLowerCase()
+                            .contains('male')
                         ? 'MALE'
                         : 'NEUTRAL')
                 : member.gender,
@@ -1676,8 +1661,9 @@ class NarrationController extends StateNotifier<NarrationState> {
             voice = _deviceVoices[nextDeviceIndex % _deviceVoices.length];
             nextDeviceIndex++;
           }
-          _castDeviceIndex[member.speakerId] =
-              _deviceVoices.isEmpty ? 0 : (nextDeviceIndex - 1) % _deviceVoices.length;
+          _castDeviceIndex[member.speakerId] = _deviceVoices.isEmpty
+              ? 0
+              : (nextDeviceIndex - 1) % _deviceVoices.length;
           if (voice != null) _deviceVoiceForCast[member.speakerId] = voice;
           final basePitch = switch (member.gender) {
             'FEMALE' => 1.12,
@@ -1696,8 +1682,8 @@ class NarrationController extends StateNotifier<NarrationState> {
         }
       } else if (member.voiceProvider == 'DEVICE' && member.voiceId != null) {
         final voice = _deviceVoices
-            .where((v) =>
-                'device:${v['name']}|${v['locale']}' == member.voiceId)
+            .where(
+                (v) => 'device:${v['name']}|${v['locale']}' == member.voiceId)
             .firstOrNull;
         if (voice != null) {
           _deviceVoiceForCast[member.speakerId] = voice;
@@ -1721,7 +1707,8 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> _applyStandardVoice() async {
     try {
       final voice = state.selectedVoice;
-      if (voice != null && (_deviceVoices.any((v) => v['name'] == voice['name']))) {
+      if (voice != null &&
+          (_deviceVoices.any((v) => v['name'] == voice['name']))) {
         await _tts.setVoice(voice);
       } else {
         await _tts.clearVoice();
@@ -1754,6 +1741,14 @@ class NarrationController extends StateNotifier<NarrationState> {
       final member =
           state.cast.where((c) => c.speakerId == unit.speakerId).firstOrNull;
       if (member != null) {
+        if (member.isUserOverride &&
+            _deviceVoiceForCast.containsKey(unit.speakerId)) {
+          voice = _deviceVoiceForCast[unit.speakerId];
+        }
+        if (voice == null && _deviceVoices.isNotEmpty) {
+          final index = state.cast.indexOf(member);
+          voice = _deviceVoices[index % _deviceVoices.length];
+        }
         pitch = (member.pitch * state.prefs.pitch).clamp(0.5, 2.0);
       }
       if (voice != null) {
@@ -1774,24 +1769,46 @@ class NarrationController extends StateNotifier<NarrationState> {
   // ------------------------------------------------------------------
 
   Future<void> play() async {
-    if (state.units.isEmpty || state.playing) return;
+    if (!mounted || state.isBusy || state.units.isEmpty || state.playing)
+      return;
+    if (!state.paused && state.progressPercentage >= 100) {
+      _utteranceBaseOffset = 0;
+      state = state.copyWith(currentIndex: 0, wordStart: 0, wordEnd: 0);
+    }
+    _lastMediaPublish = null;
+    final revision = ++_revision;
+    final previous = _ref.read(activeNarrationScopeProvider);
+    if (previous != null && previous != scope) {
+      final old = _ref.read(narrationControllerProvider(previous).notifier);
+      await old.pause();
+      old._ownsSpeech = false;
+      if (!mounted || revision != _revision) return;
+    }
+    _ownsSpeech = true;
+    _ref.read(activeNarrationScopeProvider.notifier).state = scope;
+    pauseActiveNarration = () async {
+      if (mounted && state.playing) await pause();
+    };
     try {
       await _tts.initialize().timeout(const Duration(seconds: 5));
     } catch (error) {
-      if (mounted) _handlePlaybackFailure('Could not initialize narration: $error');
+      if (mounted && !_disposed && revision == _revision) {
+        _handlePlaybackFailure('Could not initialize narration: $error');
+      }
       return;
     }
-    if (!mounted || _disposed) return;
+    if (!mounted || _disposed || revision != _revision) return;
     _bindTtsCallbacks();
     try {
       await _ref.read(audiobookPlaybackServiceProvider).pause();
     } catch (_) {}
+    if (!mounted || revision != _revision) return;
     final unit = state.currentUnit;
     if (unit == null) return;
     if (state.mode == NarrationMode.standardTts) {
       await _applyStandardVoice();
     }
-    final revision = ++_revision;
+    if (!mounted || revision != _revision) return;
     state = state.copyWith(
       playing: true,
       paused: false,
@@ -1804,14 +1821,44 @@ class NarrationController extends StateNotifier<NarrationState> {
   }
 
   Future<void> _playCurrentUnit(int revision) async {
+    if (!mounted || revision != _revision || !state.playing) return;
     final unit = state.currentUnit;
-    if (unit == null || !mounted) return;
-    final expressive = _shouldUseExpressive();
-    if (expressive) {
-      await _playExpressiveUnit(unit, revision);
-    } else {
-      await _playDeviceUnit(unit, revision);
+    if (unit == null) return;
+    final token = ++_playToken;
+    _publishedHighlightForUnit(
+        unit, _utteranceBaseOffset, _utteranceBaseOffset);
+    if (_shouldUseExpressive()) {
+      try {
+        await _playExpressiveUnit(unit, revision);
+        return;
+      } catch (_) {
+        if (!mounted ||
+            token != _playToken ||
+            revision != _revision ||
+            !state.playing) return;
+        await _fallbackVoice(unit, revision);
+        return;
+      }
     }
+    await _playDeviceUnit(unit, revision);
+  }
+
+  Future<void> _fallbackVoice(NarrationSegment unit, int revision) async {
+    _usingExpressivePlayer = false;
+    _resumeAudio = null;
+    try {
+      await _player?.pause();
+    } catch (_) {}
+    if (!mounted ||
+        revision != _revision ||
+        !state.playing ||
+        state.currentUnit?.segmentId != unit.segmentId) return;
+    state = state.copyWith(
+        buffering: false,
+        statusMessage: '',
+        notice:
+            'Cloud audio unavailable. Using a device voice for this passage.');
+    await _playDeviceUnit(unit, revision);
   }
 
   bool _shouldUseExpressive() =>
@@ -1834,6 +1881,7 @@ class NarrationController extends StateNotifier<NarrationState> {
       await _applyCastVoiceForUnit(unit);
     }
     if (!mounted || revision != _revision) return;
+    _usingExpressivePlayer = false;
     final speech = unit.speechText.trim();
     if (speech.isEmpty) {
       await _onUnitComplete();
@@ -1851,6 +1899,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     final spoken = _prepareSpeech(remainder, unit);
     try {
       _ttsSpeaking = false;
+      _awaitingSpeech = true;
       await _tts.speak(spoken);
     } catch (error) {
       if (!mounted || revision != _revision) return;
@@ -1859,8 +1908,8 @@ class NarrationController extends StateNotifier<NarrationState> {
   }
 
   String _prepareSpeech(String speechText, NarrationSegment unit) {
-    final normalized =
-        ScientificPronunciation.normalize(speechText, custom: state.pronunciations);
+    final normalized = ScientificPronunciation.normalize(speechText,
+        custom: state.pronunciations);
     final style = unit.deliveryStyle.toUpperCase();
     final trimmed = normalized.trim();
     if (trimmed.isEmpty) return trimmed;
@@ -1879,7 +1928,7 @@ class NarrationController extends StateNotifier<NarrationState> {
         return '... $trimmed ...';
       case 'SERIOUS':
       case 'CALM':
-        return '[pause] $trimmed';
+        return trimmed;
       default:
         return trimmed;
     }
@@ -1889,59 +1938,92 @@ class NarrationController extends StateNotifier<NarrationState> {
     final store = _store;
     final voiceId = unitVoiceId(unit) ?? 'default';
     var entry = await store.get(state.documentId, unit.segmentId, voiceId);
+    if (!mounted || revision != _revision || !state.playing) return;
     if (entry == null) {
       if (!mounted || revision != _revision) return;
-      state = state.copyWith(buffering: true, statusMessage: 'Preparing voice…');
+      state =
+          state.copyWith(buffering: true, statusMessage: 'Preparing voice…');
       final synthesized = await _synthesizeUnit(unit, voiceId);
       if (!mounted || revision != _revision) return;
       if (synthesized == null) {
-        _handlePlaybackFailure(
-            'This segment is not prepared offline and cloud voices are unavailable. Connect to the internet, prepare offline narration, or switch to Standard TTS.');
-        return;
+        throw StateError('Cloud audio unavailable');
       }
       entry = synthesized;
     }
     _currentAudioEntry = entry;
     _currentWordTimings = entry.wordTimings;
     final player = _player;
-    if (player == null) return;
+    if (player == null) throw StateError('Audio player unavailable');
     try {
-      _usingExpressivePlayer = true;
-      await player.setFilePath(entry.filePath);
+      _usingExpressivePlayer = false;
+      final duration = await player.setFilePath(entry.filePath);
+      if (!mounted || revision != _revision || !state.playing) return;
       await player.setSpeed(state.prefs.speed.clamp(0.5, 2.0));
       await player.setVolume(state.volume);
-      await player.seek(Duration.zero);
-      if (!mounted || revision != _revision) return;
+      if (!mounted || revision != _revision || !state.playing) return;
+      final target = _resumeAudio ??
+          (duration != null && unit.speechText.isNotEmpty
+              ? duration *
+                  (_utteranceBaseOffset / unit.speechText.length)
+                      .clamp(0.0, 0.999)
+              : Duration.zero);
+      _resumeAudio = null;
+      await player.seek(target);
+      if (!mounted || revision != _revision || !state.playing) return;
+      _usingExpressivePlayer = true;
       state = state.copyWith(buffering: false, statusMessage: '');
-      unawaited(player.play());
+      final token = _playToken;
+      unawaited(player.play().catchError((Object error) async {
+        if (mounted &&
+            token == _playToken &&
+            revision == _revision &&
+            state.playing &&
+            _usingExpressivePlayer) {
+          _utteranceBaseOffset = _currentWordStartApprox();
+          await _fallbackVoice(unit, revision);
+        }
+      }));
       _schedulePrefetch();
-      _publishedHighlightForUnit(unit, 0, 0);
     } catch (error) {
-      _handlePlaybackFailure('Could not play prepared narration: $error');
+      rethrow;
     }
   }
 
   Future<NarrationAudioEntry?> _synthesizeUnit(
       NarrationSegment unit, String voiceId) async {
-    final key = '${unit.segmentId}|$voiceId';
-    if (_preparingIds.contains(key)) return null;
-    _preparingIds.add(key);
+    final key = (state.documentId, unit.segmentId, voiceId);
+    final pending = _synthesis[key];
+    if (pending != null) return pending;
+    final future = _generateAudio(unit, voiceId, state.documentId);
+    _synthesis[key] = future;
+    try {
+      return await future;
+    } finally {
+      _synthesis.remove(key);
+    }
+  }
+
+  Future<NarrationAudioEntry?> _generateAudio(
+      NarrationSegment unit, String voiceId, String documentId) async {
     try {
       final member =
           state.cast.where((c) => c.speakerId == unit.speakerId).firstOrNull;
       final spoken = _prepareSpeech(unit.speechText, unit);
-      final result = await _remote.synthesize(
-        bookId: scope.bookId,
-        documentId: state.documentId,
-        segmentId: unit.segmentId,
-        chapterIndex: unit.chapterIndex,
-        segmentIndex: unit.sequenceNumber,
-        characterName: member?.displayName ?? unit.speakerName,
-        deliveryStyle: unit.deliveryStyle,
-        voiceId: voiceId,
-        text: spoken,
-        approvedCost: true,
-      );
+      final result = await _remote
+          .synthesize(
+            bookId: scope.bookId,
+            documentId: documentId,
+            segmentId: unit.segmentId,
+            chapterIndex: unit.chapterIndex,
+            segmentIndex: unit.sequenceNumber,
+            characterName: member?.displayName ?? unit.speakerName,
+            deliveryStyle: unit.deliveryStyle,
+            voiceId: voiceId,
+            text: spoken,
+            approvedCost: true,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (!mounted || documentId != state.documentId) return null;
       if (result == null || result.bytes.isEmpty) {
         if (result?.message != null && mounted) {
           state = state.copyWith(notice: result!.message);
@@ -1949,28 +2031,27 @@ class NarrationController extends StateNotifier<NarrationState> {
         return null;
       }
       return await _store.save(
-        documentId: state.documentId,
+        documentId: documentId,
         segmentId: unit.segmentId,
         voiceId: voiceId,
         bytes: result.bytes,
         durationMs: result.durationMs,
         wordTimings: result.wordTimings,
       );
-    } finally {
-      _preparingIds.remove(key);
+    } catch (_) {
+      return null;
     }
   }
 
   void _schedulePrefetch() {
     if (state.mode != NarrationMode.aiMultiVoice) return;
-    if (state.prefs.synthChoice !=
-        NarrationSynthChoice.expressiveElevenLabs) {
+    if (state.prefs.synthChoice != NarrationSynthChoice.expressiveElevenLabs) {
       return;
     }
     if (state.preparing) return;
     _prefetchTimer?.cancel();
     _prefetchTimer = Timer(const Duration(milliseconds: 300), () {
-      unawaited(_prefetchUpcoming());
+      unawaited(_prefetchUpcoming().catchError((Object _) {}));
     });
   }
 
@@ -1980,6 +2061,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     final start = state.currentIndex + 1;
     var generated = 0;
     for (var i = start; i < state.units.length && generated < 2; i++) {
+      if (!mounted || !state.playing || !_shouldUseExpressive()) break;
       final unit = state.units[i];
       final voiceId = unitVoiceId(unit);
       if (voiceId == null || voiceId.startsWith('device:')) break;
@@ -1999,13 +2081,14 @@ class NarrationController extends StateNotifier<NarrationState> {
     final spokenLength = progress.text.length;
     if (spokenLength <= 0) return;
     final speechLength = unit.speechText.length;
-    final fractionStart =
-        (progress.start / spokenLength).clamp(0.0, 1.0);
+    final remaining =
+        (speechLength - _utteranceBaseOffset).clamp(0, speechLength);
+    final fractionStart = (progress.start / spokenLength).clamp(0.0, 1.0);
     final fractionEnd = (progress.end / spokenLength).clamp(0.0, 1.0);
-    final start = (_utteranceBaseOffset + fractionStart * speechLength)
+    final start = (_utteranceBaseOffset + fractionStart * remaining)
         .round()
         .clamp(0, speechLength);
-    final end = (_utteranceBaseOffset + fractionEnd * speechLength)
+    final end = (_utteranceBaseOffset + fractionEnd * remaining)
         .round()
         .clamp(start, speechLength);
     state = state.copyWith(
@@ -2032,25 +2115,39 @@ class NarrationController extends StateNotifier<NarrationState> {
       var timingIndex = -1;
       for (var i = 0; i < _currentWordTimings.length; i++) {
         final st = (_currentWordTimings[i]['startMs'] as num?)?.toInt() ?? 0;
-        final en = (_currentWordTimings[i]['endMs'] as num?)?.toInt() ?? st + 200;
+        final en =
+            (_currentWordTimings[i]['endMs'] as num?)?.toInt() ?? st + 200;
         if (ms >= st && ms <= en) {
           timingIndex = i;
           break;
         }
       }
       if (timingIndex >= 0) {
-        final words =
-            RegExp(r'\S+').allMatches(unit.speechText).toList();
+        final words = RegExp(r'\S+').allMatches(unit.speechText).toList();
         if (words.isNotEmpty) {
-          final mapped = (timingIndex * words.length /
-                  _currentWordTimings.length)
-              .floor()
-              .clamp(0, words.length - 1);
+          final mapped =
+              (timingIndex * words.length / _currentWordTimings.length)
+                  .floor()
+                  .clamp(0, words.length - 1);
           start = words[mapped].start;
           end = words[mapped].end;
         }
       }
     }
+    if (end == 0) {
+      if (_currentWordTimings.isNotEmpty) return;
+      final duration = _player?.duration?.inMilliseconds ??
+          _currentAudioEntry?.durationMs ??
+          0;
+      if (duration <= 0) return;
+      final words = RegExp(r'\S+').allMatches(unit.speechText).toList();
+      if (words.isEmpty) return;
+      final word =
+          words[(ms * words.length ~/ duration).clamp(0, words.length - 1)];
+      start = word.start;
+      end = word.end;
+    }
+    if (state.wordStart == start && state.wordEnd == end) return;
     state = state.copyWith(
       wordStart: start,
       wordEnd: end,
@@ -2069,6 +2166,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     final member =
         state.cast.where((c) => c.speakerId == unit.speakerId).firstOrNull;
     final highlight = NarrationHighlight(
+      sourceOffset: unit.startOffset,
       segmentId: unit.segmentId,
       text: unit.text,
       speechText: unit.speechText,
@@ -2140,14 +2238,18 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> _onUnitComplete() async {
     if (!mounted || !state.playing) return;
     _utteranceBaseOffset = 0;
+    _resumeAudio = null;
+    _playToken++;
     if (state.currentIndex + 1 >= state.units.length) {
+      _host?.onHighlight?.call(null);
       state = state.copyWith(
+        clearHighlight: true,
         playing: false,
         paused: false,
         buffering: false,
         currentIndex: state.units.isEmpty ? 0 : state.units.length - 1,
-        wordStart: 0,
-        wordEnd: 0,
+        wordStart: state.currentUnit?.speechText.length ?? 0,
+        wordEnd: state.currentUnit?.speechText.length ?? 0,
         clearSpokenWord: true,
       );
       await _stopEngines();
@@ -2166,7 +2268,7 @@ class NarrationController extends StateNotifier<NarrationState> {
       clearSpokenWord: true,
       buffering: false,
     );
-    await _savePosition();
+    _maybePersistProgress();
     final revision = _revision;
     await _playCurrentUnit(revision);
   }
@@ -2189,21 +2291,24 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> pause() async {
     if (!state.playing) return;
     final revision = ++_revision;
+    _resumeAudio = _usingExpressivePlayer ? _player?.position : null;
+    _utteranceBaseOffset = _currentWordStartApprox();
     state = state.copyWith(
       playing: false,
       paused: true,
       buffering: false,
       clearSpokenWord: true,
-      wordStart: 0,
-      wordEnd: 0,
+      wordStart: _utteranceBaseOffset,
+      wordEnd: _utteranceBaseOffset,
     );
     await _stopEngines();
     if (!mounted || revision != _revision) return;
     try {
       _ref.read(activityTrackingServiceProvider).closeSession();
     } catch (_) {}
-    await _savePosition(immediateCloudSync: true);
     await _publishMedia(playing: false);
+    if (mounted && revision == _revision)
+      unawaited(_savePosition(immediateCloudSync: true));
   }
 
   Future<void> resume() async {
@@ -2213,6 +2318,7 @@ class NarrationController extends StateNotifier<NarrationState> {
 
   Future<void> stop() async {
     final revision = ++_revision;
+    _resumeAudio = null;
     _sleepTimerTick?.cancel();
     _sleepTimerTick = null;
     _autoStartPending = false;
@@ -2249,11 +2355,13 @@ class NarrationController extends StateNotifier<NarrationState> {
   }
 
   Future<void> _stopEngines() async {
+    _awaitingSpeech = false;
+    _playToken++;
     _usingExpressivePlayer = false;
     _ttsSpeaking = false;
     _prefetchTimer?.cancel();
     try {
-      await _tts.stop();
+      if (_ownsSpeech) await _tts.stop();
     } catch (_) {}
     try {
       await _player?.pause();
@@ -2274,14 +2382,14 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (_usingExpressivePlayer && state.mode == NarrationMode.aiMultiVoice) {
       final pos = _player?.position ?? Duration.zero;
       if (pos > const Duration(seconds: 4)) {
-        await _player?.seek(
-            pos - const Duration(seconds: 10) < Duration.zero
-                ? Duration.zero
-                : pos - const Duration(seconds: 10));
+        await _player?.seek(pos - const Duration(seconds: 10) < Duration.zero
+            ? Duration.zero
+            : pos - const Duration(seconds: 10));
         return;
       }
     }
-    await _jumpToIndex((state.currentIndex - 2).clamp(0, state.units.length - 1));
+    await _jumpToIndex(
+        (state.currentIndex - 2).clamp(0, state.units.length - 1));
   }
 
   Future<void> skipForward() async {
@@ -2301,25 +2409,32 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> nextChapter() async {
     final unit = state.currentUnit;
     if (unit == null) return;
-    final next = state.units
-        .indexWhere((u) => u.chapterIndex > unit.chapterIndex);
+    final next =
+        state.units.indexWhere((u) => u.chapterIndex > unit.chapterIndex);
     if (next >= 0) await _jumpToIndex(next);
   }
 
   Future<void> previousChapter() async {
     final unit = state.currentUnit;
     if (unit == null) return;
-    final earlier = state.units
-        .where((u) => u.chapterIndex < unit.chapterIndex)
-        .toList();
+    final earlier =
+        state.units.where((u) => u.chapterIndex < unit.chapterIndex).toList();
     if (earlier.isEmpty) return;
     final targetChapter = earlier.last.chapterIndex;
-    final first = state.units.indexWhere((u) => u.chapterIndex == targetChapter);
+    final first =
+        state.units.indexWhere((u) => u.chapterIndex == targetChapter);
     if (first >= 0) await _jumpToIndex(first);
   }
 
   Future<void> seekToUnit(int index, {bool autoPlay = true}) async {
     if (index < 0 || index >= state.units.length) return;
+    if (state.isBusy) return;
+    _utteranceBaseOffset = 0;
+    _resumeAudio = null;
+    if (state.playing && !autoPlay) await pause();
+    if (!mounted) return;
+    _resumeAudio = null;
+    _utteranceBaseOffset = 0;
     if (state.playing) {
       _autoStartPending = autoPlay;
       final rev = ++_revision;
@@ -2363,9 +2478,10 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> setSpeed(double speed) async {
     final clamped = speed.clamp(0.5, 2.0).toDouble();
     final wasPlaying = state.playing;
+    final beforeChange = _revision;
     final resumeOffset = _currentWordStartApprox();
     await _updatePrefs(state.prefs.copyWith(speed: clamped));
-    if (!mounted) return;
+    if (!mounted || beforeChange != _revision) return;
     if (_usingExpressivePlayer) {
       // Pitch-preserving time stretching; playback does not restart.
       try {
@@ -2378,6 +2494,8 @@ class NarrationController extends StateNotifier<NarrationState> {
       final rev = ++_revision;
       await _stopEngines();
       if (!mounted || rev != _revision) return;
+      if (state.mode == NarrationMode.standardTts) await _applyStandardVoice();
+      if (!mounted || rev != _revision) return;
       _utteranceBaseOffset = resumeOffset;
       state = state.copyWith(playing: true, paused: false);
       await _playCurrentUnit(rev);
@@ -2389,13 +2507,17 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> setPitch(double pitch) async {
     final clamped = pitch.clamp(0.5, 1.5).toDouble();
     final wasPlaying = state.playing;
+    final beforeChange = _revision;
     final resumeOffset = _currentWordStartApprox();
     await _updatePrefs(state.prefs.copyWith(pitch: clamped));
-    if (!mounted) return;
+    if (!mounted || beforeChange != _revision) return;
     if (state.mode == NarrationMode.aiMultiVoice) {
       if (wasPlaying) {
         final rev = ++_revision;
         await _stopEngines();
+        if (!mounted || rev != _revision) return;
+        if (state.mode == NarrationMode.standardTts)
+          await _applyStandardVoice();
         if (!mounted || rev != _revision) return;
         _utteranceBaseOffset = resumeOffset;
         state = state.copyWith(playing: true, paused: false);
@@ -2406,6 +2528,8 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (wasPlaying) {
       final rev = ++_revision;
       await _stopEngines();
+      if (!mounted || rev != _revision) return;
+      if (state.mode == NarrationMode.standardTts) await _applyStandardVoice();
       if (!mounted || rev != _revision) return;
       _utteranceBaseOffset = resumeOffset;
       state = state.copyWith(playing: true, paused: false);
@@ -2441,18 +2565,20 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> setStandardVoice(Map<String, String>? voice) async {
     if (voice != null && !TtsService.isVoiceInstalled(voice)) return;
     final wasPlaying = state.playing;
+    final beforeChange = _revision;
     final resumeOffset = _currentWordStartApprox();
     state = state.copyWith(selectedVoice: voice, clearVoice: voice == null);
     await _updatePrefs(state.prefs.copyWith(
       deviceVoiceName: voice?['name'],
       deviceVoiceLocale: voice?['locale'],
     ));
-    if (!mounted) return;
+    if (!mounted || beforeChange != _revision) return;
     if (wasPlaying) {
       final rev = ++_revision;
       await _stopEngines();
       if (!mounted || rev != _revision) return;
-      await _applyStandardVoice();
+      if (state.mode == NarrationMode.standardTts) await _applyStandardVoice();
+      if (!mounted || rev != _revision) return;
       _utteranceBaseOffset = resumeOffset;
       state = state.copyWith(playing: true, paused: false);
       await _playCurrentUnit(rev);
@@ -2466,8 +2592,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (wasPlaying) await pause();
     try {
       await _applyStandardVoice();
-      await _tts.speak(
-          'This is how your narration voice sounds in Booklynn.');
+      await _tts.speak('This is how your narration voice sounds in Booklynn.');
       await Future<void>.delayed(const Duration(seconds: 3));
     } catch (_) {}
   }
@@ -2517,8 +2642,8 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> approveExpressiveCost() async {
     _expressiveApproved = true;
     state = state.copyWith(expressiveCostApproved: true, clearNotice: true);
-    await _updatePrefs(state.prefs.copyWith(
-        synthChoice: NarrationSynthChoice.expressiveElevenLabs));
+    await _updatePrefs(state.prefs
+        .copyWith(synthChoice: NarrationSynthChoice.expressiveElevenLabs));
     if (!mounted) return;
     _elevenLabsVoices = const [];
     await _ensureCastAndVoices(forceAuto: true);
@@ -2568,6 +2693,7 @@ class NarrationController extends StateNotifier<NarrationState> {
       chapters: newChapters,
       units: _multiVoiceUnitsFrom(newChapters, castById),
     );
+    await _cacheAnalysis();
     await _store.invalidateSpeaker(state.documentId, affectedIds);
     final result = await _remote.saveCast(
       bookId: scope.bookId,
@@ -2576,9 +2702,10 @@ class NarrationController extends StateNotifier<NarrationState> {
       member: changed,
     );
     if (result != null && mounted) {
-      final serverAffected = ((result['affectedSegmentIds'] as List?) ?? const [])
-          .map((e) => e.toString())
-          .toList();
+      final serverAffected =
+          ((result['affectedSegmentIds'] as List?) ?? const [])
+              .map((e) => e.toString())
+              .toList();
       if (serverAffected.isNotEmpty) {
         await _store.invalidateSpeaker(state.documentId, serverAffected);
       }
@@ -2597,9 +2724,11 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (wasPlaying) await pause();
     for (final member in state.cast) {
       if (member.isUserOverride) {
-        await _store.invalidateSpeaker(state.documentId, state.units
-            .where((u) => u.speakerId == member.speakerId)
-            .map((u) => u.segmentId));
+        await _store.invalidateSpeaker(
+            state.documentId,
+            state.units
+                .where((u) => u.speakerId == member.speakerId)
+                .map((u) => u.segmentId));
       }
     }
     final fresh = <String, NarrationCastMember>{};
@@ -2628,7 +2757,8 @@ class NarrationController extends StateNotifier<NarrationState> {
     }
   }
 
-  Future<void> mergeCharacters(String sourceSpeakerId, String targetSpeakerId) async {
+  Future<void> mergeCharacters(
+      String sourceSpeakerId, String targetSpeakerId) async {
     if (sourceSpeakerId == targetSpeakerId) return;
     final target =
         state.cast.where((c) => c.speakerId == targetSpeakerId).firstOrNull;
@@ -2649,9 +2779,8 @@ class NarrationController extends StateNotifier<NarrationState> {
       }).toList();
       return chapter.copyWith(segments: segs);
     }).toList();
-    final newCast = state.cast
-        .where((c) => c.speakerId != sourceSpeakerId)
-        .toList();
+    final newCast =
+        state.cast.where((c) => c.speakerId != sourceSpeakerId).toList();
     final castById = {for (final c in newCast) c.speakerId: c};
     state = state.copyWith(
       cast: newCast,
@@ -2802,18 +2931,20 @@ class NarrationController extends StateNotifier<NarrationState> {
 
   Future<void> _updateOfflineStatus() async {
     if (state.units.isEmpty) {
-      state = state.copyWith(
-          offline: const NarrationOfflineStatus());
+      state = state.copyWith(offline: const NarrationOfflineStatus());
       return;
     }
-    final expressive = state.prefs.synthChoice ==
-        NarrationSynthChoice.expressiveElevenLabs;
+    final expressive =
+        state.prefs.synthChoice == NarrationSynthChoice.expressiveElevenLabs;
     if (!expressive) {
       // Low-cost multi-voice and standard TTS only need cached document text.
       final cached = await _store
           .loadDocumentCache(state.documentId)
           .timeout(const Duration(seconds: 2), onTimeout: () => null);
-      final prepared = cached != null && state.chapters.any((c) => c.segments.isNotEmpty || state.mode == NarrationMode.standardTts)
+      final prepared = cached != null &&
+              state.chapters.any((c) =>
+                  c.segments.isNotEmpty ||
+                  state.mode == NarrationMode.standardTts)
           ? state.units.length
           : 0;
       if (!mounted) return;
@@ -2827,21 +2958,18 @@ class NarrationController extends StateNotifier<NarrationState> {
       );
       return;
     }
-    final status = await _store
-        .status(
-          state.documentId,
-          state.units.map((u) => u.segmentId).toList(),
-          (id) {
-            final unit =
-                state.units.where((u) => u.segmentId == id).firstOrNull;
-            return unitVoiceId(unit) ?? 'default';
-          },
-        )
-        .timeout(
-          const Duration(seconds: 2),
-          onTimeout: () =>
-              NarrationOfflineStatus(totalSegments: state.units.length),
-        );
+    final status = await _store.status(
+      state.documentId,
+      state.units.map((u) => u.segmentId).toList(),
+      (id) {
+        final unit = state.units.where((u) => u.segmentId == id).firstOrNull;
+        return unitVoiceId(unit) ?? 'default';
+      },
+    ).timeout(
+      const Duration(seconds: 2),
+      onTimeout: () =>
+          NarrationOfflineStatus(totalSegments: state.units.length),
+    );
     if (!mounted) return;
     state = state.copyWith(
       preparedUnits: status.preparedSegments,
@@ -2851,11 +2979,14 @@ class NarrationController extends StateNotifier<NarrationState> {
   }
 
   Future<void> prepareOffline({int? chapterIndex, bool whole = false}) async {
+    if (state.preparing) return;
+    final revision = ++_preparationRevision;
     if (state.mode != NarrationMode.aiMultiVoice) {
       // Standard/low-cost device voices work offline once text is extracted.
       await _cacheAnalysis();
+      if (!mounted || revision != _preparationRevision) return;
       await _updateOfflineStatus();
-      if (mounted) {
+      if (mounted && revision == _preparationRevision) {
         state = state.copyWith(
           notice:
               'This narration uses device voices. Document text is saved and Standard TTS can play offline with installed voices.',
@@ -2863,11 +2994,11 @@ class NarrationController extends StateNotifier<NarrationState> {
       }
       return;
     }
-    if (state.prefs.synthChoice !=
-        NarrationSynthChoice.expressiveElevenLabs) {
+    if (state.prefs.synthChoice != NarrationSynthChoice.expressiveElevenLabs) {
       await _cacheAnalysis();
+      if (!mounted || revision != _preparationRevision) return;
       await _updateOfflineStatus();
-      if (mounted) {
+      if (mounted && revision == _preparationRevision) {
         state = state.copyWith(
           notice:
               'Low-cost Multi-Voice uses device voices and works offline once the document analysis is saved.',
@@ -2882,34 +3013,32 @@ class NarrationController extends StateNotifier<NarrationState> {
       );
       return;
     }
-    if (state.preparing) return;
     final targets = state.units.where((u) {
       if (chapterIndex == null || whole) return true;
       return u.chapterIndex == chapterIndex;
     }).toList();
     if (targets.isEmpty) return;
-    final revision = ++_revision;
     state = state.copyWith(
       preparing: true,
       preparationProgress: 0,
       clearNotice: true,
     );
     var completed = 0;
-    var cancelled = false;
+
     try {
       for (final unit in targets) {
-        if (!mounted || revision != _revision) {
-          cancelled = true;
-          break;
+        if (!mounted || revision != _preparationRevision) {
+          return;
         }
         final voiceId = unitVoiceId(unit);
         if (voiceId == null || voiceId.startsWith('device:')) continue;
         final existing =
             await _store.get(state.documentId, unit.segmentId, voiceId);
+        if (!mounted || revision != _preparationRevision) return;
         if (existing == null) {
           final entry = await _synthesizeUnit(unit, voiceId);
           if (entry == null) {
-            if (mounted) {
+            if (mounted && revision == _preparationRevision) {
               state = state.copyWith(
                 preparing: false,
                 errorMessage:
@@ -2920,15 +3049,16 @@ class NarrationController extends StateNotifier<NarrationState> {
           }
         }
         completed++;
-        if (mounted) {
+        if (mounted && revision == _preparationRevision) {
           state = state.copyWith(
             preparationProgress: completed / targets.length,
             preparedUnits: state.preparedUnits + 1,
           );
         }
       }
+      if (!mounted || revision != _preparationRevision) return;
       await _updateOfflineStatus();
-      if (!mounted) return;
+      if (!mounted || revision != _preparationRevision) return;
       final status = state.offline;
       await _remote.saveOfflineManifest(
         bookId: scope.bookId,
@@ -2939,7 +3069,7 @@ class NarrationController extends StateNotifier<NarrationState> {
         estimatedBytes: status.estimatedBytes,
         complete: status.complete,
       );
-      if (mounted && !cancelled) {
+      if (mounted && revision == _preparationRevision) {
         state = state.copyWith(
           preparing: false,
           notice: status.complete
@@ -2948,7 +3078,7 @@ class NarrationController extends StateNotifier<NarrationState> {
         );
       }
     } finally {
-      if (mounted) {
+      if (mounted && revision == _preparationRevision) {
         state = state.copyWith(preparing: false);
       }
     }
@@ -2956,7 +3086,7 @@ class NarrationController extends StateNotifier<NarrationState> {
 
   void cancelPreparation() {
     if (!state.preparing) return;
-    _revision++;
+    _preparationRevision++;
     state = state.copyWith(
       preparing: false,
       notice: 'Offline preparation cancelled.',
@@ -2976,7 +3106,13 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> retryCurrent() async {
     state = state.copyWith(clearError: true, clearNotice: true);
     final unit = state.currentUnit;
-    if (unit == null) return;
+    if (unit == null || state.stage == NarrationStage.error) {
+      if (state.mode == NarrationMode.aiMultiVoice)
+        await selectMultiVoice();
+      else
+        await selectStandardTts();
+      return;
+    }
     if (_usingExpressivePlayer) {
       final voiceId = unitVoiceId(unit);
       if (voiceId != null) {
@@ -2999,10 +3135,10 @@ class NarrationController extends StateNotifier<NarrationState> {
         pageNumber != highlight.pageNumber) {
       movedAway = true;
     } else if (cfi != null && highlight.epubAnchor != null) {
-      movedAway =
-          !cfi.startsWith(_cfiPrefix(highlight.epubAnchor!));
+      movedAway = !cfi.startsWith(_cfiPrefix(highlight.epubAnchor!));
     }
     if (movedAway) {
+      _host?.onHighlight?.call(null);
       state = state.copyWith(followEnabled: false);
     }
   }
@@ -3013,7 +3149,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (highlight == null) return;
     if (highlight.pageNumber != null) {
       await _host?.goToPdfPage?.call(highlight.pageNumber!);
-    } else if (highlight.epubAnchor != null) {
+    } else if (highlight.epubAnchor != null && _host?.onHighlight == null) {
       await _host?.goToEpubCfi?.call(highlight.epubAnchor!);
     }
     _host?.onHighlight?.call(highlight);
@@ -3028,7 +3164,13 @@ class NarrationController extends StateNotifier<NarrationState> {
     final savedId = _restoredSegmentId;
     if (savedId != null) {
       final exact = units.indexWhere((u) => u.segmentId == savedId);
-      if (exact >= 0) return exact;
+      if (exact >= 0) {
+        final unit = units[exact];
+        _utteranceBaseOffset =
+            ((_restoredOffset ?? unit.startOffset) - unit.startOffset)
+                .clamp(0, unit.speechText.length);
+        return exact;
+      }
     }
     final chapterIndex = _restoredChapterIndex;
     final page = _restoredPage;
@@ -3044,8 +3186,8 @@ class NarrationController extends StateNotifier<NarrationState> {
             _cfiPrefix(u.epubAnchor!).endsWith('/6/${spine * 2}'));
         if (byAnchor >= 0) targetChapter = units[byAnchor].chapterIndex;
         if (targetChapter == null) {
-          final byId = units.indexWhere((u) =>
-              u.chapterId == 'epub-spine-$spine');
+          final byId =
+              units.indexWhere((u) => u.chapterId == 'epub-spine-$spine');
           if (byId >= 0) targetChapter = units[byId].chapterIndex;
         }
       }
@@ -3086,8 +3228,8 @@ class NarrationController extends StateNotifier<NarrationState> {
     if (previous != null) {
       final exact = units.indexWhere((u) => u.segmentId == previous.segmentId);
       if (exact >= 0) return exact;
-      final sameChapter = units.where(
-          (u) => u.chapterIndex == previous.chapterIndex);
+      final sameChapter =
+          units.where((u) => u.chapterIndex == previous.chapterIndex);
       if (sameChapter.isNotEmpty) {
         var chosen = units.indexOf(sameChapter.first);
         for (final unit in sameChapter) {
@@ -3106,6 +3248,7 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> _savePosition({bool immediateCloudSync = false}) async {
     final unit = state.currentUnit;
     if (unit == null) return;
+    final generation = ++_saveGeneration;
     final now = DateTime.now();
     final offset =
         unit.startOffset + state.wordStart.clamp(0, unit.speechText.length);
@@ -3135,6 +3278,7 @@ class NarrationController extends StateNotifier<NarrationState> {
           .setString(_positionKey(), jsonEncode(payload))
           .timeout(const Duration(seconds: 2));
     } catch (_) {}
+    if (!mounted || generation != _saveGeneration) return;
     _restoredSegmentId = unit.segmentId;
     _restoredPage = unit.pageNumber;
     _restoredCfi = unit.epubAnchor;
@@ -3149,18 +3293,15 @@ class NarrationController extends StateNotifier<NarrationState> {
           chapterIndex: unit.chapterIndex,
           sentenceId: unit.segmentId,
           wordOffset: offset,
-          textAnchor: unit.text.length > 120
-              ? unit.text.substring(0, 120)
-              : unit.text,
+          textAnchor:
+              unit.text.length > 120 ? unit.text.substring(0, 120) : unit.text,
           pdfPage: unit.pageNumber,
           epubCfi: unit.epubAnchor,
           audioTimestampMs: payload['audioTimestampMs'] as int,
-          ttsSegmentId: state.mode == NarrationMode.standardTts
-              ? unit.segmentId
-              : null,
-          multivoiceSegmentId: state.mode == NarrationMode.aiMultiVoice
-              ? unit.segmentId
-              : null,
+          ttsSegmentId:
+              state.mode == NarrationMode.standardTts ? unit.segmentId : null,
+          multivoiceSegmentId:
+              state.mode == NarrationMode.aiMultiVoice ? unit.segmentId : null,
           overallPercentage: state.progressPercentage,
           lastActiveMode: state.mode == NarrationMode.aiMultiVoice
               ? SyncReadingMode.aiMultiVoice
@@ -3178,7 +3319,7 @@ class NarrationController extends StateNotifier<NarrationState> {
           chapterIndex: unit.chapterIndex + 1,
           pageNumber: unit.pageNumber,
           chunkIndex: 0,
-          characterOffset: unit.startOffset,
+          characterOffset: offset,
           progressPercentage: state.progressPercentage,
           updatedAt: now,
         ),
@@ -3220,14 +3361,11 @@ class NarrationController extends StateNotifier<NarrationState> {
     ].join(' · ');
     final estDurationMs = state.units.isEmpty
         ? 0
-        : (state.units
-                    .fold<int>(0, (sum, u) => sum + u.speechText.length) *
+        : (state.units.fold<int>(0, (sum, u) => sum + u.speechText.length) *
                 65 /
                 state.prefs.speed.clamp(0.5, 2.0))
             .round();
-    final positionMs = _usingExpressivePlayer
-        ? (_player?.position.inMilliseconds ?? 0)
-        : (state.progressPercentage / 100 * estDurationMs).round();
+    final positionMs = (state.progressPercentage / 100 * estDurationMs).round();
     try {
       Uri? artwork;
       try {
@@ -3245,9 +3383,9 @@ class NarrationController extends StateNotifier<NarrationState> {
       await _tts.updateMedia(
         state.title.isEmpty ? 'Booklynn narration' : state.title,
         playing: playing,
-        artwork: artwork?.toString(),
-        position: state.progressPercentage.round(),
-        duration: 100,
+        artwork: artwork?.toString() ?? _artwork,
+        position: positionMs,
+        duration: estDurationMs,
         positionMs: positionMs,
         speed: state.prefs.speed,
         sourceLabel: state.sourceLabel,
@@ -3298,9 +3436,9 @@ class NarrationController extends StateNotifier<NarrationState> {
   /// Voices the user can assign to a cast member for the selected synthesis
   /// mode (device voices or configured cloud voices).
   Future<List<Map<String, String>>> castVoiceOptions() async {
-    final expressive = state.prefs.synthChoice ==
-            NarrationSynthChoice.expressiveElevenLabs &&
-        _expressiveApproved;
+    final expressive =
+        state.prefs.synthChoice == NarrationSynthChoice.expressiveElevenLabs &&
+            _expressiveApproved;
     if (expressive) {
       if (_elevenLabsVoices.isEmpty) {
         _elevenLabsVoices = await _remote.fetchElevenLabsVoices();

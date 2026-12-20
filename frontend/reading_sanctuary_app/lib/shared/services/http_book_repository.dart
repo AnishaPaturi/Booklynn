@@ -273,18 +273,22 @@ class HttpBookRepository implements BookRepository {
 
   Book _mergeLinkedEditions(Book local, Book? remote) {
     if (remote == null) return local;
-    final files = <BookFileFormat, BookFile>{
+    final files = <String, BookFile>{
       for (final file in remote.files)
-        file.format: file.copyWith(ownerBookId: remote.id),
+        if (!local.files.any((candidate) =>
+            candidate.format == file.format &&
+            candidate.fileName.isNotEmpty &&
+            candidate.fileName == file.fileName &&
+            candidate.fileSize > 0 &&
+            candidate.fileSize == file.fileSize))
+          file.id: file.copyWith(ownerBookId: remote.id),
       for (final file in local.files)
-        file.format: file.copyWith(ownerBookId: file.ownerBookId ?? local.id),
+        file.id: file.copyWith(ownerBookId: file.ownerBookId ?? local.id),
     };
     final localIsNewer = local.lastOpenedAt != null &&
         (remote.lastOpenedAt == null ||
             local.lastOpenedAt!.isAfter(remote.lastOpenedAt!));
-    final useLocalProgress = localIsNewer &&
-        local.progress > remote.progress &&
-        !_retired(remote.status);
+    final useLocalProgress = localIsNewer && !_retired(remote.status);
     return remote.copyWith(
       id: local.id,
       files: files.values.toList(),
@@ -749,11 +753,21 @@ class HttpBookRepository implements BookRepository {
     if (prefs.getString(marker) == raw) return;
     final files = await client.get('/books/$remoteId/files');
     if (files is! List) return;
-    final remote = files
+    final candidates = files
         .whereType<Map<String, dynamic>>()
         .map(BookFile.fromJson)
         .where((file) => file.format == attachment.format)
-        .firstOrNull;
+        .toList();
+    final mapped = prefs.getString(cloudProgressFileKey(attachment.id));
+    final exact = candidates
+        .where((file) => file.fileName == attachment.fileName)
+        .toList();
+    final remote = candidates.where((file) => file.id == mapped).firstOrNull ??
+        (exact.length == 1
+            ? exact.single
+            : candidates.length == 1
+                ? candidates.single
+                : null);
     if (remote == null || remote.id.isEmpty) return;
     final endpoint = '/books/$remoteId/files/${remote.id}/audio-position';
     try {

@@ -344,44 +344,49 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       if (pos != null) _latestReaderPosition = pos;
       final unit =
           ref.read(narrationControllerProvider(_narrationScope)).currentUnit;
-      if (unit == null) return;
+      if (unit == null || !_narrationPlaying) return;
       await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (!mounted) return;
-      if (unit.pageNumber != null) {
-        _pdfKey.currentState?.goToPage(unit.pageNumber!);
-      } else if (unit.epubAnchor != null) {
-        await _epubKey.currentState?.toCfi(unit.epubAnchor!);
-      }
+      if (!mounted || !_narrationPlaying) return;
+      final session = ref.read(narrationControllerProvider(_narrationScope));
+      if (session.followEnabled)
+        await ref
+            .read(narrationControllerProvider(_narrationScope).notifier)
+            .resumeFollowing();
     } catch (_) {}
   }
 
   Future<void> _configureNarration(ReaderDocument doc) async {
     final controller =
         ref.read(narrationControllerProvider(_narrationScope).notifier);
-    ref.read(activeNarrationScopeProvider.notifier).state = _narrationScope;
+
     final pos = _latestReaderPosition ??
         ref.read(readerCurrentPositionProvider) ??
         doc.initialPosition;
+    final book = ref
+        .read(booksProvider)
+        .valueOrNull
+        ?.where((b) =>
+            b.id == widget.bookId || b.files.any((f) => f.id == widget.fileId))
+        .firstOrNull;
     await controller.configure(
+      artwork: book?.effectiveCoverUrl,
       title: doc.bookTitle,
       format: doc.fileFormat,
       document: doc,
       host: NarrationHost(
         onHighlight: (highlight) {
           if (!mounted) return;
-          final exact = highlight != null && highlight.text == highlight.speechText;
-          final epub = _epubKey.currentState;
-          if (epub != null) {
-            unawaited(epub.showNarrationHighlight(highlight?.text,
-                exact ? highlight.wordStart : 0,
-                exact ? highlight.wordEnd : 0));
-          }
-          final pdf = _pdfKey.currentState;
-          if (pdf != null) {
-            unawaited(pdf.showNarrationHighlight(highlight?.pageNumber,
-                highlight?.text, exact ? highlight.wordStart : 0,
-                exact ? highlight.wordEnd : 0));
-          }
+          final text = highlight?.text ?? '';
+          final length = highlight?.speechText.length ?? 0;
+          int mapOffset(int offset) => length == 0
+              ? 0
+              : (offset * text.length / length).round().clamp(0, text.length);
+          final start = mapOffset(highlight?.wordStart ?? 0);
+          final end = mapOffset(highlight?.wordEnd ?? 0);
+          _pdfKey.currentState?.markSpeech(highlight?.pageNumber, text, start,
+              end, highlight?.sourceOffset ?? 0);
+          _epubKey.currentState?.markSpeech(highlight?.epubAnchor, text, start,
+              end, highlight?.sourceOffset ?? 0);
         },
         goToPdfPage: (page) async {
           _pdfKey.currentState?.goToPage(page);
@@ -395,8 +400,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             ref.read(readerCurrentPositionProvider)?.locationValue,
       ),
       initialPage: pos?.pageNumber,
-      initialCfi:
-          pos?.locationType == 'EPUB_CFI' ? pos?.locationValue : null,
+      initialCfi: pos?.locationType == 'EPUB_CFI' ? pos?.locationValue : null,
     );
   }
 
@@ -426,9 +430,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   Widget _speaker(ReaderFileType type, ReaderPosition? position) {
     return IconButton.filledTonal(
       tooltip: _narrationPlaying ? 'Stop narration' : 'Read aloud',
-      icon: Icon(_narrationPlaying
-          ? Icons.stop_rounded
-          : Icons.volume_up_rounded),
+      icon: Icon(
+          _narrationPlaying ? Icons.stop_rounded : Icons.volume_up_rounded),
       onPressed: () {
         final doc = ref.read(readerDocumentProvider(_args)).valueOrNull;
         if (doc != null) {
@@ -565,6 +568,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           position.pageNumber != null &&
           position.totalPages != null) {
         final params = ReadingProgressParams(
+          bookId: widget.bookId,
           bookFileId: widget.fileId,
           format: 'PDF',
         );
@@ -620,6 +624,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     await ref.read(readerPositionServiceProvider).flushPending();
     try {
       final progressParams = ReadingProgressParams(
+        bookId: widget.bookId,
         bookFileId: widget.fileId,
         format: widget.fileFormat,
       );
@@ -909,6 +914,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final position = _pendingIosWidgetPosition;
     if (position == null || !mounted) return;
     _pendingIosWidgetPosition = null;
+    final owner = ref.read(authNotifierProvider).user?.id;
+    if (owner == null) return;
     final isPdf = position.locationType == 'PDF_PAGE';
     final format = isPdf ? 'PDF' : 'EPUB';
     final doc = ref.read(readerDocumentProvider(_args)).valueOrNull;
@@ -940,7 +947,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     final totalPages = position.totalPages ??
         ((book != null && book.pages > 0) ? book.pages : null);
+    if (!mounted || ref.read(authNotifierProvider).user?.id != owner) return;
     await IOSWidgetService.updateReader(
+      accountId: owner,
       title: widget.bookTitle,
       text: snippet,
       page: page < 1 ? 1 : page,
@@ -988,6 +997,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
       if (position.locationType == 'EPUB_CFI') {
         final params = ReadingProgressParams(
+          bookId: widget.bookId,
           bookFileId: widget.fileId,
           format: 'EPUB',
         );
@@ -1009,6 +1019,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         _pdfPageTotal = position.totalPages;
         _pdfCurrentPage = position.pageNumber;
         final params = ReadingProgressParams(
+          bookId: widget.bookId,
           bookFileId: widget.fileId,
           format: 'PDF',
         );
@@ -1962,6 +1973,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         env.preset != ReadingEnvironmentPreset.distractionFree;
 
     final progressParams = ReadingProgressParams(
+      bookId: widget.bookId,
       bookFileId: widget.fileId,
       format: widget.fileFormat,
     );
@@ -2014,6 +2026,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               }
               try {
                 final progressParams = ReadingProgressParams(
+                  bookId: widget.bookId,
                   bookFileId: widget.fileId,
                   format: widget.fileFormat,
                 );
@@ -2327,10 +2340,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final foreground = settings.themeMode.textColor;
     final page = position?.pageNumber;
     final total = position?.totalPages;
-    final progress = position?.pageLabel ??
-        (page != null && total != null && total > 0
-            ? '$page of $total'
-            : '${(position?.progressPercentage ?? 0).toStringAsFixed(1)}%');
+    final progress = fileType == ReaderFileType.epub
+        ? '${(position?.progressPercentage ?? 0).toStringAsFixed(1)}%'
+        : position?.pageLabel ??
+            (page != null && total != null && total > 0
+                ? '$page of $total'
+                : '${(position?.progressPercentage ?? 0).toStringAsFixed(1)}%');
     void showControls() => ref
         .read(bookReaderSettingsProvider(widget.bookId).notifier)
         .updateFullScreenMode(false);

@@ -85,15 +85,12 @@ extension BookFileFormatX on BookFileFormat {
 }
 
 String bookEditionTitleKey(String value) => bookEditionKey(value
-    .split(':')
-    .first
     .replaceFirst(
-        RegExp(r'\s*[\[(](?:unabridged|abridged|audiobook)[\])]\s*$',
+        RegExp(r'\s*[\[(](?:unabridged|audiobook)[\])]\s*$',
             caseSensitive: false),
         '')
     .replaceFirst(RegExp(r'\s+(?:ggl|vlbs\d+)\s*$', caseSensitive: false), '')
-    .trim()
-    .replaceFirst(RegExp(r'^the\s+', caseSensitive: false), ''));
+    .trim());
 
 String bookEditionKey(String value) =>
     value.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
@@ -102,11 +99,52 @@ String? bookEditionIdentity(String title, String author) {
   final name = bookEditionTitleKey(title);
   final parts = author.split(',');
   final normalizedAuthor = parts.length == 2
-      ? '${parts[1].trim()} ${parts[0].trim()}' : author;
+      ? '${parts[1].trim()} ${parts[0].trim()}'
+      : author;
   final writer = bookEditionKey(normalizedAuthor);
-  if (name.isEmpty || {'', 'unknown', 'unknownauthor'}.contains(writer))
-    return null;
+  if (name.isEmpty ||
+      {
+        '',
+        'unknown',
+        'unknownauthor',
+        'localfile',
+        'anonymous',
+        'variousauthors'
+      }.contains(writer)) return null;
   return '$name:$writer';
+}
+
+String? editionIsbn(String? raw) {
+  final digits = (raw ?? '').toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
+  if (RegExp(r'^\d{9}[\dX]$').hasMatch(digits)) {
+    var sum = 0;
+    for (var i = 0; i < 10; i++) {
+      sum += (10 - i) * (int.tryParse(digits[i]) ?? 10);
+    }
+    if (sum % 11 == 0) return '978' + digits.substring(0, 9);
+  }
+  if (RegExp(r'^97[89]\d{10}$').hasMatch(digits)) {
+    var sum = 0;
+    for (var i = 0; i < 13; i++) {
+      sum += int.parse(digits[i]) * (i.isEven ? 1 : 3);
+    }
+    if (sum % 10 == 0) return digits.substring(0, 12);
+  }
+  return null;
+}
+
+bool compatibleEditions(Book a, Book b) {
+  if (a.id == b.id) return true;
+  if (a.series?.trim().isNotEmpty == true &&
+      b.series?.trim().isNotEmpty == true &&
+      bookEditionKey(a.series!) != bookEditionKey(b.series!)) return false;
+  final overlap = a.files.any((x) => b.files.any((y) => x.format == y.format));
+  if (!overlap && a.files.isNotEmpty && b.files.isNotEmpty) return true;
+  final first = editionIsbn(a.isbn), second = editionIsbn(b.isbn);
+  if (first != null && second != null) return first == second;
+  return a.catalogueEditionId == null ||
+      b.catalogueEditionId == null ||
+      a.catalogueEditionId == b.catalogueEditionId;
 }
 
 int bookEditionPriority(Book book) {
@@ -122,17 +160,28 @@ int bookEditionPriority(Book book) {
 /// owner for authenticated reader, playback, and progress requests.
 List<Book> groupBookEditions(List<Book> books) {
   final grouped = <String, Book>{};
+  final members = <String, List<Book>>{};
   for (final book in books) {
-    final identity = book.status == ReadingStatus.deleted
-        ? null
-        : bookEditionIdentity(book.title, book.author);
-    final key = identity ?? book.id;
+    final identity =
+        book.status == ReadingStatus.deleted || book.deletedAt != null
+            ? null
+            : bookEditionIdentity(book.title, book.author);
+    final base = identity ?? 'id:${book.id}';
+    var key = base;
+    var suffix = 0;
+    while (members[key]?.any((prior) => !compatibleEditions(prior, book)) ==
+        true) {
+      key = '$base#${++suffix}';
+    }
+    (members[key] ??= []).add(book);
     final current = grouped[key];
     if (current == null) {
       grouped[key] = book;
       continue;
     }
-    final primary = bookEditionPriority(book) > bookEditionPriority(current)
+    final primary = bookEditionPriority(book) > bookEditionPriority(current) ||
+            (bookEditionPriority(book) == bookEditionPriority(current) &&
+                book.id.compareTo(current.id) < 0)
         ? book
         : current;
     final secondary = identical(primary, current) ? book : current;
@@ -142,7 +191,23 @@ List<Book> groupBookEditions(List<Book> books) {
           '${item.ownerBookId ?? source.id}:${item.id}:${item.format.name}':
               item.copyWith(ownerBookId: item.ownerBookId ?? source.id),
     };
+    final a = secondary.lastOpenedAt?.millisecondsSinceEpoch ?? 0;
+    final b = primary.lastOpenedAt?.millisecondsSinceEpoch ?? 0;
+    final latest = a > b || (a == b && secondary.progress > primary.progress)
+        ? secondary
+        : primary;
     grouped[key] = primary.copyWith(
+      lastOpenedAt: latest.lastOpenedAt,
+      progress: latest.progress,
+      status: latest.status,
+      rereadSessions:
+          ({...primary.rereadSessions, ...secondary.rereadSessions}.toList()
+            ..sort()),
+      rereadCompletions: ({
+        ...primary.rereadCompletions,
+        ...secondary.rereadCompletions
+      }.toList()
+        ..sort()),
       files: files.values.toList(),
       formats: {...primary.formats, ...secondary.formats}.toList(),
       coverImageUrl: primary.effectiveCoverUrl ?? secondary.effectiveCoverUrl,
@@ -369,7 +434,16 @@ class Book {
       status == ReadingStatus.deleted &&
       (trashExpiresAt?.isAfter(now) == false);
 
-  int get currentPage => (pages * progress).round();
+  bool hasRecord(String recordId) =>
+      id == recordId || files.any((f) => f.ownerBookId == recordId);
+  bool belongsToShelf(Set<String> records) =>
+      records.contains(id) ||
+      files
+          .any((f) => f.ownerBookId != null && records.contains(f.ownerBookId));
+
+  int get currentPage => progress >= 1
+      ? pages
+      : (pages <= 0 ? 0 : (pages * progress).round().clamp(0, pages - 1));
 
   Map<String, dynamic> toJson() => {
         'id': id,

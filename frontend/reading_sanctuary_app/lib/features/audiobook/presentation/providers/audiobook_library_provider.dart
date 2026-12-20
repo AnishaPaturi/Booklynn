@@ -160,9 +160,48 @@ final audiobookLibraryProvider =
 });
 
 bool matchesAudiobookEdition(Book book, Audiobook audio) {
+  if (book.deletedAt != null || book.status == ReadingStatus.deleted) {
+    return false;
+  }
+
   final identity = bookEditionIdentity(book.title, book.author);
-  return identity != null &&
-      identity == bookEditionIdentity(audio.title, audio.author);
+  if (identity == null) return false;
+
+  if (identity == bookEditionIdentity(audio.title, audio.author)) {
+    return true;
+  }
+
+  String withoutArticle(String title) {
+    return title.trim().replaceFirst(
+          RegExp(r'^(?:the|an|a)\s+', caseSensitive: false),
+          '',
+        );
+  }
+
+  final bookTitle = withoutArticle(book.title);
+  final audioTitle = withoutArticle(audio.title);
+
+  final bookIdentity = bookEditionIdentity(bookTitle, book.author);
+  final audioIdentity = bookEditionIdentity(audioTitle, audio.author);
+
+  if (bookIdentity != null && bookIdentity == audioIdentity) {
+    return true;
+  }
+
+  final parts = audioTitle.split(':');
+  if (parts.length != 2 || bookTitle.contains(':')) {
+    return false;
+  }
+
+  final series = book.series?.trim();
+  if (series != null &&
+      series.isNotEmpty &&
+      bookEditionKey(series) != bookEditionKey(parts.last)) {
+    return false;
+  }
+
+  return bookIdentity != null &&
+      bookIdentity == bookEditionIdentity(parts.first, audio.author);
 }
 
 final visibleLocalAudiobooksProvider = Provider<List<Audiobook>>((ref) {
@@ -191,9 +230,16 @@ final catalogBooksProvider = Provider<AsyncValue<List<Book>>>((ref) {
   final books = ref.watch(booksProvider);
   final local = ref.watch(standaloneLibraryAudiobooksProvider);
   final database = ref.watch(audiobookLibraryLocalDatasourceProvider);
+  final visible = ref.watch(visibleLocalAudiobooksProvider);
   if (local.isEmpty && !books.hasValue) return books;
   return AsyncData(groupBookEditions([
-    ...?books.valueOrNull,
+    for (final book in books.valueOrNull ?? const <Book>[])
+      if (visible.any((audio) =>
+          matchesAudiobookEdition(book, audio) &&
+          !local.containsKey('local-audio:${audio.id}')))
+        book.copyWith(formats: {...book.formats, BookFormat.audiobook}.toList())
+      else
+        book,
     for (final entry in local.entries)
       Book(
         id: entry.key,
@@ -243,13 +289,12 @@ final combinedAudiobooksProvider = Provider<List<Audiobook>>((ref) {
         author: entry.value.author,
         description: entry.value.description,
         coverPath: entry.value.effectiveCoverUrl,
-        totalDurationMs: (entry.value.files
-                    .firstWhere((file) =>
-                        file.format.isAudio && file.id.trim().isNotEmpty)
-                    .durationSeconds ??
-                0) *
-            1000,
-        totalTracks: 1,
+        totalDurationMs: entry.value.files
+            .where((f) => f.format.isAudio)
+            .fold<int>(0, (sum, f) => sum + (f.durationSeconds ?? 0) * 1000),
+        totalTracks: entry.value.files
+            .where((f) => f.format.isAudio && f.id.isNotEmpty)
+            .length,
         status: switch (entry.value.status) {
           ReadingStatus.currentlyReading => AudiobookStatus.current,
           ReadingStatus.completed => AudiobookStatus.completed,

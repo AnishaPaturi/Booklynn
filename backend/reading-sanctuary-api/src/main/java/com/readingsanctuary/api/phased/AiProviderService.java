@@ -55,6 +55,17 @@ public class AiProviderService {
         return g != null && !g.isBlank();
     }
 
+    JsonNode parseStructuredReply(String content) {
+        String text = content.trim();
+        if (text.startsWith("```") && text.endsWith("```") && text.length() >= 6) {
+            text = text.substring(3, text.length() - 3).trim();
+            if (text.startsWith("json")) text = text.substring(4).trim();
+        }
+        JsonNode parsed = json.readTree(text);
+        if (parsed == null || !parsed.isContainer()) throw new IllegalArgumentException("JSON object or array required");
+        return parsed;
+    }
+
     public boolean isConfigured() {
         String u = url();
         String k = key();
@@ -128,7 +139,12 @@ public class AiProviderService {
                 return new ChatResult("FAILED", null, null, "AI provider returned an empty response.");
             }
             if (jsonObject) {
-                JsonNode parsed = json.readTree(content);
+                JsonNode parsed;
+                try {
+                    parsed = parseStructuredReply(content);
+                } catch (RuntimeException invalid) {
+                    return new ChatResult("FAILED", null, null, "AI returned invalid JSON. Try a shorter instruction.");
+                }
                 return new ChatResult("COMPLETED", content, parsed, null);
             }
             return new ChatResult("COMPLETED", content, null, null);
@@ -136,7 +152,7 @@ public class AiProviderService {
             Thread.currentThread().interrupt();
             return new ChatResult("CANCELLED", null, null, "AI request was cancelled.");
         } catch (Exception e) {
-            return new ChatResult("FAILED", null, null, "AI request failed: " + e.getMessage());
+            return new ChatResult("FAILED", null, null, "AI request failed. Check provider connectivity and configuration.");
         }
     }
 

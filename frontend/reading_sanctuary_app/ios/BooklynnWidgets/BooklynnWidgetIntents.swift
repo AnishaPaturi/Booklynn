@@ -17,7 +17,8 @@ enum BooklynnWidgetGroup {
   private static let commandLock = NSLock()
 
   static var defaults: UserDefaults? {
-    UserDefaults(suiteName: appGroupId) ?? UserDefaults.standard
+    guard containerURL != nil else { return nil }
+    return UserDefaults(suiteName: appGroupId)
   }
 
   static var containerURL: URL? {
@@ -25,11 +26,9 @@ enum BooklynnWidgetGroup {
   }
 
   static var isSignedIn: Bool {
-    guard let d = defaults else { return true }
-    if d.object(forKey: "signed_in") != nil {
-      return d.bool(forKey: "signed_in")
-    }
-    return true
+    guard let d = defaults, d.bool(forKey: "signed_in"),
+          let account = d.string(forKey: "widget_account_id") else { return false }
+    return !account.isEmpty
   }
 
   static func safeIdentifier(_ value: String) -> String {
@@ -51,10 +50,9 @@ enum BooklynnWidgetGroup {
     let schema = (envelope["schemaVersion"] as? NSNumber)?.intValue ?? 0
     if schema <= 0 || schema > snapshotSchemaVersion { return nil }
     let owner = (envelope["accountId"] as? String) ?? ""
-    if let active = defaults.string(forKey: "widget_account_id"),
-       !active.isEmpty, !owner.isEmpty, active != owner {
-      return nil
-    }
+    guard defaults.bool(forKey: "signed_in"), !owner.isEmpty,
+          owner == defaults.string(forKey: "widget_account_id"),
+          envelope["kind"] as? String == kind, envelope["data"] is [String: Any] else { return nil }
     return envelope
   }
 
@@ -71,11 +69,12 @@ enum BooklynnWidgetGroup {
     payload: [String: Any],
     defaults d: UserDefaults?
   ) {
-    guard let defaults = d else { return }
+    guard let defaults = d, defaults.bool(forKey: "signed_in"),
+          let owner = defaults.string(forKey: "widget_account_id"), !owner.isEmpty else { return }
     var envelope = snapshotData(kind: kind, defaults: defaults) ?? [
       "schemaVersion": snapshotSchemaVersion,
       "kind": kind,
-      "accountId": "",
+      "accountId": owner,
       "theme": "light",
       "availability": "ok",
     ]
@@ -1030,21 +1029,19 @@ enum BooklynnReaderCache {
     guard let url = metadataFileURL(fileId: fileId),
           let data = try? Data(contentsOf: url),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      // Fall back to the previous non-account-scoped cache location.
-      guard let legacy = legacyMetadataFileURL(fileId: fileId),
-            let data = try? Data(contentsOf: legacy),
-            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-        return nil
-      }
-      return obj
+      // Unowned legacy pages must be rebuilt by the signed-in app.
+      return nil
     }
     return obj
   }
 
   private static func loadLegacyObject(fileId: String) -> [String: Any]? {
-    guard let url = legacyCacheFileURL(fileId: fileId),
+    guard let defaults = BooklynnWidgetGroup.defaults, defaults.bool(forKey: "signed_in"),
+          let owner = defaults.string(forKey: "widget_account_id"), !owner.isEmpty,
+          let url = legacyCacheFileURL(fileId: fileId),
           let data = try? Data(contentsOf: url),
-          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          (obj["accountId"] as? String) == owner else {
       return nil
     }
     return obj
@@ -1182,13 +1179,7 @@ enum BooklynnReaderCache {
        !text.isEmpty {
       return text
     }
-    if let legacyDir = legacyDirectoryURL(fileId: fileId) {
-      let legacyText = legacyDir.appendingPathComponent("page_\(max(1, page)).txt")
-      if let text = try? String(contentsOf: legacyText, encoding: .utf8), !text.isEmpty {
-        return text
-      }
-    }
-    return (loadLegacyObject(fileId: fileId)?["pages"] as? [String: String])?["\(page)"]
+    return nil
   }
 
   static func loadPageImage(fileId: String, page: Int) -> String? {
@@ -1303,9 +1294,12 @@ enum BooklynnReaderCache {
     charOffset: Int? = nil
   ) {
     var all = allWidgetPositions(defaults: defaults)
-    let progress = totalPages > 0
-      ? min(100.0, max(0.0, Double(page) * 100.0 / Double(totalPages)))
-      : 0.0
+    let progress: Double
+    if format.uppercased() == "EPUB" {
+      progress = totalPages > 1 ? min(99.4, max(0, Double(page - 1) * 100 / Double(totalPages - 1))) : 0
+    } else {
+      progress = totalPages > 0 ? min(100, max(0, Double(page) * 100 / Double(totalPages))) : 0
+    }
     var entry: [String: Any] = [
       "page": page,
       "totalPages": totalPages,

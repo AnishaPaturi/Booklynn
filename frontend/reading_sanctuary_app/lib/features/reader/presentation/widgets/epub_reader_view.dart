@@ -104,7 +104,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     final match = entries.where((entry) => entry.family == family).firstOrNull;
     if (match == null) return;
     setState(() => _customFont = match);
-    if (_isEpubLoaded) await _controller.updateTheme(theme: _getTheme());
+    if (_isEpubLoaded) await _applyReaderStyle();
   }
 
   @override
@@ -148,6 +148,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
   void _retry({bool fromBeginning = false, String? resumeCfi}) {
     setState(() {
       _attempt++;
+      _layoutRevision++;
+      _reflowing = false;
       _renderedAnnotations.clear();
       _lastEmittedPosition = null;
       _restoringWidgetPosition = false;
@@ -367,6 +369,96 @@ class EpubReaderViewState extends State<EpubReaderView> {
         }, { passive: true });
       }
     }
+    let speechRevision = 0, activeDoc, loading, loadingSection;
+    const indexes = new WeakMap();
+    const letters = /[\p{L}\p{N}]/gu;
+    function clearSpeech() {
+      activeDoc?.defaultView?.CSS?.highlights?.delete('booklynn-speech');
+      activeDoc?.querySelectorAll('[data-booklynn-speech]').forEach(n=>n.remove());
+    }
+    window.booklynnSpeech = async function(section,text,start,end,offset) {
+      const revision=++speechRevision;
+      clearSpeech();
+      if(!text || section<0) return;
+      const find=()=>rendition.getContents().find(c=>c.sectionIndex===section);
+      if(!find()){
+        if(!loading || loadingSection!==section){
+          loadingSection=section;
+          loading=rendition.display(section);
+        }
+        const pending=loading;
+        try {await pending;} finally {if(loading===pending) loading=null;}
+      }
+      if(revision!==speechRevision) return;
+      const content=find(), doc=content?.document;
+      if(!doc?.body) return;
+      activeDoc=doc;
+      let index=indexes.get(doc);
+      if(!index){
+        const walker=doc.createTreeWalker(doc.body,4);
+        const chars=[], points=[];
+        let absolute=0;
+        for(let n=walker.nextNode();n;n=walker.nextNode()){
+          if(n.parentElement?.closest('script,style,nav,svg,[hidden],[aria-hidden="true"]')) continue;
+          for(const m of n.data.matchAll(letters)){
+            const value=m[0].toLowerCase();
+            chars.push(value);
+            for(let k=0;k<value.length;k++) points.push([n,m.index,m[0].length,absolute+m.index]);
+          }
+          absolute+=n.length;
+        }
+        index={source:chars.join(''),points};
+        indexes.set(doc,index);
+      }
+      const clean=s=>(s.match(letters)||[]).join('').toLowerCase();
+      const key=clean(text);
+      if(!key) return;
+      let at=-1;
+      for(let i=index.source.indexOf(key);i>=0;i=index.source.indexOf(key,i+1)){
+        if(at<0 || Math.abs(index.points[i][3]-offset)<Math.abs(index.points[at][3]-offset)) at=i;
+      }
+      if(at<0) return;
+      const a=index.points[at+(end>start?clean(text.slice(0,start)).length:0)];
+      const b=index.points[at+(end>start?clean(text.slice(0,end)).length:key.length)-1];
+      if(!a || !b) return;
+      const range=doc.createRange();
+      range.setStart(a[0],a[1]); range.setEnd(b[0],b[1]+b[2]);
+      const win=doc.defaultView;
+      const rect=range.getClientRects()[0], frame=win.frameElement?.getBoundingClientRect();
+      if(rect && frame && (frame.left+rect.left<0 || frame.left+rect.left>=innerWidth ||
+         frame.top+rect.top<0 || frame.top+rect.top>=innerHeight)){
+        const cursor=range.cloneRange();cursor.collapse(true);
+        await rendition.display(content.cfiFromRange(cursor));
+        if(revision!==speechRevision) return;
+      }
+      if(win.CSS?.highlights && win.Highlight){
+        if(!doc.getElementById('booklynn-speech-style')){
+          const style=doc.createElement('style');
+          style.id='booklynn-speech-style';
+          style.textContent='::highlight(booklynn-speech){background-color:rgba(255,184,45,.6)}';
+          doc.head.append(style);
+        }
+        win.CSS.highlights.set('booklynn-speech',new win.Highlight(range));
+      } else {
+        for(const r of range.getClientRects()){
+          const box=doc.createElement('span');
+          box.setAttribute('data-booklynn-speech','');
+          Object.assign(box.style,{position:'absolute',pointerEvents:'none',background:'rgba(255,184,45,.42)',
+            left:(r.left+win.scrollX)+'px',top:(r.top+win.scrollY)+'px',width:r.width+'px',height:r.height+'px'});
+          doc.body.append(box);
+        }
+      }
+    };
+    window.booklynnMetrics = async function(cfi) {
+      const loc = await rendition.currentLocation();
+      const locations = rendition.book.locations;
+      const count = locations.length();
+      if (!count || loc?.start?.cfi !== cfi) return null;
+      const index = locations.locationFromCfi(cfi);
+      if (index < 0 || index >= count) return null;
+      const end = loc.atEnd === true && loc.end.index === rendition.book.spine.last().index;
+      return [index, count, end, loc.start.index].join('|');
+    };
     window.booklynnTextAnchor = function (cfi) {
       const range = rendition.getRange(cfi);
       const doc = range?.startContainer.ownerDocument;
@@ -471,6 +563,22 @@ class EpubReaderViewState extends State<EpubReaderView> {
     attachDocument(document);
   })""";
 
+  Future<void> markSpeech(
+      String? anchor, String text, int start, int end, int offset) async {
+    if (!_isEpubLoaded || _isDisposed) return;
+    final match = RegExp(r'/6/(\d+)').firstMatch(anchor ?? '');
+    final section = match == null ? -1 : int.parse(match[1]!) ~/ 2 - 1;
+    try {
+      await _controller.webViewController?.callAsync('booklynnSpeech', [
+        section,
+        text,
+        start,
+        end,
+        offset
+      ]).timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
   Future<void> restoreWidgetPosition(ReaderPosition position) async {
     final section = position.spineIndex;
     final bridge = _controller.webViewController;
@@ -495,21 +603,80 @@ class EpubReaderViewState extends State<EpubReaderView> {
     }
   }
 
+  int _layoutRevision = 0;
+  bool _reflowing = false;
+  Future<void> _applyReaderStyle() async {
+    final generation = ++_layoutRevision;
+    final attempt = _attempt;
+    final anchor = _currentCfi ?? _savedCfi;
+    _reflowing = true;
+    _positionRevision++;
+    try {
+      await _controller.updateTheme(theme: _getTheme());
+      if (_isDisposed || generation != _layoutRevision || attempt != _attempt)
+        return;
+      await _controller.setFontSize(fontSize: widget.settings.fontSize);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (_isDisposed || generation != _layoutRevision || attempt != _attempt)
+        return;
+      if (anchor != null && !_restoringWidgetPosition) await toCfi(anchor);
+      await Future<void>.delayed(const Duration(milliseconds: 160));
+    } catch (error) {
+      debugPrint('EPUB reflow: $error');
+    } finally {
+      if (generation == _layoutRevision) _reflowing = false;
+    }
+    if (!_isDisposed && generation == _layoutRevision && attempt == _attempt) {
+      try {
+        await _emitPosition(await _controller.getCurrentLocation());
+      } catch (_) {}
+    }
+  }
+
   Future<void> _emitPosition(EpubLocation location) async {
     if (_isDisposed || _restoringWidgetPosition) return;
 
+    if (_reflowing ||
+        !_locationsReady ||
+        !location.startCfi.startsWith('epubcfi(')) return;
+    final revision = ++_positionRevision;
+    int? ordinal, count, spine;
+    var atEnd = false;
+    try {
+      final raw = await _controller.webViewController?.callAsync(
+          'booklynnMetrics',
+          [location.startCfi]).timeout(const Duration(milliseconds: 500));
+      if (raw is String) {
+        final values = raw.split('|');
+        if (values.length == 4) {
+          ordinal = int.tryParse(values[0]);
+          count = int.tryParse(values[1]);
+          atEnd = values[2] == 'true';
+          spine = int.tryParse(values[3]);
+        }
+      }
+    } catch (_) {}
+    if (_isDisposed ||
+        revision != _positionRevision ||
+        _reflowing ||
+        _restoringWidgetPosition) return;
+    final fraction = ordinal != null && count != null && count > 1
+        ? ordinal / (count - 1)
+        : location.progress;
+    if (!fraction.isFinite ||
+        fraction < 0 ||
+        fraction > 1 ||
+        (ordinal == null && fraction == 1 && !atEnd)) return;
     _currentCfi = location.startCfi;
-    if (_locationsReady && location.progress.isFinite &&
-        location.progress >= 0 && location.progress <= 1) {
-      _lastProgress = (location.progress * 100).clamp(0.0, 100.0);
-    }
+    _lastProgress =
+        atEnd ? 100.0 : (fraction * 100).clamp(0.0, 99.4).toDouble();
 
     final position = ReaderPosition(
       locationType: 'EPUB_CFI',
       locationValue: location.startCfi,
-      // Chapter pagination is not whole-book pagination. Keep it in the label only.
-      pageNumber: null,
-      totalPages: null,
+      spineIndex: spine,
+      pageNumber: atEnd ? count : (ordinal == null ? null : ordinal + 1),
+      totalPages: count,
       pageLabel: location.printedPage != null && location.printedPage != 'NaN'
           ? 'Page ${location.printedPage}'
           : location.chapterPage != null && location.chapterTotalPages != null
@@ -521,8 +688,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     if (last?.locationValue == position.locationValue &&
         last?.pageLabel == position.pageLabel &&
         last?.progressPercentage == position.progressPercentage) return;
-    _lastEmittedPosition = position;
-    final revision = ++_positionRevision;
+
     String? anchor;
     if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
@@ -536,6 +702,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
       } catch (_) {}
     }
     if (_isDisposed || revision != _positionRevision) return;
+    _lastEmittedPosition = position;
     widget.onPositionChanged(position.copyWith(textAnchor: anchor));
   }
 
@@ -757,7 +924,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
       unawaited(_loadCustomFont());
     }
     if (_isEpubLoaded &&
-        (widget.settings.themeMode != oldWidget.settings.themeMode ||
+        (widget.settings.fontSize != oldWidget.settings.fontSize ||
+            widget.settings.themeMode != oldWidget.settings.themeMode ||
             widget.settings.margin != oldWidget.settings.margin ||
             widget.settings.pageMarginsEnabled !=
                 oldWidget.settings.pageMarginsEnabled ||
@@ -777,17 +945,14 @@ class EpubReaderViewState extends State<EpubReaderView> {
             widget.settings.hyphenation != oldWidget.settings.hyphenation ||
             widget.settings.writingSystem != oldWidget.settings.writingSystem ||
             widget.settings.pageLayout != oldWidget.settings.pageLayout)) {
-      unawaited(_controller.updateTheme(theme: _getTheme()));
+      if (widget.settings.pageLayout == oldWidget.settings.pageLayout)
+        unawaited(_applyReaderStyle());
     }
     if (_isEpubLoaded &&
         widget.settings.pageLayout != oldWidget.settings.pageLayout) {
       // Rebuild the rendition so its scroll manager and snap settings match.
       _retry(resumeCfi: _currentCfi);
       return;
-    }
-    if (_isEpubLoaded &&
-        widget.settings.fontSize != oldWidget.settings.fontSize) {
-      unawaited(_controller.setFontSize(fontSize: widget.settings.fontSize));
     }
 
     _applySpread();
@@ -822,7 +987,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
         : null;
     if (!_isEpubLoaded && widgetResume != null) {
       _restoringWidgetPosition = true;
-      if (widgetResume.spineIndex == null && widgetResume.progressPercentage > 0) {
+      if (widgetResume.spineIndex == null &&
+          widgetResume.progressPercentage > 0) {
         _pendingWidgetProgress = widgetResume.progressPercentage;
       }
     }
@@ -897,6 +1063,14 @@ class EpubReaderViewState extends State<EpubReaderView> {
               unawaited(_installPageGestures().then((_) async {
                 if (widgetResume != null && mounted && attempt == _attempt) {
                   await restoreWidgetPosition(widgetResume);
+                } else if (mounted && attempt == _attempt && _locationsReady) {
+                  try {
+                    final location = await _controller.getCurrentLocation();
+                    if (mounted && attempt == _attempt)
+                      await _emitPosition(location);
+                  } catch (_) {
+                    // The next location event will retry after layout settles.
+                  }
                 }
               }));
             },
@@ -914,14 +1088,16 @@ class EpubReaderViewState extends State<EpubReaderView> {
               widget.onChaptersLoaded?.call(chapters);
             },
 
-            onLocationLoaded: _onLocationsLoaded,
+            onLocationLoaded: () {
+              if (attempt == _attempt) unawaited(_onLocationsLoaded());
+            },
 
             // ---------------------------------------------------
             // PAGE NAVIGATION / PROGRESS
             // ---------------------------------------------------
 
             onRelocated: (location) {
-              _emitPosition(location);
+              if (attempt == _attempt) _emitPosition(location);
             },
 
             // ---------------------------------------------------

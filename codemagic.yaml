@@ -29,18 +29,22 @@ workflows:
           flutter build ios --release --no-codesign \
             --dart-define=API_BASE_URL="$API_BASE_URL" \
             --dart-define=BOOKLYNN_IOS_CLOUD_LIBRARY="$BOOKLYNN_IOS_CLOUD_LIBRARY"
+      - name: Verify embedded WidgetKit bundle before packaging
+        script: |
+          cd frontend/reading_sanctuary_app
+          python3 tool/verify_widget_bundle.py --current build/ios/iphoneos/Runner.app
       - name: Package IPA for Sideloadly
         script: |
           cd frontend/reading_sanctuary_app/build/ios/iphoneos
-          test -d Runner.app/PlugIns/BooklynnWidgets.appex || { echo "Missing Booklynn widget extension"; exit 1; }
-          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' Runner.app/PlugIns/BooklynnWidgets.appex/Info.plist | grep -Fx com.apple.widgetkit-extension
+          test -d Runner.app/PlugIns/BooklynnWidgetsExtension.appex || { echo "Missing Booklynn widget extension"; exit 1; }
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' Runner.app/PlugIns/BooklynnWidgetsExtension.appex/Info.plist | grep -Fx com.apple.widgetkit-extension
           echo "Widget extension bundle identifier:"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Runner.app/PlugIns/BooklynnWidgets.appex/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Runner.app/PlugIns/BooklynnWidgetsExtension.appex/Info.plist
           mkdir -p Payload
           rm -rf Payload/Runner.app
           cp -R Runner.app Payload/
           ditto -c -k --keepParent Payload booklynn-ios-unsigned.ipa
-          unzip -Z1 booklynn-ios-unsigned.ipa | grep -Fx 'Payload/Runner.app/PlugIns/BooklynnWidgets.appex/Info.plist'
+          unzip -Z1 booklynn-ios-unsigned.ipa | grep -Fx 'Payload/Runner.app/PlugIns/BooklynnWidgetsExtension.appex/Info.plist'
     artifacts:
       - frontend/reading_sanctuary_app/build/ios/iphoneos/booklynn-ios-unsigned.ipa
 

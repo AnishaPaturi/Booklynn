@@ -97,8 +97,7 @@ class NarrationDocumentExtractor {
         rawPages.add(text.replaceAll('\r\n', '\n').replaceAll('\r', '\n'));
       }
       final engine = _HeaderFooterDetector(rawPages);
-      final hasTextPages =
-          rawPages.where((t) => t.trim().isNotEmpty).length;
+      final hasTextPages = rawPages.where((t) => t.trim().isNotEmpty).length;
       if (hasTextPages == 0) {
         throw NarrationExtractionException(
             'This PDF has no text layer ($pageCount scanned page${pageCount == 1 ? '' : 's'}). '
@@ -182,15 +181,15 @@ class NarrationDocumentExtractor {
           'This EPUB has no package document.');
     }
     final containerDoc = XmlDocument.parse(container);
-    final opfPath = containerDoc
-        .descendants
+    final opfPath = containerDoc.descendants
         .whereType<XmlElement>()
         .where((e) => e.name.local == 'rootfile')
         .map((e) => e.getAttribute('full-path'))
         .whereType<String>()
         .firstOrNull;
     if (opfPath == null) {
-      throw const NarrationExtractionException('This EPUB has no package document.');
+      throw const NarrationExtractionException(
+          'This EPUB has no package document.');
     }
     final opfText = read(opfPath);
     if (opfText.isEmpty) {
@@ -198,9 +197,10 @@ class NarrationDocumentExtractor {
           'This EPUB package document is missing.');
     }
     final opf = XmlDocument.parse(opfText);
-    Iterable<XmlElement> elements(XmlDocument doc, String tag) => doc.descendants
-        .whereType<XmlElement>()
-        .where((e) => e.name.local == tag);
+    Iterable<XmlElement> elements(XmlDocument doc, String tag) =>
+        doc.descendants
+            .whereType<XmlElement>()
+            .where((e) => e.name.local == tag);
 
     final manifest = <String, String>{};
     String? navHref;
@@ -213,9 +213,7 @@ class NarrationDocumentExtractor {
         navHref = href;
       }
     }
-    final spine = elements(opf, 'itemref')
-        .where((e) => e.getAttribute('linear') != 'no')
-        .toList();
+    final spine = elements(opf, 'itemref').toList();
     if (spine.isEmpty) {
       throw const NarrationExtractionException('This EPUB has no chapters.');
     }
@@ -224,6 +222,7 @@ class NarrationDocumentExtractor {
     var spinePosition = 0;
     for (final item in spine) {
       final indexInSpine = spinePosition++;
+      if (item.getAttribute('linear') == 'no') continue;
       final idRef = item.getAttribute('idref');
       final href = idRef == null ? null : manifest[idRef];
       if (href == null) continue;
@@ -257,7 +256,9 @@ class NarrationDocumentExtractor {
       chapters.add(ExtractedNarrationChapter(
         chapterIndex: chapters.length,
         chapterId: 'epub-spine-${indexInSpine + 1}',
-        title: title.trim().isEmpty ? 'Chapter ${chapters.length + 1}' : title.trim(),
+        title: title.trim().isEmpty
+            ? 'Chapter ${chapters.length + 1}'
+            : title.trim(),
         epubAnchor: cfi,
         text: bodyWithTitle,
       ));
@@ -390,8 +391,23 @@ class NarrationDocumentExtractor {
 
   static String _htmlBlockText(dom.Node node) {
     const blockTags = {
-      'p', 'div', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-      'tr', 'section', 'article', 'header', 'footer', 'pre', 'table',
+      'p',
+      'div',
+      'li',
+      'blockquote',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'tr',
+      'section',
+      'article',
+      'header',
+      'footer',
+      'pre',
+      'table',
     };
     String walk(dom.Node n) {
       if (n is dom.Text) {
@@ -455,8 +471,9 @@ class NarrationDocumentExtractor {
   }
 
   static bool _isHeadingPageStart(String text) {
-    final first = text.split('\n').firstWhere((l) => l.trim().isNotEmpty,
-        orElse: () => '');
+    final first = text
+        .split('\n')
+        .firstWhere((l) => l.trim().isNotEmpty, orElse: () => '');
     return RegExp(r'^\s*(chapter|part|section|unit)\b', caseSensitive: false)
         .hasMatch(first);
   }
@@ -562,6 +579,8 @@ class _HeaderFooterDetector {
     return lines.join('\n');
   }
 
-  static String _normalize(String line) =>
-      line.toLowerCase().replaceAll(RegExp(r'\d+'), '#').replaceAll(RegExp(r'\s+'), ' ');
+  static String _normalize(String line) => line
+      .toLowerCase()
+      .replaceAll(RegExp(r'\d+'), '#')
+      .replaceAll(RegExp(r'\s+'), ' ');
 }

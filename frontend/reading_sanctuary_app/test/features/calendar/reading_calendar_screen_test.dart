@@ -22,17 +22,75 @@ import 'package:reading_sanctuary_app/features/calendar/presentation/screens/rea
 
 class _FakeAnalyticsRepository implements AnalyticsRepository {
   @override
-  Future<CalendarMonthData> getCalendar({int? year, int? month, String? timezone}) async {
-    return CalendarMonthData.local(year ?? 2026, month ?? 11);
+  Future<CalendarMonthData> getCalendar(
+      {int? year, int? month, String? timezone}) async {
+    final y = year ?? 2026;
+    final m = month ?? 11;
+    if (y != 2026 || m != 11) {
+      return CalendarMonthData.local(y, m);
+    }
+
+    final base = CalendarMonthData.local(
+      y,
+      m,
+      activeDates: [DateTime(y, m, 24)],
+    );
+
+    return CalendarMonthData(
+      month: base.month,
+      year: y,
+      monthValue: m,
+      daysRead: base.daysRead,
+      daysMissed: base.daysMissed,
+      totalPagesRead: 45,
+      totalMinutesRead: 52,
+      bestStreakInMonth: base.bestStreakInMonth,
+      freezeUsed: base.freezeUsed,
+      totalFreezes: base.totalFreezes,
+      days: base.days.map((day) {
+        if (day.date.day != 24) return day;
+
+        return CalendarDayData(
+          date: day.date,
+          hasRead: true,
+          isToday: day.isToday,
+          isFuture: day.isFuture,
+          pagesRead: 45,
+          minutesRead: 52,
+          booksReadCount: 2,
+          books: const [
+            CalendarBookActivity(
+              bookId: 'test-ebook',
+              title: 'Test Ebook',
+              author: 'Test Author',
+              pagesRead: 45,
+              minutesRead: 0,
+            ),
+            CalendarBookActivity(
+              bookId: 'test-audio',
+              title: 'Test Audiobook',
+              author: 'Test Author',
+              pagesRead: 0,
+              minutesRead: 52,
+            ),
+          ],
+        );
+      }).toList(),
+    );
   }
 
   @override
-  Future<AnalyticsOverviewResponse> getOverview({DateTime? from, DateTime? to, String? timezone}) async {
+  Future<AnalyticsOverviewResponse> getOverview(
+      {DateTime? from, DateTime? to, String? timezone}) async {
     throw UnimplementedError();
   }
 
   @override
-  Future<DailyActivityResponse> getActivity({String period = 'MONTH', int? year, int? month, String? timezone}) async {
+  Future<DailyActivityResponse> getActivity(
+      {String period = 'MONTH',
+      int? year,
+      int? month,
+      String? timezone}) async {
     throw UnimplementedError();
   }
 
@@ -42,7 +100,8 @@ class _FakeAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<StreakResponse> toggleStreakFreeze({DateTime? date, String? timezone}) async {
+  Future<StreakResponse> toggleStreakFreeze(
+      {DateTime? date, String? timezone}) async {
     throw UnimplementedError();
   }
 
@@ -52,7 +111,8 @@ class _FakeAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<ReadingPaceResponse> getReadingPace({int? year, DateTime? from, DateTime? to}) async {
+  Future<ReadingPaceResponse> getReadingPace(
+      {int? year, DateTime? from, DateTime? to}) async {
     throw UnimplementedError();
   }
 
@@ -92,7 +152,8 @@ class _FakeAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<ReadingGoalResponse> updateGoal(String goalId, ReadingGoalRequest request) async {
+  Future<ReadingGoalResponse> updateGoal(
+      String goalId, ReadingGoalRequest request) async {
     throw UnimplementedError();
   }
 
@@ -107,28 +168,34 @@ class _FakeAnalyticsRepository implements AnalyticsRepository {
   }
 
   @override
-  Future<ActivitySessionResponse> startSession(ActivitySessionRequest request) async {
+  Future<ActivitySessionResponse> startSession(
+      ActivitySessionRequest request) async {
     throw UnimplementedError();
   }
 
   @override
-  Future<ActivitySessionResponse> sendHeartbeat(String sessionId, ActivityHeartbeatRequest request) async {
+  Future<ActivitySessionResponse> sendHeartbeat(
+      String sessionId, ActivityHeartbeatRequest request) async {
     throw UnimplementedError();
   }
 
   @override
-  Future<ActivitySessionResponse> closeSession(String sessionId, CloseSessionRequest request) async {
+  Future<ActivitySessionResponse> closeSession(
+      String sessionId, CloseSessionRequest request) async {
     throw UnimplementedError();
   }
 
   @override
-  Future<List<ActivitySessionResponse>> getSessionHistory({int page = 0, int size = 20}) async {
+  Future<List<ActivitySessionResponse>> getSessionHistory(
+      {int page = 0, int size = 20}) async {
     throw UnimplementedError();
   }
 }
 
 void main() {
-  testWidgets('ReadingCalendarScreen renders matching mockup layout and elements', (tester) async {
+  testWidgets(
+      'ReadingCalendarScreen renders matching mockup layout and elements',
+      (tester) async {
     tester.view.physicalSize = const Size(400, 950);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -136,7 +203,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          analyticsRepositoryProvider.overrideWithValue(_FakeAnalyticsRepository()),
+          analyticsRepositoryProvider
+              .overrideWithValue(_FakeAnalyticsRepository()),
         ],
         child: const MaterialApp(
           home: ReadingCalendarScreen(),
@@ -145,7 +213,8 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    final container = ProviderScope.containerOf(tester.element(find.byType(ReadingCalendarScreen)));
+    final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReadingCalendarScreen)));
     await container.read(readingCalendarProvider.notifier).loadMonth(2026, 11);
     await tester.pumpAndSettle();
 
@@ -165,7 +234,8 @@ void main() {
     expect(find.text('⭐'), findsWidgets);
 
     // Select mockup Day 24 so Day Stats are deterministic regardless of current date
-    final day24 = find.text('24').first;
+    final day24 = find.descendant(
+        of: find.byType(GridView), matching: find.text('\u2B50'));
     await tester.ensureVisible(day24);
     await tester.tap(day24);
     await tester.pumpAndSettle();
@@ -195,7 +265,9 @@ void main() {
     expect(find.byIcon(Icons.person_rounded), findsOneWidget);
   });
 
-  testWidgets('ReadingCalendarScreen allows selecting days and navigating months dynamically', (tester) async {
+  testWidgets(
+      'ReadingCalendarScreen allows selecting days and navigating months dynamically',
+      (tester) async {
     tester.view.physicalSize = const Size(400, 950);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -203,7 +275,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          analyticsRepositoryProvider.overrideWithValue(_FakeAnalyticsRepository()),
+          analyticsRepositoryProvider
+              .overrideWithValue(_FakeAnalyticsRepository()),
         ],
         child: const MaterialApp(
           home: ReadingCalendarScreen(),
@@ -212,7 +285,8 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    final container = ProviderScope.containerOf(tester.element(find.byType(ReadingCalendarScreen)));
+    final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReadingCalendarScreen)));
     await container.read(readingCalendarProvider.notifier).loadMonth(2026, 11);
     await tester.pumpAndSettle();
 
