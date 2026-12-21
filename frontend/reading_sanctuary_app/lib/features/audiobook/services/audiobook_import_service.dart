@@ -57,10 +57,12 @@ class AudioFilePickResult {
 class AudiobookImportService {
   final AudiobookScannerService _scannerService;
   final AudiobookLocalDatasource _localDatasource;
+  final Future<void> Function(Audiobook, List<AudioTrack>, AccountPreferences)? onLocalImport;
 
   AudiobookImportService({
     AudiobookScannerService? scannerService,
     AudiobookLocalDatasource? localDatasource,
+    this.onLocalImport,
   })  : _scannerService = scannerService ?? AudiobookScannerService(),
         _localDatasource = localDatasource ?? AudiobookLocalDatasource();
 
@@ -208,6 +210,7 @@ class AudiobookImportService {
     }
 
     const uuid = Uuid();
+    final owner = onLocalImport == null ? null : await AccountPreferences.getInstance();
     final books = <DiscoveredBook>[];
     for (final entry in groups.entries) {
       final files = entry.value
@@ -370,6 +373,13 @@ class AudiobookImportService {
             resetProgress: true,
           );
           replaced.add(bookToSave);
+          if (owner != null) {
+            try {
+              await onLocalImport?.call(bookToSave, tracksToSave, owner);
+            } catch (_) {
+              // Local import succeeded; registration can be retried separately.
+            }
+          }
 
         } catch (e) {
           errors.add('Failed to replace "${disc.title}": $e');
@@ -407,6 +417,13 @@ class AudiobookImportService {
         );
         await _localDatasource.saveProgressRecord(initialProgress);
         imported.add(bookToSave);
+          if (owner != null) {
+            try {
+              await onLocalImport?.call(bookToSave, tracksToSave, owner);
+            } catch (_) {
+              // Local import succeeded; registration can be retried separately.
+            }
+          }
 
       } catch (e) {
         errors.add('Failed to save "${disc.title}": $e');
