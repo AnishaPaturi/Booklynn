@@ -226,6 +226,20 @@ class HttpBookRepository implements BookRepository {
     if (!syncLocalImports && localBooks.isEmpty)
       return groupBookEditions(primary);
     final prefs = await _accountStore;
+    // Cloud-mode repositories must retain the server identity and metadata
+    // of linked records, rather than grouping in a stale device copy.
+    if (!localOnly && !syncLocalImports) {
+      final cloudLinks = _cloudLinks(prefs);
+      final remoteIds = primary.map((book) => book.id).toSet();
+      return groupBookEditions([
+        ...primary,
+        for (final local in localBooks)
+          if (!remoteIds.contains(cloudLinks[local.id]) &&
+              !local.files.any((file) =>
+                  remoteIds.contains(cloudLinks[file.id])))
+            local,
+      ]);
+    }
     final links =
         syncLocalImports ? _cloudLinks(prefs) : const <String, String>{};
     final pending = prefs.getStringList(_retirementsKey) ?? [];
