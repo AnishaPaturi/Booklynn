@@ -41,6 +41,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   static const _key = 'booklynn_voice_recordings_v1';
   static const _deletionKey = 'booklynn_voice_pending_deletions_v1';
   bool _deletingRemoteNotes = false;
+  AccountPreferences? _recordingOwner;
   final _player = AudioPlayer();
   final _elapsed = Stopwatch();
   Timer? _clock;
@@ -370,6 +371,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       _playRevision++;
       _loadedRecording = null;
       await _player.stop();
+      _recordingOwner = await AccountPreferences.getInstance();
       await _channel.invokeMethod<void>('start');
       if (mounted) {
         setState(() {
@@ -401,21 +403,36 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     try {
       final result = await _channel.invokeMapMethod<String, String?>('stop');
       if (!mounted || result == null || result['path'] == null) return;
+      final prefs = _recordingOwner;
+      if (prefs == null) throw StateError('Recording owner unavailable.');
+      final owner = prefs.accountId ?? 'signed-out';
+      if (owner.isEmpty || RegExp('[^a-zA-Z0-9_-]').hasMatch(owner)) {
+        throw StateError('Invalid recording owner.');
+      }
+      final root = await getApplicationDocumentsDirectory();
+      final folder = Directory('${root.path}/booklynn-accounts/$owner/voice-recordings');
+      await folder.create(recursive: true);
+      final source = File(result['path']!);
+      final extension = source.path.split('.').last.toLowerCase();
+      final suffix = ['wav', 'm4a', 'aac', 'mp4'].contains(extension) ? extension : 'wav';
+      final target = await source.copy('${folder.path}/${const Uuid().v4()}.$suffix');
       final recording = {
-        'path': result['path']!,
+        'path': target.path,
         'clientId': const Uuid().v4(),
         if (widget.bookId != null) 'bookId': widget.bookId!,
         'text': _cleanTranscript(result['text'] ?? ''),
         'date': DateTime.now().toUtc().toIso8601String(),
         'durationMs': _elapsed.elapsedMilliseconds.toString(),
       };
-      final prefs = await AccountPreferences.getInstance();
+      final current = await AccountPreferences.getInstance();
+      final sameOwner = current.accountId == prefs.accountId;
       final saved = await prefs.setStringList(
         _key,
-        [recording, ..._recordings].map(jsonEncode).toList(),
+        [jsonEncode(recording), ...?prefs.getStringList(_key)],
       );
       if (!saved) throw StateError('The recording list could not be saved.');
-      if (!mounted) return;
+      try { await source.delete(); } catch (_) {}
+      if (!mounted || !sameOwner) return;
       setState(() {
         _transcript = recording['text']!;
         _notice = result['notice'];
