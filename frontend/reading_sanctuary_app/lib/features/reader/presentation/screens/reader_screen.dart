@@ -850,7 +850,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _readingActivityLocation = location;
     _readingActivityTimer?.cancel();
     final route = ModalRoute.of(context);
-    var visibleSince = DateTime.now();
+    final locationOpened = DateTime.now();
+    var visibleSince = locationOpened;
     _readingActivityTimer =
         Timer.periodic(const Duration(seconds: 5), (_) async {
       if (!mounted) return;
@@ -865,8 +866,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       final elapsed = now.difference(visibleSince);
       final from = visibleSince;
       visibleSince = now;
+      // Do not continue crediting an unattended open page indefinitely.
+      if (now.difference(locationOpened) > const Duration(minutes: 5)) return;
       if (!active ||
-          elapsed < const Duration(seconds: 5) ||
+          elapsed < const Duration(milliseconds: 4500) ||
           elapsed > const Duration(seconds: 8)) return;
       try {
         await store.page(

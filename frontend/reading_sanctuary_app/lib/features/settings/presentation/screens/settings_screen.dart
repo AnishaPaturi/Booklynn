@@ -20,6 +20,7 @@ import 'package:reading_sanctuary_app/features/book_discovery/providers/book_dis
 import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_sidebar.dart';
 import 'package:reading_sanctuary_app/features/library/widgets/clay_decorations.dart';
 import 'category_settings_detail_screen.dart';
+import 'dear_life_screen.dart';
 import '../providers/general_settings_provider.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -421,6 +422,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ]);
     final showGeneral = _matchesQuery([
       'general',
+      'connected apps',
+      'dear life',
+      'dear, life',
       'startup',
       'scan',
       'files',
@@ -1301,6 +1305,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 10),
+        if (_matchesQuery(['Connected Apps', 'Dear, Life', 'Dear Life']))
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('Connected Apps'),
+              subtitle: const Text('Dear, Life · Reading and listening activity'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const DearLifeScreen()),
+              ),
+            ),
+          ),
         for (final cat in booklynnAll16Settings)
           if (_matchesQuery([cat.title, cat.subtitle, ...cat.toggles]))
             Card(

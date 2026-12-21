@@ -7,13 +7,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/account_preferences.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/network/network_providers.dart';
 import '../authentication/presentation/providers/auth_provider.dart';
 import '../notifications/notification_service.dart';
+import '../reader/presentation/providers/reader_provider.dart'
+    show authTokenProvider;
 
 final readingActivityProvider = Provider<ReadingActivityStore?>((ref) {
+  ref.watch(authTokenProvider);
   final owner =
       ref.watch(authNotifierProvider.select((state) => state.user?.id));
   if (owner == null ||
@@ -24,12 +28,14 @@ final readingActivityProvider = Provider<ReadingActivityStore?>((ref) {
   }
   final store = ReadingActivityStore(
     owner,
-    ref.read(apiClientProvider),
+    ref.read(apiClientProvider).boundToCurrentSession(),
     () => ref.read(authNotifierProvider).user?.id == owner,
-    onSynced: () =>
-        ref.read(notificationsControllerProvider.notifier).notifyReadingSynced(),
+    onSynced: () => ref
+        .read(notificationsControllerProvider.notifier)
+        .notifyReadingSynced(),
   );
   ref.onDispose(store.dispose);
+  unawaited(store.sync());
   return store;
 });
 
@@ -328,11 +334,61 @@ class ReadingActivityStore {
     }
   }
 
+  // A local import may not have a cloud ID until a later registration.
+  // Preserve the original owner, event UUID, time and offset during recovery.
+  Future<void> _bindPendingReading(Database db) async {
+    final prefs = await AccountPreferences.forAccount(_owner);
+    final links =
+        jsonDecode(prefs.getString('booklynn_cloud_attachments_v1') ?? '{}');
+    if (links is! Map || links.isEmpty) return;
+    final books = await db.rawQuery(
+        "SELECT DISTINCT book FROM activity WHERE owner=? AND uploaded=0 AND payload IS NULL AND kind='READING'",
+        [_owner]);
+    for (final book in books) {
+      final remote = links[book['book']];
+      if (remote is! String || !_uuidPattern.hasMatch(remote)) continue;
+      final entries = await db.query('activity',
+          where:
+              "owner=? AND book=? AND uploaded=0 AND payload IS NULL AND kind='READING'",
+          whereArgs: [_owner, book['book']],
+          limit: 100);
+      final updates = db.batch();
+      for (final entry in entries) {
+        final id = entry['id'] as String;
+        final start = DateTime.parse(entry['stamp'] as String).toUtc();
+        final seconds = entry['seconds'] as int;
+        if (!_uuidPattern.hasMatch(id) || seconds <= 0) continue;
+        updates.update(
+            'activity',
+            {
+              'payload': jsonEncode({
+                'eventId': id,
+                'bookId': remote,
+                'kind': 'READING',
+                'startedAt': start.toIso8601String(),
+                'endedAt':
+                    start.add(Duration(seconds: seconds)).toIso8601String(),
+                'durationSeconds': seconds,
+              })
+            },
+            where: 'owner=? AND id=? AND payload IS NULL',
+            whereArgs: [_owner, id]);
+      }
+      await updates.commit(noResult: true);
+    }
+  }
+
   Future<void> sync() async {
     if (_disposed || _syncing || !_isCurrent()) return;
     _syncing = true;
     try {
       final db = await _db;
+      try {
+        await _bindPendingReading(db);
+      } catch (_) {
+        // Already-bound activity can still be sent if the mapping is unavailable.
+      }
+      if (_disposed || !_isCurrent()) return;
       final rows = await db.query('activity',
           where:
               'owner = ? AND uploaded = 0 AND payload IS NOT NULL AND retry_at <= ?',
