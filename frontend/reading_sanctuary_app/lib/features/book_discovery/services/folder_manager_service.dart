@@ -16,6 +16,7 @@ class FolderManagerService extends ChangeNotifier {
 
   List<ScanFolder> _folders = [];
   bool _isInitialized = false;
+  Future<void>? _initializing;
 
   FolderManagerService({
     required this.scanner,
@@ -28,7 +29,12 @@ class FolderManagerService extends ChangeNotifier {
   bool get isInitialized => _isInitialized;
 
   /// Loads folders from persistence and verifies permissions.
-  Future<void> initialize() async {
+  Future<void> initialize() {
+    if (_isInitialized) return Future.value();
+    return _initializing ??= _loadFolders().whenComplete(() => _initializing = null);
+  }
+
+  Future<void> _loadFolders() async {
     final prefs = _accountPreferences ??= _prefs == null
         ? await AccountPreferences.getInstance()
         : AccountPreferences(_prefs, null, scoped: false);
@@ -142,6 +148,10 @@ class FolderManagerService extends ChangeNotifier {
     // Prompt user to re-grant permission
     final picked = await scanner.pickFolder();
     if (picked == null) return false;
+    if (!await scanner.verifyPermission(picked)) {
+      await scanner.releasePermission(picked);
+      throw StateError('The selected folder is not readable. Choose it again in Files.');
+    }
 
     final previous = _folders[index];
     if (previous.pathOrUri != picked.pathOrUri)
