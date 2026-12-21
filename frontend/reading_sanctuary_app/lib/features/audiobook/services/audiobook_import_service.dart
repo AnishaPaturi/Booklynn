@@ -327,6 +327,44 @@ class AudiobookImportService {
     _syncingMetadata = true;
     try {
       await _localDatasource.init();
+      if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
+      for (final book in _localDatasource.getAllAudiobooks()) {
+        if ((await AccountPreferences.getInstance()).accountId != owner.accountId) return;
+        if (book.deletedAt != null) continue;
+        final tracks = _localDatasource.getTracksForBook(book.id);
+        if (tracks.isEmpty) continue;
+        try {
+          final updated = <AudioTrack>[];
+          for (final track in tracks) {
+            if (track.sha256Fingerprint != null) {
+              updated.add(track);
+              continue;
+            }
+            final file = File(track.filePath);
+            if (!await file.exists()) throw StateError('Local audio unavailable.');
+            final digest = await sha256.bind(file.openRead()).first;
+            updated.add(track.copyWith(sha256Fingerprint: digest.toString(),
+                fileSizeBytes: await file.length()));
+          }
+          if ((await AccountPreferences.getInstance()).accountId != owner.accountId) return;
+          final latest = _localDatasource.getAudiobook(book.id);
+          if (latest == null || latest.deletedAt != null) continue;
+          final currentTracks = _localDatasource.getTracksForBook(book.id);
+          if (currentTracks.length != tracks.length ||
+              !List.generate(tracks.length, (i) =>
+                currentTracks[i].id == tracks[i].id &&
+                currentTracks[i].filePath == tracks[i].filePath).every((v) => v)) continue;
+          if (tracks.any((t) => t.sha256Fingerprint == null)) {
+            await _localDatasource.saveAudiobook(latest, updated);
+          }
+          if (owner.getString('standalone_audio_cloud_id.' + book.id) == null) {
+            final pending = {...?owner.getStringList(_pendingMetadataKey), book.id};
+            await owner.setStringList(_pendingMetadataKey, pending.toList());
+          }
+        } catch (_) {
+          // Missing or inaccessible legacy files remain unchanged for relinking.
+        }
+      }
       for (final localId in [...?owner.getStringList(_pendingMetadataKey)]) {
         final current = await AccountPreferences.getInstance();
         if (current.accountId != owner.accountId) break;
