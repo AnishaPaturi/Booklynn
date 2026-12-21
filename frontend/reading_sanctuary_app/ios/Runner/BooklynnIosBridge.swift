@@ -399,7 +399,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         includingResourceValuesForKeys: nil,
         relativeTo: nil
       )
-      let folderId = UUID().uuidString
+      let folderId = UUID().uuidString.lowercased()
       UserDefaults.standard.set(bookmark, forKey: "booklynn_ios_folder_\(folderId)")
       let name = url.lastPathComponent.isEmpty ? "Books" : url.lastPathComponent
       result([
@@ -420,8 +420,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
   }
 
   private func resolveFolderBookmark(folderId: String) -> URL? {
-    guard !folderId.isEmpty,
-          let bookmark = UserDefaults.standard.data(forKey: "booklynn_ios_folder_\(folderId)") else {
+    guard let uuid = UUID(uuidString: folderId) else { return nil }
+    let key = "booklynn_ios_folder_\(uuid.uuidString.lowercased())"
+    let legacyKey = "booklynn_ios_folder_\(uuid.uuidString)"
+    guard let bookmark = UserDefaults.standard.data(forKey: key) ?? UserDefaults.standard.data(forKey: legacyKey) else {
       return nil
     }
     var stale = false
@@ -461,10 +463,15 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
     let accessing = root.startAccessingSecurityScopedResource()
     defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+    var enumerationError: Error?
     guard let enumerator = FileManager.default.enumerator(
       at: root,
       includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey],
-      options: [.skipsHiddenFiles]
+      options: [.skipsHiddenFiles],
+      errorHandler: { _, error in
+        enumerationError = error
+        return false
+      }
     ) else {
       result(FlutterError(code: "FOLDER_SCAN", message: "Unable to read the selected folder.", details: nil))
       return
@@ -496,6 +503,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         "parentFolderIdentifier": "ios-folder://\(folderId)",
         "hasReliableMetadata": true,
       ])
+    }
+    if let error = enumerationError {
+      result(FlutterError(code: "FOLDER_SCAN", message: error.localizedDescription, details: nil))
+      return
     }
     result(files)
   }
@@ -612,10 +623,19 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       pickFolder(result: result)
     case "verifyFolder":
       let folderId = (args?["folderId"] as? String) ?? ""
-      result(resolveFolderBookmark(folderId: folderId) != nil)
+      if let root = resolveFolderBookmark(folderId: folderId) {
+        let accessing = root.startAccessingSecurityScopedResource()
+        defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+        result((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) != nil)
+      } else {
+        result(false)
+      }
     case "releaseFolder":
       let folderId = (args?["folderId"] as? String) ?? ""
-      UserDefaults.standard.removeObject(forKey: "booklynn_ios_folder_\(folderId)")
+      if let uuid = UUID(uuidString: folderId) {
+        UserDefaults.standard.removeObject(forKey: "booklynn_ios_folder_\(uuid.uuidString.lowercased())")
+        UserDefaults.standard.removeObject(forKey: "booklynn_ios_folder_\(uuid.uuidString)")
+      }
       result(true)
     case "scanFolder":
       let folderId = (args?["folderId"] as? String) ?? ""
