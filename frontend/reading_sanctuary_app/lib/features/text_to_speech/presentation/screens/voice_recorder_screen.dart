@@ -2,6 +2,8 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:uuid/uuid.dart';
+import '../../../annotations/data/local_voice_note_api.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -22,10 +24,12 @@ class VoiceRecorderScreen extends StatefulWidget {
     super.key,
     this.autoStartDictation = false,
     this.dictateKey,
+    this.bookId,
   });
 
   final bool autoStartDictation;
   final String? dictateKey;
+  final String? bookId;
 
   @override
   State<VoiceRecorderScreen> createState() => _VoiceRecorderScreenState();
@@ -337,6 +341,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       if (!mounted || result == null || result['path'] == null) return;
       final recording = {
         'path': result['path']!,
+        'clientId': const Uuid().v4(),
+        if (widget.bookId != null) 'bookId': widget.bookId!,
         'text': _cleanTranscript(result['text'] ?? ''),
         'date': DateTime.now().toUtc().toIso8601String(),
         'durationMs': _elapsed.elapsedMilliseconds.toString(),
@@ -357,6 +363,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         unawaited(_syncTranscriptWidget(recording['text']!));
       }
       unawaited(_publishVoiceWidget());
+      await _registerBookNote(recording, prefs);
     } catch (error) {
       if (mounted) {
         setState(() => _notice = error is PlatformException
@@ -373,6 +380,34 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
           _busy = false;
         });
       }
+    }
+  }
+
+  Future<void> _registerBookNote(
+      Map<String, String> recording, AccountPreferences prefs) async {
+    final bookId = recording['bookId'];
+    final clientId = recording['clientId'];
+    if (!mounted || bookId == null || clientId == null ||
+        prefs.accountId == null || recording['remoteId'] != null) return;
+    if (bookId.length != 36 ||
+        !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').hasMatch(bookId)) return;
+    try {
+      final client = ProviderScope.containerOf(context).read(apiClientProvider);
+      final token = client.tokenProvider();
+      final current = await AccountPreferences.getInstance();
+      if (current.accountId != prefs.accountId || token == null ||
+          client.tokenProvider() != token) return;
+      final result = await LocalVoiceNoteApi(client).register(
+        bookId: bookId,
+        clientId: clientId,
+        durationMs: int.tryParse(recording['durationMs'] ?? '') ?? 0,
+        transcript: recording['text'],
+      );
+      if (!mounted || client.tokenProvider() != token) return;
+      recording['remoteId'] = result['id'].toString();
+      await prefs.setStringList(_key, _recordings.map(jsonEncode).toList());
+    } catch (_) {
+      if (mounted) setState(() => _notice = 'Recording saved locally. Metadata sync pending.');
     }
   }
 
