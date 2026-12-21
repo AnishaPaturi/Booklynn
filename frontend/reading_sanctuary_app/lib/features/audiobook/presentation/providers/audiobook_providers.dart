@@ -1,3 +1,4 @@
+import '../../services/local_audio_progress_sync.dart';
 import 'package:flutter/foundation.dart';
 import '../../../../core/network/network_providers.dart';
 import '../../../../core/account_preferences.dart';
@@ -109,6 +110,18 @@ final audiobookPlaybackServiceProvider =
     sleepTimerService: ref.watch(audiobookSleepTimerServiceProvider),
     historyService: ref.watch(audiobookHistoryServiceProvider),
     onProgressSaved: () => ref.read(audiobookLibraryProvider.notifier).refresh(),
+    syncProgress: (progress, tracks, upload) async {
+      if (kIsWeb || (defaultTargetPlatform != TargetPlatform.iOS &&
+          defaultTargetPlatform != TargetPlatform.android)) return null;
+      final client = ref.read(apiClientProvider);
+      final token = client.tokenProvider();
+      final owner = await AccountPreferences.getInstance();
+      if (owner.accountId == null || token == null ||
+          client.tokenProvider() != token) return null;
+      return LocalAudioProgressSync(client).synchronize(
+        owner, progress, tracks, upload: upload,
+      );
+    },
   );
   ref.onDispose(service.dispose);
   return service;
