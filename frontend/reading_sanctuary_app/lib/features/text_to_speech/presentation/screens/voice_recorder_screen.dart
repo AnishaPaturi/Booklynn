@@ -195,6 +195,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
             _recordings.contains(recording)) {
           await _registerBookNote(recording, prefs);
         }
+        await _syncTranscriptEdit(recording, prefs);
       }
     } finally {
       _retryingBookNotes = false;
@@ -524,7 +525,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
     if (text == null || !mounted) return;
     final prefs = await AccountPreferences.getInstance();
-    final updated = {...recording, 'text': text};
+    final updated = {...recording, 'text': text,
+      if (recording['bookId'] != null) 'transcriptDirty': 'true'};
     final saved = await prefs.setStringList(_key, [
       for (final item in _recordings)
         jsonEncode(identical(item, recording) ? updated : item),
@@ -535,7 +537,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       return;
     }
     setState(() {
-      recording['text'] = text;
+      recording.addAll(updated);
       if (identical(_recordings.firstOrNull, recording) &&
           _transcript == previous) {
         _transcript = text;
@@ -545,6 +547,33 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     if (identical(_recordings.firstOrNull, recording) &&
         text.trim().isNotEmpty) {
       unawaited(_syncTranscriptWidget(text));
+    }
+    await _registerBookNote(recording, prefs);
+    await _syncTranscriptEdit(recording, prefs);
+  }
+
+  Future<void> _syncTranscriptEdit(
+      Map<String, String> recording, AccountPreferences prefs) async {
+    if (!mounted || recording['transcriptDirty'] != 'true') return;
+    final bookId = recording['bookId'];
+    final remoteId = recording['remoteId'];
+    if (bookId == null || remoteId == null || prefs.accountId == null) return;
+    final transcript = recording['text'] ?? '';
+    try {
+      final client = ProviderScope.containerOf(context).read(apiClientProvider);
+      final token = client.tokenProvider();
+      final current = await AccountPreferences.getInstance();
+      if (token == null || client.tokenProvider() != token ||
+          current.accountId != prefs.accountId) return;
+      await LocalVoiceNoteApi(client).update(bookId, remoteId, transcript: transcript);
+      if (!mounted || client.tokenProvider() != token ||
+          recording['text'] != transcript || !_recordings.contains(recording)) return;
+      recording.remove('transcriptDirty');
+      if (!await prefs.setStringList(_key, _recordings.map(jsonEncode).toList())) {
+        recording['transcriptDirty'] = 'true';
+      }
+    } catch (_) {
+      if (mounted) setState(() => _notice = 'Transcript saved locally. Metadata sync pending.');
     }
   }
 
