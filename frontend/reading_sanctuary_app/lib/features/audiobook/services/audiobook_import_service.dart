@@ -1,4 +1,5 @@
 import 'package:crypto/crypto.dart';
+import 'audiobook_metadata_sync_service.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../data/models/audio_chapter.dart';
 import 'package:flutter/foundation.dart';
@@ -57,10 +58,12 @@ class AudioFilePickResult {
 class AudiobookImportService {
   final AudiobookScannerService _scannerService;
   final AudiobookLocalDatasource _localDatasource;
+  final AudiobookMetadataSyncService? metadataSync;
 
   AudiobookImportService({
     AudiobookScannerService? scannerService,
     AudiobookLocalDatasource? localDatasource,
+    this.metadataSync,
   })  : _scannerService = scannerService ?? AudiobookScannerService(),
         _localDatasource = localDatasource ?? AudiobookLocalDatasource();
 
@@ -304,6 +307,23 @@ class AudiobookImportService {
     }
   }
 
+  Future<void> _registerImportedMetadata(
+      Audiobook book, List<AudioTrack> tracks, AccountPreferences owner) async {
+    final service = metadataSync;
+    if (service == null || kIsWeb || !(Platform.isAndroid || Platform.isIOS) ||
+        owner.accountId == null) return;
+    final key = 'standalone_audio_cloud_id.' + book.id;
+    try {
+      final current = await AccountPreferences.getInstance();
+      if (current.accountId != owner.accountId) return;
+      final id = await service.register(book, tracks,
+          existingBookId: owner.getString(key));
+      await owner.setString(key, id);
+    } catch (_) {
+      // Local import remains successful even if metadata registration fails.
+    }
+  }
+
   Future<AudiobookImportResult> commitImportedBooks({
     required List<AudiobookDuplicateEntry> entries,
   }) async {
@@ -330,6 +350,7 @@ class AudiobookImportService {
     }
 
     const uuid = Uuid();
+    final owner = await AccountPreferences.getInstance();
 
     for (final entry in entries) {
       final disc = entry.book;
@@ -370,6 +391,7 @@ class AudiobookImportService {
             resetProgress: true,
           );
           replaced.add(bookToSave);
+          await _registerImportedMetadata(bookToSave, tracksToSave, owner);
         } catch (e) {
           errors.add('Failed to replace "${disc.title}": $e');
         }
@@ -406,6 +428,7 @@ class AudiobookImportService {
         );
         await _localDatasource.saveProgressRecord(initialProgress);
         imported.add(bookToSave);
+        await _registerImportedMetadata(bookToSave, tracksToSave, owner);
       } catch (e) {
         errors.add('Failed to save "${disc.title}": $e');
       }
