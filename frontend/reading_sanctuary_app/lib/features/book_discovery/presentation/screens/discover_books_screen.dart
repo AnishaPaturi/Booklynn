@@ -56,7 +56,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
+    if (!_pickingFolder && state == AppLifecycleState.resumed &&
         ModalRoute.of(context)?.isCurrent == true) {
       _initAndScanIfNeeded();
     }
@@ -102,6 +102,25 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Unable to scan folder: $error')),
+        );
+      }
+    } finally {
+      _pickingFolder = false;
+    }
+  }
+
+  Future<void> _reconnectFolder(String folderId) async {
+    if (_pickingFolder) return;
+    _pickingFolder = true;
+    try {
+      final manager = ref.read(folderManagerServiceProvider);
+      if (await manager.reconnectFolder(folderId) && mounted) {
+        await _runScan();
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to reconnect folder: $error')),
         );
       }
     } finally {
@@ -248,8 +267,12 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
                                   onAddSdCardFolder: () =>
                                       _addFolder(preferRemovable: true),
                                   onRemoveFolder: _removeFolder,
+                                  onReconnectFolder: _reconnectFolder,
                                 ),
                                 const SizedBox(height: 14),
+
+                                if (engine.progress.phase == DiscoveryEnginePhase.error)
+                                  Text(engine.progress.statusMessage),
 
                                 // Scanning In-Progress Feedback
                                 if (isScanning) ...[
