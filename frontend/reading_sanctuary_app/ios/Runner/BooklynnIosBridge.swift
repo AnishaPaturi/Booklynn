@@ -432,8 +432,16 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       options: [],
       relativeTo: nil,
       bookmarkDataIsStale: &stale
-    ), !stale else {
+    ) else {
       return nil
+    }
+    if stale {
+      let accessing = url.startAccessingSecurityScopedResource()
+      defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+      guard let refreshed = try? url.bookmarkData(
+        options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil
+      ) else { return nil }
+      UserDefaults.standard.set(refreshed, forKey: key)
     }
     return url
   }
@@ -447,12 +455,18 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     let relative = components.percentEncodedPath
       .removingPercentEncoding?
       .trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
-    guard !relative.isEmpty else { return nil }
+    guard !relative.isEmpty,
+          !relative.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else { return nil }
     var url = root
     for component in relative.split(separator: "/") {
       url.appendPathComponent(String(component), isDirectory: false)
     }
     let accessing = root.startAccessingSecurityScopedResource()
+    let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+    guard url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(rootPath + "/") else {
+      if accessing { root.stopAccessingSecurityScopedResource() }
+      return nil
+    }
     return (url, folderId, root, accessing)
   }
 
@@ -484,6 +498,18 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       }
       let ext = url.pathExtension.lowercased()
       guard supportedExtensions.contains(ext) else { continue }
+      if let cloud = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+         cloud.isUbiquitousItem == true,
+         cloud.ubiquitousItemDownloadingStatus == .notDownloaded {
+        do {
+          try FileManager.default.startDownloadingUbiquitousItem(at: url)
+        } catch {
+          result(FlutterError(code: "ICLOUD_DOWNLOAD", message: error.localizedDescription, details: nil))
+          return
+        }
+        result(FlutterError(code: "ICLOUD_PENDING", message: "iCloud is downloading \(url.lastPathComponent). Rescan after the download finishes in Files.", details: nil))
+        return
+      }
       let rootPath = root.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
       let fullPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
       let relative = fullPath.hasPrefix(rootPath)
@@ -501,7 +527,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         "sizeBytes": values.fileSize ?? 0,
         "lastModifiedMs": Int64(modified.timeIntervalSince1970 * 1000),
         "parentFolderIdentifier": "ios-folder://\(folderId)",
-        "hasReliableMetadata": true,
+        "hasReliableMetadata": values.fileSize != nil && values.contentModificationDate != nil,
       ])
     }
     if let error = enumerationError {
