@@ -169,6 +169,9 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         continue;
       }
     }
+    if (_supported) await _migrateRecordingPaths(loaded, prefs);
+    final currentOwner = await AccountPreferences.getInstance();
+    if (!mounted || currentOwner.accountId != prefs.accountId) return;
     setState(() {
       _recordings
         ..clear()
@@ -183,6 +186,41 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     unawaited(_publishVoiceWidget());
     unawaited(_retryRemoteDeletions(prefs));
     unawaited(_retryPendingBookNotes(prefs));
+  }
+
+  Future<void> _migrateRecordingPaths(
+      List<Map<String, String>> recordings, AccountPreferences prefs) async {
+    final owner = prefs.accountId ?? 'signed-out';
+    if (owner.isEmpty || RegExp('[^a-zA-Z0-9_-]').hasMatch(owner)) return;
+    final root = await getApplicationDocumentsDirectory();
+    final folder = Directory('${root.path}/booklynn-accounts/$owner/voice-recordings');
+    final legacy = '${root.path}/voice-recordings/';
+    for (final recording in recordings) {
+      final path = recording['path'];
+      if (path == null || !path.startsWith(legacy)) continue;
+      final name = path.substring(legacy.length);
+      if (name.isEmpty || name.contains('/') || name.contains('\\') ||
+          name == '.' || name == '..') continue;
+      try {
+        final source = File(path);
+        if (!await source.exists()) continue;
+        await folder.create(recursive: true);
+        final target = File('${folder.path}/${const Uuid().v4()}-$name');
+        await source.copy(target.path);
+        if (await target.length() != await source.length()) {
+          await target.delete();
+          continue;
+        }
+        recording['path'] = target.path;
+        if (!await prefs.setStringList(_key, recordings.map(jsonEncode).toList())) {
+          recording['path'] = path;
+          await target.delete();
+        }
+        // Retain legacy originals until ownership and migration are verified.
+      } catch (_) {
+        recording['path'] = path;
+      }
+    }
   }
 
   bool _retryingBookNotes = false;
