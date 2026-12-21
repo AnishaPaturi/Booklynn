@@ -78,6 +78,18 @@ class DuplicateDetectionService {
         } catch (_) {}
       }
 
+      if (file.pathOrUri.startsWith('ios-folder://') &&
+          (header == null || header.isEmpty)) {
+        classified.add(ClassifiedBook(
+          file: file,
+          checksum: '',
+          classification: DuplicateClassification.error,
+          errorMessage: 'Unable to read file header. Check folder access and download the file in Files.',
+          isValidFormat: false,
+        ));
+        continue;
+      }
+
       // 3. Validate format signature (magic bytes)
       final signatureError = FileSignatureValidator.validateSignature(
         file.extension,
