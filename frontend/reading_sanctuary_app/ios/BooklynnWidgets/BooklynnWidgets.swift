@@ -3213,12 +3213,72 @@ struct PersonalBookshelfWidget: Widget {
 }
 #endif
 
+// MARK: - Temporary free-signing network diagnostic
+private struct WidgetNetworkProbeEntry: TimelineEntry {
+  let date: Date
+  let status: String
+  let groupAvailable: Bool
+}
+
+private struct WidgetNetworkProbeProvider: TimelineProvider {
+  func placeholder(in context: Context) -> WidgetNetworkProbeEntry {
+    WidgetNetworkProbeEntry(date: Date(), status: "Waiting for test", groupAvailable: false)
+  }
+
+  func getSnapshot(in context: Context, completion: @escaping (WidgetNetworkProbeEntry) -> Void) {
+    completion(WidgetNetworkProbeEntry(date: Date(), status: "Add widget to test", groupAvailable: BooklynnWidgetGroup.containerURL != nil))
+  }
+
+  func getTimeline(in context: Context, completion: @escaping (Timeline<WidgetNetworkProbeEntry>) -> Void) {
+    let groupAvailable = BooklynnWidgetGroup.containerURL != nil
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForRequest = 10
+    configuration.timeoutIntervalForResource = 15
+    configuration.httpShouldSetCookies = false
+    let session = URLSession(configuration: configuration)
+    // Public HTTPS endpoint; no account data or credentials are transmitted.
+    let url = URL(string: "https://example.com/")!
+    session.dataTask(with: url) { _, response, error in
+      let status: String
+      if let error = error as NSError? {
+        status = "Network error: \(error.code)"
+      } else if let response = response as? HTTPURLResponse {
+        status = (200..<300).contains(response.statusCode) ? "HTTPS passed" : "HTTP \(response.statusCode)"
+      } else {
+        status = "No HTTP response"
+      }
+      let entry = WidgetNetworkProbeEntry(date: Date(), status: status, groupAvailable: groupAvailable)
+      completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(1800))))
+      session.finishTasksAndInvalidate()
+    }.resume()
+  }
+}
+
+private struct WidgetNetworkProbe: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "BooklynnNetworkProbe", provider: WidgetNetworkProbeProvider()) { entry in
+      VStack(alignment: .leading, spacing: 6) {
+        Text("Widget diagnostic").font(.headline)
+        Text(entry.status).font(.caption).bold()
+        Text(entry.groupAvailable ? "App Group available" : "App Group unavailable").font(.caption2)
+        Text(entry.date, style: .time).font(.caption2)
+      }
+      .padding(8)
+      .containerBackground(.fill.tertiary, for: .widget)
+    }
+    .configurationDisplayName("Booklynn Network Test")
+    .description("Temporary HTTPS and App Group diagnostic. No personal data.")
+    .supportedFamilies([.systemSmall, .systemMedium])
+  }
+}
+
 // MARK: - All widgets (8 preserved identifiers + Personal Bookshelf)
 
 @main
 struct BooklynnWidgetsBundle: WidgetBundle {
   @WidgetBundleBuilder
   var body: some Widget {
+    WidgetNetworkProbe()
     AudiobookNowPlayingWidget()
     AudiobookShelfWidget()
     ReaderWidget()
