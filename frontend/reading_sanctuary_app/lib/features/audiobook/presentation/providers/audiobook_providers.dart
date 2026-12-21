@@ -1,3 +1,7 @@
+import 'package:flutter/foundation.dart';
+import '../../../../core/network/network_providers.dart';
+import '../../../../core/account_preferences.dart';
+import '../../services/audiobook_metadata_sync_service.dart';
 import 'audiobook_library_provider.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +54,21 @@ final audiobookScannerServiceProvider =
 final audiobookImportServiceProvider = Provider<AudiobookImportService>((ref) {
   return AudiobookImportService(
     scannerService: ref.watch(audiobookScannerServiceProvider),
+    onLocalImport: (book, tracks, owner) async {
+      if (kIsWeb || (defaultTargetPlatform != TargetPlatform.iOS &&
+          defaultTargetPlatform != TargetPlatform.android)) return;
+      if (owner.accountId == null ||
+          (await AccountPreferences.getInstance()).accountId != owner.accountId) return;
+      final client = ref.read(apiClientProvider);
+      final token = client.tokenProvider();
+      if (token == null || token.isEmpty) return;
+      final key = 'standalone_audio_cloud_id.' + book.id;
+      final remoteId = await AudiobookMetadataSyncService(client.boundToCurrentSession())
+          .register(book, tracks, existingBookId: owner.getString(key));
+      if (client.tokenProvider() != token ||
+          (await AccountPreferences.getInstance()).accountId != owner.accountId) return;
+      await owner.setString(key, remoteId);
+    },
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
   );
 });
