@@ -37,12 +37,25 @@ class _CurrentlyReadingCarouselState extends State<CurrentlyReadingCarousel> {
   void _goTo(int index) => setState(() => _currentIndex = index);
 
   ReadingProgress? _findProgress(Book book) {
-    for (final f in book.files) {
-      if (widget.progressMap.containsKey(f.id)) {
-        return widget.progressMap[f.id];
+    ReadingProgress? latest;
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    for (final file in book.files) {
+      if (file.format != BookFileFormat.pdf &&
+          file.format != BookFileFormat.epub) {
+        continue;
+      }
+      final candidate = widget.progressMap[file.id];
+      if (candidate == null) continue;
+      final candidateTime = candidate.updatedAt ?? candidate.lastOpenedAt ?? epoch;
+      final latestTime = latest?.updatedAt ?? latest?.lastOpenedAt ?? epoch;
+      if (latest == null || candidateTime.isAfter(latestTime)) {
+        latest = candidate;
       }
     }
-    return null;
+    if (latest != null) return latest;
+    final fallback = widget.progressMap[book.id];
+    final format = fallback?.format.toUpperCase();
+    return format == 'PDF' || format == 'EPUB' ? fallback : null;
   }
 
   @override
