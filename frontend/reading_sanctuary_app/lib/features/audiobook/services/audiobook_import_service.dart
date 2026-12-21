@@ -1,6 +1,4 @@
-import 'dart:async';
 import 'package:crypto/crypto.dart';
-import 'audiobook_metadata_sync_service.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../data/models/audio_chapter.dart';
 import 'package:flutter/foundation.dart';
@@ -59,12 +57,10 @@ class AudioFilePickResult {
 class AudiobookImportService {
   final AudiobookScannerService _scannerService;
   final AudiobookLocalDatasource _localDatasource;
-  final AudiobookMetadataSyncService? metadataSync;
 
   AudiobookImportService({
     AudiobookScannerService? scannerService,
     AudiobookLocalDatasource? localDatasource,
-    this.metadataSync,
   })  : _scannerService = scannerService ?? AudiobookScannerService(),
         _localDatasource = localDatasource ?? AudiobookLocalDatasource();
 
@@ -308,85 +304,6 @@ class AudiobookImportService {
     }
   }
 
-  static const _pendingMetadataKey = 'standalone_audio_pending_metadata_v1';
-  bool _syncingMetadata = false;
-
-  Future<void> _registerImportedMetadata(
-      Audiobook book, List<AudioTrack> tracks, AccountPreferences owner) async {
-    if (metadataSync == null || kIsWeb || !(Platform.isAndroid || Platform.isIOS) ||
-        owner.accountId == null) return;
-    final pending = {...?owner.getStringList(_pendingMetadataKey), book.id};
-    if (await owner.setStringList(_pendingMetadataKey, pending.toList())) {
-      unawaited(retryPendingMetadata(owner));
-    }
-  }
-
-  Future<void> retryPendingMetadata(AccountPreferences owner) async {
-    final service = metadataSync;
-    if (_syncingMetadata || service == null || owner.accountId == null) return;
-    _syncingMetadata = true;
-    try {
-      await _localDatasource.init();
-      if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
-      for (final book in _localDatasource.getAllAudiobooks()) {
-        if ((await AccountPreferences.getInstance()).accountId != owner.accountId) return;
-        if (book.deletedAt != null) continue;
-        final tracks = _localDatasource.getTracksForBook(book.id);
-        if (tracks.isEmpty) continue;
-        try {
-          final updated = <AudioTrack>[];
-          for (final track in tracks) {
-            if (track.sha256Fingerprint != null) {
-              updated.add(track);
-              continue;
-            }
-            final file = File(track.filePath);
-            if (!await file.exists()) throw StateError('Local audio unavailable.');
-            final digest = await sha256.bind(file.openRead()).first;
-            updated.add(track.copyWith(sha256Fingerprint: digest.toString(),
-                fileSizeBytes: await file.length()));
-          }
-          if ((await AccountPreferences.getInstance()).accountId != owner.accountId) return;
-          final latest = _localDatasource.getAudiobook(book.id);
-          if (latest == null || latest.deletedAt != null) continue;
-          final currentTracks = _localDatasource.getTracksForBook(book.id);
-          if (currentTracks.length != tracks.length ||
-              !List.generate(tracks.length, (i) =>
-                currentTracks[i].id == tracks[i].id &&
-                currentTracks[i].filePath == tracks[i].filePath).every((v) => v)) continue;
-          if (tracks.any((t) => t.sha256Fingerprint == null)) {
-            await _localDatasource.saveAudiobook(latest, updated);
-          }
-          if (owner.getString('standalone_audio_cloud_id.' + book.id) == null) {
-            final pending = {...?owner.getStringList(_pendingMetadataKey), book.id};
-            await owner.setStringList(_pendingMetadataKey, pending.toList());
-          }
-        } catch (_) {
-          // Missing or inaccessible legacy files remain unchanged for relinking.
-        }
-      }
-      for (final localId in [...?owner.getStringList(_pendingMetadataKey)]) {
-        final current = await AccountPreferences.getInstance();
-        if (current.accountId != owner.accountId) break;
-        final book = _localDatasource.getAudiobook(localId);
-        if (book == null || book.deletedAt != null) continue;
-        final key = 'standalone_audio_cloud_id.' + localId;
-        try {
-          final id = await service.register(book, _localDatasource.getTracksForBook(localId),
-              existingBookId: owner.getString(key));
-          if (await owner.setString(key, id)) {
-            final pending = [...?owner.getStringList(_pendingMetadataKey)]..remove(localId);
-            await owner.setStringList(_pendingMetadataKey, pending);
-          }
-        } catch (_) {
-          // Retain pending IDs for the next synchronization attempt.
-        }
-      }
-    } finally {
-      _syncingMetadata = false;
-    }
-  }
-
   Future<AudiobookImportResult> commitImportedBooks({
     required List<AudiobookDuplicateEntry> entries,
   }) async {
@@ -413,7 +330,6 @@ class AudiobookImportService {
     }
 
     const uuid = Uuid();
-    final owner = await AccountPreferences.getInstance();
 
     for (final entry in entries) {
       final disc = entry.book;
@@ -454,7 +370,7 @@ class AudiobookImportService {
             resetProgress: true,
           );
           replaced.add(bookToSave);
-          await _registerImportedMetadata(bookToSave, tracksToSave, owner);
+
         } catch (e) {
           errors.add('Failed to replace "${disc.title}": $e');
         }
@@ -491,7 +407,7 @@ class AudiobookImportService {
         );
         await _localDatasource.saveProgressRecord(initialProgress);
         imported.add(bookToSave);
-        await _registerImportedMetadata(bookToSave, tracksToSave, owner);
+
       } catch (e) {
         errors.add('Failed to save "${disc.title}": $e');
       }
