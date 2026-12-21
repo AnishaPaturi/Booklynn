@@ -68,7 +68,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
     if (!folderManager.isInitialized) {
       await folderManager.initialize();
     }
-    if (mounted && folderManager.folders.any((folder) => folder.isAccessible)) {
+    if (mounted && folderManager.folders.isNotEmpty) {
       await _runScan(useBackgroundSnapshot: true);
     }
   }
