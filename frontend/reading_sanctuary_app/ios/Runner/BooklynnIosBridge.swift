@@ -557,8 +557,12 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       return
     }
     defer { handle.closeFile() }
-    let data = handle.readData(ofLength: max(0, maxBytes))
-    result(FlutterStandardTypedData(bytes: data))
+    do {
+      let data = try handle.read(upToCount: max(0, maxBytes)) ?? Data()
+      result(FlutterStandardTypedData(bytes: data))
+    } catch {
+      result(FlutterError(code: "FILE_READ", message: error.localizedDescription, details: nil))
+    }
   }
 
   private var iosFolderStreamSessions: [String: (handle: FileHandle, root: URL, accessing: Bool)] = [:]
@@ -580,11 +584,15 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
 
   private func readIosFolderStreamChunk(sessionId: String, length: Int, result: @escaping FlutterResult) {
     guard let session = iosFolderStreamSessions[sessionId] else {
-      result(FlutterStandardTypedData(bytes: Data()))
+      result(FlutterError(code: "STREAM_CLOSED", message: "File stream is no longer open.", details: nil))
       return
     }
-    let data = session.handle.readData(ofLength: max(0, length))
-    result(FlutterStandardTypedData(bytes: data))
+    do {
+      let data = try session.handle.read(upToCount: max(0, length)) ?? Data()
+      result(FlutterStandardTypedData(bytes: data))
+    } catch {
+      result(FlutterError(code: "FILE_READ", message: error.localizedDescription, details: nil))
+    }
   }
 
   private func closeIosFolderStream(sessionId: String, result: @escaping FlutterResult) {
@@ -615,13 +623,15 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         resolved.root.stopAccessingSecurityScopedResource()
       }
     }
-    var digest = SHA256()
-    while true {
-      let chunk = handle.readData(ofLength: 1024 * 1024)
-      if chunk.isEmpty { break }
-      digest.update(data: chunk)
+    do {
+      var digest = SHA256()
+      while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+        digest.update(data: chunk)
+      }
+      result(digest.finalize().map { String(format: "%02x", $0) }.joined())
+    } catch {
+      result(FlutterError(code: "FILE_HASH", message: error.localizedDescription, details: nil))
     }
-    result(digest.finalize().map { String(format: "%02x", $0) }.joined())
   }
 
   // MARK: - reading_sanctuary/saf
