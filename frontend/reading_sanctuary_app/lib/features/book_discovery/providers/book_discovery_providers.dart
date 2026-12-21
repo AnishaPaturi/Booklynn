@@ -33,7 +33,7 @@ final folderManagerServiceProvider =
 
 final bookScannerServiceProvider =
     ChangeNotifierProvider<BookScannerService>((ref) {
-  final folderManager = ref.watch(folderManagerServiceProvider);
+  final folderManager = ref.watch(folderManagerServiceProvider.notifier);
   final general = ref.watch(generalSettingsProvider);
   return BookScannerService(
     scanner: folderManager.scanner,
@@ -47,7 +47,7 @@ final duplicateDetectionServiceProvider =
     Provider<DuplicateDetectionService>((ref) {
   final apiClient = ref.watch(apiClientProvider);
   final checksumService = ref.watch(fileChecksumServiceProvider);
-  final scanner = ref.watch(folderManagerServiceProvider).scanner;
+  final scanner = ref.watch(folderManagerServiceProvider.notifier).scanner;
   final isAuthenticated =
       ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
   return DuplicateDetectionService(
@@ -71,7 +71,7 @@ final duplicateDetectionServiceProvider =
 });
 
 final discoveryEngineProvider = ChangeNotifierProvider<DiscoveryEngine>((ref) {
-  final scannerService = ref.watch(bookScannerServiceProvider);
+  final scannerService = ref.watch(bookScannerServiceProvider.notifier);
   final duplicateService = ref.watch(duplicateDetectionServiceProvider);
   return DiscoveryEngine(
     scannerService: scannerService,
@@ -149,6 +149,7 @@ final folderImportJobProvider = Provider<
             }
           },
           useBackgroundSnapshot: useBackgroundSnapshot);
+      if (active) await engine.runDiscovery(useBackgroundSnapshot: false);
       return;
     }
     ref.read(bookSelectionProvider.notifier).deselectAll();
