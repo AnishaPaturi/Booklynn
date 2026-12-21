@@ -178,6 +178,27 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       unawaited(_syncTranscriptWidget(latest));
     }
     unawaited(_publishVoiceWidget());
+    unawaited(_retryPendingBookNotes(prefs));
+  }
+
+  bool _retryingBookNotes = false;
+
+  Future<void> _retryPendingBookNotes(AccountPreferences prefs) async {
+    if (_retryingBookNotes || !_supported || prefs.accountId == null) return;
+    _retryingBookNotes = true;
+    try {
+      for (final recording in List<Map<String, String>>.of(_recordings)) {
+        if (!mounted || _active || _busy) break;
+        final current = await AccountPreferences.getInstance();
+        if (current.accountId != prefs.accountId) break;
+        if (recording['remoteId'] == null && recording['bookId'] != null &&
+            _recordings.contains(recording)) {
+          await _registerBookNote(recording, prefs);
+        }
+      }
+    } finally {
+      _retryingBookNotes = false;
+    }
   }
 
   Future<void> _syncTranscriptWidget(String text) async {
