@@ -1,3 +1,4 @@
+import 'package:crypto/crypto.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import '../data/models/audio_chapter.dart';
 import 'package:flutter/foundation.dart';
@@ -289,7 +290,12 @@ class AudiobookImportService {
           throw const FormatException('Invalid audio file extension');
         }
         final target = await source.copy('${folder.path}/${const Uuid().v4()}.$extension');
-        saved.add(track.copyWith(filePath: target.path));
+        final digest = await sha256.bind(target.openRead()).first;
+        saved.add(track.copyWith(
+          filePath: target.path,
+          fileSizeBytes: await target.length(),
+          sha256Fingerprint: digest.toString(),
+        ));
       }
       return saved;
     } catch (_) {
