@@ -491,6 +491,8 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       return
     }
     var files: [[String: Any]] = []
+    var pendingCloudFiles: [String] = []
+    var cloudDownloadErrors: [String] = []
     for case let url as URL in enumerator {
       guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]),
             values.isDirectory != true else {
@@ -503,12 +505,11 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
          cloud.ubiquitousItemDownloadingStatus == .notDownloaded {
         do {
           try FileManager.default.startDownloadingUbiquitousItem(at: url)
+          pendingCloudFiles.append(url.lastPathComponent)
         } catch {
-          result(FlutterError(code: "ICLOUD_DOWNLOAD", message: error.localizedDescription, details: nil))
-          return
+          cloudDownloadErrors.append("\(url.lastPathComponent): \(error.localizedDescription)")
         }
-        result(FlutterError(code: "ICLOUD_PENDING", message: "iCloud is downloading \(url.lastPathComponent). Rescan after the download finishes in Files.", details: nil))
-        return
+        continue
       }
       let rootPath = root.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
       let fullPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -532,6 +533,14 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
     if let error = enumerationError {
       result(FlutterError(code: "FOLDER_SCAN", message: error.localizedDescription, details: nil))
+      return
+    }
+    if !cloudDownloadErrors.isEmpty {
+      result(FlutterError(code: "ICLOUD_DOWNLOAD", message: cloudDownloadErrors.joined(separator: "; "), details: nil))
+      return
+    }
+    if !pendingCloudFiles.isEmpty {
+      result(FlutterError(code: "ICLOUD_PENDING", message: "Downloading \(pendingCloudFiles.count) iCloud file(s). Rescan after downloads finish in Files.", details: nil))
       return
     }
     result(files)
