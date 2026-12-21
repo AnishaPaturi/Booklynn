@@ -104,6 +104,10 @@ final audiobookBookmarkServiceProvider =
 
 final audiobookPlaybackServiceProvider =
     Provider<AudiobookPlaybackService>((ref) {
+  final accountId = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  final client = ref.watch(apiClientProvider);
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
   final service = AudiobookPlaybackService(
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
     chapterService: ref.watch(audiobookChapterServiceProvider),
@@ -113,14 +117,15 @@ final audiobookPlaybackServiceProvider =
     syncProgress: (progress, tracks, upload) async {
       if (kIsWeb || (defaultTargetPlatform != TargetPlatform.iOS &&
           defaultTargetPlatform != TargetPlatform.android)) return null;
-      final client = ref.read(apiClientProvider);
+      if (disposed || accountId == null) return null;
       final token = client.tokenProvider();
       final owner = await AccountPreferences.getInstance();
-      if (owner.accountId == null || token == null ||
+      if (disposed || owner.accountId != accountId || token == null ||
           client.tokenProvider() != token) return null;
-      return LocalAudioProgressSync(client).synchronize(
+      final result = await LocalAudioProgressSync(client).synchronize(
         owner, progress, tracks, upload: upload,
       );
+      return disposed ? null : result;
     },
   );
   ref.onDispose(service.dispose);
