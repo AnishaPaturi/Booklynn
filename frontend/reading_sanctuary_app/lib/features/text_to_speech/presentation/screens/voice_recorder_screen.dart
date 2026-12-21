@@ -39,6 +39,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   static const _channel = MethodChannel('booklynn/voice_recorder');
   static const _launcherWidgets = MethodChannel('booklynn/launcher_widgets');
   static const _key = 'booklynn_voice_recordings_v1';
+  static const _deletionKey = 'booklynn_voice_pending_deletions_v1';
+  bool _deletingRemoteNotes = false;
   final _player = AudioPlayer();
   final _elapsed = Stopwatch();
   Timer? _clock;
@@ -178,6 +180,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       unawaited(_syncTranscriptWidget(latest));
     }
     unawaited(_publishVoiceWidget());
+    unawaited(_retryRemoteDeletions(prefs));
     unawaited(_retryPendingBookNotes(prefs));
   }
 
@@ -293,6 +296,18 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    final prefs = await AccountPreferences.getInstance();
+    final bookId = recording['bookId'];
+    final remoteId = recording['remoteId'];
+    if (bookId != null && remoteId != null) {
+      final pending = [...?prefs.getStringList(_deletionKey)];
+      final entry = jsonEncode({'bookId': bookId, 'remoteId': remoteId});
+      if (!pending.contains(entry)) pending.add(entry);
+      if (!await prefs.setStringList(_deletionKey, pending)) {
+        if (mounted) setState(() => _notice = 'Could not queue deletion. Please retry.');
+        return;
+      }
+    }
     final path = recording['path'];
     if (path != null && path.isNotEmpty) {
       try {
@@ -301,7 +316,6 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       } catch (_) {}
     }
     _recordings.remove(recording);
-    final prefs = await AccountPreferences.getInstance();
     await prefs.setStringList(
         _key, [for (final item in _recordings) jsonEncode(item)]);
     if (!mounted) return;
@@ -311,6 +325,32 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         .firstWhere((t) => t.isNotEmpty, orElse: () => '');
     if (!_hidePreviews) unawaited(_syncTranscriptWidget(latest));
     await _publishVoiceWidget();
+    await _retryRemoteDeletions(prefs);
+  }
+
+  Future<void> _retryRemoteDeletions(AccountPreferences prefs) async {
+    if (!mounted || _deletingRemoteNotes || prefs.accountId == null) return;
+    _deletingRemoteNotes = true;
+    try {
+      final client = ProviderScope.containerOf(context).read(apiClientProvider);
+      final token = client.tokenProvider();
+      if (token == null) return;
+      for (final entry in [...?prefs.getStringList(_deletionKey)]) {
+        final current = await AccountPreferences.getInstance();
+        if (!mounted || current.accountId != prefs.accountId || client.tokenProvider() != token) break;
+        try {
+          final row = Map<String, String>.from(jsonDecode(entry) as Map);
+          await LocalVoiceNoteApi(client).delete(row['bookId']!, row['remoteId']!);
+          if (client.tokenProvider() != token) break;
+          final remaining = [...?prefs.getStringList(_deletionKey)]..remove(entry);
+          await prefs.setStringList(_deletionKey, remaining);
+        } catch (_) {
+          if (mounted) setState(() => _notice = 'Cloud deletion pending.');
+        }
+      }
+    } finally {
+      _deletingRemoteNotes = false;
+    }
   }
 
   Future<void> _start() async {
