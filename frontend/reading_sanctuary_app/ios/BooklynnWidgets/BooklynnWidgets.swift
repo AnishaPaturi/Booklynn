@@ -444,8 +444,8 @@ struct VoiceData {
         recordings: items
       )
     }
-    let legacy = d?.string(forKey: "latest_transcript") ?? ""
-    return VoiceData(hidePreviews: false, latestTranscript: legacy, recordings: [])
+    // Without an owner-validated snapshot, never expose legacy transcript text.
+    return VoiceData(hidePreviews: true, latestTranscript: "", recordings: [])
   }
 }
 
