@@ -246,7 +246,7 @@ void main() {
       expect(R02SpineService.normalizeValidIsbn('978-1-63557-556-0'), isNull);
     });
 
-    test('never uploads to shared catalogue unless opt-in is confirmed',
+    test('native storage never shares spine images even with legacy opt-in',
         () async {
       var networkCalled = false;
       final client = MockClient((req) async {
@@ -261,12 +261,14 @@ void main() {
         httpClient: client,
       );
       final book = _makeBook('b1', isbn: '9781635575569');
-      final shared = await service.shareSpineToCatalogue(
-        book: book,
-        imageBytes: Uint8List.fromList([1, 2, 3, 4]),
-        optInConfirmed: false,
-      );
-      expect(shared, isFalse);
+      for (final optIn in [false, true]) {
+        final shared = await service.shareSpineToCatalogue(
+          book: book,
+          imageBytes: Uint8List.fromList([1, 2, 3, 4]),
+          optInConfirmed: optIn,
+        );
+        expect(shared, isFalse);
+      }
       expect(networkCalled, isFalse);
     });
 

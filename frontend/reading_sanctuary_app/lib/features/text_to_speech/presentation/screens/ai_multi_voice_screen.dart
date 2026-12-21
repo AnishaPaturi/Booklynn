@@ -1,12 +1,13 @@
 import 'dart:convert';
-import 'dart:io';
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:path_provider/path_provider.dart';
+import '../../../../core/account_preferences.dart';
+import '../../../narration/data/narration_audio_store.dart';
 
 import '../../../../core/network/network_providers.dart';
 import '../../../../core/widgets/clay_components.dart';
@@ -109,14 +110,12 @@ class _AiMultiVoiceScreenState extends ConsumerState<AiMultiVoiceScreen> {
       final client = ref.read(apiClientProvider);
       final vRes = await client.get('/ai-gateway/elevenlabs/voices');
       if (vRes is Map<String, dynamic> && vRes['voices'] is List) {
-        _voices = (vRes['voices'] as List)
-            .whereType<Map<String, dynamic>>()
-            .toList();
+        _voices =
+            (vRes['voices'] as List).whereType<Map<String, dynamic>>().toList();
       }
       final books = ref.read(booksProvider).valueOrNull ?? const [];
       final match = books.where((b) => b.id == widget.bookId).firstOrNull;
-      final docFile =
-          match?.files.where((f) => !f.format.isAudio).firstOrNull;
+      final docFile = match?.files.where((f) => !f.format.isAudio).firstOrNull;
       if (docFile != null) {
         final doc = await ref.read(ttsRepositoryProvider).extractText(
               bookId: widget.bookId,
@@ -181,10 +180,10 @@ class _AiMultiVoiceScreenState extends ConsumerState<AiMultiVoiceScreen> {
           if (s is! Map) continue;
           final speaker = s['speaker']?.toString() ?? 'Narrator';
           if (!_castVoices.containsKey(speaker) && _voices.isNotEmpty) {
-            final assigned =
-                _voices[_castVoices.length % _voices.length]['voiceId']
-                        ?.toString() ??
-                    '21m00Tcm4TlvDq8ikWAM';
+            final assigned = _voices[_castVoices.length % _voices.length]
+                        ['voiceId']
+                    ?.toString() ??
+                '21m00Tcm4TlvDq8ikWAM';
             _castVoices[speaker] = assigned;
           }
           parsedList.add(MultiVoiceSegment(
@@ -216,7 +215,30 @@ class _AiMultiVoiceScreenState extends ConsumerState<AiMultiVoiceScreen> {
     if (index < 0 || index >= _segments.length) return;
     final seg = _segments[index];
 
-    if (seg.localAudioPath != null && File(seg.localAudioPath!).existsSync()) {
+    final client = ref.read(apiClientProvider);
+    final token = client.tokenProvider();
+    final chapter = _chapterIndex;
+    final voice = _castVoices[seg.speaker] ?? seg.voiceId;
+    bool current() =>
+        mounted &&
+        client.tokenProvider() == token &&
+        chapter == _chapterIndex &&
+        index < _segments.length &&
+        identical(_segments[index], seg) &&
+        voice == (_castVoices[seg.speaker] ?? seg.voiceId);
+    final owner = (await AccountPreferences.getInstance()).accountId;
+    if (owner == null || !current()) return;
+    final store = NarrationAudioStore(accountId: owner);
+    final document = 'preview_${sha256.convert(utf8.encode(widget.bookId))}';
+    final key = sha256
+        .convert(utf8.encode(jsonEncode(
+            [chapter, seg.index, seg.speaker, seg.text, seg.emotion, voice])))
+        .toString();
+    final cached = await store.get(document, key, voice);
+    if (!mounted || !current()) return;
+    if (cached != null) {
+      seg.localAudioPath = cached.filePath;
+      seg.wordTimings = cached.wordTimings;
       await _playSegmentAudio(index);
       return;
     }
@@ -239,7 +261,7 @@ class _AiMultiVoiceScreenState extends ConsumerState<AiMultiVoiceScreen> {
         ],
       ),
     );
-    if (proceed != true || !mounted) return;
+    if (proceed != true || !mounted || !current()) return;
 
     setState(() => _synthesizing = true);
     try {
@@ -257,16 +279,21 @@ class _AiMultiVoiceScreenState extends ConsumerState<AiMultiVoiceScreen> {
       });
       if (res is Map<String, dynamic> && res['audioBase64'] != null) {
         final bytes = base64Decode(res['audioBase64'].toString());
-        final dir = await getTemporaryDirectory();
-        final file = File(
-            '${dir.path}/mv_${widget.bookId}_${_chapterIndex}_${seg.index}.mp3');
-        await file.writeAsBytes(bytes, flush: true);
-        seg.localAudioPath = file.path;
-        if (res['wordTimings'] is List) {
-          seg.wordTimings = (res['wordTimings'] as List)
-              .whereType<Map<String, dynamic>>()
-              .toList();
-        }
+        if (!current() || bytes.isEmpty) return;
+        final saved = await store.save(
+            documentId: document,
+            segmentId: key,
+            voiceId: voice,
+            bytes: bytes,
+            durationMs: (res['durationMs'] as num?)?.toInt() ?? 0,
+            wordTimings: (res['wordTimings'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .toList());
+        if (!current()) return;
+        if (saved == null)
+          throw StateError('Could not save narration on this device.');
+        seg.localAudioPath = saved.filePath;
+        seg.wordTimings = saved.wordTimings;
         await _playSegmentAudio(index);
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -305,9 +332,8 @@ class _AiMultiVoiceScreenState extends ConsumerState<AiMultiVoiceScreen> {
         chapterIndex: _chapterIndex,
         multivoiceSegmentId: '${_chapterIndex}_${seg.index}',
         textAnchor: seg.text.substring(0, seg.text.length.clamp(0, 80)),
-        overallPercentage: _segments.isEmpty
-            ? 0
-            : ((index + 1) / _segments.length) * 100.0,
+        overallPercentage:
+            _segments.isEmpty ? 0 : ((index + 1) / _segments.length) * 100.0,
         lastActiveMode: SyncReadingMode.aiMultiVoice,
       ),
     );

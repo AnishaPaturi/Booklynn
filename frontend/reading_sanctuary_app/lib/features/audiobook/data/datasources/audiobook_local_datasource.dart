@@ -20,6 +20,7 @@ class AudiobookLocalDatasource {
 
   final String? customDirectoryPath;
   final AudiobookStorageBackend _storage;
+  Future<void> Function(String book, String id, bool deleted)? journalChanged;
   bool _initialized = false;
   Future<void>? _initFuture;
 
@@ -36,7 +37,8 @@ class AudiobookLocalDatasource {
     this.customDirectoryPath,
     AudiobookStorageBackend? storageBackend,
   }) : _storage = storageBackend ??
-            createPlatformAudiobookStorage(customDirectoryPath: customDirectoryPath);
+            createPlatformAudiobookStorage(
+                customDirectoryPath: customDirectoryPath);
 
   bool get isInitialized => _initialized;
 
@@ -95,7 +97,9 @@ class AudiobookLocalDatasource {
       for (final item in list) {
         final chapter = AudioChapter.fromJson(item as Map<String, dynamic>);
         if (chapter.audiobookId != null) {
-          _chaptersByBook.putIfAbsent(chapter.audiobookId!, () => []).add(chapter);
+          _chaptersByBook
+              .putIfAbsent(chapter.audiobookId!, () => [])
+              .add(chapter);
         }
       }
     }
@@ -120,7 +124,8 @@ class AudiobookLocalDatasource {
       }
     }
 
-    final sessions = await _loadHistory(_sessionsKey, ListeningSession.fromJson);
+    final sessions =
+        await _loadHistory(_sessionsKey, ListeningSession.fromJson);
     _sessions
       ..clear()
       ..addAll(sessions);
@@ -132,9 +137,11 @@ class AudiobookLocalDatasource {
     final settingsContent = await _storage.readStore(_settingsKey);
     if (settingsContent != null && settingsContent.isNotEmpty) {
       try {
-        _settings = AudioSettings.fromJson(jsonDecode(settingsContent) as Map<String, dynamic>);
+        _settings = AudioSettings.fromJson(
+            jsonDecode(settingsContent) as Map<String, dynamic>);
       } catch (e) {
-        throw AudiobookStorageException('Failed to parse persisted settings store', e);
+        throw AudiobookStorageException(
+            'Failed to parse persisted settings store', e);
       }
     }
   }
@@ -164,13 +171,33 @@ class AudiobookLocalDatasource {
     try {
       return jsonDecode(content) as List<dynamic>;
     } catch (e) {
-      throw AudiobookStorageException('Failed to parse persisted store "$storeKey"', e);
+      throw AudiobookStorageException(
+          'Failed to parse persisted store "$storeKey"', e);
     }
   }
 
   Future<void> _saveBooks() async {
     final list = _audiobooks.values.map((b) => b.toJson()).toList();
     await _storage.writeStore(_booksKey, jsonEncode(list));
+  }
+
+  Future<bool> attachFingerprint(
+      String book, AudioTrack original, String digest) async {
+    final tracks = _tracksByBook[book];
+    if (tracks == null || !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest))
+      return false;
+    final index = tracks.indexWhere((t) => identical(t, original));
+    if (index < 0 || tracks[index].sha256Fingerprint != null) return false;
+    final next = List<AudioTrack>.of(tracks);
+    next[index] = original.copyWith(sha256Fingerprint: digest);
+    _tracksByBook[book] = next;
+    try {
+      await _saveTracks();
+      return true;
+    } catch (_) {
+      if (identical(_tracksByBook[book], next)) _tracksByBook[book] = tracks;
+      rethrow;
+    }
   }
 
   Future<void> _saveTracks() async {
@@ -231,7 +258,8 @@ class AudiobookLocalDatasource {
 
   Audiobook? getAudiobook(String id) => _audiobooks[id];
 
-  Future<void> saveAudiobook(Audiobook book, List<AudioTrack> tracks, {List<AudioChapter>? chapters}) async {
+  Future<void> saveAudiobook(Audiobook book, List<AudioTrack> tracks,
+      {List<AudioChapter>? chapters}) async {
     await init();
     final oldBook = _audiobooks[book.id];
     final oldTracks = _tracksByBook[book.id];
@@ -284,7 +312,8 @@ class AudiobookLocalDatasource {
     await init();
     final oldBook = _audiobooks[book.id];
     if (oldBook == null) {
-      throw StateError('Cannot replace audiobook "${book.id}": not found in library.');
+      throw StateError(
+          'Cannot replace audiobook "${book.id}": not found in library.');
     }
 
     final oldTracks = _tracksByBook[book.id];
@@ -305,7 +334,8 @@ class AudiobookLocalDatasource {
           completed: false,
         );
       } else {
-        final trackIdx = oldProgress.trackIndex < tracks.length ? oldProgress.trackIndex : 0;
+        final trackIdx =
+            oldProgress.trackIndex < tracks.length ? oldProgress.trackIndex : 0;
         final targetTrack = tracks.isNotEmpty ? tracks[trackIdx] : null;
         updatedProgress = oldProgress.copyWith(
           currentTrackId: targetTrack?.id,
@@ -405,7 +435,8 @@ class AudiobookLocalDatasource {
     return List.unmodifiable(_chaptersByBook[bookId] ?? []);
   }
 
-  Future<void> saveChaptersForBook(String bookId, List<AudioChapter> chapters) async {
+  Future<void> saveChaptersForBook(
+      String bookId, List<AudioChapter> chapters) async {
     await init();
     final oldChapters = _chaptersByBook[bookId];
     _chaptersByBook[bookId] = List<AudioChapter>.of(chapters);
@@ -436,7 +467,8 @@ class AudiobookLocalDatasource {
           : (progress.positionMs > 0 || progress.trackIndex > 0
               ? AudiobookStatus.current
               : AudiobookStatus.notStarted);
-      if (book.status != updatedStatus && book.metadata['manualStatus'] != 'true') {
+      if (book.status != updatedStatus &&
+          book.metadata['manualStatus'] != 'true') {
         oldBook = book;
         _audiobooks[book.id] = book.copyWith(status: updatedStatus);
       }
@@ -473,10 +505,12 @@ class AudiobookLocalDatasource {
     return List.unmodifiable(all);
   }
 
-  Future<void> saveBookmark(AudiobookBookmark bookmark) async {
+  Future<void> saveBookmark(AudiobookBookmark bookmark,
+      {bool fromCloud = false}) async {
     await init();
     final existingList = _bookmarksByBook[bookmark.audiobookId];
-    final previousSnapshot = existingList != null ? List<AudiobookBookmark>.of(existingList) : null;
+    final previousSnapshot =
+        existingList != null ? List<AudiobookBookmark>.of(existingList) : null;
     final list = _bookmarksByBook.putIfAbsent(bookmark.audiobookId, () => []);
     list.removeWhere((b) => b.id == bookmark.id);
     list.add(bookmark);
@@ -490,9 +524,12 @@ class AudiobookLocalDatasource {
       }
       rethrow;
     }
+    if (!fromCloud)
+      await journalChanged?.call(bookmark.audiobookId, bookmark.id, false);
   }
 
-  Future<void> deleteBookmark(String bookId, String bookmarkId) async {
+  Future<void> deleteBookmark(String bookId, String bookmarkId,
+      {bool fromCloud = false}) async {
     await init();
     final list = _bookmarksByBook[bookId];
     if (list == null) return;
@@ -504,6 +541,7 @@ class AudiobookLocalDatasource {
       _bookmarksByBook[bookId] = previousSnapshot;
       rethrow;
     }
+    if (!fromCloud) await journalChanged?.call(bookId, bookmarkId, true);
   }
 
   // History & Sessions
@@ -519,7 +557,8 @@ class AudiobookLocalDatasource {
     return List.unmodifiable(list);
   }
 
-  Future<void> recordSession(ListeningSession session) async {
+  Future<void> recordSession(ListeningSession session,
+      {bool fromCloud = false}) async {
     await init();
     final previous = List<ListeningSession>.of(_sessions);
     _sessions.removeWhere((s) => s.id == session.id);
@@ -532,6 +571,8 @@ class AudiobookLocalDatasource {
         ..addAll(previous);
       rethrow;
     }
+    if (!fromCloud)
+      await journalChanged?.call(session.audiobookId, session.id, false);
   }
 
   Future<void> recordEvent(ListeningEvent event) async {

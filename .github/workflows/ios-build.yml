@@ -68,7 +68,6 @@ jobs:
         run: flutter test
 
       - name: Build iOS Release (Unsigned)
-        if: ${{ !cancelled() && (success() || steps.flutter_tests.outcome == 'failure') }}
         id: ios_compile
         working-directory: frontend/reading_sanctuary_app
         env:
@@ -79,7 +78,7 @@ jobs:
             --dart-define=BOOKLYNN_IOS_CLOUD_LIBRARY="$IOS_CLOUD_LIBRARY"
 
       - name: Determine Next IPA Version
-        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
+        if: ${{ success() && steps.ios_compile.outcome == 'success' }}
         id: version
         run: |
           latest_num=$(git ls-remote --tags origin 'refs/tags/ios-v*' \
@@ -91,16 +90,21 @@ jobs:
           echo "ipa_name=${next_ver}.ipa" >> "$GITHUB_OUTPUT"
 
       - name: Package Versioned Unsigned IPA
-        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
+        if: ${{ success() && steps.ios_compile.outcome == 'success' }}
         working-directory: frontend/reading_sanctuary_app/build/ios/iphoneos
         run: |
+          for bundle in Runner.app Runner.app/PlugIns/BooklynnWidgetsExtension.appex; do
+            /usr/bin/plutil -replace BooklynnGitCommit -string "$GITHUB_SHA" "$bundle/Info.plist"
+          done
           mkdir -p Payload
           rm -rf Payload/Runner.app
           cp -R Runner.app Payload/
           ditto -c -k --keepParent Payload "${{ steps.version.outputs.ipa_name }}"
 
+          python3 ../../../tool/verify_widget_bundle.py --current --commit "$GITHUB_SHA" "${{ steps.version.outputs.ipa_name }}"
+
       - name: Upload Unsigned IPA Artifact
-        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' }}
+        if: ${{ success() && steps.ios_compile.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: booklynn-ios-v${{ steps.version.outputs.number }}
@@ -109,7 +113,7 @@ jobs:
           retention-days: 14
 
       - name: Publish Direct IPA Download to GitHub Releases
-        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.event_name != 'pull_request' && github.ref != 'refs/heads/codex/booklynn-phase-2' && github.ref != 'refs/heads/codex/booklynn-phase-5' && github.ref != 'refs/heads/codex/booklynn-phase-h' && github.ref != 'refs/heads/codex/booklynn-full-stack-integration' }}
+        if: ${{ success() && steps.ios_compile.outcome == 'success' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.event_name != 'pull_request' && github.ref != 'refs/heads/codex/booklynn-phase-2' && github.ref != 'refs/heads/codex/booklynn-phase-5' && github.ref != 'refs/heads/codex/booklynn-phase-h' && github.ref != 'refs/heads/codex/booklynn-full-stack-integration' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

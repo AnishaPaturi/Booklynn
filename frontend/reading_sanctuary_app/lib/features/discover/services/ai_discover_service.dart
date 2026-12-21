@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../../shared/models/book.dart' show editionIsbn, bookEditionIdentity;
 import 'package:http/http.dart' as http;
 import '../../../core/network/api_client.dart';
 
@@ -90,11 +91,10 @@ class SeriesEntryItem {
         title: j['title']?.toString() ?? '',
         author: j['author']?.toString() ?? '',
         isbn: j['isbn']?.toString(),
-        entryType: j['entryType']?.toString() ??
-            j['entry_type']?.toString() ??
-            'MAIN',
-        seriesPosition: ((j['seriesPosition'] ?? j['series_position']) as num?)
-            ?.toDouble(),
+        entryType:
+            j['entryType']?.toString() ?? j['entry_type']?.toString() ?? 'MAIN',
+        seriesPosition:
+            ((j['seriesPosition'] ?? j['series_position']) as num?)?.toDouble(),
         publicationOrder:
             ((j['publicationOrder'] ?? j['publication_order']) as num?)
                     ?.toInt() ??
@@ -166,13 +166,15 @@ class AiDiscoverService {
       final token = client.tokenProvider();
       if (token != null && token.isNotEmpty) {
         try {
-          final res = await client.post('/ai-gateway/discover/recommend', body: {
+          final res =
+              await client.post('/ai-gateway/discover/recommend', body: {
             'query': trimmed,
             'mode': mode,
             'spoilerFree': spoilerFree,
             'includeNovellas': includeNovellas,
             'seriesPreference': seriesPreference,
-            if (ownedTitles.isNotEmpty) 'ownedTitles': ownedTitles.take(20).toList(),
+            if (ownedTitles.isNotEmpty)
+              'ownedTitles': ownedTitles.take(20).toList(),
           });
           if (res is Map<String, dynamic> && res['books'] is List) {
             final parsed = (res['books'] as List)
@@ -189,8 +191,16 @@ class AiDiscoverService {
       }
     }
 
+    final queryCode = trimmed
+        .replaceFirst(
+            RegExp(r'^ISBN(?:-1[03])?[: ]*', caseSensitive: false), '')
+        .replaceAll(RegExp(r'[\s-]'), '')
+        .toUpperCase();
+    final requested = mode == 'ISBN' ? editionIsbn(queryCode) : null;
+    if (mode == 'ISBN' && requested == null)
+      throw const FormatException('Enter a valid ISBN-10 or ISBN-13.');
     final formattedQuery = switch (mode) {
-      'ISBN' => 'isbn:${trimmed.replaceAll(RegExp(r'[^0-9Xx]'), '')}',
+      'ISBN' => 'isbn:$queryCode',
       'AUTHOR' => 'inauthor:$trimmed',
       'GENRE_TROPE' => 'subject:$trimmed',
       _ => trimmed,
@@ -211,6 +221,7 @@ class AiDiscoverService {
 
     final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
     final items = (decoded['items'] as List?) ?? const [];
+    final seen = <String>{};
     final results = <DiscoveredCatalogBook>[];
     for (final raw in items) {
       if (raw is! Map) continue;
@@ -226,13 +237,32 @@ class AiDiscoverService {
       String? isbn;
       for (final idObj in identifiers) {
         if (idObj is Map && idObj['identifier'] != null) {
-          isbn = idObj['identifier'].toString();
+          final candidate = idObj['identifier'].toString();
+          final key = editionIsbn(candidate);
+          if (key == null || (requested != null && key != requested)) continue;
+          isbn = candidate;
           if (idObj['type'] == 'ISBN_13') break;
         }
       }
+      if (requested != null && isbn == null) continue;
+      final identity = bookEditionIdentity(title, authors.join(', '));
+      final edition = editionIsbn(isbn);
+      final key = edition != null
+          ? 'isbn:$edition'
+          : identity == null
+              ? null
+              : jsonEncode([
+                  identity,
+                  info['subtitle'],
+                  info['publisher'],
+                  info['publishedDate'],
+                  info['language'],
+                  info['pageCount']
+                ]);
+      if (key != null && !seen.add(key)) continue;
       final imageLinks = (info['imageLinks'] as Map?) ?? const {};
-      var cover = (imageLinks['thumbnail'] ?? imageLinks['smallThumbnail'])
-          ?.toString();
+      var cover =
+          (imageLinks['thumbnail'] ?? imageLinks['smallThumbnail'])?.toString();
       if (cover != null && cover.startsWith('http://')) {
         cover = cover.replaceFirst('http://', 'https://');
       }

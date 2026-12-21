@@ -290,7 +290,7 @@ void main() {
       expect(map['file-audio-1']!.format, 'M4B');
     });
 
-    testWidgets('HomeScreen Currently Reading card displays Page 57 of 363 and 15.7% Completed', (tester) async {
+    testWidgets('HomeScreen Currently Reading card displays Page 57 of 363 and rounded 16% read', (tester) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -355,8 +355,8 @@ void main() {
       expect(find.text('Currently Reading'), findsOneWidget);
       expect(find.text('Bone Year'), findsNWidgets(2));
       expect(find.text('Page 57 of 363'), findsOneWidget);
-      expect(find.text('16% Completed'), findsOneWidget);
-      expect(find.text('0% Completed'), findsNothing);
+      expect(find.text('16% read'), findsOneWidget);
+      expect(find.text('0% read'), findsNothing);
     });
   });
 }

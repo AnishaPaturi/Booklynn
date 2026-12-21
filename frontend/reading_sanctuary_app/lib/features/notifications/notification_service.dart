@@ -29,12 +29,15 @@ bool get isAndroidNotifications =>
 @pragma('vm:entry-point')
 Future<void> booklynnFirebaseBackgroundHandler(RemoteMessage message) async {
   try {
-    if (!isAndroidNotifications) return;
+    if (!isAndroidNotifications || message.notification != null) return;
+    final owner = message.data['owner']?.toString();
+    if (owner == null || owner.isEmpty) return;
     final title =
         message.notification?.title ?? message.data['title']?.toString();
     final body = message.notification?.body ?? message.data['body']?.toString();
     if (title == null || title.isEmpty || body == null) return;
     await notificationChannel.invokeMethod<void>('publish', {
+      'owner': owner,
       'id': message.data['id']?.toString() ??
           message.messageId ??
           DateTime.now().millisecondsSinceEpoch.toString(),
@@ -150,7 +153,9 @@ class BooklynnNotificationsController
     if (_initialized || _disposed) return;
     _initialized = true;
     await _loadCached();
+    if (_disposed) return;
     await _syncNativeSession();
+    if (_disposed) return;
     await _refreshAndroidStatus();
     if (isAuthenticated) {
       await _initFcmAndRegisterDevice();
@@ -200,7 +205,7 @@ class BooklynnNotificationsController
   }
 
   Future<void> _syncNativeSession() async {
-    if (!isAndroidNotifications) return;
+    if (_disposed || !isAndroidNotifications) return;
     try {
       if (isAuthenticated) {
         await notificationChannel.invokeMethod<void>('setSession', {
@@ -222,7 +227,7 @@ class BooklynnNotificationsController
   }
 
   Future<void> _pushPrefsToNative(NotificationPreferences prefs) async {
-    if (!isAndroidNotifications) return;
+    if (_disposed || !isAndroidNotifications) return;
     try {
       await notificationChannel.invokeMethod<void>('configureAll', {
         'owner': _ownerKey,
@@ -238,7 +243,7 @@ class BooklynnNotificationsController
   }
 
   Future<void> _refreshAndroidStatus() async {
-    if (!isAndroidNotifications) return;
+    if (_disposed || !isAndroidNotifications) return;
     try {
       final native =
           await notificationChannel.invokeMapMethod<String, dynamic>('state');
@@ -246,6 +251,7 @@ class BooklynnNotificationsController
       final allowed = native['allowed'] != false;
       final pendingRoute =
           await notificationChannel.invokeMethod<String>('takeRoute');
+      if (_disposed) return;
       final nativeItems =
           (jsonDecode(native['history'] as String? ?? '[]') as List)
               .whereType<Map>()
@@ -320,10 +326,12 @@ class BooklynnNotificationsController
     if (_disposed || !isAuthenticated) return;
     final fingerprint = await _getOrCreateDeviceFingerprint();
     if (await _ensureFirebaseInitialized()) {
+      if (_disposed) return;
       try {
         final messaging = FirebaseMessaging.instance;
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
           await messaging.requestPermission();
+          if (_disposed) return;
         }
         FirebaseMessaging.onBackgroundMessage(
             booklynnFirebaseBackgroundHandler);
@@ -338,6 +346,7 @@ class BooklynnNotificationsController
               ? dotenv.env['FIREBASE_WEB_VAPID_KEY']
               : null,
         );
+        if (_disposed) return;
         if (token != null && token.isNotEmpty) {
           unawaited(_registerDeviceWithBackend(token, fingerprint));
         }
@@ -347,6 +356,7 @@ class BooklynnNotificationsController
         });
         _tapSub?.cancel();
         _tapSub = FirebaseMessaging.onMessageOpenedApp.listen((msg) {
+          if (msg.data['owner'] != _ownerKey) return;
           final route = msg.data['actionRoute']?.toString();
           if (route != null && route.isNotEmpty && !_disposed) {
             state = state.copyWith(pendingRoute: route);
@@ -354,7 +364,10 @@ class BooklynnNotificationsController
         });
         final initial = await messaging.getInitialMessage();
         final initialRoute = initial?.data['actionRoute']?.toString();
-        if (initialRoute != null && initialRoute.isNotEmpty && !_disposed) {
+        if (initial?.data['owner'] == _ownerKey &&
+            initialRoute != null &&
+            initialRoute.isNotEmpty &&
+            !_disposed) {
           state = state.copyWith(pendingRoute: initialRoute);
         }
       } catch (_) {}
@@ -363,10 +376,10 @@ class BooklynnNotificationsController
   }
 
   Future<void> _handleForegroundFcm(RemoteMessage message) async {
-    if (_disposed) return;
+    if (_disposed || message.data['owner'] != _ownerKey) return;
     final title =
-        message.notification?.title ?? message.data['title']?.toString();
-    final body = message.notification?.body ?? message.data['body']?.toString();
+        message.data['title']?.toString() ?? message.notification?.title;
+    final body = message.data['body']?.toString() ?? message.notification?.body;
     if (title != null && title.isNotEmpty && body != null) {
       await _publishLocal(
         id: message.data['id']?.toString() ??
@@ -452,11 +465,19 @@ class BooklynnNotificationsController
     if (_disposed) return;
     await _pushPrefsToNative(preferences);
     if (_disposed) return;
-    if (requestPermission && isAndroidNotifications &&
+    if (requestPermission &&
+        isAndroidNotifications &&
         preferences.enabledLocalKeys.isNotEmpty &&
         !state.systemAllowed) {
       try {
-        await Permission.notification.request();
+        if (defaultTargetPlatform == TargetPlatform.iOS) {
+          await notificationChannel
+              .invokeMethod<bool>('requestPermission', {'owner': _ownerKey});
+        } else {
+          await Permission.notification.request();
+        }
+      } on MissingPluginException {
+        // Host tests and older native shells may not expose permission requests.
       } on PlatformException {
         // Android can reject a request while another permission dialog is open.
       }
@@ -535,6 +556,48 @@ class BooklynnNotificationsController
   void clearPendingRoute() {
     if (!_disposed && state.pendingRoute != null) {
       state = state.copyWith(clearPendingRoute: true);
+    }
+  }
+
+  Future<void> evaluateReadingDay({
+    required String owner,
+    required DateTime now,
+    required String day,
+    required int progress,
+    required int target,
+    required bool hasActivity,
+    required int streak,
+    required bool todayComplete,
+  }) async {
+    if (_disposed || !isAuthenticated || owner != _userId) return;
+    final preferences = state.preferences;
+    if (target > 0 && progress >= target && preferences.readingMilestones) {
+      await _publishLocal(
+        id: 'daily-goal:$day',
+        category: NotificationCategory.milestones,
+        kind: 'DAILY_GOAL_REACHED',
+        title: 'Daily goal reached',
+        body: 'You reached your reading goal for today.',
+        actionRoute: '/statistics/goals',
+      );
+      return;
+    }
+    final due = preferences.reminderHour * 60 + preferences.reminderMinute;
+    if (!todayComplete &&
+        !hasActivity &&
+        streak > 0 &&
+        preferences.dailyReadingReminders &&
+        now.hour * 60 + now.minute >= due) {
+      // The daily OS notification already owns the tray at this time.
+      await _publishLocal(
+        id: 'streak:$day',
+        category: NotificationCategory.reading,
+        kind: 'STREAK_REMINDER',
+        title: 'Keep your $streak-day streak going',
+        body: 'Open your library to continue reading today.',
+        actionRoute: '/library',
+        showTray: false,
+      );
     }
   }
 
@@ -685,10 +748,16 @@ class BooklynnNotificationsController
     try {
       final prefs = await SharedPreferences.getInstance();
       final seen = (prefs.getStringList(_seenPrefKey) ?? const []).toSet();
-      if (seen.contains(id)) return;
-      await prefs.setStringList(_seenPrefKey, {...seen, id}.toList());
+      if (_disposed || seen.contains(id)) return;
+      final updated = [...seen, id];
+      await prefs.setStringList(
+          _seenPrefKey,
+          updated.length > 512
+              ? updated.sublist(updated.length - 512)
+              : updated);
     } catch (_) {}
 
+    if (_disposed) return;
     final item = BooklynnNotificationItem(
       id: id,
       category: category,
@@ -702,7 +771,7 @@ class BooklynnNotificationsController
     state = state.copyWith(items: _mergeItems([item], state.items));
     await _persistCached();
 
-    if (showTray && isAndroidNotifications) {
+    if (!_disposed && showTray && isAndroidNotifications) {
       try {
         await notificationChannel.invokeMethod<void>('publish', {
           'owner': _ownerKey,

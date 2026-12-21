@@ -41,6 +41,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1/spines/shared")
 public class SharedSpineController {
+    @org.springframework.beans.factory.annotation.Value("${booklynn.storage.binary-uploads-enabled:false}")
+    private boolean binaryUploadsEnabled;
+
 
     private final JdbcTemplate db;
 
@@ -122,6 +125,9 @@ public class SharedSpineController {
             @RequestParam(required = false) String title,
             @RequestParam(required = false) String author,
             @RequestParam("file") MultipartFile file) throws Exception {
+        if (!binaryUploadsEnabled) {
+            throw new ResponseStatusException(HttpStatus.GONE, "Keep book files and artwork on this device.");
+        }
         if (!optInConfirmed) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,

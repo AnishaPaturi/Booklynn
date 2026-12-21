@@ -100,19 +100,19 @@ class _AiDiscoverScreenState extends ConsumerState<AiDiscoverScreen> {
   }
 
   Book? _findOwnedMatch(DiscoveredCatalogBook candidate, List<Book> owned) {
-    final normTitle = candidate.title.toLowerCase().trim();
-    for (final b in owned) {
-      if (b.status == ReadingStatus.deleted) continue;
-      if (candidate.isbn != null &&
-          b.isbn != null &&
-          candidate.isbn == b.isbn) {
-        return b;
+    final isbn=editionIsbn(candidate.isbn);
+    final identity=bookEditionIdentity(candidate.title,candidate.author);
+    Book? fallback;
+    for(final b in owned){
+      if(b.status==ReadingStatus.deleted)continue;
+      final other=editionIsbn(b.isbn);
+      if(isbn!=null && other!=null){
+        if(isbn==other)return b;
+        continue;
       }
-      if (b.title.toLowerCase().trim() == normTitle) {
-        return b;
-      }
+      if(identity!=null && identity==bookEditionIdentity(b.title,b.author))fallback??=b;
     }
-    return null;
+    return fallback;
   }
 
   Future<void> _addBook(

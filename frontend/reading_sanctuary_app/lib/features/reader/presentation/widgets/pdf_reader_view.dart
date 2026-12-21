@@ -70,6 +70,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
 
   @override
   void dispose() {
+    _reflowScroll.dispose();
     _textSearcher?.dispose();
     super.dispose();
   }
@@ -106,6 +107,20 @@ class PdfReaderViewState extends State<PdfReaderView> {
     return text.isEmpty ? null : (page: page, text: text);
   }
 
+  bool _reflow = false;
+  int? _reflowPage;
+  Future<String>? _reflowText;
+
+  Future<String> _readReflowPage(int page) async {
+    final document = _document;
+    if (document == null || page < 1 || page > document.pages.length) return '';
+    return (await document.pages[page - 1].loadText())?.fullText ?? '';
+  }
+
+  int? _reflowSpokenPage;
+  String? _reflowSentence;
+  int _reflowWordStart = 0;
+  int _reflowWordEnd = 0;
   int _markRevision = 0;
   int? _spokenPage;
   Future<PdfPageText>? _spokenText;
@@ -113,6 +128,12 @@ class PdfReaderViewState extends State<PdfReaderView> {
 
   Future<void> markSpeech(
       int? number, String text, int start, int end, int offset) async {
+    if (!mounted) return;
+    _reflowSpokenPage = number;
+    _reflowSentence = text;
+    _reflowWordStart = start;
+    _reflowWordEnd = end;
+    if (_reflow) setState(() {});
     final revision = ++_markRevision;
     _spokenRects = const [];
     if (!mounted || !_controller.isReady) return;
@@ -277,6 +298,20 @@ class PdfReaderViewState extends State<PdfReaderView> {
   @override
   void didUpdateWidget(covariant PdfReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.settings.pageLayout != oldWidget.settings.pageLayout ||
+        widget.settings.twoPageLandscape !=
+            oldWidget.settings.twoPageLandscape) {
+      final resumePage = _pageNumber;
+      final layout = widget.settings.pageLayout;
+      final spread = widget.settings.twoPageLandscape;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !_controller.isReady ||
+            widget.settings.pageLayout != layout ||
+            widget.settings.twoPageLandscape != spread) return;
+        _controller.goToPage(pageNumber: resumePage, duration: Duration.zero);
+      });
+    }
     if (widget.annotations != oldWidget.annotations) {
       _resolveMissingAnnotationGeometries();
     }
@@ -631,6 +666,216 @@ class PdfReaderViewState extends State<PdfReaderView> {
     }
   }
 
+  final ScrollController _reflowScroll = ScrollController();
+  String? _lastReflowScrollKey;
+  DateTime? _manualReflowScroll;
+
+  void _followReflowText(String text, TextStyle style, double width) {
+    final sentence = _reflowSentence;
+    if (sentence == null ||
+        sentence.isEmpty ||
+        _reflowSpokenPage != _pageNumber ||
+        width <= 0) return;
+    final index = text.indexOf(sentence);
+    if (index < 0 || text.indexOf(sentence, index + 1) >= 0) return;
+    final offset = index + _reflowWordStart.clamp(0, sentence.length - 1);
+    final key =
+        '$_pageNumber:$offset:$width:${style.fontSize}:${style.height}:${style.fontFamily}:${style.fontWeight}:${widget.settings.paragraphSpacing}';
+    if (_lastReflowScrollKey == key) return;
+    _lastReflowScrollKey = key;
+    final painter = TextPainter(
+      text: TextSpan(
+          style: style, children: [_formatReflowSpan(_reflowSpan(text))]),
+      textDirection: Directionality.of(context),
+      textAlign: widget.settings.textAlign,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final y =
+        painter.getOffsetForCaret(TextPosition(offset: offset), Rect.zero).dy +
+            20;
+    painter.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_reflow ||
+          !_reflowScroll.hasClients ||
+          _lastReflowScrollKey != key ||
+          _reflowSentence == null) return;
+      if (_manualReflowScroll != null &&
+          DateTime.now().difference(_manualReflowScroll!) <
+              const Duration(seconds: 8)) return;
+      final position = _reflowScroll.position;
+      if (y >= position.pixels + 24 &&
+          y <= position.pixels + position.viewportDimension - 80) return;
+      final target = (y - position.viewportDimension * .3)
+          .clamp(0.0, position.maxScrollExtent)
+          .toDouble();
+      unawaited(_reflowScroll.animateTo(target,
+          duration: const Duration(milliseconds: 220), curve: Curves.easeOut));
+    });
+  }
+
+  // Keep source offsets intact; paragraph gaps are represented by styled
+  // existing blank lines rather than inserting characters into the PDF text.
+  TextSpan _formatReflowSpan(TextSpan source) {
+    final spacing = widget.settings.paragraphSpacing;
+    if (spacing <= 0) return source;
+    final fontSize = widget.settings.fontSize;
+    final children = source.children ?? [source];
+    return TextSpan(children: [
+      for (final child in children)
+        if (child is TextSpan)
+          ..._formatReflowRuns(child, spacing, fontSize)
+        else
+          child,
+    ]);
+  }
+
+  List<TextSpan> _formatReflowRuns(
+      TextSpan span, double spacing, double fontSize) {
+    final text = span.text ?? '';
+    final result = <TextSpan>[];
+    var cursor = 0;
+    for (final match in RegExp(r'\n(?=\s*\n)').allMatches(text)) {
+      if (match.start > cursor) {
+        result.add(TextSpan(
+            text: text.substring(cursor, match.start), style: span.style));
+      }
+      result.add(TextSpan(
+          text: match.group(0),
+          style: (span.style ?? const TextStyle()).copyWith(
+              height: widget.settings.lineSpacing + spacing / fontSize)));
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      result.add(TextSpan(text: text.substring(cursor), style: span.style));
+    }
+    return result;
+  }
+
+  TextSpan _reflowSpan(String text) {
+    final sentence = _reflowSentence;
+    if (_reflowSpokenPage != _pageNumber ||
+        sentence == null ||
+        sentence.isEmpty) return TextSpan(text: text);
+    final index = text.indexOf(sentence);
+    if (index < 0 || text.indexOf(sentence, index + 1) >= 0) {
+      return TextSpan(text: text);
+    }
+    final valid = _reflowWordStart >= 0 &&
+        _reflowWordEnd > _reflowWordStart &&
+        _reflowWordEnd <= sentence.length;
+    final start = index + (valid ? _reflowWordStart : 0);
+    final end = index + (valid ? _reflowWordEnd : sentence.length);
+    return TextSpan(children: [
+      TextSpan(text: text.substring(0, start)),
+      TextSpan(
+          text: text.substring(start, end),
+          style: const TextStyle(
+            backgroundColor: Color(0xFFE6B86A),
+            color: Color(0xFF382B25),
+          )),
+      TextSpan(text: text.substring(end)),
+    ]);
+  }
+
+  void toggleReflow() {
+    if (_document == null) return;
+    setState(() {
+      _reflow = !_reflow;
+      _lastReflowScrollKey = null;
+      _manualReflowScroll = null;
+      _reflowPage = null;
+    });
+  }
+
+  Widget _buildReflow() {
+    if (_reflowPage != _pageNumber || _reflowText == null) {
+      _reflowPage = _pageNumber;
+      _reflowText = _readReflowPage(_pageNumber);
+    }
+    final settings = widget.settings;
+    return ColoredBox(
+      color: settings.themeMode.backgroundColor,
+      child: Column(
+        children: [
+          Expanded(
+            child: FutureBuilder<String>(
+              future: _reflowText,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final text = snapshot.data ?? '';
+                if (snapshot.hasError || text.trim().isEmpty) {
+                  return Center(
+                      child: Text(
+                    'No extractable text on this page. Use original PDF view.',
+                    style: TextStyle(color: settings.themeMode.textColor),
+                    textAlign: TextAlign.center,
+                  ));
+                }
+                final style = TextStyle(
+                  color: settings.themeMode.textColor,
+                  fontFamily: settings.effectiveFlutterFontFamily,
+                  fontSize: settings.fontSize,
+                  fontWeight: settings.effectiveFontWeight,
+                  height: settings.lineSpacing,
+                );
+                return LayoutBuilder(builder: (context, constraints) {
+                  _followReflowText(
+                      text,
+                      style,
+                      constraints.maxWidth -
+                          2 * settings.effectiveHorizontalPadding);
+                  return NotificationListener<ScrollUpdateNotification>(
+                    onNotification: (notification) {
+                      if (notification.dragDetails != null) {
+                        _manualReflowScroll = DateTime.now();
+                      }
+                      return false;
+                    },
+                    child: SingleChildScrollView(
+                      controller: _reflowScroll,
+                      key: ValueKey(_pageNumber),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: settings.effectiveHorizontalPadding,
+                        vertical: 20,
+                      ),
+                      child: SelectableText.rich(
+                        _formatReflowSpan(_reflowSpan(text)),
+                        textAlign: settings.textAlign,
+                        style: style,
+                      ),
+                    ),
+                  );
+                });
+              },
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              IconButton(
+                  tooltip: 'Original PDF',
+                  onPressed: toggleReflow,
+                  icon: const Icon(Icons.picture_as_pdf_outlined)),
+              IconButton(
+                  tooltip: 'Previous page',
+                  onPressed: _pageNumber > 1 ? prevPage : null,
+                  icon: const Icon(Icons.chevron_left)),
+              Text('$_pageNumber / $_pageCount',
+                  style: TextStyle(color: settings.themeMode.textColor)),
+              IconButton(
+                  tooltip: 'Next page',
+                  onPressed: _pageNumber < _pageCount ? nextPage : null,
+                  icon: const Icon(Icons.chevron_right)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final useLocalFile = !kIsWeb &&
@@ -672,7 +917,7 @@ class PdfReaderViewState extends State<PdfReaderView> {
             details.localPosition.dx > size.width - 48;
         if (details.type == PdfViewerGeneralTapType.doubleTap &&
             !corner &&
-            details.tapOn != PdfViewerPart.selectedText &&
+            details.tapOn == PdfViewerPart.background &&
             widget.onToggleTheme != null) {
           widget.onToggleTheme!();
           return true;
@@ -1168,10 +1413,19 @@ class PdfReaderViewState extends State<PdfReaderView> {
     };
     return ColoredBox(
       color: theme.backgroundColor,
-      child: ColorFiltered(
-        colorFilter: colorFilter,
-        child: viewer,
-      ),
+      child: Stack(fit: StackFit.expand, children: [
+        ExcludeSemantics(
+            excluding: _reflow,
+            child: ColorFiltered(colorFilter: colorFilter, child: viewer)),
+        if (_reflow)
+          Positioned.fill(
+              child: ColoredBox(
+                  color: theme.backgroundColor,
+                  child: SafeArea(
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 50),
+                          child: _buildReflow())))),
+      ]),
     );
   }
 }

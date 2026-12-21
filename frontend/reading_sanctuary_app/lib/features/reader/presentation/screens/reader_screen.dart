@@ -1635,6 +1635,34 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     ],
                   ),
                 ),
+                if (_pdfKey.currentState != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.wrap_text),
+                    title: const Text('Switch PDF text reflow'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      _pdfKey.currentState?.toggleReflow();
+                    },
+                  ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.mic_outlined),
+                  title: const Text('Record a voice note'),
+                  onTap: () {
+                    final position = _latestReaderPosition;
+                    Navigator.of(ctx).pop();
+                    context.push(Uri(path: '/voice-recorder', queryParameters: {
+                      'bookId': widget.bookId,
+                      if (position != null) ...{
+                        'locationType': position.locationType,
+                        'locationValue': position.locationValue,
+                        if (position.pageNumber != null)
+                          'page': position.pageNumber.toString(),
+                      },
+                    }).toString());
+                  },
+                ),
                 if (_supportsOrientationPicker)
                   ValueListenableBuilder<_ReaderOrientation>(
                     valueListenable: _readerOrientation,

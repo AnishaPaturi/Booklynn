@@ -27,6 +27,7 @@ final class BooklynnNotificationsIos {
   }
 
   func recordTappedNotification(userInfo: [AnyHashable: Any]) {
+    if userInfo["booklynnLocal"] as? Bool == true && userInfo["owner"] as? String != currentOwner() { return }
     if let route = userInfo["actionRoute"] as? String, !route.isEmpty {
       pendingRoute = route
     }
@@ -35,6 +36,15 @@ final class BooklynnNotificationsIos {
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any]
     switch call.method {
+    case "requestPermission":
+      let owner = currentOwner()
+      guard owner != "guest", args?["owner"] as? String == owner else { result(false); return }
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { allowed, _ in
+        DispatchQueue.main.async {
+          if allowed && owner == self.currentOwner() { self.scheduleDailyReminder() }
+          result(allowed && owner == self.currentOwner())
+        }
+      }
     case "state":
       getState(result: result)
     case "setOwner":
@@ -80,6 +90,7 @@ final class BooklynnNotificationsIos {
       }
       let rawOwner = (args?["owner"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
       let owner = (rawOwner?.isEmpty == false) ? rawOwner! : currentOwner()
+      guard owner == currentOwner() else { result(nil); return }
       let enabledList = (args?["enabled"] as? [String]) ?? []
       let enabledSet = Set(enabledList.map { $0.lowercased() })
       var prefs = loadPrefs(owner: owner)
@@ -92,6 +103,7 @@ final class BooklynnNotificationsIos {
       scheduleDailyReminder()
       result(nil)
     case "publish":
+      guard let sender = args?["owner"] as? String, sender == currentOwner(), sender != "guest" else { result(nil); return }
       guard let id = args?["id"] as? String,
             let category = args?["category"] as? String,
             let title = args?["title"] as? String,
@@ -150,7 +162,7 @@ final class BooklynnNotificationsIos {
 
     let owner = currentOwner()
     let prefs = loadPrefs(owner: owner)
-    guard isCategoryEnabled(prefs: prefs, category: "reading") else { return }
+    guard owner != "guest", isCategoryEnabled(prefs: prefs, category: "reading") else { return }
 
     let hour = (prefs["hour"] as? Int) ?? 20
     let minute = (prefs["minute"] as? Int) ?? 0
@@ -159,7 +171,7 @@ final class BooklynnNotificationsIos {
     content.title = "Time to continue reading!"
     content.body = "Your current book is waiting for you in Booklynn."
     content.sound = .default
-    content.userInfo = ["actionRoute": "/tracker/reading", "booklynnLocal": true]
+    content.userInfo = ["actionRoute": "/tracker/reading", "booklynnLocal": true, "owner": owner]
 
     var dateComponents = DateComponents()
     dateComponents.hour = hour
@@ -184,7 +196,8 @@ final class BooklynnNotificationsIos {
     }
 
     var history = loadHistory(owner: owner)
-    if !history.contains(where: { ($0["id"] as? String) == id }) {
+    if history.contains(where: { ($0["id"] as? String) == id }) { return }
+    do {
       let item: [String: Any] = [
         "id": id,
         "category": category,
@@ -205,7 +218,7 @@ final class BooklynnNotificationsIos {
     content.title = title
     content.body = body
     content.sound = .default
-    content.userInfo = ["actionRoute": actionRoute, "booklynnLocal": true]
+    content.userInfo = ["actionRoute": actionRoute, "booklynnLocal": true, "owner": owner]
 
     let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.2, repeats: false)
     let request = UNNotificationRequest(identifier: "booklynn-\(id)", content: content, trigger: trigger)
@@ -230,6 +243,15 @@ final class BooklynnNotificationsIos {
   }
 
   private func setCurrentOwner(_ owner: String) {
+    if owner != currentOwner() {
+      pendingRoute = nil
+      let center = UNUserNotificationCenter.current()
+      let ids = loadHistory(owner: currentOwner()).compactMap { item in
+        (item["id"] as? String).map { "booklynn-" + $0 }
+      } + [reminderIdentifier]
+      center.removePendingNotificationRequests(withIdentifiers: ids)
+      center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
     UserDefaults.standard.set(owner, forKey: "booklynn_notif_owner")
   }
 

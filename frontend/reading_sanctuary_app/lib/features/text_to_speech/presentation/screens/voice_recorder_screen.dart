@@ -25,11 +25,15 @@ class VoiceRecorderScreen extends StatefulWidget {
     this.autoStartDictation = false,
     this.dictateKey,
     this.bookId,
+    this.locationType,
+    this.locationValue,
+    this.pageNumber,
   });
 
   final bool autoStartDictation;
   final String? dictateKey;
-  final String? bookId;
+  final String? bookId, locationType, locationValue;
+  final int? pageNumber;
 
   @override
   State<VoiceRecorderScreen> createState() => _VoiceRecorderScreenState();
@@ -45,6 +49,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   final _player = AudioPlayer();
   final _elapsed = Stopwatch();
   Timer? _clock;
+  String? _loadedAccount;
   final _recordings = <Map<String, String>>[];
   String _transcript = '';
   String? _notice;
@@ -158,6 +163,13 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     for (final row in rows) {
       try {
         final decoded = Map<String, String>.from(jsonDecode(row) as Map);
+        if (decoded['path']?.contains('/booklynn-accounts/') == true) {
+          try {
+            decoded['path'] = await prefs.resolveMediaPath(decoded['path']!);
+          } on StateError {
+            continue;
+          }
+        }
         final match =
             RegExp(r'/Documents/voice-recordings/([a-fA-F0-9-]+\.wav)$')
                 .firstMatch(decoded['path'] ?? '');
@@ -175,6 +187,7 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     final currentOwner = await AccountPreferences.getInstance();
     if (!mounted || currentOwner.accountId != prefs.accountId) return;
     setState(() {
+      _loadedAccount = prefs.accountId;
       _recordings
         ..clear()
         ..addAll(loaded);
@@ -195,14 +208,18 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     final owner = prefs.accountId ?? 'signed-out';
     if (owner.isEmpty || RegExp('[^a-zA-Z0-9_-]').hasMatch(owner)) return;
     final root = await getApplicationDocumentsDirectory();
-    final folder = Directory('${root.path}/booklynn-accounts/$owner/voice-recordings');
+    final folder =
+        Directory('${root.path}/booklynn-accounts/$owner/voice-recordings');
     final legacy = '${root.path}/voice-recordings/';
     for (final recording in recordings) {
       final path = recording['path'];
       if (path == null || !path.startsWith(legacy)) continue;
       final name = path.substring(legacy.length);
-      if (name.isEmpty || name.contains('/') || name.contains('\\') ||
-          name == '.' || name == '..') continue;
+      if (name.isEmpty ||
+          name.contains('/') ||
+          name.contains('\\') ||
+          name == '.' ||
+          name == '..') continue;
       try {
         final source = File(path);
         if (!await source.exists()) continue;
@@ -214,7 +231,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
           continue;
         }
         recording['path'] = target.path;
-        if (!await prefs.setStringList(_key, recordings.map(jsonEncode).toList())) {
+        if (!await prefs.setStringList(
+            _key, recordings.map(jsonEncode).toList())) {
           recording['path'] = path;
           await target.delete();
         }
@@ -235,7 +253,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         if (!mounted || _active || _busy) break;
         final current = await AccountPreferences.getInstance();
         if (current.accountId != prefs.accountId) break;
-        if (recording['remoteId'] == null && recording['bookId'] != null &&
+        if (recording['remoteId'] == null &&
+            recording['bookId'] != null &&
             _recordings.contains(recording)) {
           await _registerBookNote(recording, prefs);
         }
@@ -311,12 +330,17 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
     if (title == null || title.isEmpty || !mounted) return;
     final prefs = await AccountPreferences.getInstance();
+    if (!mounted ||
+        _loadedAccount != prefs.accountId ||
+        !_recordings.contains(recording)) return;
     recording['title'] = title;
+    if (recording['bookId'] != null) recording['transcriptDirty'] = 'true';
     await prefs.setStringList(
         _key, [for (final item in _recordings) jsonEncode(item)]);
     if (!mounted) return;
     setState(() {});
     await _publishVoiceWidget();
+    await _syncTranscriptEdit(recording, prefs);
   }
 
   Future<void> _deleteRecording(Map<String, String> recording) async {
@@ -338,14 +362,18 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     );
     if (confirmed != true || !mounted) return;
     final prefs = await AccountPreferences.getInstance();
-    final bookId = recording['bookId'];
+    if (!mounted ||
+        _loadedAccount != prefs.accountId ||
+        !_recordings.contains(recording)) return;
+    final bookId = recording['cloudBookId'] ?? recording['bookId'];
     final remoteId = recording['remoteId'];
     if (bookId != null && remoteId != null) {
       final pending = [...?prefs.getStringList(_deletionKey)];
       final entry = jsonEncode({'bookId': bookId, 'remoteId': remoteId});
       if (!pending.contains(entry)) pending.add(entry);
       if (!await prefs.setStringList(_deletionKey, pending)) {
-        if (mounted) setState(() => _notice = 'Could not queue deletion. Please retry.');
+        if (mounted)
+          setState(() => _notice = 'Could not queue deletion. Please retry.');
         return;
       }
     }
@@ -378,12 +406,16 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       if (token == null) return;
       for (final entry in [...?prefs.getStringList(_deletionKey)]) {
         final current = await AccountPreferences.getInstance();
-        if (!mounted || current.accountId != prefs.accountId || client.tokenProvider() != token) break;
+        if (!mounted ||
+            current.accountId != prefs.accountId ||
+            client.tokenProvider() != token) break;
         try {
           final row = Map<String, String>.from(jsonDecode(entry) as Map);
-          await LocalVoiceNoteApi(client).delete(row['bookId']!, row['remoteId']!);
+          await LocalVoiceNoteApi(client)
+              .delete(row['bookId']!, row['remoteId']!);
           if (client.tokenProvider() != token) break;
-          final remaining = [...?prefs.getStringList(_deletionKey)]..remove(entry);
+          final remaining = [...?prefs.getStringList(_deletionKey)]
+            ..remove(entry);
           await prefs.setStringList(_deletionKey, remaining);
         } catch (_) {
           if (mounted) setState(() => _notice = 'Cloud deletion pending.');
@@ -450,16 +482,24 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         throw StateError('Invalid recording owner.');
       }
       final root = await getApplicationDocumentsDirectory();
-      final folder = Directory('${root.path}/booklynn-accounts/$owner/voice-recordings');
+      final folder =
+          Directory('${root.path}/booklynn-accounts/$owner/voice-recordings');
       await folder.create(recursive: true);
       final source = File(result['path']!);
       final extension = source.path.split('.').last.toLowerCase();
-      final suffix = ['wav', 'm4a', 'aac', 'mp4'].contains(extension) ? extension : 'wav';
-      final target = await source.copy('${folder.path}/${const Uuid().v4()}.$suffix');
+      final suffix =
+          ['wav', 'm4a', 'aac', 'mp4'].contains(extension) ? extension : 'wav';
+      final target =
+          await source.copy('${folder.path}/${const Uuid().v4()}.$suffix');
       final recording = {
         'path': target.path,
         'clientId': const Uuid().v4(),
         if (widget.bookId != null) 'bookId': widget.bookId!,
+        if (widget.locationType != null) 'locationType': widget.locationType!,
+        if (widget.locationValue != null)
+          'locationValue': widget.locationValue!,
+        if (widget.pageNumber != null)
+          'pageNumber': widget.pageNumber.toString(),
         'text': _cleanTranscript(result['text'] ?? ''),
         'date': DateTime.now().toUtc().toIso8601String(),
         'durationMs': _elapsed.elapsedMilliseconds.toString(),
@@ -471,7 +511,9 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         [jsonEncode(recording), ...?prefs.getStringList(_key)],
       );
       if (!saved) throw StateError('The recording list could not be saved.');
-      try { await source.delete(); } catch (_) {}
+      try {
+        await source.delete();
+      } catch (_) {}
       if (!mounted || !sameOwner) return;
       setState(() {
         _transcript = recording['text']!;
@@ -504,29 +546,51 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
 
   Future<void> _registerBookNote(
       Map<String, String> recording, AccountPreferences prefs) async {
-    final bookId = recording['bookId'];
+    var bookId = recording['bookId'];
+    if (bookId != null && bookId.startsWith('local_')) {
+      try {
+        final links =
+            jsonDecode(prefs.getString('booklynn_cloud_attachments_v1') ?? '{}')
+                as Map;
+        bookId = links[bookId] as String?;
+      } catch (_) {
+        return;
+      }
+    }
     final clientId = recording['clientId'];
-    if (!mounted || bookId == null || clientId == null ||
-        prefs.accountId == null || recording['remoteId'] != null) return;
+    if (!mounted ||
+        bookId == null ||
+        clientId == null ||
+        prefs.accountId == null ||
+        recording['remoteId'] != null) return;
     if (bookId.length != 36 ||
-        !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').hasMatch(bookId)) return;
+        !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+            .hasMatch(bookId)) return;
     try {
       final client = ProviderScope.containerOf(context).read(apiClientProvider);
       final token = client.tokenProvider();
       final current = await AccountPreferences.getInstance();
-      if (current.accountId != prefs.accountId || token == null ||
+      if (current.accountId != prefs.accountId ||
+          token == null ||
           client.tokenProvider() != token) return;
       final result = await LocalVoiceNoteApi(client).register(
         bookId: bookId,
         clientId: clientId,
+        title: recording['title'],
+        locationType: recording['locationType'],
+        locationValue: recording['locationValue'],
+        pageNumber: int.tryParse(recording['pageNumber'] ?? ''),
         durationMs: int.tryParse(recording['durationMs'] ?? '') ?? 0,
         transcript: recording['text'],
       );
       if (!mounted || client.tokenProvider() != token) return;
+      recording['cloudBookId'] = bookId;
       recording['remoteId'] = result['id'].toString();
       await prefs.setStringList(_key, _recordings.map(jsonEncode).toList());
     } catch (_) {
-      if (mounted) setState(() => _notice = 'Recording saved locally. Metadata sync pending.');
+      if (mounted)
+        setState(
+            () => _notice = 'Recording saved locally. Metadata sync pending.');
     }
   }
 
@@ -622,8 +686,11 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
     Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
     if (text == null || !mounted) return;
     final prefs = await AccountPreferences.getInstance();
-    final updated = {...recording, 'text': text,
-      if (recording['bookId'] != null) 'transcriptDirty': 'true'};
+    final updated = {
+      ...recording,
+      'text': text,
+      if (recording['bookId'] != null) 'transcriptDirty': 'true'
+    };
     final saved = await prefs.setStringList(_key, [
       for (final item in _recordings)
         jsonEncode(identical(item, recording) ? updated : item),
@@ -652,7 +719,10 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
   Future<void> _syncTranscriptEdit(
       Map<String, String> recording, AccountPreferences prefs) async {
     if (!mounted || recording['transcriptDirty'] != 'true') return;
-    final bookId = recording['bookId'];
+    if (!mounted ||
+        _loadedAccount != prefs.accountId ||
+        !_recordings.contains(recording)) return;
+    final bookId = recording['cloudBookId'] ?? recording['bookId'];
     final remoteId = recording['remoteId'];
     if (bookId == null || remoteId == null || prefs.accountId == null) return;
     final transcript = recording['text'] ?? '';
@@ -660,17 +730,26 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       final client = ProviderScope.containerOf(context).read(apiClientProvider);
       final token = client.tokenProvider();
       final current = await AccountPreferences.getInstance();
-      if (token == null || client.tokenProvider() != token ||
+      if (token == null ||
+          client.tokenProvider() != token ||
           current.accountId != prefs.accountId) return;
-      await LocalVoiceNoteApi(client).update(bookId, remoteId, transcript: transcript);
-      if (!mounted || client.tokenProvider() != token ||
-          recording['text'] != transcript || !_recordings.contains(recording)) return;
+      final title = recording['title'];
+      await LocalVoiceNoteApi(client.boundToCurrentSession())
+          .update(bookId, remoteId, title: title, transcript: transcript);
+      if (recording['title'] != title) return;
+      if (!mounted ||
+          client.tokenProvider() != token ||
+          recording['text'] != transcript ||
+          !_recordings.contains(recording)) return;
       recording.remove('transcriptDirty');
-      if (!await prefs.setStringList(_key, _recordings.map(jsonEncode).toList())) {
+      if (!await prefs.setStringList(
+          _key, _recordings.map(jsonEncode).toList())) {
         recording['transcriptDirty'] = 'true';
       }
     } catch (_) {
-      if (mounted) setState(() => _notice = 'Transcript saved locally. Metadata sync pending.');
+      if (mounted)
+        setState(
+            () => _notice = 'Transcript saved locally. Metadata sync pending.');
     }
   }
 
@@ -1074,7 +1153,9 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
                       const TextStyle(color: _ink, fontWeight: FontWeight.w600),
                 ),
               ),
-              _clayIcon('Rename recording', Icons.drive_file_rename_outline_rounded,
+              _clayIcon(
+                  'Rename recording',
+                  Icons.drive_file_rename_outline_rounded,
                   _busy ? null : () => _renameRecording(recording)),
               _clayIcon('Delete recording', Icons.delete_outline_rounded,
                   _busy ? null : () => _deleteRecording(recording)),

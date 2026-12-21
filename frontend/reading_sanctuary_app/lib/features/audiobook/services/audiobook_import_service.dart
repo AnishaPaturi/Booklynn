@@ -210,7 +210,6 @@ class AudiobookImportService {
     }
 
     const uuid = Uuid();
-    final owner = onLocalImport == null ? null : await AccountPreferences.getInstance();
     final books = <DiscoveredBook>[];
     for (final entry in groups.entries) {
       final files = entry.value
@@ -279,9 +278,11 @@ class AudiobookImportService {
   }
 
   /// Commit discovered books with duplicate decisions to the local database
-  Future<List<AudioTrack>> _persistNativeTracks(List<AudioTrack> tracks) async {
+  Future<List<AudioTrack>> _persistNativeTracks(List<AudioTrack> tracks,AccountPreferences? owner) async {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return tracks;
+    await _checkOwner(owner);
     final root = await AccountPreferences.documentsDirectory();
+    await _checkOwner(owner);
     final folder = Directory('${root.path}/audiobook-media/${const Uuid().v4()}');
     await folder.create(recursive: true);
     try {
@@ -300,6 +301,7 @@ class AudiobookImportService {
           sha256Fingerprint: digest.toString(),
         ));
       }
+      await _checkOwner(owner);
       return saved;
     } catch (_) {
       await folder.delete(recursive: true);
@@ -307,9 +309,18 @@ class AudiobookImportService {
     }
   }
 
+  Future<void> _checkOwner(AccountPreferences? owner)async{
+    if(owner!=null && (await AccountPreferences.getInstance()).accountId!=owner.accountId){
+      throw StateError('Account changed. Reopen the importer.');
+    }
+  }
+
   Future<AudiobookImportResult> commitImportedBooks({
     required List<AudiobookDuplicateEntry> entries,
   }) async {
+    final owner = onLocalImport == null ? null : await AccountPreferences.getInstance();
+    await _localDatasource.init();
+    await _checkOwner(owner);
     final imported = <Audiobook>[];
     final skipped = <Audiobook>[];
     final replaced = <Audiobook>[];
@@ -353,7 +364,7 @@ class AudiobookImportService {
 
         try {
           final bookToSave = disc.toAudiobook().copyWith(id: existingId);
-          final tracksToSave = (await _persistNativeTracks(disc.tracks))
+          final tracksToSave = (await _persistNativeTracks(disc.tracks,owner))
               .map((t) => t.copyWith(audiobookId: existingId))
               .toList();
 
@@ -393,7 +404,7 @@ class AudiobookImportService {
             disc.browserFiles.isNotEmpty || disc.chapters != null;
         final newBookId = preserveChapterIds ? disc.id : uuid.v4();
         final bookToSave = disc.toAudiobook().copyWith(id: newBookId);
-        final tracksToSave = (await _persistNativeTracks(disc.tracks))
+        final tracksToSave = (await _persistNativeTracks(disc.tracks,owner))
             .map((t) => t.copyWith(
                   id: preserveChapterIds ? t.id : uuid.v4(),
                   audiobookId: newBookId,
@@ -412,7 +423,7 @@ class AudiobookImportService {
           positionMs: 0,
           totalDurationMs: disc.totalDurationMs,
           playbackSpeed: 1.0,
-          lastListenedAt: DateTime.now(),
+          lastListenedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc:true),
           completed: false,
         );
         await _localDatasource.saveProgressRecord(initialProgress);

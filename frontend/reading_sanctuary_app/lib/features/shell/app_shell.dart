@@ -966,6 +966,7 @@ class _AppShellState extends ConsumerState<AppShell>
     if (state == AppLifecycleState.resumed) {
       unawaited(_recordDailyVisit());
       if (ref.read(authNotifierProvider).isAuthenticated) {
+        unawaited(ref.read(audioOutboxProvider).valueOrNull?.flush());
         ref.invalidate(booksProvider);
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
           ref.invalidate(readingStreakProvider);
@@ -993,6 +994,7 @@ class _AppShellState extends ConsumerState<AppShell>
   Widget build(BuildContext context) {
     if (ref
         .watch(authNotifierProvider.select((state) => state.isAuthenticated))) {
+      ref.watch(audioOutboxProvider);
       ref.listen(syncEngineProvider.select((engine) => engine.libraryRevision),
           (previous, current) {
         if (previous != null && current > previous)

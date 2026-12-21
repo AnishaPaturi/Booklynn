@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'dart:io';
 import 'audiobook_storage_interface.dart';
@@ -22,14 +23,16 @@ class IoAudiobookStorageBackend implements AudiobookStorageBackend {
       }
       _baseDir = dir;
     } catch (e) {
-      throw AudiobookStorageException('Failed to initialize filesystem audiobook storage', e);
+      throw AudiobookStorageException(
+          'Failed to initialize filesystem audiobook storage', e);
     }
   }
 
   File _getFile(String key) {
     final dir = _baseDir;
     if (dir == null) {
-      throw const AudiobookStorageException('Audiobook storage has not been initialized.');
+      throw const AudiobookStorageException(
+          'Audiobook storage has not been initialized.');
     }
     return File('${dir.path}/$key.json');
   }
@@ -42,10 +45,26 @@ class IoAudiobookStorageBackend implements AudiobookStorageBackend {
       if (!await file.exists()) {
         return null;
       }
-      return await file.readAsString();
+      final raw = await file.readAsString();
+      if (key != 'sanctuary_audio_tracks' ||
+          customDirectoryPath != null ||
+          !AccountPreferences.isScoped) return raw;
+      final owner =
+          _baseDir!.uri.pathSegments.where((part) => part.isNotEmpty).last;
+      final docs = _baseDir!.parent.parent.path;
+      final tracks = jsonDecode(raw) as List;
+      for (final row in tracks) {
+        final path = row['filePath'];
+        if (path is String && path.contains('/booklynn-accounts/')) {
+          row['filePath'] =
+              AccountPreferences.relocateMedia(path, owner, '', docs);
+        }
+      }
+      return jsonEncode(tracks);
     } catch (e) {
       if (e is AudiobookStorageException) rethrow;
-      throw AudiobookStorageException('Failed to read audiobook store "$key"', e);
+      throw AudiobookStorageException(
+          'Failed to read audiobook store "$key"', e);
     }
   }
 
@@ -82,11 +101,13 @@ class IoAudiobookStorageBackend implements AudiobookStorageBackend {
       }
     } catch (e) {
       if (e is AudiobookStorageException) rethrow;
-      throw AudiobookStorageException('Failed to write audiobook store "$key"', e);
+      throw AudiobookStorageException(
+          'Failed to write audiobook store "$key"', e);
     }
   }
 }
 
-AudiobookStorageBackend createPlatformAudiobookStorage({String? customDirectoryPath}) {
+AudiobookStorageBackend createPlatformAudiobookStorage(
+    {String? customDirectoryPath}) {
   return IoAudiobookStorageBackend(customDirectoryPath: customDirectoryPath);
 }

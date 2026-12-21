@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../../core/network/api_config.dart';
+import '../../../../core/account_preferences.dart';
 import '../../../offline/services/download_manager.dart';
 
 class ReaderFileService {
@@ -21,8 +22,8 @@ class ReaderFileService {
     required this.tokenProvider,
     this.downloadManager,
     bool? localOnly,
-  }) : localOnly = localOnly ?? false,
-       baseUrl = baseUrl ?? ApiConfig.baseUrl;
+  })  : localOnly = localOnly ?? false,
+        baseUrl = baseUrl ?? ApiConfig.baseUrl;
 
   static final Map<String, Future<Uint8List>> _activeDownloads = {};
 
@@ -42,7 +43,10 @@ class ReaderFileService {
     }
     if (!fileId.startsWith('content://')) {
       try {
-        final directFile = File(fileId);
+        final directFile = File(AccountPreferences.isScoped
+            ? await (await AccountPreferences.getInstance())
+                .resolveMediaPath(fileId)
+            : fileId);
         if (await directFile.exists()) {
           return directFile.path;
         }
@@ -55,7 +59,10 @@ class ReaderFileService {
     required String bookId,
     required String fileId,
   }) async {
-    final key = '$bookId:$fileId';
+    final owner = AccountPreferences.isScoped
+        ? (await AccountPreferences.getInstance()).accountId
+        : null;
+    final key = '$owner:$bookId:$fileId';
     if (_activeDownloads.containsKey(key)) {
       debugPrint('ReaderFileService: Joining in-flight download for $key');
       return _activeDownloads[key]!;
@@ -96,7 +103,10 @@ class ReaderFileService {
     // 1b. Check direct physical file on disk (e.g. if fileId is a path or local file)
     if (!fileId.startsWith('content://')) {
       try {
-        final directFile = File(fileId);
+        final directFile = File(AccountPreferences.isScoped
+            ? await (await AccountPreferences.getInstance())
+                .resolveMediaPath(fileId)
+            : fileId);
         if (await directFile.exists()) {
           final bytes = await directFile.readAsBytes();
           if (bytes.isNotEmpty) {

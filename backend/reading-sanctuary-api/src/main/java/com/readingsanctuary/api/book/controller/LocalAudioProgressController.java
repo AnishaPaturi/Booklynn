@@ -71,4 +71,74 @@ public class LocalAudioProgressController {
             p.completed(), p.listenedAt());
         return get(jwt, bookId);
     }
+
+    public record Entry(@NotNull UUID id, @NotNull @Pattern(regexp="bookmark|session") String kind,
+        @NotNull OffsetDateTime changedAt, boolean deleted,
+        @Pattern(regexp="[a-f0-9]{64}") String trackSha256, @PositiveOrZero Long positionMs,
+        @Size(max=256) String title, @Size(max=4096) String note,
+        @Pattern(regexp="[a-zA-Z0-9_-]{1,32}") String category, boolean favorite,
+        @NotNull OffsetDateTime createdAt, OffsetDateTime endedAt,
+        @PositiveOrZero Long listenedMs) {}
+    public record Batch(@NotEmpty @Size(max=50) java.util.List<@Valid @NotNull Entry> entries) {}
+
+    @PutMapping("/journal")
+    @Transactional
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void saveEntries(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId,
+                            @Valid @RequestBody Batch batch) {
+        UUID owner = UUID.fromString(jwt.getSubject());
+        requireOwner(owner, bookId);
+        for (Entry e : batch.entries()) {
+            boolean bookmark = "bookmark".equals(e.kind());
+            if (e.changedAt().isAfter(OffsetDateTime.now().plusMinutes(5))
+                    || (!bookmark && (e.listenedMs() == null || e.trackSha256() != null || e.deleted()))
+                    || (bookmark && !e.deleted() && (e.positionMs() == null || e.trackSha256() == null))
+                    || (e.endedAt() != null && e.endedAt().isBefore(e.createdAt()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            }
+            for (String text : new String[]{e.title(), e.note()}) {
+                if (text != null && (text.toLowerCase(java.util.Locale.ROOT).contains(";base64,")
+                        || text.matches("(?s).*[A-Za-z0-9+/]{192,}={0,2}.*"))) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                }
+            }
+            if (e.trackSha256() != null && db.queryForList(
+                    "select sha256 from local_file_fingerprints where user_id=? and book_id=? and sha256=?",
+                    owner, bookId, e.trackSha256()).isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            db.update("""
+                insert into local_audio_journal(user_id,book_id,entry_id,kind,changed_at,deleted,
+                    track_sha256,position_ms,title,note,category,favorite,created_at,ended_at,listened_ms)
+                values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                on conflict(user_id,book_id,entry_id) do update set
+                    changed_at=excluded.changed_at, deleted=excluded.deleted, track_sha256=excluded.track_sha256,
+                    position_ms=excluded.position_ms, title=excluded.title, note=excluded.note,
+                    category=excluded.category, favorite=excluded.favorite, ended_at=excluded.ended_at,
+                    listened_ms=excluded.listened_ms
+                where local_audio_journal.kind=excluded.kind and not local_audio_journal.deleted
+                    and (excluded.deleted or excluded.changed_at > local_audio_journal.changed_at)
+                    and (excluded.kind='bookmark' or excluded.listened_ms >= local_audio_journal.listened_ms)
+                """, owner, bookId, e.id(), e.kind(), e.changedAt(), e.deleted(), e.trackSha256(),
+                e.positionMs(), e.title(), e.note(), e.category(), e.favorite(), e.createdAt(),
+                e.endedAt(), e.listenedMs());
+        }
+    }
+
+    @GetMapping("/journal")
+    public java.util.List<Entry> entries(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId,
+                                          @RequestParam(required=false) UUID after) {
+        UUID owner = UUID.fromString(jwt.getSubject());
+        requireOwner(owner, bookId);
+        return db.query("""
+            select entry_id,kind,changed_at,deleted,track_sha256,position_ms,title,note,category,
+                favorite,created_at,ended_at,listened_ms from local_audio_journal
+            where user_id=? and book_id=? and (cast(? as uuid) is null or entry_id > ?)
+            order by entry_id limit 100
+            """, (rs, n) -> new Entry(rs.getObject(1,UUID.class),rs.getString(2),
+                rs.getObject(3,OffsetDateTime.class),rs.getBoolean(4),rs.getString(5),rs.getObject(6,Long.class),
+                rs.getString(7),rs.getString(8),rs.getString(9),rs.getBoolean(10),
+                rs.getObject(11,OffsetDateTime.class),rs.getObject(12,OffsetDateTime.class),
+                rs.getObject(13,Long.class)),owner,bookId,after,after);
+    }
 }

@@ -882,7 +882,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
             : '${widget.settings.paragraphIndent}px !important',
         'hyphens': widget.settings.hyphenation
             ? 'auto !important'
-            : 'revert !important',
+            : 'none !important',
+        '-webkit-hyphens': widget.settings.hyphenation
+            ? 'auto !important'
+            : 'none !important',
         'line-height': '${widget.settings.lineSpacing} !important',
       },
       'img, svg, video, table': {

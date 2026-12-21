@@ -1,3 +1,4 @@
+import '../../notifications/notification_service.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 
@@ -217,6 +218,29 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
     );
 
     final dark = ref.read(themeProvider) == AppThemeChoice.dark;
+    final currentStreak = ref.read(readingStreakProvider).valueOrNull;
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android)) {
+      unawaited(ref
+          .read(notificationsControllerProvider.notifier)
+          .evaluateReadingDay(
+            owner: owner,
+            now: now,
+            day: widgetDateKey(now),
+            progress: payload['goalCurrent'] as int? ?? 0,
+            target:
+                goals.any((g) => g.active && g.periodType == GoalPeriod.DAILY)
+                    ? payload['goalTarget'] as int? ?? 0
+                    : 0,
+            hasActivity: localRows.isNotEmpty ||
+                (payload['pagesRead'] as int? ?? 0) > 0 ||
+                (payload['totalActiveMinutes'] as int? ?? 0) > 0,
+            streak:
+                activity == null ? 0 : currentStreak?.currentStreakDays ?? 0,
+            todayComplete: currentStreak?.isTodayComplete ?? false,
+          ));
+    }
 
     unawaited(WidgetSnapshotService.publish(
       kind: WidgetKinds.today,
@@ -239,7 +263,9 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
   final streak = ref.read(readingStreakProvider).valueOrNull;
   if (streak != null && activity != null) {
     unawaited(publishStreakAndCalendarSnapshots(
-      ref, streak, activity: activity,
+      ref,
+      streak,
+      activity: activity,
     ));
   }
 

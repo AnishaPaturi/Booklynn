@@ -50,9 +50,11 @@ class MainActivity : AudioServiceActivity() {
     private var readerPlatformChannel: MethodChannel? = null
     private var volumeFlipEnabled: Boolean = false
     private var pendingNotificationRoute: String? = null
+    private var pendingNotificationOwner: String? = null
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pendingNotificationOwner = intent?.getStringExtra("booklynnNotificationOwner")
         pendingNotificationRoute = intent?.getStringExtra(BooklynnNotifications.extraRoute)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "booklynn/notifications")
@@ -106,7 +108,8 @@ class MainActivity : AudioServiceActivity() {
                                 requireNotNull(call.argument<String>("title")),
                                 requireNotNull(call.argument<String>("body")),
                                 call.argument<String>("actionRoute") ?: "/notifications",
-                                call.argument<Boolean>("bypassPreference") ?: false
+                                call.argument<Boolean>("bypassPreference") ?: false,
+                                call.argument<String>("owner") ?: "guest"
                             )
                             result.success(null)
                         }
@@ -115,7 +118,7 @@ class MainActivity : AudioServiceActivity() {
                             result.success(null)
                         }
                         "takeRoute" -> {
-                            val route = pendingNotificationRoute
+                            val route = pendingNotificationRoute?.takeIf { pendingNotificationOwner == BooklynnNotifications.currentOwner(this) }
                             pendingNotificationRoute = null
                             result.success(route)
                         }
@@ -1053,7 +1056,7 @@ class MainActivity : AudioServiceActivity() {
             try {
                 val docUri = Uri.parse(docUriStr)
                 val digest = MessageDigest.getInstance("SHA-256")
-                contentResolver.openInputStream(docUri)?.use { input ->
+                checkNotNull(contentResolver.openInputStream(docUri)) { "Document unavailable" }.use { input ->
                     val buffer = ByteArray(65536) // 64 KB chunks
                     var bytesRead: Int
                     while (input.read(buffer).also { bytesRead = it } != -1) {
@@ -1332,7 +1335,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(BooklynnNotifications.extraRoute)?.takeIf { it.isNotBlank() }?.let { pendingNotificationRoute = it }
+        intent.getStringExtra(BooklynnNotifications.extraRoute)?.takeIf { it.isNotBlank() }?.let { pendingNotificationOwner = intent.getStringExtra("booklynnNotificationOwner"); pendingNotificationRoute = it }
         if (intent.action == Intent.ACTION_VIEW) {
             enqueueExternalFile(this.intent)
             enqueueExternalFile(intent)

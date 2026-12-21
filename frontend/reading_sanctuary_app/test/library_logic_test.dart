@@ -55,7 +55,7 @@ void main() {
         );
     final books = groupBookEditions([
       edition('text', 'The Hunter', 'L. J. Shen', BookFileFormat.epub),
-      edition('audio', 'Hunter (Unabridged)', 'LJ Shen', BookFileFormat.m4b),
+      edition('audio', 'The Hunter (Unabridged)', 'LJ Shen', BookFileFormat.m4b),
       edition('different', 'Hunter', 'Another Author', BookFileFormat.pdf),
     ]);
     expect(books, hasLength(2));
@@ -95,8 +95,8 @@ void main() {
     expect(groupBookEditions([audio, epub]).single.id, epub.id);
     expect(
         bookEditionIdentity('The Hunter vlbs66', 'L. J. Shen'),
-        bookEditionIdentity(
-            'The Hunter: An Enemies to Lovers Romance', 'LJ Shen'));
+        isNot(bookEditionIdentity(
+            'The Hunter: An Enemies to Lovers Romance', 'LJ Shen')));
 
     for (final order in [
       [audio, epub, pdf],

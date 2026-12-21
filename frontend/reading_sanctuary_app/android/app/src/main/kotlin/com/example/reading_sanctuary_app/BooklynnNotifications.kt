@@ -35,7 +35,7 @@ internal object BooklynnNotifications {
     private fun authPrefs(context: Context) =
         context.getSharedPreferences("booklynn_notifications_auth", Context.MODE_PRIVATE)
 
-    private fun currentOwner(context: Context): String =
+    fun currentOwner(context: Context): String =
         authPrefs(context).getString("owner", "guest")?.takeIf { it.isNotBlank() } ?: "guest"
 
     private fun prefs(context: Context, owner: String = currentOwner(context)) =
@@ -60,12 +60,27 @@ internal object BooklynnNotifications {
         )
     }
 
+    private fun clearPrevious(context: Context, next: String) {
+        if (currentOwner(context) == next) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val entries = history(context)
+        for (i in 0 until entries.length()) {
+            entries.optJSONObject(i)?.optString("id")?.let { manager.cancel(it.hashCode()) }
+        }
+        WorkManager.getInstance(context).cancelUniqueWork(syncWorkName)
+    }
+
+    @Synchronized
     fun setOwner(context: Context, owner: String) {
+        clearPrevious(context, owner)
+        authPrefs(context).edit().remove("token").apply()
         authPrefs(context).edit().putString("owner", owner.ifBlank { "guest" }).apply()
         schedule(context)
     }
 
+    @Synchronized
     fun setSession(context: Context, owner: String, baseUrl: String, token: String) {
+        clearPrevious(context, owner)
         authPrefs(context).edit()
             .putString("owner", owner.ifBlank { "guest" })
             .putString("baseUrl", baseUrl.trimEnd('/'))
@@ -75,7 +90,9 @@ internal object BooklynnNotifications {
         enqueueBackgroundSync(context)
     }
 
+    @Synchronized
     fun clearSession(context: Context) {
+        clearPrevious(context, "guest")
         authPrefs(context).edit()
             .putString("owner", "guest")
             .remove("token")
@@ -112,6 +129,7 @@ internal object BooklynnNotifications {
             context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         alarms.cancel(alarm)
+        if (currentOwner(context) == "guest") return
         val store = prefs(context)
         if (!isEnabled(store, "reading")) return
         val next = Calendar.getInstance().apply {
@@ -161,9 +179,11 @@ internal object BooklynnNotifications {
         title: String,
         body: String,
         actionRoute: String = "/notifications",
-        bypassPreference: Boolean = false
+        bypassPreference: Boolean = false,
+        expectedOwner: String = currentOwner(context)
     ) {
         val owner = currentOwner(context)
+        if (owner != expectedOwner || owner == "guest") return
         val store = prefs(context, owner)
         val normalizedCategory = category.lowercase()
         if (normalizedCategory !in categories) return
@@ -198,6 +218,7 @@ internal object BooklynnNotifications {
         }
         val open = Intent(context, MainActivity::class.java)
             .putExtra(extraRoute, actionRoute)
+            .putExtra("booklynnNotificationOwner", owner)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val content = PendingIntent.getActivity(
             context,
@@ -236,8 +257,10 @@ internal object BooklynnNotifications {
 
     fun syncUnreadFromBackend(context: Context): Boolean {
         val auth = authPrefs(context)
-        val baseUrl = auth.getString("baseUrl", null) ?: return true
-        val token = auth.getString("token", null) ?: return true
+        val session = auth.all
+        val expectedOwner = session["owner"] as? String ?: return true
+        val baseUrl = session["baseUrl"] as? String ?: return true
+        val token = session["token"] as? String ?: return true
         if (token.isBlank() || baseUrl.isBlank()) return true
 
         return try {
@@ -278,7 +301,8 @@ internal object BooklynnNotifications {
                             title = title,
                             body = body,
                             actionRoute = route,
-                            bypassPreference = true
+                            expectedOwner = expectedOwner,
+                            bypassPreference = false
                         )
                     }
                 }

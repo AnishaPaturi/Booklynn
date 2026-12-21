@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../shared/models/book.dart';
@@ -296,7 +295,7 @@ class _NavItemState extends State<_NavItem> {
                       child: Text(
                         widget.label,
                         maxLines: 1,
-                        style: GoogleFonts.inter(
+                        style: TextStyle(fontFamily:'Nunito',
                           fontSize: 10,
                           fontWeight:
                               isSelected ? FontWeight.w700 : FontWeight.w500,
@@ -462,7 +461,7 @@ class ClayTile extends StatelessWidget {
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
+                    style: TextStyle(fontFamily:'Nunito',
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
                       color: txtColor,
@@ -475,7 +474,7 @@ class ClayTile extends StatelessWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
+                      style: TextStyle(fontFamily:'Nunito',
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: txtColor.withValues(alpha: 0.8),
@@ -594,7 +593,7 @@ class ClayBookMini extends StatelessWidget {
               maxLines: 2,
               textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
+              style: TextStyle(fontFamily:'Nunito',
                 fontSize: 8.5,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
@@ -816,7 +815,7 @@ class _ClayPillButtonState extends State<ClayPillButton> {
                         widget.text,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.inter(
+                        style: TextStyle(fontFamily:'Nunito',
                           fontSize: widget.fontSize,
                           fontWeight: FontWeight.w700,
                           color: widget.textColor,

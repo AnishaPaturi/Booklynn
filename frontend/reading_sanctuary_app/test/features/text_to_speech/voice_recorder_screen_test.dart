@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'dart:convert';
@@ -9,6 +10,20 @@ import 'package:reading_sanctuary_app/features/text_to_speech/presentation/scree
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory docs;
+  const paths = MethodChannel('plugins.flutter.io/path_provider');
+  setUp(() async {
+    docs = await Directory.systemTemp.createTemp('voice_fixture');
+    await File('${docs.path}/recording.wav').writeAsBytes([1, 2, 3]);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, (_) async => docs.path);
+  });
+  tearDown(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(paths, null);
+    await docs.delete(recursive: true);
+  });
   testWidgets('saved timestamps use the device time zone and clock format',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -22,6 +37,7 @@ void main() {
         widgets,
         (call) async => jsonEncode([
               {
+                'accountId': 'signed-out',
                 'path': '/tmp/timestamp.wav',
                 'text': 'Saved transcript',
                 'date': '2026-12-02T11:15:00+05:30',
@@ -119,7 +135,7 @@ void main() {
         sharedText = (call.arguments as Map)['text'] as String;
       }
       return call.method == 'stop'
-          ? {'path': '/tmp/recording.wav', 'text': 'i definately cant'}
+          ? {'path': '${docs.path}/recording.wav', 'text': 'i definately cant'}
           : null;
     });
     addTearDown(() {
@@ -143,6 +159,15 @@ void main() {
     await tester.tap(find.byTooltip('Resume recording'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Stop and save'));
+    await tester.pump();
+    for (var attempt = 0;
+        attempt < 100 &&
+            find.byType(LinearProgressIndicator).evaluate().isNotEmpty;
+        attempt++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
 
     expect(calls, ['start', 'pause', 'resume', 'stop']);
@@ -192,7 +217,7 @@ void main() {
     messenger.setMockMethodCallHandler(recorder, (call) async {
       recorderCalls.add(call.method);
       if (call.method == 'stop') {
-        return {'path': '/tmp/widget_dictation.wav', 'text': 'hello booklynn'};
+        return {'path': '${docs.path}/recording.wav', 'text': 'hello booklynn'};
       }
       return null;
     });
@@ -216,6 +241,15 @@ void main() {
     expect(find.text('Live transcript'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Stop and save'));
+    await tester.pump();
+    for (var attempt = 0;
+        attempt < 100 &&
+            find.byType(LinearProgressIndicator).evaluate().isNotEmpty;
+        attempt++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
 
     expect(recorderCalls, ['start', 'stop']);
@@ -223,7 +257,10 @@ void main() {
     expect(syncedWidgetTranscript, 'Hello booklynn.');
     final rows = (await SharedPreferences.getInstance())
         .getStringList('booklynn_voice_recordings_v1')!;
-    expect(jsonDecode(rows.single)['path'], '/tmp/widget_dictation.wav');
+    final saved = File(jsonDecode(rows.single)['path'] as String);
+    expect(
+        saved.path, contains('booklynn-accounts/signed-out/voice-recordings'));
+    expect(saved.readAsBytesSync(), [1, 2, 3]);
     expect(jsonDecode(rows.single)['text'], 'Hello booklynn.');
   });
 }

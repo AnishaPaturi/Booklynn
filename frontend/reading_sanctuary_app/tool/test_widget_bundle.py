@@ -99,6 +99,14 @@ class WidgetContract(unittest.TestCase):
             verify("", set(files), files.get, True)
         files[ext + "Info.plist"] = plistlib.dumps(widget)
         self.assertEqual(verify("", set(files), files.get, True), ext)
+        revision = "a" * 40
+        files["Info.plist"] = plistlib.dumps({**host, "BooklynnGitCommit": revision})
+        with self.assertRaises(SystemExit):
+            verify("", set(files), files.get, True, revision)
+        files[ext + "Info.plist"] = plistlib.dumps({**widget, "BooklynnGitCommit": revision})
+        self.assertEqual(verify("", set(files), files.get, True, revision), ext)
+        with self.assertRaises(SystemExit):
+            verify("", set(files), files.get, True, "b" * 40)
         for key, value in (("CFBundleIdentifier", "unrelated.id"), ("CFBundleVersion", "2"),
                            ("MinimumOSVersion", "15.0"), ("CFBundleExecutable", "Missing")):
             files[ext + "Info.plist"] = plistlib.dumps({**widget, key: value})

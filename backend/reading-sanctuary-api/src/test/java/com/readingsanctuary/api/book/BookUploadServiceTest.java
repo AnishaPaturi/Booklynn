@@ -548,7 +548,7 @@ class BookUploadServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "hunter.epub", "application/epub+zip",
                 new byte[]{0x50, 0x4B, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00});
         Book active = new Book();
-        active.setTitle("The Hunter: Boston Belles");
+        active.setTitle("The Hunter");
         active.setPublisher("L.J. Shen");
         Book deleted = new Book();
         deleted.setTitle("The Hunter");
@@ -582,7 +582,7 @@ class BookUploadServiceTest {
                 new byte[]{0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34});
         Book existingBook = new Book();
         existingBook.setCreatedBy(testUser);
-        existingBook.setTitle("The Hunter: Boston Belles");
+        existingBook.setTitle("The Hunter");
         existingBook.setPublisher("L.J. Shen");
 
         BookFile audiobook = new BookFile();
@@ -598,15 +598,15 @@ class BookUploadServiceTest {
         when(storageService.getPath("pending/hunt.pdf")).thenReturn(Path.of("hunt.pdf"));
         when(storageService.promoteToPermanent("pending/hunt.pdf")).thenReturn("books/hunt.pdf");
         when(extractionService.extractMetadata(any(), eq("hunt.pdf"), eq("pdf"))).thenReturn(
-                new ExtractedBookMetadata("Hunter", "LJ Shen", null, null, null, 100, null, "en", null));
+                new ExtractedBookMetadata("The Hunter", "LJ Shen", null, null, null, 100, null, "en", null));
         when(bookRepository.save(existingBook)).thenReturn(existingBook);
 
-        BookResponse response = uploadService.directUploadAndSave(file, "hunt", "", "WANT_TO_READ", null, userId);
+        BookResponse response = uploadService.directUploadAndSave(file, "", "", "WANT_TO_READ", null, userId);
 
         assertThat(response.title()).isEqualTo(existingBook.getTitle());
         verify(fileRepository).save(argThat(attached -> attached.getBook() == existingBook
                 && "PDF".equals(attached.getFileFormat())));
-        assertThatThrownBy(() -> uploadService.directUploadAndSave(file, "hunt", "", "WANT_TO_READ", null, userId))
+        assertThatThrownBy(() -> uploadService.directUploadAndSave(file, "", "", "WANT_TO_READ", null, userId))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("already has a PDF file");
         verify(storageService).promoteToPermanent("pending/hunt.pdf");

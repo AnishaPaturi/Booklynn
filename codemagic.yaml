@@ -32,7 +32,12 @@ workflows:
       - name: Verify embedded WidgetKit bundle before packaging
         script: |
           cd frontend/reading_sanctuary_app
-          python3 tool/verify_widget_bundle.py --current build/ios/iphoneos/Runner.app
+          revision="$(git rev-parse HEAD)"
+          app=build/ios/iphoneos/Runner.app
+          for bundle in "$app" "$app/PlugIns/BooklynnWidgetsExtension.appex"; do
+            /usr/bin/plutil -replace BooklynnGitCommit -string "$revision" "$bundle/Info.plist"
+          done
+          python3 tool/verify_widget_bundle.py --current --commit "$revision" "$app"
       - name: Package IPA for Sideloadly
         script: |
           cd frontend/reading_sanctuary_app/build/ios/iphoneos
@@ -44,6 +49,7 @@ workflows:
           rm -rf Payload/Runner.app
           cp -R Runner.app Payload/
           ditto -c -k --keepParent Payload booklynn-ios-unsigned.ipa
+          python3 ../../../tool/verify_widget_bundle.py --current --commit "$(git rev-parse HEAD)" booklynn-ios-unsigned.ipa
           unzip -Z1 booklynn-ios-unsigned.ipa | grep -Fx 'Payload/Runner.app/PlugIns/BooklynnWidgetsExtension.appex/Info.plist'
     artifacts:
       - frontend/reading_sanctuary_app/build/ios/iphoneos/booklynn-ios-unsigned.ipa

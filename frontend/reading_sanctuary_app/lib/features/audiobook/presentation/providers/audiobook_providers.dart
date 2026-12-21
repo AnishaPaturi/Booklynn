@@ -1,3 +1,9 @@
+import 'package:flutter/services.dart' show MethodChannel;
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import '../../services/audio_journal_sync.dart';
+import 'dart:async';
+import '../../services/audio_outbox.dart';
 import '../../services/local_audio_progress_sync.dart';
 import 'package:flutter/foundation.dart';
 import '../../../../core/network/network_providers.dart';
@@ -52,23 +58,143 @@ final audiobookScannerServiceProvider =
   );
 });
 
+final audioOutboxProvider = FutureProvider<AudioOutbox?>((ref) async {
+  if (kIsWeb || !AccountPreferences.isScoped) return null;
+  final id = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  if (id == null) return null;
+  final db = ref.watch(audiobookLocalDatasourceProvider);
+  final client = ref.watch(apiClientProvider);
+  var disposed = false;
+  AudioOutbox? queue;
+  ref.onDispose(() {
+    disposed = true;
+    queue?.close();
+  });
+  final owner = await AccountPreferences.getInstance();
+  if (disposed || owner.accountId != id) return null;
+  await db.init();
+  if (disposed) return null;
+  bool active() => !disposed && client.tokenProvider()?.isNotEmpty == true;
+  final outbox = AudioOutbox(owner, (bookId, kind) async {
+    final token = client.tokenProvider();
+    if ((await AccountPreferences.getInstance()).accountId != id ||
+        !active() ||
+        token != client.tokenProvider()) throw StateError('Session changed');
+    final book = db.getAudiobook(bookId);
+    if (book == null || book.deletedAt != null) return;
+    var tracks = db.getTracksForBook(bookId);
+    for (final track in tracks) {
+      if (track.sha256Fingerprint != null) continue;
+      if (track.filePath.startsWith('content://') ||
+          track.filePath.startsWith('ios-folder://')) {
+        const channel = MethodChannel('reading_sanctuary/saf');
+        final hash = await channel.invokeMethod<String>(
+            'computeDocumentSha256', {'uri': track.filePath});
+        if (hash == null ||
+            hash == sha256.convert(const <int>[]).toString() ||
+            !active() ||
+            client.tokenProvider() != token ||
+            !await db.attachFingerprint(bookId, track, hash.toLowerCase())) {
+          throw StateError('Relink this audio file first');
+        }
+        continue;
+      }
+      final source = File(track.filePath);
+      final before = await source.stat();
+      final hash = await sha256.bind(source.openRead()).first;
+      final after = await source.stat();
+      if (!active() ||
+          before.size != after.size ||
+          before.modified != after.modified ||
+          !await db.attachFingerprint(bookId, track, hash.toString()))
+        throw StateError('Audio source changed');
+    }
+    if (!active() ||
+        client.tokenProvider() != token ||
+        (await AccountPreferences.getInstance()).accountId != id ||
+        !active() ||
+        client.tokenProvider() != token) {
+      throw StateError('Session changed during fingerprinting');
+    }
+    tracks = db.getTracksForBook(bookId);
+    final key = 'standalone_audio_cloud_id.' + bookId;
+    if (kind == 'metadata' || owner.getString(key) == null) {
+      final remote =
+          await AudiobookMetadataSyncService(client.boundToCurrentSession())
+              .register(book, tracks, existingBookId: owner.getString(key));
+      if (!active() ||
+          client.tokenProvider() != token ||
+          !await owner.setString(key, remote)) {
+        throw StateError('Registration interrupted');
+      }
+      if (kind == 'metadata') return;
+    }
+    if (kind == 'records') {
+      final journal = AudioJournalSync(
+          owner, db, () => active() && client.tokenProvider() == token);
+      await journal.exchange(
+          client.boundToCurrentSession(), bookId, owner.getString(key)!);
+      if (!disposed) {
+        ref.invalidate(audiobookBookmarksListProvider(bookId));
+        ref.invalidate(audiobookAllBookmarksProvider);
+        ref.invalidate(audiobookHistoryListProvider);
+      }
+    }
+    if (kind == 'progress') {
+      final local = db.getProgress(bookId);
+      if (local == null) return;
+      var accepted = false;
+      final newer = await LocalAudioProgressSync(client).synchronize(
+          owner, local, tracks,
+          upload: true, acknowledged: () => accepted = true);
+      if (!accepted || !active() || token != client.tokenProvider())
+        throw StateError('Pending progress');
+      if (newer != null && identical(db.getProgress(bookId), local)) {
+        await db.saveProgressRecord(newer);
+      }
+    }
+  }, active);
+  queue = outbox;
+  final journal = AudioJournalSync(owner, db, active);
+  db.journalChanged = (book, entry, deleted) async {
+    if (disposed) return;
+    await journal.changed(book, entry, deleted);
+    await outbox.mark(book, 'records');
+  };
+  ref.onDispose(() => db.journalChanged = null);
+  for (final book in db.getAllAudiobooks()) {
+    if (disposed) return null;
+    if (book.deletedAt != null) continue;
+    final tracks = db.getTracksForBook(book.id);
+    if (tracks.isEmpty) continue;
+    await outbox.mark(book.id, 'records');
+    if (owner.getString('standalone_audio_cloud_id.' + book.id) != null)
+      continue;
+    await outbox.mark(book.id, 'metadata');
+    final saved = db.getProgress(book.id);
+    if (saved != null &&
+        (saved.positionMs > 0 || saved.trackIndex > 0 || saved.completed))
+      await outbox.mark(book.id, 'progress');
+  }
+  unawaited(outbox.flush());
+  return outbox;
+});
+
 final audiobookImportServiceProvider = Provider<AudiobookImportService>((ref) {
   return AudiobookImportService(
     scannerService: ref.watch(audiobookScannerServiceProvider),
     onLocalImport: (book, tracks, owner) async {
-      if (kIsWeb || (defaultTargetPlatform != TargetPlatform.iOS &&
-          defaultTargetPlatform != TargetPlatform.android)) return;
+      if (kIsWeb ||
+          (defaultTargetPlatform != TargetPlatform.iOS &&
+              defaultTargetPlatform != TargetPlatform.android)) return;
       if (owner.accountId == null ||
-          (await AccountPreferences.getInstance()).accountId != owner.accountId) return;
-      final client = ref.read(apiClientProvider);
-      final token = client.tokenProvider();
-      if (token == null || token.isEmpty) return;
-      final key = 'standalone_audio_cloud_id.' + book.id;
-      final remoteId = await AudiobookMetadataSyncService(client.boundToCurrentSession())
-          .register(book, tracks, existingBookId: owner.getString(key));
-      if (client.tokenProvider() != token ||
-          (await AccountPreferences.getInstance()).accountId != owner.accountId) return;
-      await owner.setString(key, remoteId);
+          (await AccountPreferences.getInstance()).accountId != owner.accountId)
+        return;
+      final queue = await ref.read(audioOutboxProvider.future);
+      if (queue?.owner.accountId == owner.accountId) {
+        await queue?.mark(book.id, 'metadata');
+        await queue?.mark(book.id, 'records');
+      }
     },
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
   );
@@ -104,7 +230,8 @@ final audiobookBookmarkServiceProvider =
 
 final audiobookPlaybackServiceProvider =
     Provider<AudiobookPlaybackService>((ref) {
-  final accountId = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  final accountId =
+      ref.watch(authNotifierProvider.select((state) => state.user?.id));
   final client = ref.watch(apiClientProvider);
   var disposed = false;
   ref.onDispose(() => disposed = true);
@@ -113,17 +240,30 @@ final audiobookPlaybackServiceProvider =
     chapterService: ref.watch(audiobookChapterServiceProvider),
     sleepTimerService: ref.watch(audiobookSleepTimerServiceProvider),
     historyService: ref.watch(audiobookHistoryServiceProvider),
-    onProgressSaved: () => ref.read(audiobookLibraryProvider.notifier).refresh(),
+    onProgressSaved: () =>
+        ref.read(audiobookLibraryProvider.notifier).refresh(),
     syncProgress: (progress, tracks, upload) async {
-      if (kIsWeb || (defaultTargetPlatform != TargetPlatform.iOS &&
-          defaultTargetPlatform != TargetPlatform.android)) return null;
+      if (kIsWeb ||
+          (defaultTargetPlatform != TargetPlatform.iOS &&
+              defaultTargetPlatform != TargetPlatform.android)) return null;
       if (disposed || accountId == null) return null;
+      if (upload) {
+        final queue = await ref.read(audioOutboxProvider.future);
+        if (!disposed && queue?.owner.accountId == accountId)
+          await queue?.mark(progress.audiobookId, 'progress');
+        return null;
+      }
       final token = client.tokenProvider();
       final owner = await AccountPreferences.getInstance();
-      if (disposed || owner.accountId != accountId || token == null ||
+      if (disposed ||
+          owner.accountId != accountId ||
+          token == null ||
           client.tokenProvider() != token) return null;
       final result = await LocalAudioProgressSync(client).synchronize(
-        owner, progress, tracks, upload: upload,
+        owner,
+        progress,
+        tracks,
+        upload: upload,
       );
       return disposed ? null : result;
     },

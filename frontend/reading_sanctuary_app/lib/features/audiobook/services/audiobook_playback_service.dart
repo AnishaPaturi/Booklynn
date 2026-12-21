@@ -223,6 +223,8 @@ class AudiobookPlaybackService {
       initialSpeed: targetSpeed,
     );
 
+    if (loadRequest != _playRequest) return;
+    _settings = _settings.copyWith(playbackSpeed:targetSpeed);
     _handler?.setChapters(_chapters);
     _currentTrackIndex = targetTrackIndex;
     await _handler?.setVolumeBoost(_settings.volumeBoost);

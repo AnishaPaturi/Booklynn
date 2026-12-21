@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/core/account_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -420,9 +421,13 @@ void main() {
       apiClient: api,
       localOnly: true,
       syncLocalImports: true,
+      metadataOnlyImports:true,
       localDeviceBooksService: local,
     );
-    final web = HttpBookRepository(apiClient: api);
+    // A second device has its own preferences and no local copies.
+    final second=AccountPreferences(await SharedPreferences.getInstance(),'second-device');
+    final web = HttpBookRepository(apiClient: api, preferences:()async=>second,
+      localDeviceBooksService:LocalDeviceBooksService(preferences:()async=>second));
 
     await android.syncLocalLibrary();
     final webBooks = await web.getBooks();
@@ -431,17 +436,19 @@ void main() {
     expect(webBooks.firstWhere((b) => b.title == 'Already Completed').status,
         ReadingStatus.completed);
 
+    final activeId=serverBooks.values.singleWhere((b)=>b['title']=='Initial Title')['id'] as String;
+    expect(activeId,startsWith('remote-meta-'));
     // Android updates page/progress and status on local_active -> Web sees it.
     await android.setPage('local_active', 100);
     await android.updateStatus('local_active', ReadingStatus.onHold);
     final webAfterAndroidUpdate =
-        (await web.getBooks()).firstWhere((b) => b.id == 'remote-active-1');
+        (await web.getBooks()).firstWhere((b) => b.id == activeId);
     expect(webAfterAndroidUpdate.status, ReadingStatus.onHold);
     expect(webAfterAndroidUpdate.currentPage, 100);
 
     // Web edits title and status -> Android sees it despite same EPUB priority.
-    serverBooks['remote-active-1']!['title'] = 'Updated On Web';
-    serverBooks['remote-active-1']!['readingStatus'] = 'CURRENTLY_READING';
+    serverBooks[activeId]!['title'] = 'Updated On Web';
+    serverBooks[activeId]!['readingStatus'] = 'CURRENTLY_READING';
     final androidAfterWebUpdate =
         (await android.getBooks()).firstWhere((b) => b.id == 'local_active');
     expect(androidAfterWebUpdate.title, 'Updated On Web');

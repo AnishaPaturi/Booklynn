@@ -129,6 +129,30 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('reading alerts deduplicate by day and ignore other accounts', () async {
+    final controller = BooklynnNotificationsController(
+        api: _FakeApiClient(), userId: 'reader', token: 'jwt-token');
+    addTearDown(controller.dispose);
+    Future<void> send(String owner, int amount) =>
+        controller.evaluateReadingDay(
+            owner: owner,
+            now: DateTime(2026, 12, 20, 21),
+            day: '2026-12-20',
+            progress: amount,
+            target: 10,
+            hasActivity: amount > 0,
+            streak: 4,
+            todayComplete: amount > 0);
+    await send('other', 10);
+    expect(controller.state.items, isEmpty);
+    await send('reader', 0);
+    await send('reader', 0);
+    await send('reader', 10);
+    await send('reader', 11);
+    expect(controller.state.items.map((i) => i.kind),
+        unorderedEquals(['STREAK_REMINDER', 'DAILY_GOAL_REACHED']));
+  });
+
   test('offline preference edits survive restart and retry before refresh',
       () async {
     final api = _FakeApiClient()..rejectPreferenceSave = true;

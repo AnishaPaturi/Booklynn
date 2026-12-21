@@ -85,19 +85,8 @@ Future<bool> showSpineArtworkDialog(
     ref.invalidate(spineSourceProvider(book.id));
   }
 
+  if (!context.mounted) return true;
   final service = R02SpineService(apiClient: ref.read(apiClientProvider));
-  await service.uploadJacketSide(
-    book: book,
-    imageBytes: result.bytes,
-    side: 'spine',
-  );
-  if (result.shareWithCommunity && !result.isDesignedFallback) {
-    await service.shareSpineToCatalogue(
-      book: book,
-      imageBytes: result.bytes,
-      optInConfirmed: true,
-    );
-  }
   await service.recordStageProvenance(
     book: book,
     stage: result.stage,
@@ -115,7 +104,6 @@ class _SpineSelectionResult {
   final bool editionVerified;
   final bool isDesignedFallback;
   final String sourceLabel;
-  final bool shareWithCommunity;
 
   const _SpineSelectionResult({
     required this.bytes,
@@ -124,7 +112,6 @@ class _SpineSelectionResult {
     required this.editionVerified,
     required this.isDesignedFallback,
     required this.sourceLabel,
-    this.shareWithCommunity = false,
   });
 }
 
@@ -146,7 +133,6 @@ class _SpineDialogState extends State<_SpineDialog> {
   bool _editionVerified = false;
   bool _isDesignedFallback = false;
   String _sourceLabel = 'User image';
-  bool _shareWithCommunity = false;
   bool _busy = false;
   String? _notice;
 
@@ -189,7 +175,6 @@ class _SpineDialogState extends State<_SpineDialog> {
           _sourceKind = 'designed_fallback';
           _editionVerified = false;
           _isDesignedFallback = true;
-          _shareWithCommunity = false;
           _sourceLabel = 'Booklynn Designed Spine';
           _notice =
               'Designed fallback spine ready (generated from your book cover palette & title; replace with a real photo anytime).';
@@ -235,7 +220,6 @@ class _SpineDialogState extends State<_SpineDialog> {
             _sourceKind = 'shared_catalogue';
             _editionVerified = candidate.editionVerified;
             _isDesignedFallback = false;
-            _shareWithCommunity = false;
             _sourceLabel = candidate.sourceLabel;
             _notice =
                 'Community ISBN match. Check the artwork before applying.';
@@ -343,11 +327,6 @@ class _SpineDialogState extends State<_SpineDialog> {
   @override
   Widget build(BuildContext context) {
     final validIsbn = _validIsbn;
-    final canShareOptIn = _art != null &&
-        !_isDesignedFallback &&
-        _sourceKind == 'user_upload' &&
-        validIsbn != null;
-
     return AlertDialog(
       title: const Text('Spine Extraction & Artwork'),
       content: SizedBox(
@@ -432,28 +411,6 @@ class _SpineDialogState extends State<_SpineDialog> {
                         ? null
                         : (v) => setState(() => _confirmedArtwork = v ?? false),
                   ),
-                if (!_isDesignedFallback && _sourceKind == 'user_upload')
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    value: canShareOptIn && _shareWithCommunity,
-                    onChanged: canShareOptIn
-                        ? (v) =>
-                            setState(() => _shareWithCommunity = v ?? false)
-                        : null,
-                    title: Text(
-                      validIsbn != null
-                          ? 'Share spine with community by ISBN ($validIsbn)'
-                          : 'Share publicly by ISBN (valid ISBN required)',
-                      style: const TextStyle(fontSize: 12.5),
-                    ),
-                    subtitle: Text(
-                      validIsbn != null
-                          ? 'Private by default. Only shared if you opt in.'
-                          : 'Add a valid ISBN-10 or ISBN-13 on this book to opt in; this crop stays private.',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ),
               ],
               if (_results.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -522,7 +479,6 @@ class _SpineDialogState extends State<_SpineDialog> {
                       editionVerified: _editionVerified,
                       isDesignedFallback: _isDesignedFallback,
                       sourceLabel: _sourceLabel,
-                      shareWithCommunity: canShareOptIn && _shareWithCommunity,
                     ),
                   ),
           child: const Text('Use this spine'),

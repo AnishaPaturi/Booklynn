@@ -74,7 +74,7 @@ void main() {
     // Verify Currently Reading Books & Progress Bars
     expect(find.text('The Silent Patient'), findsWidgets);
     expect(find.text('The Seven Husbands of Evelyn Hugo'), findsWidgets);
-    expect(find.textContaining('Completed'), findsWidgets);
+    expect(find.textContaining('% read'), findsWidgets);
     expect(find.textContaining('Listened'), findsWidgets);
     expect(find.byType(LinearProgressIndicator), findsWidgets);
 

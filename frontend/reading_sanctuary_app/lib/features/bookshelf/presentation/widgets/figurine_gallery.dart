@@ -28,42 +28,73 @@ final figurinePresets =
       artwork: i, characterName: names[i ~/ 25].split(' ')[i % 25]);
 }, growable: false);
 
-class _FigureGallery extends StatelessWidget {
+class _FigureGallery extends StatefulWidget {
   const _FigureGallery();
   @override
-  Widget build(BuildContext context) => SafeArea(
-          child: Column(children: [
-        ListTile(
-            title: Text('Figurines (${figurinePresets.length})'),
-            trailing: CloseButton()),
-        ListTile(
-          leading: const Icon(Icons.person_add_alt_1),
-          title: const Text('Create custom figurine'),
-          onTap: () => Navigator.pop(
-            context,
-            const FigurineSpec(characterName: 'Custom Reader Figurine'),
-          ),
-        ),
-        Expanded(
-            child: GridView.builder(
-                padding: const EdgeInsets.all(12),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 160, mainAxisExtent: 160),
-                itemCount: figurinePresets.length,
-                itemBuilder: (context, index) {
-                  final figure =
-                      figurinePresets[(100 + index) % figurinePresets.length];
-                  return InkWell(
-                      onTap: () => Navigator.pop(context, figure),
-                      child: Column(children: [
-                        RiggedFigurineWidget(spec: figure, size: 102),
-                        Text(figure.characterName,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis)
-                      ]));
-                }))
-      ]));
+  State<_FigureGallery> createState() => _FigureGalleryState();
+}
+
+class _FigureGalleryState extends State<_FigureGallery> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) {
+    final results = [...figurinePresets.skip(100), ...figurinePresets.take(100)]
+        .where((f) =>
+            '${f.characterName} ${f.bookTitle}'.toLowerCase().contains(query))
+        .toList();
+    return SafeArea(
+        child: CustomScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+          SliverToBoxAdapter(
+              child: Column(children: [
+            ListTile(
+                title: Text('Figurines (${results.length})'),
+                trailing: const CloseButton()),
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                    onChanged: (text) =>
+                        setState(() => query = text.trim().toLowerCase()),
+                    decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: 'Search by character or book'))),
+            ListTile(
+                leading: const Icon(Icons.person_add_alt_1),
+                title: const Text('Create custom figurine'),
+                onTap: () => Navigator.pop(
+                    context,
+                    const FigurineSpec(
+                        characterName: 'Custom Reader Figurine'))),
+          ])),
+          if (results.isEmpty)
+            const SliverToBoxAdapter(
+                child: Center(child: Text('No matching figurines'))),
+          SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                  12, 4, 12, MediaQuery.viewInsetsOf(context).bottom + 12),
+              sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 170,
+                      mainAxisExtent:
+                          126 + MediaQuery.textScalerOf(context).scale(40)),
+                  itemCount: results.length,
+                  itemBuilder: (context, index) {
+                    final figure = results[index];
+                    return InkWell(
+                        key: ValueKey(figure.artwork),
+                        onTap: () => Navigator.pop(context, figure),
+                        child: Column(children: [
+                          RiggedFigurineWidget(spec: figure, size: 102),
+                          Flexible(
+                              child: Text(figure.characterName,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis)),
+                        ]));
+                  })),
+        ]));
+  }
 }
 
 class CollectibleArt {
@@ -72,8 +103,17 @@ class CollectibleArt {
   final List<(double, double, double)> strips;
   CollectibleArt(this.image, this.source, this.strips);
   static final _sheets = <int, Future<List<CollectibleArt>>>{};
-  static Future<CollectibleArt> load(int id) async =>
-      (await _sheets.putIfAbsent(id ~/ 25, () => _read(id ~/ 25)))[id % 25];
+  static Future<CollectibleArt> load(int id) async {
+    RangeError.checkValidIndex(id, figurinePresets);
+    final sheet = id ~/ 25;
+    final future = _sheets.putIfAbsent(sheet, () => _read(sheet));
+    try {
+      return (await future)[id % 25];
+    } catch (_) {
+      if (identical(_sheets[sheet], future)) _sheets.remove(sheet);
+      rethrow;
+    }
+  }
 
   static Future<List<CollectibleArt>> _read(int sheet) async {
     final data = await rootBundle.load('assets/images/collectibles$sheet.png');

@@ -138,10 +138,13 @@ public class FcmPushService {
                 "message", Map.of(
                         "token", fcmToken,
                         "notification", Map.of(
-                                "title", notification.getTitle(),
-                                "body", notification.getBody()
+                                "title", "Booklynn",
+                                "body", "Open Booklynn to see your notifications."
                         ),
                         "data", Map.of(
+                                "owner", notification.getUser().getId().toString(),
+                                "title", notification.getTitle(),
+                                "body", notification.getBody(),
                                 "id", notification.getId() != null ? notification.getId().toString() : "",
                                 "category", notification.getCategory().name(),
                                 "kind", notification.getKind(),

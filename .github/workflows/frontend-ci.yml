@@ -39,6 +39,6 @@ jobs:
         working-directory: frontend/reading_sanctuary_app
         run: flutter test
 
-      - name: Build Web Release Bundle
+      - name: Verify native widget contracts
         working-directory: frontend/reading_sanctuary_app
-        run: flutter build web --release --dart-define=API_BASE_URL=https://api.readingsanctuary.com
+        run: python3 -B tool/test_widget_bundle.py

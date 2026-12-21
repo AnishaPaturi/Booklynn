@@ -76,7 +76,7 @@ def signed_identity(app):
     return team
 
 
-def verify(root, names, read, current):
+def verify(root, names, read, current, commit=None):
     plugins = [n for n in names if n.startswith(root + "PlugIns/") and n.endswith(".appex/Info.plist")]
     widgets = [n for n in plugins if plistlib.loads(read(n)).get("NSExtension", {}).get(
         "NSExtensionPointIdentifier") == "com.apple.widgetkit-extension"]
@@ -90,6 +90,12 @@ def verify(root, names, read, current):
     require(widget["CFBundleIdentifier"].startswith(host["CFBundleIdentifier"] + "."), "Invalid widget prefix")
     require("booklynn" in [scheme for item in host.get("CFBundleURLTypes", [])
                             for scheme in item.get("CFBundleURLSchemes", [])], "Missing widget URL scheme")
+    if commit:
+        import re
+        require(re.fullmatch("[0-9a-f]{40}", commit), "Expected full Git commit ID")
+        require(host.get("BooklynnGitCommit") == commit, "Unexpected application source revision")
+        require(widget.get("BooklynnGitCommit") == commit, "Unexpected widget source revision")
+        print("Source revision", commit)
     if current:
         require(widget["CFBundleIdentifier"] == "com.booklynn.app.BooklynnWidgets", "Unexpected widget ID")
         require(int(widget["MinimumOSVersion"].split(".")[0]) == 17, "Expected iOS 17 widget deployment target")
@@ -100,6 +106,7 @@ def verify(root, names, read, current):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("--commit", help="Expected full Git revision of the app and widget")
     parser.add_argument("--current", action="store_true")
     parser.add_argument("--signed", action="store_true", help="macOS only, use on an extracted signed app")
     parser.add_argument("--profiles", action="store_true",
@@ -107,7 +114,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.bundle.is_dir():
         paths = {f.relative_to(args.bundle).as_posix() for f in args.bundle.rglob("*") if f.is_file()}
-        ext = verify("", paths, lambda n: (args.bundle / n).read_bytes(), args.current)
+        ext = verify("", paths, lambda n: (args.bundle / n).read_bytes(), args.current, args.commit)
         if args.profiles:
             check_profiles("", ext, paths, lambda n: (args.bundle / n).read_bytes(), decode_profile)
         if args.signed:
@@ -121,7 +128,7 @@ if __name__ == "__main__":
                      n.endswith(".app/Info.plist") and n.count("/") == 2]
             require(len(hosts) == 1, "Expected one application")
             root = hosts[0][:-len("Info.plist")]
-            ext = verify(root, paths, ipa.read, args.current)
+            ext = verify(root, paths, ipa.read, args.current, args.commit)
             if args.profiles:
                 check_profiles(root, ext, paths, ipa.read, decode_profile)
     print("Bundle checks passed", "including signed profiles" if args.signed else "(signing unchecked)")

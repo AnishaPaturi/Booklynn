@@ -54,6 +54,8 @@ public class DomainDatabaseRouter {
             "activity"
     );
 
+    private volatile Map<String,Object> lastSnapshot;
+    private long lastCheckedNanos;
     private final boolean routingEnabled;
     private final String primaryUrl;
     private final String username;
@@ -147,12 +149,17 @@ public class DomainDatabaseRouter {
             try {
                 templateFor(domainKey).update(sql, args);
             } catch (Exception ex) {
-                log.warn("Domain DB mirror failed for {}: {}", domainKey, ex.getMessage());
+                log.warn("Domain DB mirror failed for {} ({})", domainKey, ex.getClass().getSimpleName());
             }
         });
     }
 
-    public Map<String, Object> healthSnapshot() {
+    public synchronized Map<String, Object> healthSnapshot() {
+        if (lastSnapshot != null && System.nanoTime() - lastCheckedNanos < 60_000_000_000L) {
+            return lastSnapshot;
+        }
+        long totalBytes = 0;
+        int matched = 0;
         Map<String, Object> domains = new LinkedHashMap<>();
         int healthy = 0;
         for (String key : DOMAIN_KEYS) {
@@ -168,14 +175,22 @@ public class DomainDatabaseRouter {
             long start = System.currentTimeMillis();
             try (Connection conn = dataSourceFor(key).getConnection();
                  PreparedStatement ps = conn.prepareStatement(
-                         "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'");
+                         "SELECT count(*),current_database(),pg_database_size(current_database()) FROM information_schema.tables WHERE table_schema='public'");
                  ResultSet rs = ps.executeQuery()) {
-                int tableCount = rs.next() ? rs.getInt(1) : 0;
+                if (!rs.next()) throw new java.sql.SQLException("No diagnostic result");
+                int tableCount = rs.getInt(1);
+                boolean expected = dbName.equals(rs.getString(2));
+                long bytes = rs.getLong(3);
+                if (expected) {
+                    totalBytes += bytes;
+                    matched++;
+                }
                 long latencyMs = System.currentTimeMillis() - start;
-                healthy++;
+                if (expected && tableCount > 0) healthy++;
                 domains.put(key, Map.of(
                         "database", dbName,
-                        "status", "UP",
+                        "status", !expected ? "UNEXPECTED_DATABASE" : tableCount == 0 ? "EMPTY" : "UP",
+                        "databaseBytes", bytes,
                         "tableCount", tableCount,
                         "latencyMs", latencyMs
                 ));
@@ -183,7 +198,7 @@ public class DomainDatabaseRouter {
                 domains.put(key, Map.of(
                         "database", dbName,
                         "status", "DOWN",
-                        "error", ex.getMessage() != null ? ex.getMessage() : "connection_failed"
+                        "error", "connection_failed"
                 ));
             }
         }
@@ -192,7 +207,12 @@ public class DomainDatabaseRouter {
         result.put("configuredDomains", DOMAIN_KEYS.size());
         result.put("healthyDomains", healthy);
         result.put("domains", Collections.unmodifiableMap(domains));
-        return result;
+        result.put("matchedDatabases", matched);
+        result.put("matchedDatabaseBytes", totalBytes);
+        result.put("checkedAt", java.time.Instant.now().toString());
+        lastCheckedNanos = System.nanoTime();
+        lastSnapshot = Collections.unmodifiableMap(result);
+        return lastSnapshot;
     }
 
     @PreDestroy

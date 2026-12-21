@@ -394,7 +394,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
     final pages = int.tryParse(_pagesController.text.trim()) ?? 0;
     final isbn = _isbnController.text.trim();
     final edition = _selectedEdition;
-    final editionIsbn = edition?['isbn13'] ?? edition?['isbn10'];
+    final selectedIsbn = edition?['isbn13'] ?? edition?['isbn10'];
     final authors = edition?['authors'];
     final editionMatchesAuthor = authors is List &&
         authors
@@ -404,7 +404,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         (edition?['title'] as String?)?.trim().toLowerCase() ==
             title.toLowerCase();
     final editionMatchesIsbn =
-        (editionIsbn == null && isbn.isEmpty) || isbn == editionIsbn;
+        (selectedIsbn == null && isbn.isEmpty) || isbn == selectedIsbn ||
+        (editionIsbn(isbn)!=null && editionIsbn(isbn)==editionIsbn(selectedIsbn?.toString()));
     final selected =
         editionMatchesAuthor && editionMatchesTitle && editionMatchesIsbn
             ? edition

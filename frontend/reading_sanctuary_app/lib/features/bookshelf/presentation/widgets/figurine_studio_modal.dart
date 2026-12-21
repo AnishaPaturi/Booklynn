@@ -1,3 +1,4 @@
+import 'package:uuid/uuid.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -412,7 +413,7 @@ class ShelfFigurinesNotifier
         : -1;
     final withId = spec.id == null
         ? spec.copyWith(
-            id: 'local_fig_${DateTime.now().millisecondsSinceEpoch}')
+            id: 'local_fig_${const Uuid().v4()}')
         : spec;
     if (idx >= 0) {
       current[idx] = withId;
@@ -466,6 +467,7 @@ class RiggedFigurineWidget extends StatelessWidget {
         width: size * 0.78,
         height: size,
         child: spec.artwork >= 0 ? FutureBuilder<CollectibleArt>(
+          key: ValueKey(spec.artwork),
           future: CollectibleArt.load(spec.artwork),
           builder: (_, result) {
             if (result.hasData) {
@@ -757,70 +759,6 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       final bytes = result.files.single.bytes;
       if (bytes == null || bytes.isEmpty) throw const FormatException();
       final original = _spec;
-      final jpeg = bytes.length >= 3 && bytes[0] == 255 &&
-          bytes[1] == 216 && bytes[2] == 255;
-      final png = bytes.length >= 8 &&
-          const [137, 80, 78, 71, 13, 10, 26, 10]
-              .asMap().entries.every((e) => bytes[e.key] == e.value);
-      if (bytes.length <= 2097152 && (jpeg || png) &&
-          ref.read(authNotifierProvider).isAuthenticated) {
-        final useAi = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Reference photo analysis'),
-            content: const Text(
-                'Send this photo to Gemini for suggested figurine colors? '
-                'This may use API quota. Local sampling keeps the photo on this device.'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Local sampling')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Send to Gemini')),
-            ],
-          ),
-        );
-        if (!mounted || useAi == null) return;
-        if (useAi) {
-          final response = await ref.read(apiClientProvider).post(
-              '/ai-gateway/figurines/analyze-photo', body: {
-            'imageBase64': base64Encode(bytes),
-            'mimeType': jpeg ? 'image/jpeg' : 'image/png',
-            'consentGranted': true,
-          });
-          if (!mounted) return;
-          if (response is! Map || response['status'] != 'COMPLETED' ||
-              response['operations'] is! Map) {
-            throw const FormatException('Gemini photo analysis unavailable');
-          }
-          final ops = Map<String, dynamic>.from(response['operations'] as Map);
-          if (ops.isEmpty || !ops.keys.every(
-              (k) => const ['hairColor', 'skinColor', 'eyeColor', 'outfitColor'].contains(k))) {
-            throw const FormatException('No supported photo colors found');
-          }
-          final next = applyFigurinePatch(original, ops, widget.tierCount);
-          if (!identical(_spec, original)) return;
-          final approved = await showDialog<bool>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('Gemini color preview'),
-              content: Column(mainAxisSize: MainAxisSize.min, children: [
-                RiggedFigurineWidget(spec: next, size: 140),
-                const Text('Suggested colors only. Your pose and geometry are unchanged.'),
-              ]),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('Cancel')),
-                FilledButton(onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('Apply')),
-              ],
-            ),
-          );
-          if (mounted && approved == true && identical(_spec, original)) {
-            setState(() => _pushHistory(next));
-          }
-          return;
-        }
-      }
       final provider = ResizeImage(MemoryImage(bytes),
           width: 192, height: 192, policy: ResizeImagePolicy.fit);
       final palette = await PaletteGenerator.fromImageProvider(provider,
@@ -998,6 +936,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       _statusNotice = null;
     });
     final finalSpec = _spec.copyWith(
+      id: (_saveAsCopy || _spec.id == null) ? 'local_fig_${const Uuid().v4()}' : _spec.id,
       shelfId: widget.shelfId,
       characterName: _nameController.text.trim().isEmpty
           ? 'Figurine'
@@ -1102,15 +1041,14 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           children: [
             Row(
               children: [
-                Text(
+                Expanded(child: Text(
                   '3D Figurine Studio',
                   style: GoogleFonts.nunito(
                     fontSize: 19,
                     fontWeight: FontWeight.w800,
                     color: const Color(0xFF281B45),
                   ),
-                ),
-                const Spacer(),
+                )),
                 IconButton(
                   tooltip: 'Undo',
                   onPressed: _historyIdx > 0 ? _undo : null,
@@ -1124,8 +1062,38 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ],
             ),
             const SizedBox(height: 8),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.grid_view),
+              label: Text('Browse ${figurinePresets.length} figurines'),
+              onPressed: () async {
+                final pick = await showModalBottomSheet<FigurineSpec>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (_) => const FractionallySizedBox(
+                    heightFactor: .8, child: _FigureGallery()),
+                );
+                if (!mounted || pick == null) return;
+                final current = _spec.copyWith(characterName: _nameController.text, bookTitle: _bookController.text);
+                _history[_historyIdx] = current;
+                _nameController.text = pick.characterName;
+                if (pick.bookTitle.isNotEmpty && _bookController.text.trim().isEmpty) {
+                  _bookController.text = pick.bookTitle;
+                }
+                setState(() => _pushHistory(current.copyWith(
+                  artwork: pick.artwork, bookTitle: _bookController.text, relief: false, characterName: pick.characterName, pose: pick.pose,
+                  expression: pick.expression, heldAccessory: pick.heldAccessory,
+                  clearHeldAccessory: pick.heldAccessory == null,
+                  hairColor: pick.hairColor, eyeColor: pick.eyeColor,
+                  skinColor: pick.skinColor, outfitColor: pick.outfitColor,
+                  joints: pick.joints, rotationYDeg: pick.rotationYDeg,
+                )));
+              },
+            ),
             // Live Volumetric 3D Preview
             GestureDetector(
+              onHorizontalDragEnd: _spec.artwork >= 0 && !_spec.relief ? null : (_) {
+                if(_history[_historyIdx].rotationYDeg!=_spec.rotationYDeg)setState(()=>_pushHistory(_spec));
+              },
               onHorizontalDragUpdate: _spec.artwork >= 0 && !_spec.relief ? null : (d) => setState(() {
                 _spec = _spec.copyWith(
                   rotationYDeg: (_spec.rotationYDeg + d.delta.dx * 1.1)
@@ -1167,33 +1135,6 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
               ),
             ],
             const SizedBox(height: 10),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.grid_view),
-              label: Text('Browse ${figurinePresets.length} figurines'),
-              onPressed: () async {
-                final pick = await showModalBottomSheet<FigurineSpec>(
-                  context: context,
-                  isScrollControlled: true,
-                  builder: (_) => const FractionallySizedBox(
-                    heightFactor: .8, child: _FigureGallery()),
-                );
-                if (!mounted || pick == null) return;
-                final current = _spec.copyWith(characterName: _nameController.text, bookTitle: _bookController.text);
-                _history[_historyIdx] = current;
-                _nameController.text = pick.characterName;
-                if (pick.bookTitle.isNotEmpty && _bookController.text.trim().isEmpty) {
-                  _bookController.text = pick.bookTitle;
-                }
-                setState(() => _pushHistory(current.copyWith(
-                  artwork: pick.artwork, bookTitle: _bookController.text, relief: false, characterName: pick.characterName, pose: pick.pose,
-                  expression: pick.expression, heldAccessory: pick.heldAccessory,
-                  clearHeldAccessory: pick.heldAccessory == null,
-                  hairColor: pick.hairColor, eyeColor: pick.eyeColor,
-                  skinColor: pick.skinColor, outfitColor: pick.outfitColor,
-                  joints: pick.joints, rotationYDeg: pick.rotationYDeg,
-                )));
-              },
-            ),
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(
@@ -1419,6 +1360,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                     max: 1.0,
                     onChanged: (v) =>
                         setState(() => _spec = _spec.copyWith(positionX: v)),
+                    onChangeEnd: (_) => setState(() => _pushHistory(_spec)),
                   ),
                 ),
                 Text('Scale', style: GoogleFonts.inter(fontSize: 12)),
@@ -1429,6 +1371,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                     max: 1.4,
                     onChanged: (v) =>
                         setState(() => _spec = _spec.copyWith(scale: v)),
+                    onChangeEnd: (_) => setState(() => _pushHistory(_spec)),
                   ),
                 ),
               ],

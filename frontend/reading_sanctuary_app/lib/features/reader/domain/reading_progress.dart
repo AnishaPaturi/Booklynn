@@ -89,7 +89,11 @@ class ReadingProgress {
         total != null &&
         page > 0 &&
         page <= total) {
-      percentage = page / total * 100;
+      final calculated = page / total * 100;
+      if (!percentage.isFinite || (percentage - calculated).abs() > 0.0005 ||
+          (percentage >= 100 && page < total) || page == total) {
+        percentage = calculated;
+      }
     }
     return ReadingProgress(
       bookFileId: json['bookFileId']?.toString() ?? '',

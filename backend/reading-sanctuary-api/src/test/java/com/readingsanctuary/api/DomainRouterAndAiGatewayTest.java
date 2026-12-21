@@ -30,6 +30,19 @@ import tools.jackson.databind.ObjectMapper;
 class DomainRouterAndAiGatewayTest {
 
     @Test
+    void fallbackDoesNotClaimSeventeenLiveDatabases() {
+        var router = new DomainDatabaseRouter(false,"jdbc:postgresql://localhost/test","","",mock(JdbcTemplate.class));
+        try {
+            var snapshot = router.healthSnapshot();
+            assertThat(snapshot).containsEntry("healthyDomains",0)
+                .containsEntry("matchedDatabases",0).containsEntry("matchedDatabaseBytes",0L);
+            assertThat(router.healthSnapshot()).isSameAs(snapshot);
+        } finally {
+            router.shutdown();
+        }
+    }
+
+    @Test
     void domainRouterResolvesAll17NeonDatabases() {
         var router = new DomainDatabaseRouter(
                 true,

@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:http_parser/http_parser.dart';
 
 import '../../../../core/network/api_client.dart';
 import '../../../../shared/models/book.dart';
@@ -477,72 +476,12 @@ class R02SpineService {
   }
 
   /// Persists a private user spine/back crop to the user's own jacket store.
-  Future<bool> uploadJacketSide({
-    required Book book,
-    required Uint8List imageBytes,
-    String side = 'spine',
-  }) async {
-    final client = apiClient;
-    if (client == null || !isSyncableBookId(book.id)) return false;
-    final token = client.tokenProvider();
-    if (token == null || token.isEmpty) return false;
-
-    try {
-      final uri = Uri.parse('${client.baseUrl}/library/${book.id}/jacket/$side');
-      final req = http.MultipartRequest('POST', uri)
-        ..headers['Authorization'] = 'Bearer $token'
-        ..headers['Accept'] = 'application/json'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          imageBytes,
-          filename: '${book.id}_$side.png',
-          contentType: MediaType('image', 'png'),
-        ));
-      final streamed = await _http.send(req).timeout(const Duration(seconds: 20));
-      return streamed.statusCode >= 200 && streamed.statusCode < 300;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Opt-in community spine sharing keyed by validated ISBN.
-  /// Never uploads unless `optInConfirmed == true` and ISBN validates cleanly.
+  // Legacy callers cannot opt into binary uploads in native storage mode.
   Future<bool> shareSpineToCatalogue({
     required Book book,
     required Uint8List imageBytes,
     required bool optInConfirmed,
-  }) async {
-    if (!optInConfirmed) return false;
-    final normalizedIsbn = normalizeValidIsbn(book.isbn);
-    final client = apiClient;
-    if (normalizedIsbn == null || client == null) return false;
-    final token = client.tokenProvider();
-    if (token == null || token.isEmpty) return false;
-
-    try {
-      final uri = Uri.parse('${client.baseUrl}/spines/shared').replace(
-        queryParameters: {
-          'isbn': normalizedIsbn,
-          'optInConfirmed': 'true',
-          if (book.title.trim().isNotEmpty) 'title': book.title.trim(),
-          if (book.author.trim().isNotEmpty) 'author': book.author.trim(),
-        },
-      );
-      final req = http.MultipartRequest('POST', uri)
-        ..headers['Authorization'] = 'Bearer $token'
-        ..headers['Accept'] = 'application/json'
-        ..files.add(http.MultipartFile.fromBytes(
-          'file',
-          imageBytes,
-          filename: '${normalizedIsbn}_spine.png',
-          contentType: MediaType('image', 'png'),
-        ));
-      final streamed = await _http.send(req).timeout(const Duration(seconds: 20));
-      return streamed.statusCode >= 200 && streamed.statusCode < 300;
-    } catch (_) {
-      return false;
-    }
-  }
+  }) async => false;
 
   Future<Uint8List?> fetchRemoteJacketSide({
     required String bookId,

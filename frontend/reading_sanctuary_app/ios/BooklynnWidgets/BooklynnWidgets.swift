@@ -1130,18 +1130,36 @@ struct BooklynnWidgetView: View {
   @ViewBuilder
   private var routedContent: some View {
     if BooklynnWidgetGroup.containerURL == nil {
-      VStack(spacing: 6) {
-        Image(systemName: "books.vertical")
-        Text("Booklynn").bold()
-        Text("Shared storage unavailable. Check widget access in Settings.")
-          .font(.caption).multilineTextAlignment(.center).minimumScaleFactor(0.75)
+      // No shared container means no trusted account, snapshot or file URLs.
+      // Keep a destination-specific launcher without exposing private content.
+      VStack(alignment: .leading, spacing: 7) {
+        Image(systemName: launcher.icon).font(.title2)
+        Text(type.name.replacingOccurrences(of: "Booklynn ", with: ""))
+          .font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+        Text("Open in Booklynn ↗").font(.caption).bold()
+        Text("Live data needs shared access.").font(.caption2).lineLimit(2)
       }
-      .widgetURL(WidgetConfig.routeURL("/home"))
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      .widgetURL(WidgetConfig.routeURL(launcher.route))
     } else if !entry.signedIn {
       signedOutView(message: "Open Booklynn to sign in or refresh.")
         .widgetURL(WidgetConfig.routeURL("/home"))
     } else {
       content.widgetURL(WidgetConfig.routeURL(defaultRoute))
+    }
+  }
+
+  private var launcher: (icon: String, route: String) {
+    switch type {
+    case .nowPlaying: return ("play.circle", "/audiobooks")
+    case .shelf: return ("headphones", "/audiobooks")
+    case .reader: return ("book", "/library")
+    case .streak: return ("flame", "/reading-activity")
+    case .transcript: return ("mic", "/voice-recorder")
+    case .todayActivity: return ("chart.bar", "/reading-activity")
+    case .goals: return ("target", "/statistics/goals")
+    case .calendar: return ("calendar", "/reading-activity/calendar")
+    case .bookshelf: return ("books.vertical", "/bookshelves")
     }
   }
 

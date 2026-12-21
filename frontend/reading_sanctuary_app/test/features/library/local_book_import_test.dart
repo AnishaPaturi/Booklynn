@@ -96,23 +96,31 @@ void main() {
       readingStatus: 'wantToRead',
     );
     expect(attached.id, 'local_log');
-    expect(attached.status, ReadingStatus.currentlyReading);
+    expect(attached.status, ReadingStatus.completed);
+    expect(attached.completionDate, finished);
+    expect(attached.rereadSessions, isEmpty);
     await books.recordReadingSession(attached.id);
+    expect((await books.getLocalBooks()).single.status,
+        ReadingStatus.currentlyReading);
     await books.recordReadingSession(attached.id);
     final repo = HttpBookRepository(
       apiClient: ApiClient(tokenProvider: () => null),
       localOnly: true,
+      metadataOnlyImports: true,
       localDeviceBooksService: books,
     );
     await repo.updateStatus(attached.id, ReadingStatus.completed);
     final stored = (await books.getLocalBooks()).single;
-    expect(stored.files, isEmpty);
+    expect(stored.files.single.id, attached.files.single.id);
+    expect(await File(attached.files.single.id).exists(), isTrue);
     expect(stored.status, ReadingStatus.completed);
     expect(stored.rereadCompletions, hasLength(1));
     expect(stored.startDate, started);
     expect(stored.completionDate, finished);
     expect(stored.rereadSessions, hasLength(1));
     expect(stored.effectiveCoverUrl, 'https://example.invalid/cover.jpg');
+    await books.removeManagedFiles(stored.id);
+    expect((await books.getLocalBooks()).single.files, isEmpty);
     expect(await File(attached.files.single.id).exists(), isFalse);
     expect(await original.exists(), isTrue);
   });

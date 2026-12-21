@@ -28,6 +28,16 @@ class BookDurableStorageTest {
     Path temp;
 
     @Test
+    void defaultStorageRejectsBinaryWritesBeforeDatabaseAccess() throws Exception {
+        var database = mock(JdbcTemplate.class);
+        var storage = new DatabaseFileStorage(database);
+        var file = java.nio.file.Files.writeString(temp.resolve("local.pdf"), "local");
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> storage.put("pending/local.pdf", file));
+        org.mockito.Mockito.verifyNoInteractions(database);
+    }
+
+    @Test
     void confirmsAndReadsAnUploadAfterTheLocalFilesystemIsReplaced() throws Exception {
         var objectStorage = mock(BookObjectStorage.class);
         var first = new BookStorageService(temp.resolve("before").toString());
@@ -60,6 +70,7 @@ class BookDurableStorageTest {
         jdbc.execute("CREATE TABLE IF NOT EXISTS book_file_chunks (storage_key varchar(1000) NOT NULL REFERENCES book_file_assets(storage_key) ON DELETE CASCADE, chunk_index integer NOT NULL, content bytea NOT NULL, PRIMARY KEY (storage_key, chunk_index))");
 
         var dbStorage = new DatabaseFileStorage(jdbc);
+        ReflectionTestUtils.setField(dbStorage, "binaryUploadsEnabled", true);
         var first = new BookStorageService(temp.resolve("db-before").toString());
         ReflectionTestUtils.setField(first, "databaseFiles", dbStorage);
         byte[] content = "hello neon postgresql chunked storage".getBytes();
@@ -88,6 +99,7 @@ class BookDurableStorageTest {
         jdbc.execute("CREATE TABLE book_file_assets (storage_key varchar(1000) PRIMARY KEY, byte_size bigint NOT NULL)");
         jdbc.execute("CREATE TABLE book_file_chunks (storage_key varchar(1000) NOT NULL REFERENCES book_file_assets(storage_key) ON DELETE CASCADE, chunk_index integer NOT NULL, content bytea NOT NULL, PRIMARY KEY (storage_key, chunk_index))");
         var storage = new DatabaseFileStorage(jdbc);
+        ReflectionTestUtils.setField(storage, "binaryUploadsEnabled", true);
         int chunkSize = 1024 * 1024;
         byte[] content = new byte[9 * chunkSize + 17];
         new Random(42).nextBytes(content);

@@ -153,6 +153,14 @@ class LocalDeviceBooksService {
     await _persistAll(all);
   }
 
+  Future<String> _managedRoot()async{
+    final support=await getApplicationSupportDirectory();
+    final owner=(await _accountStore).accountId??'signed-out';
+    if(!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(owner))throw StateError('Invalid local account');
+    final scope=AccountPreferences.isScoped?'/accounts/$owner':'';
+    return Directory('${support.path}$scope/booklynn-books').absolute.path;
+  }
+
   Future<void> removeManagedFiles(String bookId,
       {bool detachReferences = false}) async {
     final all = List<Book>.from(await getAllStoredLocalBooks());
@@ -163,9 +171,7 @@ class LocalDeviceBooksService {
     String? root;
     if (book.files.any((f) => f.storageKey?.startsWith('sha256:') ?? false)) {
       try {
-        root = Directory(
-          '${(await getApplicationSupportDirectory()).path}/booklynn-books',
-        ).absolute.path;
+        root = await _managedRoot();
       } catch (_) {
         root = null;
       }
@@ -251,9 +257,7 @@ class LocalDeviceBooksService {
     if (!kIsWeb &&
         removed.files
             .any((file) => file.storageKey?.startsWith('sha256:') ?? false)) {
-      final managedRoot = Directory(
-        '${(await getApplicationSupportDirectory()).path}/booklynn-books',
-      ).absolute.path;
+      final managedRoot = await _managedRoot();
       for (final attachment in removed.files) {
         if (!(attachment.storageKey?.startsWith('sha256:') ?? false)) continue;
         final file = File(attachment.id);

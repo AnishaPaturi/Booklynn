@@ -250,6 +250,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               return _page(
                 state,
                 VoiceRecorderScreen(
+                  bookId:q['bookId'],
+                  locationType:q['locationType'],
+                  locationValue:q['locationValue'],
+                  pageNumber:int.tryParse(q['page'] ?? ''),
                   autoStartDictation: autoStart,
                   dictateKey: autoStart ? (q['ts'] ?? q['dictate']) : null,
                 ),

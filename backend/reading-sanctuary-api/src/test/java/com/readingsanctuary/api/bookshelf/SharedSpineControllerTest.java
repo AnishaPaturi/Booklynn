@@ -47,6 +47,14 @@ class SharedSpineControllerTest {
     }
 
     @Test
+    void nativeStorageRejectsEvenOptedInUploadsBeforeReadingFiles() {
+        var controller = new SharedSpineController(null);
+        assertThatThrownBy(() -> controller.shareSpine(null, "9780140328721", true, null, null, null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("410");
+    }
+
+    @Test
     void validatesIsbn10AndIsbn13Checksums() {
         assertThat(SharedSpineController.normalizeAndValidateIsbn("978-1-63557-556-9"))
                 .isEqualTo("9781635575569");
@@ -65,6 +73,7 @@ class SharedSpineControllerTest {
     void rejectsShareWhenOptInNotExplicitlyConfirmed() throws Exception {
         JdbcTemplate db = mock(JdbcTemplate.class);
         var controller = new SharedSpineController(db);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "binaryUploadsEnabled", true);
         var file = new MockMultipartFile("file", "spine.png", "image/png", verticalPngBytes());
 
         assertThatThrownBy(() -> controller.shareSpine(
@@ -89,6 +98,7 @@ class SharedSpineControllerTest {
                 .thenReturn(List.of(Map.of("id", savedId, "isbn", "9781635575569", "verified_count", 1)));
 
         var controller = new SharedSpineController(db);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "binaryUploadsEnabled", true);
         var file = new MockMultipartFile("file", "spine.png", "image/png", verticalPngBytes());
 
         Map<String, Object> result = controller.shareSpine(

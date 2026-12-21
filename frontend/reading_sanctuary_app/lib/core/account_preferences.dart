@@ -54,6 +54,48 @@ class AccountPreferences {
     return isScoped ? Directory('${root.path}/booklynn-accounts/$owner') : root;
   }
 
+  /// iOS can assign a new container UUID during an update. Keep stable
+  /// catalog IDs and resolve only the known, account-owned suffix on disk.
+  static String relocateMedia(
+      String path, String owner, String support, String docs) {
+    if (path.startsWith('content://')) return path;
+    if (!path.contains('/booklynn-accounts/') && !path.contains('/accounts/'))
+      return path;
+    if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(owner))
+      throw StateError('Invalid account');
+    final parts = path.split('/');
+    if (parts.any((p) => p == '..' || p == '.' || p.contains('\\')))
+      throw StateError('Invalid media path');
+    final book = parts.lastIndexOf('accounts');
+    final document = parts.lastIndexOf('booklynn-accounts');
+    final index = book > document ? book : document;
+    if (index < 0 || index + 3 >= parts.length || parts[index + 1] != owner)
+      throw StateError('Media belongs to another account');
+    final folder = parts[index + 2];
+    if (index == book &&
+        folder == 'booklynn-books' &&
+        parts.length == index + 4) {
+      return '$support/${parts.skip(index).join('/')}';
+    }
+    if (index == document &&
+        (folder == 'audiobook-media' || folder == 'voice-recordings')) {
+      return '$docs/${parts.skip(index).join('/')}';
+    }
+    return path;
+  }
+
+  Future<String> resolveMediaPath(String path) async {
+    if (!isScoped ||
+        path.startsWith('content://') ||
+        (!path.contains('/accounts/') && !path.contains('/booklynn-accounts/')))
+      return path;
+    return relocateMedia(
+        path,
+        accountId ?? 'signed-out',
+        (await getApplicationSupportDirectory()).path,
+        (await getApplicationDocumentsDirectory()).path);
+  }
+
   String storageKey(String key) => '$_prefix$key';
 
   String? getString(String key) => _prefs.getString(storageKey(key));
