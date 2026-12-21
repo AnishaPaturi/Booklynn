@@ -418,10 +418,13 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
     bool isScanning,
     bool hasDiscovered,
   ) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 8,
       children: [
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
               icon: const Icon(Icons.arrow_back_rounded,
@@ -449,7 +452,7 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
                   ),
                 ),
                 Text(
-                  'Automatic local book discovery & import',
+                  'Local book discovery & import',
                   style: GoogleFonts.inter(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
