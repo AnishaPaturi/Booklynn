@@ -78,13 +78,17 @@ class IosBookScanner implements PlatformBookScanner {
     },
   }) async* {
     final folderId = Uri.tryParse(folder.pathOrUri)?.host;
-    if (folderId == null || folderId.isEmpty) return;
+    if (folderId == null || folderId.isEmpty) {
+      throw StateError('Invalid iOS folder reference. Reconnect the folder.');
+    }
     try {
       final raw = await _channel.invokeListMethod<dynamic>('scanFolder', {
         'folderId': folderId,
         'extensions': supportedExtensions.toList(),
       });
-      if (raw == null) return;
+      if (raw == null) {
+        throw StateError('iOS folder scan returned no response. Reconnect the folder.');
+      }
       for (final item in raw) {
         if (item is! Map) continue;
         final map = item.cast<String, dynamic>();
