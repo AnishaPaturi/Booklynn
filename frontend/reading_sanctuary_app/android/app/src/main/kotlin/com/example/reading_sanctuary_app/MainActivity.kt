@@ -364,7 +364,22 @@ class MainActivity : AudioServiceActivity() {
                     BooklynnWidgetData.refresh(this, PdfReaderWidgetProvider::class.java)
                     result.success(null)
                 }
-                "widgetRecordings" -> result.success(prefs.getString("widget_recordings", "[]"))
+                "widgetRecordings" -> {
+                    val owner = BooklynnWidgetData.accountId(this)
+                    val filtered = org.json.JSONArray()
+                    if (!owner.isNullOrBlank()) {
+                        try {
+                            val entries = org.json.JSONArray(prefs.getString("widget_recordings", "[]") ?: "[]")
+                            for (index in 0 until entries.length()) {
+                                val entry = entries.optJSONObject(index) ?: continue
+                                if (entry.optString("accountId") == owner) filtered.put(entry)
+                            }
+                        } catch (_: org.json.JSONException) {
+                            // Never expose malformed or unowned legacy recordings.
+                        }
+                    }
+                    result.success(filtered.toString())
+                }
                 "latestTranscript" -> {
                     prefs.edit()
                         .putString("latest_transcript", call.argument<String>("text").orEmpty().takeLast(1200))
