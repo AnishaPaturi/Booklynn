@@ -120,6 +120,8 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
         final existingPaths =
             rows.map((entry) => (jsonDecode(entry) as Map)['path']).toSet();
         for (final entry in (jsonDecode(entries) as List).whereType<Map>()) {
+          // Never claim an unowned native widget recording for the active account.
+          if (entry['accountId'] != (prefs.accountId ?? 'signed-out')) continue;
           if (existingPaths.add(entry['path'])) {
             rows.insert(
                 0,
