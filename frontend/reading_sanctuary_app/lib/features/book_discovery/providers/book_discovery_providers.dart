@@ -48,11 +48,10 @@ final duplicateDetectionServiceProvider =
   final apiClient = ref.watch(apiClientProvider);
   final checksumService = ref.watch(fileChecksumServiceProvider);
   final scanner = ref.watch(folderManagerServiceProvider.notifier).scanner;
-  final isAuthenticated =
-      ref.watch(authNotifierProvider.select((state) => state.isAuthenticated));
+  final isLocalImport = ref.watch(bookUploadServiceProvider) is LocalBookImportService;
   return DuplicateDetectionService(
-    apiClient: !isAuthenticated && usesMobileLocalLibrary ? null : apiClient,
-    localLibrary: !isAuthenticated && usesMobileLocalLibrary
+    apiClient: isLocalImport ? null : apiClient,
+    localLibrary: isLocalImport
         ? () async => {
               for (final book
                   in await LocalDeviceBooksService().getAllStoredLocalBooks())
