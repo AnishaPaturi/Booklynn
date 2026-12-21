@@ -27,6 +27,7 @@ class AudiobookPlaybackService {
   final AudiobookSleepTimerService _sleepTimerService;
   final AudiobookHistoryService _historyService;
   final VoidCallback? onProgressSaved;
+  final Future<PlaybackProgress?> Function(PlaybackProgress, List<AudioTrack>, bool)? syncProgress;
 
   Audiobook? _currentBook;
   List<AudioTrack> _tracks = [];
@@ -46,6 +47,7 @@ class AudiobookPlaybackService {
     AudiobookSleepTimerService? sleepTimerService,
     AudiobookHistoryService? historyService,
     this.onProgressSaved,
+    this.syncProgress,
   })  : _localDatasource = localDatasource ?? AudiobookLocalDatasource(),
         _chapterService = chapterService ?? AudiobookChapterService(),
         _sleepTimerService = sleepTimerService ?? AudiobookSleepTimerService(),
@@ -187,7 +189,22 @@ class AudiobookPlaybackService {
     _chapters = await _chapterService.getChaptersForBook(book.id, _tracks);
 
     // Restore saved progress if not explicitly provided
-    final savedProgress = _localDatasource.getProgress(book.id);
+    var savedProgress = _localDatasource.getProgress(book.id);
+    if (savedProgress != null && syncProgress != null &&
+        initialTrackIndex == null && initialPosition == null) {
+      try {
+        final remote = await syncProgress!(savedProgress, List.of(_tracks), false)
+            .timeout(const Duration(seconds: 3));
+        if (loadRequest != _playRequest) return;
+        if (remote != null) {
+          await _localDatasource.saveProgressRecord(remote);
+          savedProgress = remote;
+        }
+      } catch (_) {
+        // Local playback remains available offline.
+      }
+    }
+    if (loadRequest != _playRequest) return;
     final targetTrackIndex =
         initialTrackIndex ?? savedProgress?.trackIndex ?? 0;
     final targetPosition = initialPosition ??
@@ -433,6 +450,11 @@ class AudiobookPlaybackService {
       completed: true,
     );
     await _localDatasource.saveProgressRecord(completedProgress);
+    final sync = syncProgress;
+    if (sync != null) {
+      final snapshot = List<AudioTrack>.of(_tracks);
+      unawaited(sync(completedProgress, snapshot, true).then<void>((_) {}, onError: (Object _, StackTrace __) {}));
+    }
     onProgressSaved?.call();
   }
 
@@ -450,6 +472,11 @@ class AudiobookPlaybackService {
       completed: false,
     );
     await _localDatasource.saveProgressRecord(progress);
+    final sync = syncProgress;
+    if (sync != null) {
+      final snapshot = List<AudioTrack>.of(_tracks);
+      unawaited(sync(progress, snapshot, true).then<void>((_) {}, onError: (Object _, StackTrace __) {}));
+    }
     onProgressSaved?.call();
   }
 
