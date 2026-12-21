@@ -78,5 +78,6 @@ workflows:
         script: |
           cd frontend/reading_sanctuary_app
           flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
+          python3 tool/verify_android_apk.py build/app/outputs/flutter-apk/app-release.apk
     artifacts:
       - frontend/reading_sanctuary_app/build/app/outputs/flutter-apk/app-release.apk

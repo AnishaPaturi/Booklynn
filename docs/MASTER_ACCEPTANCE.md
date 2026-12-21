@@ -6,6 +6,18 @@ The supplied list contains 348 numbered requirements. Check an item only after r
 
 Work started from integration/p1-native-storage at 890a2d4. At the branch audit, origin/main was an ancestor and the integration branch had 56 additional commits. Of 20 remote branches, only fix/widget-network-probe and native-local-storage had commits outside this history. Selected reader and progress fixes were reconciled individually. The network probe was excluded. Attaching a file preserves completed status until a reading session begins.
 
+## Local verification for 641d451
+
+The branch comparison above covers P10.01 and P10.02. The following checks cover the local checkout only.
+
+| Items | Evidence |
+| --- | --- |
+| P0.18, P0.19, P3.13 | Flutter gallery tests decoded all sheets, checked unique names and rendered 109 distinct previews. The device check is tracked by P0.21. |
+| P0.04, P10.09, P10.10 | The full Flutter unit and widget suite passed all 636 tests. The device integration suite remains separate. |
+| P10.07, P10.08 | Flutter analysis reported zero errors, zero warnings and 320 informational findings. |
+| P10.11 | Maven ran 256 tests without failures, errors or skips against an isolated local PostgreSQL schema. |
+| P10.18 | All five Python widget bundle contract tests passed on fixtures. Live signing is tracked separately. |
+
 ## Implementation notes and limits
 
 - P0 and P3. The studio exposes search and browsing above the preview. The gallery test decodes the five sprite sheets and renders 109 previews. It cannot establish signed-device rendering or fidelity to the two reference videos.
@@ -24,7 +36,7 @@ Work started from integration/p1-native-storage at 890a2d4. At the branch audit,
 - [ ] P0.01 — Fix Railway backend crash caused by Neon storage limits.
 - [ ] P0.02 — Restore signup and login on iPhone.
 - [ ] P0.03 — Verify persistent login after application restart.
-- [ ] P0.04 — Resolve remaining Flutter regression test failures.
+- [x] P0.04 — Resolve remaining Flutter regression test failures.
 - [ ] P0.05 — Fix iOS widget shared storage unavailable error.
 - [ ] P0.06 — Fix widgets displaying incorrect or empty information.
 - [ ] P0.07 — Fix widget deep links opening incorrect screens.
@@ -38,8 +50,8 @@ Work started from integration/p1-native-storage at 890a2d4. At the branch audit,
 - [ ] P0.15 — Fix AI multi-voice narration regressions.
 - [ ] P0.16 — Fix synchronized narration highlighting.
 - [ ] P0.17 — Fix incorrect page counts and progress percentages.
-- [ ] P0.18 — Fix the missing gallery containing 109 figurine presets.
-- [ ] P0.19 — Verify figurine artwork assets actually render.
+- [x] P0.18 — Fix the missing gallery containing 109 figurine presets.
+- [x] P0.19 — Verify figurine artwork assets actually render.
 - [ ] P0.20 — Fix decorated bookshelf rendering and persistence.
 - [ ] P0.21 — Verify all critical fixes on a physical iPhone.
 
@@ -145,7 +157,7 @@ Work started from integration/p1-native-storage at 890a2d4. At the branch audit,
 - [ ] P3.10 — Implement both previously supplied bookshelf video references.
 - [ ] P3.11 — Preserve shelf arrangements across devices.
 - [ ] P3.12 — Support decorated empty bookshelves.
-- [ ] P3.13 — Restore all 109 existing figurine presets.
+- [x] P3.13 — Restore all 109 existing figurine presets.
 - [ ] P3.14 — Fix figurine asset loading and rendering.
 - [ ] P3.15 — Ensure individual figurine placements have unique identities.
 - [ ] P3.16 — Improve literary-character figurines.
@@ -357,24 +369,24 @@ Work started from integration/p1-native-storage at 890a2d4. At the branch audit,
 
 ## P10 — Comprehensive testing and final release
 
-- [ ] P10.01 — Audit all active repository branches.
-- [ ] P10.02 — Identify conflicting or reverted implementations.
+- [x] P10.01 — Audit all active repository branches.
+- [x] P10.02 — Identify conflicting or reverted implementations.
 - [ ] P10.03 — Consolidate approved implementations into main.
 - [ ] P10.04 — Remove obsolete code and unused dependencies safely.
 - [ ] P10.05 — Update architecture and feature documentation.
 - [ ] P10.06 — Finalize onboarding after the remaining features are stable.
-- [ ] P10.07 — Resolve all Flutter analyzer errors.
-- [ ] P10.08 — Resolve actionable Flutter analyzer warnings.
-- [ ] P10.09 — Pass the complete Flutter unit test suite.
-- [ ] P10.10 — Pass the complete widget test suite.
-- [ ] P10.11 — Pass backend Maven tests.
+- [x] P10.07 — Resolve all Flutter analyzer errors.
+- [x] P10.08 — Resolve actionable Flutter analyzer warnings.
+- [x] P10.09 — Pass the complete Flutter unit test suite.
+- [x] P10.10 — Pass the complete widget test suite.
+- [x] P10.11 — Pass backend Maven tests.
 - [ ] P10.12 — Pass database migration tests.
 - [ ] P10.13 — Pass authentication integration tests.
 - [ ] P10.14 — Pass offline synchronization tests.
 - [ ] P10.15 — Pass duplicate import and file relinking tests.
 - [ ] P10.16 — Pass account isolation and concurrency tests.
 - [ ] P10.17 — Pass EPUB, PDF and audiobook integration tests.
-- [ ] P10.18 — Pass native widget contract tests.
+- [x] P10.18 — Pass native widget contract tests.
 - [ ] P10.19 — Test signup, login and logout on iPhone.
 - [ ] P10.20 — Test EPUB and PDF imports on iPhone.
 - [ ] P10.21 — Test large audiobook imports.
