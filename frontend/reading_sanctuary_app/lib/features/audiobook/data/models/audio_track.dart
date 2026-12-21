@@ -11,6 +11,7 @@ class AudioTrack {
   final int fileSizeBytes;
   final String? coverUrl;
   final String? author;
+  final String? sha256Fingerprint;
 
   const AudioTrack({
     required this.id,
@@ -28,6 +29,7 @@ class AudioTrack {
     this.fileSizeBytes = 0,
     this.coverUrl,
     this.author,
+    this.sha256Fingerprint,
   })  : audiobookId = audiobookId ?? bookId ?? '',
         filePath = filePath ?? '',
         fileName = fileName ?? title ?? chapterTitle ?? '';
@@ -52,6 +54,7 @@ class AudioTrack {
     int? fileSizeBytes,
     String? coverUrl,
     String? author,
+    String? sha256Fingerprint,
   }) {
     return AudioTrack(
       id: id ?? this.id,
@@ -66,6 +69,7 @@ class AudioTrack {
       fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
       coverUrl: coverUrl ?? this.coverUrl,
       author: author ?? this.author,
+      sha256Fingerprint: sha256Fingerprint ?? this.sha256Fingerprint,
     );
   }
 
@@ -86,6 +90,7 @@ class AudioTrack {
       fileSizeBytes: (json['fileSizeBytes'] as num?)?.toInt() ?? 0,
       coverUrl: json['coverUrl'] as String?,
       author: json['author'] as String?,
+      sha256Fingerprint: json['sha256Fingerprint'] as String?,
     );
   }
 
@@ -107,6 +112,7 @@ class AudioTrack {
       'fileSizeBytes': fileSizeBytes,
       if (coverUrl != null) 'coverUrl': coverUrl,
       if (author != null) 'author': author,
+      if (sha256Fingerprint != null) 'sha256Fingerprint': sha256Fingerprint,
     };
   }
 
