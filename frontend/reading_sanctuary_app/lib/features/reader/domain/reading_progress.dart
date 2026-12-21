@@ -89,7 +89,17 @@ class ReadingProgress {
         total != null &&
         page > 0 &&
         page <= total) {
-      percentage = page / total * 100;
+      final calculated = page / total * 100;
+      // Preserve a valid serialized percentage rounded to three decimals,
+      // but repair missing or materially inconsistent PDF progress.
+      if (json['progressPercentage'] == null ||
+          !percentage.isFinite ||
+          percentage < 0 ||
+          percentage > 100 ||
+          (percentage - calculated).abs() > 0.0005 ||
+          (page == total && percentage != 100)) {
+        percentage = calculated;
+      }
     }
     return ReadingProgress(
       bookFileId: json['bookFileId']?.toString() ?? '',
