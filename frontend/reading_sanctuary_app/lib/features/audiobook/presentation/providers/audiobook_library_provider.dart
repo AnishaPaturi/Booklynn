@@ -1,5 +1,3 @@
-import 'dart:async';
-import '../../../../core/account_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../shared/models/book.dart';
@@ -69,12 +67,9 @@ class AudiobookLibraryState {
 class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
   final AudiobookLocalDatasource _datasource;
   final VoidCallback? _onLibraryChanged;
-  final Future<void> Function()? _retryMetadata;
 
-  AudiobookLibraryNotifier(this._datasource, {VoidCallback? onLibraryChanged,
-      Future<void> Function()? retryMetadata})
+  AudiobookLibraryNotifier(this._datasource, {VoidCallback? onLibraryChanged})
       : _onLibraryChanged = onLibraryChanged,
-        _retryMetadata = retryMetadata,
         super(const AudiobookLibraryState()) {
     refresh();
   }
@@ -101,8 +96,6 @@ class AudiobookLibraryNotifier extends StateNotifier<AudiobookLibraryState> {
         allBooks: books,
         isLoading: false,
       );
-      final retry = _retryMetadata;
-      if (retry != null) unawaited(retry());
     } catch (e) {
       if (!mounted) return;
       state = AudiobookLibraryState(
@@ -163,15 +156,6 @@ final audiobookLibraryProvider =
   return AudiobookLibraryNotifier(
     ds,
     onLibraryChanged: () => ref.invalidate(booksProvider),
-    retryMetadata: () async {
-      try {
-        final service = ref.read(audiobookImportServiceProvider);
-        final owner = await AccountPreferences.getInstance();
-        await service.retryPendingMetadata(owner);
-      } catch (_) {
-        // Pending registrations remain queued when the provider is disposed.
-      }
-    },
   );
 });
 
