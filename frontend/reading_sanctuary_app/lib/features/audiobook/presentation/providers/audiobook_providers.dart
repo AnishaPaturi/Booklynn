@@ -1,5 +1,3 @@
-import '../../../../core/network/network_providers.dart';
-import '../../services/audiobook_metadata_sync_service.dart';
 import 'audiobook_library_provider.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,7 +50,6 @@ final audiobookScannerServiceProvider =
 final audiobookImportServiceProvider = Provider<AudiobookImportService>((ref) {
   return AudiobookImportService(
     scannerService: ref.watch(audiobookScannerServiceProvider),
-    metadataSync: AudiobookMetadataSyncService(ref.watch(apiClientProvider)),
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
   );
 });
