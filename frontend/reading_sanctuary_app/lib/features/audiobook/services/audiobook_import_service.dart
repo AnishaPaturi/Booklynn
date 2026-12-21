@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:crypto/crypto.dart';
 import 'audiobook_metadata_sync_service.dart';
 import 'package:reading_sanctuary_app/core/account_preferences.dart';
@@ -307,20 +308,44 @@ class AudiobookImportService {
     }
   }
 
+  static const _pendingMetadataKey = 'standalone_audio_pending_metadata_v1';
+  bool _syncingMetadata = false;
+
   Future<void> _registerImportedMetadata(
       Audiobook book, List<AudioTrack> tracks, AccountPreferences owner) async {
-    final service = metadataSync;
-    if (service == null || kIsWeb || !(Platform.isAndroid || Platform.isIOS) ||
+    if (metadataSync == null || kIsWeb || !(Platform.isAndroid || Platform.isIOS) ||
         owner.accountId == null) return;
-    final key = 'standalone_audio_cloud_id.' + book.id;
+    final pending = {...?owner.getStringList(_pendingMetadataKey), book.id};
+    if (await owner.setStringList(_pendingMetadataKey, pending.toList())) {
+      unawaited(retryPendingMetadata(owner));
+    }
+  }
+
+  Future<void> retryPendingMetadata(AccountPreferences owner) async {
+    final service = metadataSync;
+    if (_syncingMetadata || service == null || owner.accountId == null) return;
+    _syncingMetadata = true;
     try {
-      final current = await AccountPreferences.getInstance();
-      if (current.accountId != owner.accountId) return;
-      final id = await service.register(book, tracks,
-          existingBookId: owner.getString(key));
-      await owner.setString(key, id);
-    } catch (_) {
-      // Local import remains successful even if metadata registration fails.
+      await _localDatasource.init();
+      for (final localId in [...?owner.getStringList(_pendingMetadataKey)]) {
+        final current = await AccountPreferences.getInstance();
+        if (current.accountId != owner.accountId) break;
+        final book = _localDatasource.getAudiobook(localId);
+        if (book == null || book.deletedAt != null) continue;
+        final key = 'standalone_audio_cloud_id.' + localId;
+        try {
+          final id = await service.register(book, _localDatasource.getTracksForBook(localId),
+              existingBookId: owner.getString(key));
+          if (await owner.setString(key, id)) {
+            final pending = [...?owner.getStringList(_pendingMetadataKey)]..remove(localId);
+            await owner.setStringList(_pendingMetadataKey, pending);
+          }
+        } catch (_) {
+          // Retain pending IDs for the next synchronization attempt.
+        }
+      }
+    } finally {
+      _syncingMetadata = false;
     }
   }
 
