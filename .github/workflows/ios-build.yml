@@ -2,7 +2,7 @@ name: iOS Build
 
 on:
   push:
-    branches: [main, codex/booklynn-phase-2, codex/booklynn-phase-5, codex/booklynn-phase-h, codex/booklynn-full-stack-integration]
+    branches: [main, fix/ui-consistency, codex/booklynn-phase-2, codex/booklynn-phase-5, codex/booklynn-phase-h, codex/booklynn-full-stack-integration]
     paths:
       - 'frontend/reading_sanctuary_app/**'
       - '.github/workflows/ios-build.yml'
@@ -68,11 +68,11 @@ jobs:
         run: flutter test
 
       - name: Build iOS Release (Unsigned)
-        if: ${{ !cancelled() && (success() || steps.flutter_tests.outcome == 'failure') }}
+        if: ${{ success() }}
         id: ios_compile
         working-directory: frontend/reading_sanctuary_app
         env:
-          IOS_CLOUD_LIBRARY: ${{ github.ref == 'refs/heads/main' }}
+          IOS_CLOUD_LIBRARY: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/ui-consistency' }}
         run: |
           flutter build ios --release --no-codesign \
             --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app \
@@ -109,7 +109,7 @@ jobs:
           retention-days: 14
 
       - name: Publish Direct IPA Download to GitHub Releases
-        if: ${{ !cancelled() && steps.ios_compile.outcome == 'success' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.event_name != 'pull_request' && github.ref != 'refs/heads/codex/booklynn-phase-2' && github.ref != 'refs/heads/codex/booklynn-phase-5' && github.ref != 'refs/heads/codex/booklynn-phase-h' && github.ref != 'refs/heads/codex/booklynn-full-stack-integration' }}
+        if: ${{ success() && steps.ios_compile.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
