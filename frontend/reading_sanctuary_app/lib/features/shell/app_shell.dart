@@ -1060,8 +1060,18 @@ class _AppShellState extends ConsumerState<AppShell>
     final showMenu = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
         !_pagesWithMenu.contains(location);
-    final hasHeaderMenu =
-        location == '/voice-recorder' || location == '/audiobooks/read-aloud';
+    // Secondary screens own their back button and page header. Do not
+    // insert a second toolbar above their Scaffold.
+    final hasHeaderMenu = const {
+      '/voice-recorder',
+      '/audiobooks/read-aloud',
+      '/reading-activity',
+      '/calendar',
+      '/library/deleted',
+      '/notifications',
+      '/help',
+      '/library/discover',
+    }.contains(location);
     final showBar = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
         location != '/calendar' &&
@@ -1078,7 +1088,7 @@ class _AppShellState extends ConsumerState<AppShell>
           };
     return Scaffold(
       key: _navigationScaffold,
-      backgroundColor: const Color(0xFFF4F0FA),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       drawer: showMenu
           ? Drawer(
               width: 220,
@@ -1120,8 +1130,8 @@ class _AppShellState extends ConsumerState<AppShell>
                         tooltip: 'Open menu',
                         onPressed: () =>
                             _navigationScaffold.currentState?.openDrawer(),
-                        icon: const Icon(Icons.menu_rounded,
-                            color: ClayColors.deepPurple),
+                        icon: Icon(Icons.menu_rounded,
+                            color: Theme.of(context).colorScheme.primary),
                       ),
               ),
             ),
