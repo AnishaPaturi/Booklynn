@@ -4,10 +4,22 @@ import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/fi
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('All 109 figures have distinct names and render distinct previews',
+  test('Rina Kent Universe appends 32 figures without moving saved artwork',
+      () {
+    expect(figurinePresets[108].characterName, 'Garrett Graham');
+    final figures = figurinePresets.skip(109).toList();
+    expect(figures.length, 32);
+    expect(figures.first.characterName, 'Levi King');
+    expect(figures[15].characterName, 'Killian Carson');
+    expect(figures[16].characterName, 'Creighton King');
+    expect(figures.last.characterName, 'Marcus Osborn');
+    expect(figures.where((f) => f.bookTitle.contains('God of Fury')).length, 2);
+  });
+
+  test('All 141 figures have distinct names and render distinct previews',
       () async {
-    expect(figurinePresets.length, 109);
-    expect(figurinePresets.map((f) => f.characterName).toSet().length, 109);
+    expect(figurinePresets.length, 141);
+    expect(figurinePresets.map((f) => f.characterName).toSet().length, 141);
     final hashes = <int>{};
     for (final figure in figurinePresets) {
       final recorder = ui.PictureRecorder();

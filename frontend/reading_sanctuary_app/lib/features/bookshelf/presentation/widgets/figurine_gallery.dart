@@ -12,8 +12,59 @@ const _characters = [
   ('Garrett Graham', 'The Deal'),
 ];
 
+const _rinaKent = [
+  ('Levi King', 'Cruel King · Royal Elite Series'),
+  (
+    'Aiden King',
+    'Deviant King, Steel Princess & Twisted Kingdom · Royal Elite Series'
+  ),
+  ('Xander Knight', 'Black Knight · Royal Elite Series'),
+  ('Ronan Astor', 'Vicious Prince · Royal Elite Series'),
+  ('Cole Nash', 'Ruthless Empire · Royal Elite Series'),
+  ('Jonathan King', 'Kingdom Duet'),
+  ('Asher Carson', 'Lies & Truths Duet'),
+  ('Kyle Hunter', 'Throne Duet'),
+  ('Sebastian Weaver', 'Thorns Duet'),
+  ('Adrian Volkov', 'Deception Trilogy'),
+  ('Kirill Morozov', 'Monster Trilogy'),
+  ('Nathaniel Weaver', 'Empire of Desire · Empire Series'),
+  ('Knox Van Doren', 'Empire of Sin · Empire Series'),
+  ('Daniel Sterling', 'Empire of Hate · Empire Series'),
+  ('Kingsley Shaw', 'Empire of Lust · Empire Series'),
+  ('Killian Carson', 'God of Malice · Legacy of Gods'),
+  ('Creighton King', 'God of Pain · Legacy of Gods'),
+  ('Jeremy Volkov', 'God of Wrath · Legacy of Gods'),
+  ('Landon King', 'God of Ruin · Legacy of Gods'),
+  ('Nikolai Sokolov', 'God of Fury · Legacy of Gods'),
+  ('Brandon King', 'God of Fury · Legacy of Gods'),
+  ('Eli King', 'God of War · Legacy of Gods'),
+  ('Kayden Davenport', 'Book 1 · Villain Series'),
+  ('Gareth Carson', 'Book 1 · Villain Series'),
+  ('Yulian Dimitriev', 'Book 2 · Villain Series'),
+  ('Vaughn Morozov', 'Book 2 · Villain Series'),
+  ('Cyrus Antonov', 'Book 3 · Villain Series'),
+  ('Jethro Tice', 'Book 3 · Villain Series'),
+  ('Kane Davenport', 'Book 1 · Vipers Series'),
+  ('Jude Callahan', 'Book 2 · Vipers Series'),
+  ('Preston Armstrong', 'Book 3 · Vipers Series'),
+  ('Marcus Osborn', 'Book 3 · Vipers Series'),
+];
+
+const _aliases = {
+  'Kayden Davenport': 'Kayden Lockwood',
+  'Jethro Tice': 'Eduard Antonov',
+};
+
+// Artwork IDs are persisted on shelves. Keep the first 109 slots stable.
+const _rinaStart = 109;
+int _collectionFor(int id) => id >= _rinaStart ? 5 : id ~/ 25;
+
 final figurinePresets =
-    List<FigurineSpec>.generate(100 + _characters.length, (i) {
+    List<FigurineSpec>.generate(_rinaStart + _rinaKent.length, (i) {
+  if (i >= _rinaStart) {
+    final (name, title) = _rinaKent[i - _rinaStart];
+    return FigurineSpec(artwork: i, characterName: name, bookTitle: title);
+  }
   if (i >= 100) {
     final (name, title) = _characters[i - 100];
     return FigurineSpec(artwork: i, characterName: name, bookTitle: title);
@@ -38,15 +89,21 @@ class _FigureGalleryState extends State<_FigureGallery> {
   String query = '';
   int? collection;
   static const collections = [
-    'Premium fantasy', 'Designer vinyl', 'Realistic fantasy',
-    'Whimsical cottagecore', 'Book boyfriends',
+    'Premium fantasy',
+    'Designer vinyl',
+    'Realistic fantasy',
+    'Whimsical cottagecore',
+    'Book boyfriends',
+    'Rina Kent Universe',
   ];
   @override
   Widget build(BuildContext context) {
     final results = [...figurinePresets.skip(100), ...figurinePresets.take(100)]
         .where((f) =>
-            (collection == null || f.artwork ~/ 25 == collection) &&
-            '${f.characterName} ${f.bookTitle} ${collections[f.artwork ~/ 25]}'.toLowerCase().contains(query))
+            (collection == null || _collectionFor(f.artwork) == collection) &&
+            '${f.characterName} ${f.bookTitle} ${_aliases[f.characterName] ?? ''} ${collections[_collectionFor(f.artwork)]}'
+                .toLowerCase()
+                .contains(query))
         .toList();
     return SafeArea(
         child: CustomScrollView(
@@ -68,12 +125,16 @@ class _FigureGalleryState extends State<_FigureGallery> {
             Padding(
               padding: const EdgeInsets.all(12),
               child: Wrap(spacing: 8, runSpacing: 4, children: [
-                ChoiceChip(label: const Text('All (109)'), selected: collection == null,
+                ChoiceChip(
+                    label: Text('All (${figurinePresets.length})'),
+                    selected: collection == null,
                     onSelected: (_) => setState(() => collection = null)),
                 for (var i = 0; i < collections.length; i++)
-                  ChoiceChip(label: Text('${collections[i]} (${i == 4 ? 9 : 25})'),
-                    selected: collection == i,
-                    onSelected: (_) => setState(() => collection = i)),
+                  ChoiceChip(
+                      label: Text(
+                          '${collections[i]} (${figurinePresets.where((f) => _collectionFor(f.artwork) == i).length})'),
+                      selected: collection == i,
+                      onSelected: (_) => setState(() => collection = i)),
               ]),
             ),
             ListTile(
@@ -122,10 +183,12 @@ class CollectibleArt {
   static final _sheets = <int, Future<List<CollectibleArt>>>{};
   static Future<CollectibleArt> load(int id) async {
     RangeError.checkValidIndex(id, figurinePresets);
-    final sheet = id ~/ 25;
+    final offset = id - _rinaStart;
+    final sheet = offset < 0 ? id ~/ 25 : 5 + offset ~/ 16;
+    final slot = offset < 0 ? id % 25 : offset % 16;
     final future = _sheets.putIfAbsent(sheet, () => _read(sheet));
     try {
-      return (await future)[id % 25];
+      return (await future)[slot];
     } catch (_) {
       if (identical(_sheets[sheet], future)) _sheets.remove(sheet);
       rethrow;
@@ -139,12 +202,18 @@ class CollectibleArt {
     final im = (await codec.getNextFrame()).image;
     codec.dispose();
     final pixels = (await im.toByteData())!;
-    final columns = sheet == 4 ? 3 : 5;
+    final columns = sheet >= 5
+        ? 4
+        : sheet == 4
+            ? 3
+            : 5;
     final w = im.width / columns;
     // The character sheet has uneven transparent gutters.
     final rows = sheet == 4
         ? [0, 405, 813, im.height]
-        : List.generate(6, (r) => (im.height * r / 5).round());
+        : sheet >= 5
+            ? [0, 312, 625, 938, im.height]
+            : List.generate(6, (r) => (im.height * r / 5).round());
     return List.generate(columns * columns, (i) {
       final row = i ~/ columns;
       final x = (i % columns * w).round(), y = rows[row];
