@@ -191,6 +191,7 @@ export function IllustratedReviewStudio({
   const [selectedDecId, setSelectedDecId] = useState<string>("");
   const [previewScale, setPreviewScale] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
+  const [shareWithDearLife, setShareWithDearLife] = useState(false);
   const [hidePrivateDates, setHidePrivateDates] = useState(false);
   const [paperSize, setPaperSize] = useState<PagePaperSize>("A4");
 
@@ -231,6 +232,9 @@ export function IllustratedReviewStudio({
       setAllBookReviews(reviewsList);
 
       if (existingReview) {
+        const privacy = JSON.parse(existingReview.privacy_settings || "{}");
+        setShareWithDearLife(privacy?.shareWithDearLife === true);
+        setHidePrivateDates(privacy?.hidePrivateDates === true);
         const parsedDoc = JSON.parse(existingReview.document_json) as IllustratedReviewDocument;
         const parsedDesign = JSON.parse(existingReview.design_json) as IllustratedReviewDesign;
         setHistory([{ doc: parsedDoc, design: parsedDesign, label: "Loaded" }]);
@@ -242,6 +246,8 @@ export function IllustratedReviewStudio({
         ).catch(() => []);
         setVersions(vers);
       } else {
+        setShareWithDearLife(false);
+        setHidePrivateDates(false);
         const grounded = composeGroundedReviewDocument({
           book,
           highlights: j.highlights || [],
@@ -344,6 +350,10 @@ export function IllustratedReviewStudio({
 
   async function persistReview(useAi: boolean) {
     if (!doc || !design || busy) return;
+    if (useAi && shareWithDearLife && !record) {
+      setNotice("Turn off Dear Life sharing before generating a draft. Review the result before sharing it.");
+      return;
+    }
     if (useAi && !aiConsentGranted) {
       setNotice("Confirm permission to send your Journal notes to the AI provider first.");
       return;
@@ -364,7 +374,7 @@ export function IllustratedReviewStudio({
           document: doc,
           design,
           sourceEntryIds: [...highlights.map((h) => h.id), ...notes.map((n) => n.id)],
-          privacySettings: { hidePrivateDates },
+          privacySettings: { hidePrivateDates, shareWithDearLife },
           useAiGeneration: useAi,
           consentGranted: aiConsentGranted,
           idempotencyKey: randomUUID(),
@@ -385,7 +395,7 @@ export function IllustratedReviewStudio({
             recommendationVerdict: doc.recommendationVerdict || null,
             document: doc,
             design,
-            privacySettings: { hidePrivateDates },
+            privacySettings: { hidePrivateDates, shareWithDearLife },
             changeSummary: cur.label,
             expectedVersion: record.version,
           },
@@ -639,10 +649,19 @@ export function IllustratedReviewStudio({
         <View style={{ flexDirection: "row", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {chip("A4", paperSize === "A4", () => setPaperSize("A4"))}
           {chip("Letter", paperSize === "LETTER", () => setPaperSize("LETTER"))}
+          {chip(shareWithDearLife ? "Dear Life: sharing My Review on save" : "Share My Review with Dear Life on save", shareWithDearLife, () =>
+            setShareWithDearLife(!shareWithDearLife),
+          )}
           {chip(hidePrivateDates ? "Private Dates Hidden" : "Dates Visible", hidePrivateDates, () =>
             setHidePrivateDates(!hidePrivateDates),
           )}
         </View>
+        {shareWithDearLife && (
+          <Text style={{ color: c.body, fontSize: 12 }}>
+            Check My Review for text copied from notes. Saving shares the visible section (up to 4,000 characters)
+            when Reviews is enabled in Dear Life. Turn sharing off and save to remove the import.
+          </Text>
+        )}
       </View>
 
       {/* Main Split Workspace: Portrait Page Preview + Editor Controls */}

@@ -61,6 +61,12 @@ public class DearLifeWorkerProbe {
         assertThat(db.queryForObject("select attempts from dear_life_outbox where eid=?",Integer.class,retryId)).isEqualTo(2);
         assertThat(links.status(jwt).get("finished")).isEqualTo(true);
         db.update("insert into book_notes(book_id,title,content,note_category) values(?,'Private title','Journal sample','REFLECTION'),(?,'Secret','Note sample','NOTE')",book,book);
+        db.update("""
+            insert into illustrated_reviews(user_id,book_id,document_json,design_json)
+            values(?,?,'{"sectionOrder":["myReview"],"sections":{"myReview":{"visible":true,"body":"Illustrated sample"},"notes":{"body":"Secret"}}}','{"image":"Secret"}')
+            """,owner,book);
+        assertThat(db.queryForObject("select count(*) from dear_life_journal where kind='illustratedReview' and account=?",Integer.class,owner)).isZero();
+        db.update("update illustrated_reviews set privacy_settings=jsonb_build_object('shareWithDearLife',true) where book_id=?",book);
         db.update("insert into book_reviews(book_id,review) values(?,'Review sample')",book);
         db.update("insert into book_highlights(book_id,selected_text,annotation_note,location_type,start_location,end_location,color) values(?,'Highlight sample','Annotation sample','PDF_PAGE','1','1','BLUE')",book);
         db.update("insert into voice_notes(user_id,book_id,title,duration_ms,mime_type,byte_size,storage_key,transcript) values(?,?,'Voice sample',12000,'audio/mp4',1024,'private-recording','private-transcript')",owner,book);
@@ -76,6 +82,18 @@ public class DearLifeWorkerProbe {
         db.update("update dear_life_link set next_poll=now() where account=?",owner);
         worker.tick();
         assertThat(links.status(jwt).get("finished")).isEqualTo(true);
+        db.update("update illustrated_reviews set is_deleted=true where book_id=?",book);
+        db.update("update book_highlights set annotation_note=null where book_id=?",book);
+        db.update("delete from book_notes where book_id=?",book);
+        db.update("delete from book_reviews where book_id=?",book);
+        db.update("delete from voice_notes where book_id=?",book);
+        db.update("update dear_life_link set next_poll=now() where account=?",owner);
+        worker.tick();
+        db.update("update illustrated_reviews set is_deleted=false where book_id=?",book);
+        db.update("delete from book_highlights where book_id=?",book);
+        db.update("update dear_life_link set next_poll=now() where account=?",owner);
+        worker.tick();
+        db.update("update illustrated_reviews set privacy_settings='{}' where book_id=?",book);
         // More than 128 KiB even though the row count is below 25.
         db.update("insert into book_notes(book_id,title,content,note_category) select ?,'Private title',repeat(chr(26085),3800),'NOTE' from generate_series(1,12)",book);
         for(int batch=0;batch<2;batch++){

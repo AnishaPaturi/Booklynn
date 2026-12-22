@@ -8,7 +8,7 @@ const {sql,close}=await local();
 try {
  const dir=new URL('../backend/reading-sanctuary-api/src/main/resources/db/migration/',import.meta.url);
  const version=f=>Number(f.match(/^V(\d+)__/)[1]);
- for(const file of readdirSync(dir).filter(x=>/^V\d+__.*\.sql$/.test(x)&&version(x)<=50).sort((a,b)=>version(a)-version(b))){
+ for(const file of readdirSync(dir).filter(x=>/^V\d+__.*\.sql$/.test(x)&&version(x)<=51).sort((a,b)=>version(a)-version(b))){
    try {await sql(readFileSync(new URL(file,dir),'utf8'))}
    catch(e){console.error(file,e.message);throw e}
  }
@@ -21,7 +21,7 @@ try {
    const port=(await sql('select inet_server_port() port')).rows[0].port
    await sql("create role probe login password '"+password+"';grant usage on schema public to probe;grant select,insert,update,delete on all tables in schema public to probe")
    const receiver=await local()
-   const sums=[]
+   const sums=[], snapshots=[]
    const bridge=createServer(async(req,res)=>{
     if(req.headers['x-test']!==token){res.writeHead(403).end();return}
     try{
@@ -32,6 +32,7 @@ try {
      if(result.error)throw Error(result.error)
      if(op==='report'){
       const records=(await receiver.call('snapshot',{zone:'UTC'})).records
+      snapshots.push(records)
       sums.push(totals(project(records,'UTC'),'2000-01-01','2099-12-31').total)
      }
      res.end(JSON.stringify(result))
@@ -46,17 +47,23 @@ try {
     child.stdin.end(JSON.stringify({port,password,token,code,bridge:bridge.address().port})+'\n')
     const [status]=await once(child,'exit')
     assert.equal(status,0)
-    assert.deepEqual(sums,[35,55,40,40,40])
+    assert.deepEqual(sums,[35,55,40,40,40,40,40])
     const {records}=await receiver.call('snapshot',{zone:'UTC'})
     assert.equal(records.filter(x=>x.kind==='note'&&x.data.text==='日'.repeat(3800)).length,12)
-    const record=k=>records.find(x=>x.kind===k&&x.data.text?.length!==3800)?.data
-    for (const [kind,text] of Object.entries({note:'Note sample',reflection:'Journal edited',review:'Review sample',highlight:'Highlight sample',annotation:'Annotation sample'})) assert.equal(record(kind)?.text,text,kind)
+    const has=(i,k)=>snapshots[i].some(x=>x.kind===k)
+    assert.equal(has(3,'highlight'),true)
+    for(const k of ['annotation','note','reflection','voice','review','illustratedReview']) assert.equal(has(3,k),false,k)
+    assert.equal(has(4,'illustratedReview'),true)
+    assert.equal(has(4,'highlight'),false)
+    assert.equal(has(6,'illustratedReview'),false)
+    const record=k=>snapshots[2].find(x=>x.kind===k&&x.data.text?.length!==3800)?.data
+    for (const [kind,text] of Object.entries({illustratedReview:'Illustrated sample',note:'Note sample',reflection:'Journal edited',review:'Review sample',highlight:'Highlight sample',annotation:'Annotation sample'})) assert.equal(record(kind)?.text,text,kind)
     assert.equal(record('voice').seconds,12)
     assert.equal(record('voice').label,'Voice sample')
     assert.equal(record('streak').days,7)
     assert.equal(record('milestone').label,'7-day reading streak')
     assert.equal(record('goal').achieved,true)
-    assert.doesNotMatch(JSON.stringify(records),/private-recording|private-transcript|Private title|Secret/i)
+    assert.doesNotMatch(JSON.stringify(snapshots),/private-recording|private-transcript|Private title|Secret/i)
     console.log('Journal, voice metadata, streak, goal and milestone assertions passed')
     assert.equal((await receiver.call('snapshot',{zone:'UTC'})).link,null)
     console.log('Cross-database flow verified',sums)
@@ -81,6 +88,15 @@ try {
  assert.equal((await sql("select count(*) n from dear_life_outbox where account=$1 and kind='note'",account)).rows[0].n,'0')
  await sql("update dear_life_link set grants='[\"notes\"]' where account=$1",account)
  assert.equal((await sql("select count(*) n from dear_life_export where account=$1 and kind='note'",account)).rows[0].n,'1')
+ await sql("update book_notes set content='edited' where book_id=$1",book)
+ const removed=async()=> (await sql("select removed from dear_life_outbox where account=$1 and kind='note'",account)).rows[0].removed
+ assert.equal(await removed(),false)
+ await sql("update books set deleted_at=now() where id=$1",book)
+ assert.equal(await removed(),true)
+ await sql("update books set deleted_at=null where id=$1",book)
+ assert.equal(await removed(),false)
+ await sql("update book_notes set note_category='REFLECTION' where book_id=$1",book)
+ assert.equal(await removed(),true)
  await sql("update dear_life_link set grants='[]' where account=$1",account)
  assert.equal((await sql("select count(*) n from dear_life_export where account=$1 and kind='note'",account)).rows[0].n,'0')
  console.log('Booklynn SQL migration and outbox checks passed');

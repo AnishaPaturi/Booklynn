@@ -103,10 +103,10 @@ class DearLifeWorker {
                 db.update("""
                   update dear_life_outbox set state='pending',attempts=0,next_at=now(),error=null,
                     revision=revision+1,eid=gen_random_uuid(),created=now(),digest=null
-                  where account=? and removed and occurred>=?
-                  """,account,cutoff);
+                  where account=? and removed
+                  """,account);
                 db.update("""
-                  update dear_life_outbox set state='skipped' where account=? and occurred<? and state<>'delivered'
+                  update dear_life_outbox set state='skipped' where account=? and not removed and occurred<? and state<>'delivered'
                   """,account,cutoff);
                 db.update("""
                   insert into dear_life_outbox as q(account,kind,rid,occurred)
@@ -229,7 +229,7 @@ class DearLifeWorker {
     Map<String,Object> build(Map<String,Object> row,Set<String> grants,UUID connection){
         String kind=row.get("kind").toString();
         String category=switch(kind){case "audio"->"listening";case "goal"->"goals";case "rating"->"ratings";
-            case "review"->"reviews";
+            case "review","illustratedReview"->"reviews";
             case "reflection"->"journal";
             case "annotation"->"annotations";
             case "note"->"notes";
@@ -253,10 +253,10 @@ class DearLifeWorker {
             case "rating" -> "rating.upserted";
             case "progress" -> "reading.progress.updated";
             case "goal" -> "goal.upserted";
-            case "voice" -> "voice.metadata.upserted";
+            case "voice" -> deleted?"voice.deleted":"voice.metadata.upserted";
             case "streak" -> "streak.updated";
             case "milestone" -> "milestone.achieved";
-            case "review","note","annotation","highlight","reflection" -> kind+".upserted";
+            case "illustratedReview","review","note","annotation","highlight","reflection" -> kind+(deleted?".deleted":".upserted");
             case "completion" -> "book.completed";
             default -> category+".session."+(deleted?"deleted":((Number)row.get("revision")).longValue()>1?"corrected":"completed");
         });
