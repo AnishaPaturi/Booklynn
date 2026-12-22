@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/widgets/clay_components.dart';
 import '../../data/models/decor_catalog.dart';
+import 'figurine_studio_modal.dart';
 
 class ShelfDecorDragPayload {
   final String? existingInstanceId;
@@ -54,6 +55,16 @@ class ShelfDecorTraySheet extends ConsumerStatefulWidget {
 
 class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
   DecorCategory? _selectedCategory;
+  int? _collection;
+  String _query = '';
+  static const _collections = ['Original', 'Premium fantasy', 'Designer vinyl', 'Realistic fantasy', 'Whimsical cottagecore', 'Book boyfriends'];
+
+  Future<void> _openFigure(FigurineSpec figure) async {
+    final shelfId = widget.shelfId.startsWith('custom:')
+        ? widget.shelfId.substring(7) : widget.shelfId;
+    await FigurineStudioModal.show(context, shelfId: shelfId,
+        tierCount: ((widget.bookCount + 9) ~/ 10).clamp(1, 100).toInt(), initial: figure);
+  }
   int _targetGapIndex = 0;
 
   @override
@@ -67,11 +78,13 @@ class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
     final placedAll = ref.watch(shelfDecorProvider);
     final placedOnShelf =
         placedAll.where((d) => d.shelfId == widget.shelfId).toList();
-    final filtered = _selectedCategory == null
-        ? DecorCatalog.items
-        : DecorCatalog.items
-            .where((item) => item.category == _selectedCategory)
-            .toList();
+    final filtered = DecorCatalog.items.where((item) =>
+        (_collection == null || _collection == 0) &&
+        (_selectedCategory == null || item.category == _selectedCategory) &&
+        '${item.label} ${item.category.label} original'.toLowerCase().contains(_query)).toList();
+    final figures = figurinePresets.where((figure) =>
+        (_collection == null || _collection == figure.artwork ~/ 25 + 1) &&
+        '${figure.characterName} ${figure.bookTitle} ${_collections[figure.artwork ~/ 25 + 1]}'.toLowerCase().contains(_query)).toList();
 
     return Container(
       constraints: BoxConstraints(
@@ -106,7 +119,7 @@ class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Shelf Decorations (30)',
+                          'Shelf Collectibles (${DecorCatalog.items.length + figurinePresets.length})',
                           style: GoogleFonts.inter(
                             fontSize: 17,
                             fontWeight: FontWeight.w800,
@@ -130,6 +143,17 @@ class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: TextField(
+                onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  hintText: 'Search collectibles',
+                  isDense: true,
+                ),
               ),
             ),
             if (widget.bookCount > 0)
@@ -188,11 +212,19 @@ class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 children: [
                   ChoiceChip(
-                    label: const Text('All (30)'),
-                    selected: _selectedCategory == null,
-                    onSelected: (_) =>
-                        setState(() => _selectedCategory = null),
+                    label: const Text('All (139)'),
+                    selected: _collection == null,
+                    onSelected: (_) => setState(() { _collection = null; _selectedCategory = null; }),
                   ),
+                  for (var i = 0; i < _collections.length; i++) ...[
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text('${_collections[i]} (${i == 0 ? 30 : i == 5 ? 9 : 25})'),
+                      selected: _collection == i && _selectedCategory == null,
+                      onSelected: (_) => setState(() { _collection = i; _selectedCategory = null; }),
+                    ),
+                  ],
+                  if (_collection == 0)
                   for (final cat in DecorCategory.values) ...[
                     const SizedBox(width: 8),
                     ChoiceChip(
@@ -297,8 +329,21 @@ class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
                   crossAxisSpacing: 12,
                   childAspectRatio: 0.86,
                 ),
-                itemCount: filtered.length,
+                itemCount: filtered.length + figures.length,
                 itemBuilder: (context, index) {
+                  if (index >= filtered.length) {
+                    final figure = figures[index - filtered.length];
+                    return InkWell(
+                      key: ValueKey('collectible-${figure.artwork}'),
+                      onTap: () => _openFigure(figure),
+                      child: Column(
+                        children: [
+                          Expanded(child: FittedBox(child: RiggedFigurineWidget(spec: figure, size: 102))),
+                          Text(figure.characterName, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center),
+                        ],
+                      ),
+                    );
+                  }
                   final item = filtered[index];
                   final card = Container(
                     padding: const EdgeInsets.all(8),
