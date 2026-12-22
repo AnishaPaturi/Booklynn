@@ -38,7 +38,7 @@ class _AnalyticsSummaryStageState extends State<AnalyticsSummaryStage> {
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? palette.surface : const Color(0xFFFAF7FE),
+        color: palette.surface,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: palette.border, width: 1.4),
         boxShadow: [
@@ -63,7 +63,7 @@ class _AnalyticsSummaryStageState extends State<AnalyticsSummaryStage> {
                     children: [
                       Text(
                         widget.title,
-                        style: GoogleFonts.lora(
+                        style: GoogleFonts.inter(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: palette.ink,
