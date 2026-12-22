@@ -387,13 +387,19 @@ class BookshelfSection extends ConsumerWidget {
       displayEntries.add(DragTarget<FigurineSpec>(
         onWillAcceptWithDetails: (details) =>
             details.data.shelfId == shelfId ||
-            'custom:${details.data.shelfId}' == shelfId,
+            'custom:${details.data.shelfId}' == shelfId ||
+            (shelfId.startsWith('custom:') &&
+              !shelfId.substring(7).startsWith('local_') &&
+              shelfId.substring(7).length >= 16 &&
+              !details.data.shelfId.startsWith('local_') &&
+              details.data.shelfId.length >= 16),
         onAcceptWithDetails: (details) {
           final figure = details.data;
           final position = books.isEmpty ? 0.0 : (2.0 * gapIndex / books.length - 1.0);
           FigurineStudioModal.show(
             context,
             shelfId: figure.shelfId,
+            destinationShelfId: shelfId.startsWith('custom:') ? shelfId.substring(7) : figure.shelfId,
             tierCount: ((totalBooks ?? books.length) / ShelfSlots.perTier).ceil().clamp(1, 1000).toInt(),
             initial: figure.copyWith(
               positionX: position,
