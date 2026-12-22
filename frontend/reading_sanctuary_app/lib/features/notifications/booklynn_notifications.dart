@@ -307,6 +307,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () {
+            final router = GoRouter.maybeOf(context);
+            if (router != null) {
+              if (router.canPop()) { router.pop(); } else { router.go('/home'); }
+            } else { Navigator.of(context).maybePop(); }
+          },
+        ),
         title: const Text('Notifications'),
         actions: [
           if (state.unreadCount > 0)
