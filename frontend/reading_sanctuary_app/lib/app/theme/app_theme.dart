@@ -110,42 +110,6 @@ abstract final class AppTheme {
           borderSide: BorderSide(color: palette.borderFocused, width: 1.5),
         ),
       ),
-      chipTheme: ChipThemeData(
-        backgroundColor: scheme.surface,
-        selectedColor: scheme.primaryContainer,
-        secondarySelectedColor: scheme.primaryContainer,
-        disabledColor: scheme.surfaceContainerLow,
-        checkmarkColor: scheme.onPrimaryContainer,
-        labelStyle: textTheme.labelLarge?.copyWith(
-          color: scheme.onSurface,
-          fontWeight: FontWeight.w600,
-        ),
-        shape: StadiumBorder(side: BorderSide(color: scheme.outlineVariant)),
-        side: BorderSide(color: scheme.outlineVariant),
-        surfaceTintColor: Colors.transparent,
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 44),
-          foregroundColor: scheme.onSurface,
-          backgroundColor: scheme.surface,
-          side: BorderSide(color: scheme.outlineVariant),
-          shape: const StadiumBorder(),
-          textStyle: heading(body.labelLarge),
-        ),
-      ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.primary,
-        linearTrackColor: scheme.primaryContainer,
-        borderRadius: const BorderRadius.all(Radius.circular(99)),
-      ),
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: scheme.primary,
-        foregroundColor: scheme.onPrimary,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(20)),
-        ),
-      ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: palette.accent,
