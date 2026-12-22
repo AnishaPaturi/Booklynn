@@ -538,12 +538,14 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
   final String shelfId;
   final int tierCount;
   final FigurineSpec? initial;
+  final String? destinationShelfId;
 
   const FigurineStudioModal({
     super.key,
     required this.shelfId,
     this.tierCount = 3,
     this.initial,
+    this.destinationShelfId,
   });
 
   static Future<FigurineSpec?> show(
@@ -551,6 +553,7 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
     required String shelfId,
     int tierCount = 3,
     FigurineSpec? initial,
+    String? destinationShelfId,
   }) {
     return showModalBottomSheet<FigurineSpec>(
       context: context,
@@ -560,6 +563,7 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
         shelfId: shelfId,
         tierCount: tierCount,
         initial: initial,
+        destinationShelfId: destinationShelfId,
       ),
     );
   }
@@ -571,7 +575,7 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
 
 class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
   late FigurineSpec _spec;
-  late String _destinationShelfId = widget.shelfId;
+  late String _destinationShelfId = widget.destinationShelfId ?? widget.shelfId;
   final List<FigurineSpec> _history = [];
   int _historyIdx = -1;
   final TextEditingController _nameController = TextEditingController();
@@ -1072,7 +1076,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
 
   @override
   Widget build(BuildContext context) {
-    final maxTier = math.max(1, _destinationShelfId == widget.shelfId ? widget.tierCount : 1);
+    final maxTier = math.max(1, _destinationShelfId == widget.shelfId || _destinationShelfId == widget.destinationShelfId ? widget.tierCount : 1);
     final destinations = ref.watch(bookshelfListProvider).where((s) => s.id != widget.shelfId && !s.id.startsWith('local_') && s.id.length >= 16).toList();
     return Container(
       constraints: BoxConstraints(
