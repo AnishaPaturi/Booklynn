@@ -651,7 +651,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                           onPressed: () => _openAddBooks(shelf),
                         ),
                         IconButton(
-                          tooltip: 'Customize shelf',
+                          tooltip: 'Edit Bookshelf appearance',
                           icon: const Icon(Icons.palette_rounded),
                           onPressed: () => ShelfCustomizeSheet.show(
                             context,
@@ -737,6 +737,13 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                             } else if (val == 'spine' &&
                                 orderedBooks.isNotEmpty) {
                               await _openR02BookPicker(orderedBooks);
+                            } else if (val == 'appearance') {
+                              await ShelfCustomizeSheet.show(
+                                context,
+                                initialConfig: config,
+                                hasManualOrder: config.manualPlacements.isNotEmpty,
+                                onSave: (next) => _saveConfig(shelf, next),
+                              );
                             } else if (val == 'edit') {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
@@ -789,8 +796,12 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                               child: Text('Redo Arrange'),
                             ),
                             PopupMenuItem(
+                              value: 'appearance',
+                              child: Text('Edit Bookshelf appearance'),
+                            ),
+                            PopupMenuItem(
                               value: 'edit',
-                              child: Text('Edit Shelf Metadata'),
+                              child: Text('Edit Bookshelf details and theme'),
                             ),
                             PopupMenuItem(
                               value: 'delete',
