@@ -21,6 +21,7 @@ class ReadingCalendarScreen extends ConsumerStatefulWidget {
 class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
   late final ScrollController _scrollController;
   bool _sundayFirst = false;
+  ColorScheme get _scheme => Theme.of(context).colorScheme;
 
   @override
   void initState() {
@@ -58,7 +59,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
     final notifier = ref.read(readingCalendarProvider.notifier);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFEBE4F9),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: Stack(
           children: [
@@ -116,8 +117,8 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                             ),
                           Text(
                             'Reading Calendar',
-                            style: GoogleFonts.lora(
-                              fontSize: 32,
+                            style: GoogleFonts.inter(
+                              fontSize: 22,
                               fontWeight: FontWeight.w800,
                               color: const Color(0xFF332066),
                               letterSpacing: -0.5,
@@ -139,7 +140,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                         },
                         child: SingleChildScrollView(
                           controller: _scrollController,
-                          physics: const BouncingScrollPhysics(),
+                          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
                           padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -184,13 +185,13 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                                           ),
                                         ],
                                         child: Container(
-                                          color: const Color(0xFFFFF7DF),
+                                          color: _scheme.surface,
                                           alignment: Alignment.center,
                                           child: Text(
                                             '${monthData.daysRead} active days · ${monthData.totalPagesRead} pages',
                                             style: GoogleFonts.inter(
                                               fontWeight: FontWeight.w700,
-                                              color: const Color(0xFF241639),
+                                              color: _scheme.onSurface,
                                             ),
                                           ),
                                         ),
@@ -274,12 +275,12 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
         height: 44,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         decoration: BoxDecoration(
-          color: const Color(0xFFFCE5D3),
+          color: _scheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0xFFF6CEAF), width: 1.5),
+          border: Border.all(color: _scheme.primaryContainer, width: 1.5),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFE3BC9A).withValues(alpha: 0.7),
+              color: _scheme.shadow.withValues(alpha: 0.7),
               offset: const Offset(0, 4),
               blurRadius: 4,
             ),
@@ -317,7 +318,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                       style: GoogleFonts.inter(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
-                        color: const Color(0xFF26183B),
+                        color: _scheme.onSurface,
                       ),
                     ),
                     if (!isCurrentMonth) ...[
@@ -358,11 +359,11 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
             width: 32,
             height: 32,
             decoration: BoxDecoration(
-              color: const Color(0xFFF6CEAF),
+              color: _scheme.primaryContainer,
               borderRadius: BorderRadius.circular(10),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFFDCA982).withValues(alpha: 0.5),
+                  color: _scheme.shadow.withValues(alpha: 0.5),
                   offset: const Offset(0, 2),
                   blurRadius: 1,
                 ),
@@ -371,7 +372,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
             child: Icon(
               icon,
               size: 22,
-              color: const Color(0xFF2E1A54),
+              color: _scheme.onSurface,
             ),
           ),
         ),
@@ -395,12 +396,12 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 16, 14, 18),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7DF),
+        color: _scheme.surface,
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: const Color(0xFFF6E7C4), width: 1.8),
+        border: Border.all(color: _scheme.outlineVariant, width: 1.8),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFDFD0A6).withValues(alpha: 0.55),
+            color: _scheme.shadow.withValues(alpha: 0.55),
             offset: const Offset(0, 6),
             blurRadius: 10,
           ),
@@ -417,7 +418,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF241639),
+                    color: _scheme.onSurface,
                   ),
                 ),
               ),
@@ -434,7 +435,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: const Color(0xFF523396),
+                    color: _scheme.primary,
                   ),
                 ),
               ),
@@ -453,7 +454,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                       style: GoogleFonts.inter(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
-                        color: const Color(0xFF241639),
+                        color: _scheme.onSurface,
                       ),
                     ),
                   ),
@@ -622,8 +623,8 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
       }
     } else {
       // Custard / Cream normal tile (Future or Today unread)
-      bg = const Color(0xFFF9EED4);
-      shadowColor = const Color(0xFFE8D6B0);
+      bg = _scheme.surfaceContainerHigh;
+      shadowColor = _scheme.shadow;
       highlightColor = Colors.white.withValues(alpha: 0.6);
       content = Center(
         child: Text(
@@ -631,7 +632,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
           style: GoogleFonts.inter(
             fontSize: 14,
             fontWeight: FontWeight.w800,
-            color: const Color(0xFF241639),
+            color: _scheme.onSurface,
           ),
         ),
       );
@@ -698,9 +699,9 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
   Widget _buildEmptySlot() {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFF6E8CD),
+        color: _scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFEADAB8), width: 1.5),
+        border: Border.all(color: _scheme.outlineVariant, width: 1.5),
       ),
     );
   }
@@ -713,9 +714,9 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
         decoration: BoxDecoration(
-          color: const Color(0xFFFCD3B6),
+          color: _scheme.surfaceContainerHigh,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFFF4B892), width: 1.8),
+          border: Border.all(color: _scheme.outlineVariant, width: 1.8),
         ),
         child: Center(
           child: Text(
@@ -724,7 +725,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
             style: GoogleFonts.inter(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: const Color(0xFF241639),
+              color: _scheme.onSurface,
             ),
           ),
         ),
@@ -737,12 +738,12 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFCD3B6),
+        color: _scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFF4B892), width: 1.8),
+        border: Border.all(color: _scheme.outlineVariant, width: 1.8),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFE5A982).withValues(alpha: 0.5),
+            color: _scheme.shadow.withValues(alpha: 0.5),
             offset: const Offset(0, 5),
             blurRadius: 10,
           ),
@@ -755,7 +756,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
             style: GoogleFonts.inter(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: const Color(0xFF241639),
+              color: _scheme.onSurface,
             ),
           ),
           const SizedBox(height: 2),
@@ -764,7 +765,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
             style: GoogleFonts.inter(
               fontSize: 14,
               fontWeight: FontWeight.w700,
-              color: const Color(0xFF241639),
+              color: _scheme.onSurface,
             ),
           ),
           const SizedBox(height: 12),
@@ -784,7 +785,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                 child: _buildStatTile(
                   value: '${day.minutesRead}',
                   emoji: '🎧',
-                  label: 'Min Listened',
+                  label: 'Activity mins',
                 ),
               ),
               const SizedBox(width: 8),
@@ -822,7 +823,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                           style: GoogleFonts.inter(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
-                            color: const Color(0xFF2E1A54),
+                            color: _scheme.onSurface,
                           ),
                         ),
                       ),
@@ -845,12 +846,12 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
       height: 66,
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF6E4),
+        color: _scheme.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFF8DCBE), width: 1.2),
+        border: Border.all(color: _scheme.outlineVariant, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFEAD0B0).withValues(alpha: 0.5),
+            color: _scheme.shadow.withValues(alpha: 0.5),
             offset: const Offset(0, 3),
             blurRadius: 4,
           ),
@@ -869,7 +870,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 19,
                     fontWeight: FontWeight.w900,
-                    color: const Color(0xFF241639),
+                    color: _scheme.onSurface,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -888,7 +889,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
             style: GoogleFonts.inter(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: const Color(0xFF4A3858),
+              color: _scheme.onSurfaceVariant,
             ),
           ),
         ],
@@ -903,12 +904,12 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
       decoration: BoxDecoration(
-        color: const Color(0xFFC7B9E8),
+        color: _scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFB5A3DE), width: 1.8),
+        border: Border.all(color: _scheme.outlineVariant, width: 1.8),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFA693CE).withValues(alpha: 0.5),
+            color: _scheme.shadow.withValues(alpha: 0.5),
             offset: const Offset(0, 5),
             blurRadius: 10,
           ),
@@ -923,7 +924,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
               style: GoogleFonts.inter(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
-                color: const Color(0xFF241639),
+                color: _scheme.onSurface,
               ),
             ),
           ),
@@ -937,7 +938,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                 style: GoogleFonts.inter(
                   fontSize: 22,
                   fontWeight: FontWeight.w900,
-                  color: const Color(0xFF26183B),
+                  color: _scheme.onSurface,
                 ),
               ),
               const SizedBox(width: 6),
@@ -961,7 +962,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF382352),
+                      color: _scheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(width: 3),
@@ -976,7 +977,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF382352),
+                      color: _scheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(width: 3),
@@ -997,13 +998,11 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
     return Container(
       height: 320,
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7DF),
+        color: _scheme.surface,
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: const Color(0xFFF6E7C4), width: 1.8),
+        border: Border.all(color: _scheme.outlineVariant, width: 1.8),
       ),
-      child: const Center(
-        child: CircularProgressIndicator(color: Color(0xFF332066)),
-      ),
+      child: const Center(child: CircularProgressIndicator()),
     );
   }
 
@@ -1012,9 +1011,9 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
       height: 200,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF7DF),
+        color: _scheme.surface,
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: const Color(0xFFF6E7C4), width: 1.8),
+        border: Border.all(color: _scheme.outlineVariant, width: 1.8),
       ),
       child: Center(
         child: Column(
@@ -1023,7 +1022,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
             Text(
               'Could not load calendar data.',
               style: GoogleFonts.inter(
-                color: const Color(0xFF4A3858),
+                color: _scheme.onSurfaceVariant,
                 fontWeight: FontWeight.w600,
               ),
             ),
