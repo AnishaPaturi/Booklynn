@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import '../../core/design/booklynn_tokens.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'notification_models.dart';
 import 'notification_service.dart';
@@ -296,7 +294,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       minute: prefs.reminderMinute,
     );
     final now = DateTime.now();
-    final palette = BooklynnPalette.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final visible = state.items.where((entry) => switch (_filter) {
           'Unread' => !entry.read,
           'Reading' => entry.category.filterBucket == 'Reading',
@@ -306,13 +305,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         }).toList();
 
     return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Notifications'),
         actions: [
           if (state.unreadCount > 0)
-            TextButton(
+            IconButton(
+              tooltip: 'Mark all as read',
               onPressed: _busy ? null : () => _runBusy(controller.markAllRead),
-              child: const Text('Mark all as read'),
+              icon: const Icon(Icons.done_all_rounded),
             ),
           IconButton(
             tooltip: 'Refresh notifications',
@@ -332,88 +333,29 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       body: RefreshIndicator(
         onRefresh: () => controller.refresh(evaluate: true),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
           children: [
-            // 2D Correspondence Summary Card
-            Container(
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: palette.border, width: 1.2),
-                boxShadow: [
-                  BoxShadow(
-                    color: palette.shadow,
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-                    child: Column(
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: scheme.primaryContainer,
+                      child: Icon(Icons.mail_outline_rounded, color: scheme.onPrimaryContainer),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Correspondence Inbox',
-                          style: GoogleFonts.lora(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: palette.ink,
-                          ),
-                        ),
-                        Text(
-                          visible.isEmpty
-                              ? 'Inbox is clear'
-                              : '${state.unreadCount} unread · Tap any item below to inspect',
-                          style: GoogleFonts.inter(
-                            fontSize: 11.5,
-                            color: palette.inkMuted,
-                          ),
-                        ),
+                        Text('Correspondence Inbox', style: theme.textTheme.titleMedium),
+                        Text('${state.unreadCount} unread · ${state.items.length} total',
+                          style: theme.textTheme.bodySmall),
                       ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: palette.brightness == Brightness.dark
-                            ? const [Color(0xFF28203E), Color(0xFF1A152C)]
-                            : const [Color(0xFFF6F1FC), Color(0xFFEBE2F8)],
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          visible.isEmpty
-                              ? Icons.mark_email_read_outlined
-                              : Icons.mail_outline_rounded,
-                          size: 32,
-                          color: palette.accent,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          visible.isEmpty
-                              ? 'All letters opened and filed away'
-                              : '${visible.length} correspondence item${visible.length == 1 ? '' : 's'}',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.lora(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: palette.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                    )),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -425,7 +367,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                       ? 'Synced to your Booklynn account'
                       : 'Saved locally on this device',
                 ),
-                initiallyExpanded: state.items.isEmpty,
+                initiallyExpanded: false,
                 children: [
                   for (final item in _preferenceItems)
                     SwitchListTile(
@@ -488,9 +430,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             ),
             const SizedBox(height: 8),
             if (visible.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: Text('No notifications here yet.')),
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(children: [
+                  Icon(Icons.notifications_none_rounded, size: 32, color: scheme.onSurfaceVariant),
+                  const SizedBox(height: 12),
+                  Text(_filter == 'All' ? 'No notifications yet' : 'No matching notifications',
+                    style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+                ]),
               ),
             for (final entry in visible)
               Card(
