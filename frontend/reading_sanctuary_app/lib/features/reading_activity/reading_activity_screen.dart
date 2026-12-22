@@ -181,7 +181,7 @@ class ProfileActivityStats extends ConsumerWidget {
     final totals = ref.watch(_todayTotalsProvider);
     if (totals == null) return const SizedBox.shrink();
     return ClayCard(
-      color: const Color(0xFFFFF3D5),
+      color: Theme.of(context).colorScheme.surface,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Today’s stats',
             style: Theme.of(context)
@@ -321,7 +321,7 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
     final streak = ref.watch(readingStreakProvider).valueOrNull;
 
     return Scaffold(
-      backgroundColor: ClayColors.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(switch (_view) {
           0 => 'Daily Reading Activity',
@@ -384,6 +384,9 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
                     onPressed: _pickDate,
                     icon: const Icon(Icons.event),
                     label: Text(DateFormat.yMMMd().format(_date))),
+              ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 4, children: [
                 for (final f in const [
                   ('ALL', 'All'),
                   ('READING', 'Reading'),
@@ -435,7 +438,7 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
             (label: 'Chapters Listened', value: '${totals.display(2)}'),
           ],
           child: Container(
-            color: const Color(0xFFF4EFFB),
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             alignment: Alignment.center,
             child: Text(
               '30-day total: ${totals.display(3) + totals.display(4)} min · $currentStreak day streak',
@@ -502,7 +505,7 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
               (label: _units[i], value: '${totals.display(i)}'),
           ],
           child: Container(
-            color: const Color(0xFFF4EFFB),
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             alignment: Alignment.center,
             child: Text(
               '${totals.display(3)}m reading · ${totals.display(4)}m listening',
@@ -519,7 +522,7 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
       if (dateOnlyCompletions.isNotEmpty) ...[
         const SizedBox(height: 12),
         ClayCard(
-          color: const Color(0xFFEAF7F0),
+          color: Theme.of(context).colorScheme.secondaryContainer,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -651,7 +654,7 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
             ),
         ],
         child: Container(
-          color: const Color(0xFFF4EFFB),
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           alignment: Alignment.center,
           child: Text(
             'Weekly total: $weekSum ${_units[_unit]}',
@@ -716,7 +719,7 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
           (label: 'Active Days', value: '$activeDaysInYear'),
         ],
         child: Container(
-          color: const Color(0xFFF4EFFB),
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           alignment: Alignment.center,
           child: Text(
             '${_date.year}: $activeDaysInYear active days out of $totalDaysInYear',
