@@ -28,7 +28,7 @@ Future<void> importFolderBooks(
   bool useBackgroundSnapshot = false,
   required void Function(String? message) onProgress,
 }) async {
-  if (!usesMobileLocalLibrary || !canImport()) return;
+  if (!canImport()) return;
   final scanner = ref.read(bookScannerServiceProvider);
   if (scanner.isScanning) return;
   final platformScanner = ref.read(folderManagerServiceProvider).scanner;

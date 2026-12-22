@@ -132,7 +132,9 @@ class PlatformFileStreamService {
         {'uri': uri},
       );
       sessionId = sessionResult?.toString();
-      if (sessionId == null || sessionId.isEmpty) return;
+      if (sessionId == null || sessionId.isEmpty) {
+        throw StateError('Unable to open iOS folder file. Select the folder again.');
+      }
 
       var totalRead = 0;
       while (totalSizeBytes < 0 || totalRead < totalSizeBytes) {
@@ -149,9 +151,12 @@ class PlatformFileStreamService {
         totalRead += bytes.length;
         yield bytes;
       }
+      if (totalSizeBytes >= 0 && totalRead != totalSizeBytes) {
+        throw StateError('Incomplete iOS file read: expected $totalSizeBytes bytes, received $totalRead.');
+      }
     } catch (error) {
-      if (totalSizeBytes < 0) rethrow;
       debugPrint('Error streaming iOS folder file: $error');
+      rethrow;
     } finally {
       if (sessionId != null) {
         try {
