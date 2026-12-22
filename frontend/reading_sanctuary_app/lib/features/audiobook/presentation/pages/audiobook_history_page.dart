@@ -34,12 +34,6 @@ class AudiobookHistoryPage extends ConsumerWidget {
         return Scaffold(
           backgroundColor: const Color(0xFFF4F0FA),
           extendBody: true,
-          bottomNavigationBar: isWide
-              ? null
-              : const SafeArea(
-                  top: false,
-                  child: ClayBottomNav(activeRoute: '/audiobooks'),
-                ),
           body: Stack(
             children: [
               // Soft pastel lavender gradient canvas
