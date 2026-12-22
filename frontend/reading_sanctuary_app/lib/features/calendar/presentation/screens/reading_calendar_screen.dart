@@ -99,31 +99,23 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                     // Top App Bar / Title area
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                      child: Stack(
-                        alignment: Alignment.center,
+                      child: Row(
                         children: [
-                          if (_canPop(context))
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: IconButton(
-                                icon: const Icon(
-                                  Icons.arrow_back_ios_new_rounded,
-                                  color: Color(0xFF332066),
-                                  size: 20,
-                                ),
-                                tooltip: 'Back',
-                                onPressed: () => _pop(context),
-                              ),
-                            ),
-                          Text(
-                            'Reading Calendar',
-                            style: GoogleFonts.inter(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFF332066),
-                              letterSpacing: -0.5,
-                            ),
+                          IconButton(
+                            tooltip: 'Back',
+                            icon: const Icon(Icons.arrow_back_rounded),
+                            onPressed: () {
+                              if (_canPop(context)) {
+                                _pop(context);
+                              } else {
+                                context.go('/home');
+                              }
+                            },
                           ),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text('Reading Calendar',
+                            style: Theme.of(context).textTheme.titleLarge,
+                            maxLines: 1, overflow: TextOverflow.ellipsis)),
                         ],
                       ),
                     ),
@@ -131,7 +123,7 @@ class _ReadingCalendarScreenState extends ConsumerState<ReadingCalendarScreen> {
                     // Scrollable Main Cards
                     Expanded(
                       child: RefreshIndicator(
-                        color: const Color(0xFF332066),
+                        color: _scheme.primary,
                         onRefresh: () async {
                           await notifier.loadMonth(
                             calendarState.year,
