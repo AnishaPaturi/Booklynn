@@ -221,7 +221,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: palette.canvasTop,
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           drawer: isWide
               ? null
               : Drawer(
@@ -240,7 +240,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
             label: const Text('New Entry'),
           ),
           body: Container(
-            decoration: BoxDecoration(gradient: palette.backgroundGradient),
+            color: Theme.of(context).scaffoldBackgroundColor,
             child: SafeArea(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -250,11 +250,11 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                     child: Column(
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 8,
+                              vertical: 0,
                             ),
                             decoration: BoxDecoration(
                               color: palette.surface.withValues(alpha: 0.92),
@@ -276,10 +276,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                                     textAlign: isWide
                                         ? TextAlign.start
                                         : TextAlign.center,
-                                    style: BooklynnTypography.display(
-                                      context,
-                                      size: 21,
-                                    ),
+                                    style: Theme.of(context).textTheme.titleLarge,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 IconButton(
@@ -287,11 +286,6 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                                   icon: const Icon(Icons.palette_outlined),
                                   onPressed: () =>
                                       _openMaterialSheet(palette, env),
-                                ),
-                                IconButton(
-                                  tooltip: 'New Entry',
-                                  icon: const Icon(Icons.add_rounded),
-                                  onPressed: () => _openNewEntry(),
                                 ),
                               ],
                             ),
@@ -324,6 +318,11 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                                         },
                                       )
                                     : null,
+                                filled: false,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 border: InputBorder.none,
                               ),
                             ),
@@ -372,7 +371,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                                         children: [
                                           Icon(
                                             Icons.auto_stories_outlined,
-                                            size: 40,
+                                            size: 32,
                                             color: palette.accent,
                                           ),
                                           const SizedBox(height: 8),
@@ -380,14 +379,14 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                                             entries.isEmpty
                                                 ? 'No journal entries yet'
                                                 : 'No matching journal entries',
-                                            style: BooklynnTypography.display(
-                                              context,
-                                              size: 17,
-                                            ),
+                                            style: Theme.of(context).textTheme.titleMedium,
+                                            textAlign: TextAlign.center,
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
-                                            'Capture thoughts, quotes, and book reflections inside your personal reading journal.',
+                                            entries.isEmpty
+                                                ? 'Capture thoughts, quotes, and book reflections in your journal.'
+                                                : 'Try a different search term.',
                                             textAlign: TextAlign.center,
                                             style: BooklynnTypography.body(
                                               context,
