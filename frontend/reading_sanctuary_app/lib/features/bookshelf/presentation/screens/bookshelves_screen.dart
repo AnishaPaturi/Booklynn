@@ -16,6 +16,7 @@ import '../../../../shared/services/providers.dart';
 import '../../../dnf/screens/dnf_cinematic_screen.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../application/smart_shelf_service.dart';
+import '../../application/shelf_slots.dart';
 import '../../data/models/bookshelf_model.dart';
 import '../../data/models/shelf_customization.dart';
 import '../providers/book_size_provider.dart';
@@ -118,21 +119,38 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     int oldIndex,
     int newIndex, {
     BookshelfModel? customShelf,
+    List<Book>? fullShelfBooks,
   }) async {
     if (oldIndex < 0 || oldIndex >= currentBooks.length) return;
-    final list = List<Book>.from(currentBooks);
-    var target = newIndex.clamp(0, list.length);
-    if (oldIndex < target) target -= 1;
-    if (target == oldIndex || target < 0 || target >= list.length) return;
-    final moved = list.removeAt(oldIndex);
-    list.insert(target, moved);
+    final target = newIndex.clamp(0, currentBooks.length);
+    if (target == oldIndex || target == oldIndex + 1) return;
+    final orderedIds = ShelfSlots.insertAtVisibleGap(
+      (fullShelfBooks ?? currentBooks).map((b) => b.id).toList(),
+      currentBooks.map((b) => b.id).toList(),
+      currentBooks[oldIndex].id,
+      target,
+    );
+    try {
+      await _persistShelfOrder(shelfKey, orderedIds, customShelf: customShelf);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save shelf order: $e')),
+      );
+    }
+  }
 
-    final orderedIds = list.map((b) => b.id).toList();
+  Future<void> _persistShelfOrder(
+    String shelfKey,
+    List<String> orderedIds, {
+    BookshelfModel? customShelf,
+  }) async {
     setState(() {
       _shelfBookOrders = Map<String, List<String>>.from(_shelfBookOrders)
         ..[shelfKey] = orderedIds;
     });
-    unawaited(_saveShelfBookOrders());
+    await _saveShelfBookOrders();
+    if (!mounted) return;
 
     if (customShelf != null) {
       final existingCfg =
@@ -141,7 +159,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         for (var i = 0; i < orderedIds.length; i++)
           BookPlacementSpec(
             bookId: orderedIds[i],
-            compartmentIndex: i ~/ 8,
+            compartmentIndex: i ~/ ShelfSlots.perTier,
             orderIndex: i,
             orientation: existingCfg.manualPlacements
                     .where((p) => p.bookId == orderedIds[i])
@@ -154,12 +172,10 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         arrangementMode: BookArrangementMode.manual,
         manualPlacements: placements,
       );
-      try {
-        await ref.read(bookshelfListNotifierProvider.notifier).updateShelf(
-              shelfId: customShelf.id,
-              arrangementConfig: nextCfg.toJsonString(),
-            );
-      } catch (_) {}
+      await ref.read(bookshelfListNotifierProvider.notifier).updateShelf(
+            shelfId: customShelf.id,
+            arrangementConfig: nextCfg.toJsonString(),
+          );
     }
   }
 
@@ -167,6 +183,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     ShelfBookDragPayload payload,
     BookshelfModel targetShelf,
     List<Book> destinationBooks,
+    List<Book> visibleBooks,
     int targetIndex,
   ) async {
     final fromShelfId = payload.sourceShelfId.startsWith('custom:')
@@ -182,13 +199,15 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
             bookId: payload.book.id,
           );
       if (!mounted) return;
-      final ordered = destinationBooks.where((book) => book.id != payload.book.id).toList();
-      ordered.add(payload.book);
-      await _reorderWithinShelf(
+      final orderedIds = ShelfSlots.insertAtVisibleGap(
+        destinationBooks.map((book) => book.id).toList(),
+        visibleBooks.map((book) => book.id).toList(),
+        payload.book.id,
+        targetIndex,
+      );
+      await _persistShelfOrder(
         'custom:${targetShelf.id}',
-        ordered,
-        ordered.length - 1,
-        targetIndex.clamp(0, ordered.length - 1).toInt(),
+        orderedIds,
         customShelf: targetShelf,
       );
       if (!mounted) return;
@@ -1170,12 +1189,14 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   .where((b) =>
                                                       b.belongsToShelf(idsSet))
                                                   .toList();
-                                              final filteredShelfBooks =
+                                              final orderedShelfBooks =
                                                   _applyShelfOrder(
                                                 'custom:${shelf.id}',
-                                                _filterBooks(shelfBooks),
+                                                shelfBooks,
                                                 customShelf: shelf,
                                               );
+                                              final filteredShelfBooks =
+                                                  _filterBooks(orderedShelfBooks);
                                               final figurines = ref.watch(
                                                           shelfFigurinesProvider)[
                                                       shelf.id] ??
@@ -1206,10 +1227,11 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   oldIdx,
                                                   newIdx,
                                                   customShelf: shelf,
+                                                  fullShelfBooks: orderedShelfBooks,
                                                 ),
                                                 onAcceptBookDrop: (payload, targetIndex) =>
                                                     _handleDropToCustomShelf(
-                                                        payload, shelf, filteredShelfBooks, targetIndex),
+                                                        payload, shelf, orderedShelfBooks, filteredShelfBooks, targetIndex),
                                                 onHeaderTap: () =>
                                                     _openShelfDetail(shelf),
                                                 onAddBooksTap: () =>

@@ -165,7 +165,13 @@ class BookshelfSection extends ConsumerWidget {
                   !ref
                       .watch(shelfDecorProvider)
                       .any((item) => item.shelfId == shelfId))
-                _buildEmptyShelf(context)
+                DragTarget<FigurineSpec>(
+                  onWillAcceptWithDetails: (details) =>
+                      _canAcceptFigurine(details.data),
+                  onAcceptWithDetails: (details) =>
+                      _openFigurineDrop(context, details.data, 0),
+                  builder: (context, candidates, _) => _buildEmptyShelf(context),
+                )
               else
                 _buildActiveShelf(context, ref, sizeSettings),
             ],
@@ -308,6 +314,33 @@ class BookshelfSection extends ConsumerWidget {
     );
   }
 
+  bool _canAcceptFigurine(FigurineSpec figure) =>
+      figure.shelfId == shelfId ||
+      'custom:${figure.shelfId}' == shelfId ||
+      (shelfId.startsWith('custom:') &&
+          !shelfId.substring(7).startsWith('local_') &&
+          shelfId.substring(7).length >= 16 &&
+          !figure.shelfId.startsWith('local_') &&
+          figure.shelfId.length >= 16);
+
+  void _openFigurineDrop(BuildContext context, FigurineSpec figure, int gap) {
+    final position = books.isEmpty ? 0.0 : (2.0 * gap / books.length - 1.0);
+    FigurineStudioModal.show(
+      context,
+      shelfId: figure.shelfId,
+      destinationShelfId:
+          shelfId.startsWith('custom:') ? shelfId.substring(7) : figure.shelfId,
+      tierCount: ((totalBooks ?? books.length) / ShelfSlots.perTier)
+          .ceil()
+          .clamp(1, 1000)
+          .toInt(),
+      initial: figure.copyWith(
+        positionX: position,
+        targetTierIndex: (tierStart ?? 0) ~/ ShelfSlots.perTier,
+      ),
+    );
+  }
+
   Widget _buildActiveShelf(
     BuildContext context,
     WidgetRef ref,
@@ -386,27 +419,9 @@ class BookshelfSection extends ConsumerWidget {
     void addDecorGap(int gapIndex) {
       displayEntries.add(DragTarget<FigurineSpec>(
         onWillAcceptWithDetails: (details) =>
-            details.data.shelfId == shelfId ||
-            'custom:${details.data.shelfId}' == shelfId ||
-            (shelfId.startsWith('custom:') &&
-              !shelfId.substring(7).startsWith('local_') &&
-              shelfId.substring(7).length >= 16 &&
-              !details.data.shelfId.startsWith('local_') &&
-              details.data.shelfId.length >= 16),
-        onAcceptWithDetails: (details) {
-          final figure = details.data;
-          final position = books.isEmpty ? 0.0 : (2.0 * gapIndex / books.length - 1.0);
-          FigurineStudioModal.show(
-            context,
-            shelfId: figure.shelfId,
-            destinationShelfId: shelfId.startsWith('custom:') ? shelfId.substring(7) : figure.shelfId,
-            tierCount: ((totalBooks ?? books.length) / ShelfSlots.perTier).ceil().clamp(1, 1000).toInt(),
-            initial: figure.copyWith(
-              positionX: position,
-              targetTierIndex: (tierStart ?? 0) ~/ ShelfSlots.perTier,
-            ),
-          );
-        },
+            _canAcceptFigurine(details.data),
+        onAcceptWithDetails: (details) =>
+            _openFigurineDrop(context, details.data, gapIndex),
         builder: (context, candidates, rejected) => SizedBox(
           width: candidates.isEmpty ? 12 : 28,
           height: bookHeight,
@@ -486,6 +501,8 @@ class BookshelfSection extends ConsumerWidget {
         }
       }
 
+      final canDrag = (onReorderBook != null || onAcceptBookDrop != null) &&
+          !sizeSettings.isResizeModeActive;
       Widget baseTile = AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         decoration: isSelected && !showAsSpine
@@ -507,7 +524,7 @@ class BookshelfSection extends ConsumerWidget {
                 height: currentH,
                 isSelected: isSelected,
                 onTap: handleTap,
-                onLongPress: onBookLongPress != null
+                onLongPress: !canDrag && onBookLongPress != null
                     ? () => onBookLongPress!(book)
                     : null,
               )
@@ -516,7 +533,7 @@ class BookshelfSection extends ConsumerWidget {
                 width: currentW,
                 height: currentH,
                 onTap: handleTap,
-                onLongPress: onBookLongPress != null
+                onLongPress: !canDrag && onBookLongPress != null
                     ? () => onBookLongPress!(book)
                     : null,
               ),
@@ -538,7 +555,6 @@ class BookshelfSection extends ConsumerWidget {
       }
 
       Widget bookTile = wrapWithShadow(baseTile, isStacked ? currentH : currentW);
-      final canDrag = onReorderBook != null || onAcceptBookDrop != null;
       if (canDrag) {
         final dragPayload = ShelfBookDragPayload(
           book: book,

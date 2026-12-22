@@ -403,7 +403,7 @@ class ShelfFigurinesNotifier
     } catch (_) {}
   }
 
-  void upsertLocal(FigurineSpec spec, {String? previousId}) {
+  void upsertLocal(FigurineSpec spec, {String? previousId, String? sourceShelfId}) {
     _revision++;
     final shelfKey = spec.shelfId;
     if (shelfKey.isEmpty) return;
@@ -422,6 +422,11 @@ class ShelfFigurinesNotifier
     }
     final next = Map<String, List<FigurineSpec>>.from(state)
       ..[shelfKey] = current;
+    if (sourceShelfId != null && sourceShelfId != shelfKey && previousId != null) {
+      next[sourceShelfId] = (next[sourceShelfId] ?? const <FigurineSpec>[])
+          .where((figure) => figure.id != previousId)
+          .toList();
+    }
     state = next;
     unawaited(_saveCache(next));
   }
@@ -988,6 +993,14 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     final isSyncableShelf =
         !_destinationShelfId.startsWith('local_') && _destinationShelfId.length >= 16;
 
+    if (_destinationShelfId != widget.shelfId &&
+        (!isAuthenticated || !isSyncableShelf)) {
+      setState(() {
+        _saving = false;
+        _statusNotice = 'Sign in to move a figurine between cloud bookshelves.';
+      });
+      return;
+    }
     if (isAuthenticated && isSyncableShelf) {
       try {
         final body = {
@@ -1012,8 +1025,22 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                 body: body)
             : await client.post('/shelves-studio/figurines', body: body);
         if (res is Map && res['id'] != null) {
-          if (_destinationShelfId != widget.shelfId && (res['shelfId'] ?? res['shelf_id'])?.toString() != _destinationShelfId) {
-            throw const FormatException('Cloud did not confirm destination bookshelf.');
+          if (_destinationShelfId != widget.shelfId) {
+            final confirmedShelf = res['shelfId'] ?? res['shelf_id'];
+            if (confirmedShelf == null) {
+              // Older API versions return only ID and version. Read back the
+              // saved figure instead of treating a successful move as failure.
+              final figures = await client.get('/shelves-studio/figurines');
+              if (figures is! List || !figures.any((row) =>
+                  row is Map &&
+                  row['id'].toString() == res['id'].toString() &&
+                  (row['shelf_id'] ?? row['shelfId']).toString() ==
+                      _destinationShelfId)) {
+                throw const FormatException('Cloud did not confirm destination bookshelf.');
+              }
+            } else if (confirmedShelf.toString() != _destinationShelfId) {
+              throw const FormatException('Cloud confirmed a different bookshelf.');
+            }
           }
           savedSpec = finalSpec.copyWith(
               id: res['id'].toString(),
@@ -1064,10 +1091,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
 
     if (!mounted) return;
     final notifier = ref.read(shelfFigurinesProvider.notifier);
-    if (!_saveAsCopy && _destinationShelfId != widget.shelfId && finalSpec.id != null) {
-      notifier.removeLocal(widget.shelfId, finalSpec.id!);
-    }
-    notifier.upsertLocal(savedSpec, previousId: finalSpec.id);
+    notifier.upsertLocal(
+      savedSpec,
+      previousId: _saveAsCopy ? null : finalSpec.id,
+      sourceShelfId: _saveAsCopy ? null : widget.shelfId,
+    );
     if (_saveAsCopy) {
       unawaited(ref.read(shelfFigurinesProvider.notifier).loadAll());
     }

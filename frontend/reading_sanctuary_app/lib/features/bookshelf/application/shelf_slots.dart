@@ -2,6 +2,27 @@
 abstract final class ShelfSlots {
   static const perTier = 8;
 
+  /// Place a book at a gap in the visible list without losing hidden books.
+  /// The gap is measured before the dragged book is removed.
+  static List<String> insertAtVisibleGap(
+    List<String> fullOrder,
+    List<String> visibleOrder,
+    String bookId,
+    int gap,
+  ) {
+    final next = fullOrder.where((id) => id != bookId).toList();
+    final anchors = visibleOrder.skip(gap.clamp(0, visibleOrder.length));
+    for (final anchor in anchors) {
+      if (anchor == bookId) continue;
+      final index = next.indexOf(anchor);
+      if (index >= 0) {
+        next.insert(index, bookId);
+        return next;
+      }
+    }
+    return [...next, bookId];
+  }
+
   static int figureGap(double position, int books) {
     if (books <= 0) return 0;
     final safePosition = position.isFinite ? position : 0.0;

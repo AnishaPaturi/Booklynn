@@ -560,8 +560,9 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                 figures: shelfFigurines,
                 onMove: _arrangeMode && _searchQuery.isEmpty
                     ? (from, to) {
-                        if (from >= orderedBooks.length) return;
-                        _moveBookInDraft(orderedBooks[from].id, to - from);
+                        if (from < 0 || from >= orderedBooks.length) return;
+                        final target = to > from ? to - 1 : to;
+                        _moveBookInDraft(orderedBooks[from].id, target - from);
                       }
                     : null,
                 theme: theme,
