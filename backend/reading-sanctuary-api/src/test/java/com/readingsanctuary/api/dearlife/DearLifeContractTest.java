@@ -39,6 +39,22 @@ class DearLifeContractTest {
         assertThat(deletion.get("type")).isEqualTo("reading.session.deleted");
         assertThat(deletion.get("payload")).isEqualTo(Map.of());
     }
+    @Test void privateTextRequiresItsOwnPermissionAndCannotCarryMedia(){
+        var row=session("reading",1);
+        row.remove("ending");
+        row.put("kind","reflection");
+        row.put("extra",JSON.writeValueAsString(Map.of("text","Personal reflection")));
+        assertThat(worker.build(row,Set.of("notes","metadata","reviews"),connection)).isNull();
+        var exports=worker.build(row,Set.of("journal"),connection);
+        assertThat(exports.get("type")).isEqualTo("reflection.upserted");
+        assertThat(JSON.writeValueAsString(exports)).doesNotContain("Author","Café");
+        for(String unsafe: List.of("content://local/item","file:///secret","data:audio/mp4;base64,AAAA",
+                "Bearer private","C:\\private\\voice.mp3","a".repeat(4001))){
+            row.put("extra",JSON.writeValueAsString(Map.of("text",unsafe)));
+            assertThat(worker.build(row,Set.of("journal"),connection)).isNull();
+        }
+    }
+
     // Output a signed fixture for the Dear, Life function test harness.
     public static void main(String[] args) throws Exception {
         new DearLifeContractTest().permissionProjection();

@@ -22,6 +22,26 @@ import com.readingsanctuary.api.user.repository.UserRepository;
 class NotificationIntegrationTest {
 
     @Autowired private NotificationService notificationService;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void mutedMilestonesRespectSeparateExportConsent() {
+        userRepository.flush();
+        var owner=user.getId();
+        notificationService.updatePreferences(owner,
+            new NotificationPreferenceRequest(false,false,false,false,false,false,19,30,"UTC"));
+        jdbc.update("""
+            insert into dear_life_link(account,connection_id,linked,zone,history,grants,state)
+            values(?,?,now(),'UTC',0,'[]','active')
+            """,owner,UUID.randomUUID());
+        for(int i=0;i<3;i++){
+            if(i==1)jdbc.update("update dear_life_link set grants=jsonb_build_array('streaks') where account=?",owner);
+            assertTrue(notificationService.publish(owner,NotificationCategory.MILESTONES,
+                "STREAK_MILESTONE","seven","Private","Private","/statistics","7").isEmpty());
+            assertEquals(i==0?0:1,jdbc.queryForObject(
+                "select count(*) from dear_life_outbox where account=? and kind='milestone'",Integer.class,owner));
+        }
+    }
     @Autowired private UserRepository userRepository;
     @Autowired private AppNotificationRepository notificationRepository;
 

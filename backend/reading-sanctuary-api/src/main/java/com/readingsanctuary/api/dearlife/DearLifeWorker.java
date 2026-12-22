@@ -15,6 +15,10 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 class DearLifeWorker {
     private final JdbcTemplate db;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.readingsanctuary.api.analytics.service.ReadingStreakService streaks;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.readingsanctuary.api.analytics.service.ReadingGoalService goals;
     private final DearLifeClient client;
     private final DearLifeController links;
     private final TransactionTemplate tx;
@@ -50,6 +54,34 @@ class DearLifeWorker {
         }
     }
 
+    private void achievement(UUID account, String kind, UUID rid, int value) {
+        db.update("""
+            insert into dear_life_achievement as a(account,kind,rid,value)
+            values(?,?,?,?) on conflict(account,kind,rid) do update
+            set value=excluded.value,occurred=now() where a.value<>excluded.value
+            """,account,kind,rid,value);
+    }
+
+    // Reuse Booklynn's goal and streak rules, including freezes. Only changes enqueue events.
+    int streakDays(UUID account,ZoneId zone){return streaks.calculateStreaks(account,zone).currentStreak();}
+    boolean achieved(UUID account, UUID goal){return goals.calculateProgress(account,goal).completed();}
+
+    private void metrics(UUID account, UUID lease, ZoneId zone, Set<String> grants, boolean refresh) {
+        if(!refresh && db.queryForList("""
+            select account from dear_life_link where account=? and lease=? and metrics_due<=now()
+            """,account,lease).isEmpty())return;
+        if(grants.contains("streaks")){
+            UUID rid=UUID.nameUUIDFromBytes(("streak:"+account).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            achievement(account,"streak",rid,streakDays(account,zone));
+        }
+        if(grants.contains("goals")){
+            for(UUID goal:db.queryForList("select id from reading_goals where user_id=? and is_active",UUID.class,account)){
+                achievement(account,"goal",goal,achieved(account,goal)?1:0);
+            }
+        }
+        db.update("update dear_life_link set metrics_due=now()+interval '5 minutes' where account=? and lease=?",account,lease);
+    }
+
     private void deliver(UUID account,UUID connection,UUID lease,UUID previous) {
         var identity=DearLifeController.identity(account,connection);
         var status=client.post("status",identity);
@@ -78,9 +110,9 @@ class DearLifeWorker {
                   """,account,cutoff);
                 db.update("""
                   insert into dear_life_outbox as q(account,kind,rid,occurred)
-                  select account,kind,rid,occurred from dear_life_source
+                  select account,kind,rid,occurred from dear_life_export
                   where account=? and occurred>=? and (kind<>'completion' or extra->>'completed'='true'
-                    or exists(select 1 from dear_life_outbox o where o.account=? and o.kind='completion' and o.rid=dear_life_source.rid))
+                    or exists(select 1 from dear_life_outbox o where o.account=? and o.kind='completion' and o.rid=dear_life_export.rid))
                   on conflict(account,kind,rid) do update set state='pending',attempts=0,error=null,
                     revision=q.revision+1,eid=gen_random_uuid(),created=clock_timestamp(),digest=null,
                     occurred=excluded.occurred,next_at=now(),removed=false
@@ -89,12 +121,19 @@ class DearLifeWorker {
             return true;
         }));
         if(!valid)return;
+        boolean metricFailure=false;
+        try {
+            metrics(account,lease,zone,grants,!request.equals(previous));
+        } catch(RuntimeException ex) {
+            // A temporarily unavailable analytics repository must not stall session delivery.
+            metricFailure=true;
+        }
         var rows=db.queryForList("""
             select q.*,s.occurred source_time,s.book_id,s.ending,s.seconds,s.pages,s.extra,
               coalesce(b.title,a.title) title,coalesce(a.author,
                (select min(au.name) from book_authors ba join authors au on au.id=ba.author_id where ba.book_id=b.id)) author
             from dear_life_outbox q
-            left join dear_life_source s on s.account=q.account and s.kind=q.kind and s.rid=q.rid
+            left join dear_life_export s on s.account=q.account and s.kind=q.kind and s.rid=q.rid
             left join books b on b.id=s.book_id and b.created_by=q.account and q.kind<>'listening'
             left join audiobooks a on a.id=s.book_id and a.user_id=q.account and q.kind='listening'
             where q.account=? and q.state='pending' and q.next_at<=now()
@@ -102,6 +141,7 @@ class DearLifeWorker {
             """,account);
         var events=new ArrayList<Map<String,Object>>();
         Map<UUID,Integer> attempts=new HashMap<>();
+        int bytes=13; // {"events":[]} plus separators below
         for(var row:rows){
             UUID eid=(UUID)row.get("eid");
             var event=build(row,grants,connection);
@@ -109,7 +149,10 @@ class DearLifeWorker {
                 db.update("update dear_life_outbox set state='skipped' where eid=?",eid);
                 continue;
             }
-            String hash=DearLifeClient.digest(json.writeValueAsBytes(event));
+            byte[] encoded=json.writeValueAsBytes(event);
+            if(bytes+encoded.length+1>131072)break; // leave remainder pending
+            bytes+=encoded.length+1;
+            String hash=DearLifeClient.digest(encoded);
             if(row.get("digest")!=null&&!hash.equals(row.get("digest"))){
                 db.update("""
                   update dear_life_outbox set revision=revision+1,eid=gen_random_uuid(),created=now(),
@@ -150,7 +193,8 @@ class DearLifeWorker {
             count(*) filter(where state='pending' and next_at<=now()) ready
             from dear_life_outbox where account=?
             """,account);
-        boolean finished=((Number)counts.get("pending")).longValue()==0;
+        boolean finished=!metricFailure && ((Number)counts.get("pending")).longValue()==0;
+        if(metricFailure)db.update("update dear_life_link set error='metrics_unavailable',metrics_due=now() where account=? and lease=?",account,lease);
         var report=new HashMap<>(identity);
         report.put("requestId",request);report.put("exported",counts.get("exported"));
         report.put("pending",counts.get("pending"));report.put("finished",finished);
@@ -173,15 +217,25 @@ class DearLifeWorker {
     static String stamp(Object time){
         return ((Timestamp)time).toInstant().truncatedTo(ChronoUnit.MILLIS).toString();
     }
+    private static final java.util.regex.Pattern UNSAFE=java.util.regex.Pattern.compile(
+            "(?i)content:|file:|data:|https?:|bearer\\s|[a-z]:/|(?:^|\\s)/|\\\\|[a-z0-9+/_=-]{100,}|[\\p{Cntrl}&&[^\\r\\n\\t]]");
+    private static boolean safeText(Object value,int max){
+        return value instanceof String text && !text.isBlank() && text.length()<=max && !UNSAFE.matcher(text).find();
+    }
     private static void metadata(Map<String,Object> payload,String key,Object value){
-        if(value instanceof String text && !text.isBlank() && text.length()<=240 &&
-            !text.matches("(?is).*(content:|file:|data:|https?:|bearer\\s|[a-z]:/|(?:^|\\s)/|\\\\|[a-z0-9+/_=-]{100,}|\\p{Cntrl}).*"))
-            payload.put(key,text);
+        if(safeText(value,240))payload.put(key,value);
     }
 
     Map<String,Object> build(Map<String,Object> row,Set<String> grants,UUID connection){
         String kind=row.get("kind").toString();
-        String category=switch(kind){case "audio"->"listening";case "goal"->"goals";case "rating"->"ratings";default->kind;};
+        String category=switch(kind){case "audio"->"listening";case "goal"->"goals";case "rating"->"ratings";
+            case "review"->"reviews";
+            case "reflection"->"journal";
+            case "annotation"->"annotations";
+            case "note"->"notes";
+            case "highlight"->"highlights";
+            case "streak","milestone"->"streaks";
+            default->kind;};
         boolean deleted=Boolean.TRUE.equals(row.get("removed"));
         if(!grants.contains(category)||(!deleted&&row.get("extra")==null))return null;
         var event=new TreeMap<>(DearLifeController.identity((UUID)row.get("account"),connection));
@@ -199,11 +253,18 @@ class DearLifeWorker {
             case "rating" -> "rating.upserted";
             case "progress" -> "reading.progress.updated";
             case "goal" -> "goal.upserted";
+            case "voice" -> "voice.metadata.upserted";
+            case "streak" -> "streak.updated";
+            case "milestone" -> "milestone.achieved";
+            case "review","note","annotation","highlight","reflection" -> kind+".upserted";
             case "completion" -> "book.completed";
             default -> category+".session."+(deleted?"deleted":((Number)row.get("revision")).longValue()>1?"corrected":"completed");
         });
         if(deleted)return event;
         payload.putAll(json.readValue(row.get("extra").toString(),new tools.jackson.core.type.TypeReference<Map<String,Object>>(){}));
+        if(kind.equals("goal")&&Boolean.TRUE.equals(payload.get("achieved")))event.put("type","goal.achieved");
+        if(payload.containsKey("text")&&!safeText(payload.get("text"),4000))return null;
+        if(payload.containsKey("label")&&!safeText(payload.get("label"),240))return null;
         if(row.get("book_id")!=null)payload.put("bookId",row.get("book_id"));
         if(grants.contains("metadata")){
             metadata(payload,"title",row.get("title"));metadata(payload,"author",row.get("author"));

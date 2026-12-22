@@ -8,7 +8,7 @@ const {sql,close}=await local();
 try {
  const dir=new URL('../backend/reading-sanctuary-api/src/main/resources/db/migration/',import.meta.url);
  const version=f=>Number(f.match(/^V(\d+)__/)[1]);
- for(const file of readdirSync(dir).filter(x=>/^V\d+__.*\.sql$/.test(x)&&version(x)<=49).sort((a,b)=>version(a)-version(b))){
+ for(const file of readdirSync(dir).filter(x=>/^V\d+__.*\.sql$/.test(x)&&version(x)<=50).sort((a,b)=>version(a)-version(b))){
    try {await sql(readFileSync(new URL(file,dir),'utf8'))}
    catch(e){console.error(file,e.message);throw e}
  }
@@ -25,7 +25,8 @@ try {
    const bridge=createServer(async(req,res)=>{
     if(req.headers['x-test']!==token){res.writeHead(403).end();return}
     try{
-     let text='';for await(const b of req)text+=b
+     const parts=[];for await(const b of req)parts.push(b)
+     const text=Buffer.concat(parts).toString('utf8')
      const op=req.url.slice(1)
      const result=await receiver.call(op,JSON.parse(text),'rail')
      if(result.error)throw Error(result.error)
@@ -39,13 +40,24 @@ try {
    try{
     bridge.listen(0,'127.0.0.1');await once(bridge,'listening')
     const cfg=await receiver.call('snapshot',{zone:'UTC'})
-    await receiver.call('settings',{zone:'UTC',permissions:cfg.permissions,history:0,prefs:{mappings:[],planner:true,widget:true,journal:false}})
+    await receiver.call('settings',{zone:'UTC',permissions:[...cfg.permissions,'notes','journal','highlights','annotations','voice','reviews'],history:0,prefs:{mappings:[],planner:true,widget:true,journal:false}})
     const {code}=await receiver.call('code')
     const child=spawn(process.argv[2],['@'+process.argv[3]],{stdio:['pipe','inherit','inherit']})
     child.stdin.end(JSON.stringify({port,password,token,code,bridge:bridge.address().port})+'\n')
     const [status]=await once(child,'exit')
     assert.equal(status,0)
-    assert.deepEqual(sums,[35,55,40])
+    assert.deepEqual(sums,[35,55,40,40,40])
+    const {records}=await receiver.call('snapshot',{zone:'UTC'})
+    assert.equal(records.filter(x=>x.kind==='note'&&x.data.text==='日'.repeat(3800)).length,12)
+    const record=k=>records.find(x=>x.kind===k&&x.data.text?.length!==3800)?.data
+    for (const [kind,text] of Object.entries({note:'Note sample',reflection:'Journal edited',review:'Review sample',highlight:'Highlight sample',annotation:'Annotation sample'})) assert.equal(record(kind)?.text,text,kind)
+    assert.equal(record('voice').seconds,12)
+    assert.equal(record('voice').label,'Voice sample')
+    assert.equal(record('streak').days,7)
+    assert.equal(record('milestone').label,'7-day reading streak')
+    assert.equal(record('goal').achieved,true)
+    assert.doesNotMatch(JSON.stringify(records),/private-recording|private-transcript|Private title|Secret/i)
+    console.log('Journal, voice metadata, streak, goal and milestone assertions passed')
     assert.equal((await receiver.call('snapshot',{zone:'UTC'})).link,null)
     console.log('Cross-database flow verified',sums)
    } finally{bridge.close();await receiver.close()}
@@ -65,5 +77,11 @@ try {
  assert.equal((await sql("select seconds from dear_life_source where kind='audio'")).rows[0].seconds,1200);
  await sql("update books set reading_status='COMPLETED',completed_at=current_date where id=$1",book);
  assert.equal((await sql("select extra from dear_life_source where kind='completion' and rid=$1",book)).rows[0].extra.completed,true);
+ await sql("insert into book_notes(book_id,title,content,note_category) values($1,'secret','no grant','NOTE')",book)
+ assert.equal((await sql("select count(*) n from dear_life_outbox where account=$1 and kind='note'",account)).rows[0].n,'0')
+ await sql("update dear_life_link set grants='[\"notes\"]' where account=$1",account)
+ assert.equal((await sql("select count(*) n from dear_life_export where account=$1 and kind='note'",account)).rows[0].n,'1')
+ await sql("update dear_life_link set grants='[]' where account=$1",account)
+ assert.equal((await sql("select count(*) n from dear_life_export where account=$1 and kind='note'",account)).rows[0].n,'0')
  console.log('Booklynn SQL migration and outbox checks passed');
 } finally {await close()}

@@ -40,13 +40,16 @@ public class NotificationService {
     private final UserDeviceRepository deviceRepository;
     private final UserRepository userRepository;
     private final FcmPushService fcmPushService;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     public NotificationService(
             AppNotificationRepository notificationRepository,
             NotificationPreferenceRepository preferenceRepository,
             UserDeviceRepository deviceRepository,
             UserRepository userRepository,
-            FcmPushService fcmPushService) {
+            FcmPushService fcmPushService,
+            org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
         this.notificationRepository = notificationRepository;
         this.preferenceRepository = preferenceRepository;
         this.deviceRepository = deviceRepository;
@@ -212,6 +215,16 @@ public class NotificationService {
         NotificationPreference prefs = getOrCreatePreferences(userId);
         boolean allowedByPref = prefs.isCategoryEnabled(category);
         if (!bypassPreference && !allowedByPref) {
+            // Muting notifications does not disable an explicitly linked streak feed.
+            if (category == NotificationCategory.MILESTONES && referenceId != null
+                    && referenceId.matches("[0-9]{1,9}")
+                    && java.util.Set.of("BOOK_MILESTONE","STREAK_MILESTONE","WEEKLY_PAGES_MILESTONE").contains(kind)) {
+                jdbc.update("""
+                    insert into dear_life_milestone(user_id,kind,dedupe_key,reference_id)
+                    select account,?,?,? from dear_life_link where account=? and state='active'
+                    and jsonb_exists(grants,'streaks') on conflict(user_id,dedupe_key) do nothing
+                    """,kind,dedupeKey,referenceId,userId);
+            }
             return Optional.empty();
         }
         if (notificationRepository.existsByUser_IdAndDedupeKey(userId, dedupeKey)) {
