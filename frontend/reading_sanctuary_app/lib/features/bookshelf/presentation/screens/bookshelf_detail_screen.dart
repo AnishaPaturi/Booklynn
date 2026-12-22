@@ -758,7 +758,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                                 child: Text('Export visible shelf as PNG')),
                             PopupMenuItem(
                               value: 'decor',
-                              child: Text('Decorate Shelf (30)'),
+                              child: Text('Shelf Collectibles (139)'),
                             ),
                             PopupMenuItem(
                               value: 'figurine',
