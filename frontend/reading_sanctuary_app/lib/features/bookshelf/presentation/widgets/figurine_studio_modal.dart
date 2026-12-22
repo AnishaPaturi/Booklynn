@@ -268,7 +268,7 @@ class FigurineSpec {
 
     final art = rig['artwork'] ?? row['artwork'];
     return FigurineSpec(
-      artwork: art is int && art >= 0 && art < figurinePresets.length ? art : -1,
+      artwork: art is int && art >= 0 && art < _illustrations.length ? art : -1,
       relief: (rig['relief'] ?? row['relief']) == true,
       id: row['id']?.toString(),
       version: ((row['current_version'] ?? row['version']) as num?)?.toInt(),
