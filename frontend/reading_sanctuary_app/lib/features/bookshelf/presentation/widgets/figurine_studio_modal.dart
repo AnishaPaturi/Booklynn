@@ -1,5 +1,6 @@
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'dart:async';
+import '../providers/bookshelf_provider.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show rootBundle;
 import 'dart:convert';
@@ -570,6 +571,7 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
 
 class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
   late FigurineSpec _spec;
+  late String _destinationShelfId = widget.shelfId;
   final List<FigurineSpec> _history = [];
   int _historyIdx = -1;
   final TextEditingController _nameController = TextEditingController();
@@ -970,7 +972,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       _statusNotice = null;
     });
     final finalSpec = _spec.copyWith(
-      shelfId: widget.shelfId,
+      shelfId: _destinationShelfId,
       characterName: _nameController.text.trim().isEmpty
           ? 'Figurine'
           : _nameController.text.trim(),
@@ -980,12 +982,12 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     FigurineSpec savedSpec = finalSpec;
     final isAuthenticated = ref.read(authNotifierProvider).isAuthenticated;
     final isSyncableShelf =
-        !widget.shelfId.startsWith('local_') && widget.shelfId.length >= 16;
+        !_destinationShelfId.startsWith('local_') && _destinationShelfId.length >= 16;
 
     if (isAuthenticated && isSyncableShelf) {
       try {
         final body = {
-          'shelfId': widget.shelfId,
+          'shelfId': _destinationShelfId,
           'characterName': finalSpec.characterName,
           if (!_saveAsCopy && finalSpec.version != null)
             'expectedVersion': finalSpec.version,
@@ -1006,6 +1008,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                 body: body)
             : await client.post('/shelves-studio/figurines', body: body);
         if (res is Map && res['id'] != null) {
+          if (_destinationShelfId != widget.shelfId && (res['shelfId'] ?? res['shelf_id'])?.toString() != _destinationShelfId) {
+            throw const FormatException('Cloud did not confirm destination bookshelf.');
+          }
           savedSpec = finalSpec.copyWith(
               id: res['id'].toString(),
               version: (res['version'] as num?)?.toInt(),
@@ -1031,6 +1036,13 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           });
           return;
         }
+        if (_destinationShelfId != widget.shelfId) {
+          setState(() {
+            _saving = false;
+            _statusNotice = 'Could not move figurine. Original placement preserved. Please retry.';
+          });
+          return;
+        }
         savedSpec = savedSpec.copyWith(pendingSync: true);
         setState(() {
           _saving = false;
@@ -1047,9 +1059,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     }
 
     if (!mounted) return;
-    ref
-        .read(shelfFigurinesProvider.notifier)
-        .upsertLocal(savedSpec, previousId: finalSpec.id);
+    final notifier = ref.read(shelfFigurinesProvider.notifier);
+    if (!_saveAsCopy && _destinationShelfId != widget.shelfId && finalSpec.id != null) {
+      notifier.removeLocal(widget.shelfId, finalSpec.id!);
+    }
+    notifier.upsertLocal(savedSpec, previousId: finalSpec.id);
     if (_saveAsCopy) {
       unawaited(ref.read(shelfFigurinesProvider.notifier).loadAll());
     }
@@ -1058,7 +1072,8 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
 
   @override
   Widget build(BuildContext context) {
-    final maxTier = math.max(1, widget.tierCount);
+    final maxTier = math.max(1, _destinationShelfId == widget.shelfId ? widget.tierCount : 1);
+    final destinations = ref.watch(bookshelfListProvider).where((s) => s.id != widget.shelfId && !s.id.startsWith('local_') && s.id.length >= 16).toList();
     return Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.92,
@@ -1344,6 +1359,23 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
             ),
             const SizedBox(height: 10),
             ],
+            if (widget.initial != null && destinations.isNotEmpty && !widget.shelfId.startsWith('local_') && widget.shelfId.length >= 16 && ref.watch(authNotifierProvider).isAuthenticated)
+              DropdownButtonFormField<String>(
+                value: destinations.any((s) => s.id == _destinationShelfId) ? _destinationShelfId : widget.shelfId,
+                decoration: const InputDecoration(labelText: 'Move to Bookshelf'),
+                items: [
+                  DropdownMenuItem(value: widget.shelfId, child: const Text('Current bookshelf')),
+                  for (final shelf in destinations)
+                    DropdownMenuItem(value: shelf.id, child: Text(shelf.name)),
+                ],
+                onChanged: _saving ? null : (value) {
+                  if (value == null) return;
+                  setState(() {
+                    _destinationShelfId = value;
+                    _spec = _spec.copyWith(targetTierIndex: 0);
+                  });
+                },
+              ),
             Row(
               children: [
                 Text('Tier:', style: GoogleFonts.inter(fontSize: 12.5)),
