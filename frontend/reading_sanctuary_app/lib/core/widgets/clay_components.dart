@@ -340,7 +340,10 @@ class ClayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final baseColor = color ?? ClayColors.cardBg;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final baseColor = color ?? scheme.surface;
 
     return GestureDetector(
       onTap: onTap,
@@ -352,12 +355,12 @@ class ClayCard extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color.lerp(baseColor, Colors.white.withValues(alpha: baseColor.a),
+              Color.lerp(baseColor, (dark ? scheme.surfaceContainerHigh : Colors.white).withValues(alpha: baseColor.a),
                   0.26)!,
               baseColor,
               Color.lerp(
                   baseColor,
-                  ClayColors.primaryContainer.withValues(alpha: baseColor.a),
+                  scheme.primaryContainer.withValues(alpha: baseColor.a),
                   0.10)!,
             ],
             stops: const [0, 0.55, 1],
@@ -365,13 +368,13 @@ class ClayCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(borderRadius),
           border: border ??
               Border.all(
-                color: const Color(0xFFDDD6FE).withValues(alpha: 0.6),
+                color: scheme.outlineVariant.withValues(alpha: 0.6),
                 width: 1.2,
               ),
           boxShadow: [
             // Outer Shadow: box-shadow: 0 10px 20px rgba(108, 92, 231, 0.10), 0 4px 6px rgba(0, 0, 0, 0.04);
             BoxShadow(
-              color: const Color(0xFF6C5CE7).withValues(alpha: 0.10),
+              color: scheme.shadow.withValues(alpha: dark ? 0.24 : 0.10),
               blurRadius: 20,
               offset: const Offset(0, 10),
             ),
@@ -382,7 +385,7 @@ class ClayCard extends StatelessWidget {
             ),
             // Specular top highlight
             BoxShadow(
-              color: Colors.white.withValues(alpha: 0.8),
+              color: (dark ? scheme.surfaceContainerHigh : Colors.white).withValues(alpha: dark ? 0.3 : 0.8),
               blurRadius: 3,
               offset: const Offset(0, -2),
             ),
