@@ -339,8 +339,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
       if (kIsWeb) {
         await bridge.callMethod('eval', [script]);
       } else {
-        await bridge
-            .callMethod(_pageGestureScript, [_continuousVerticalScroll]);
+        await bridge.callMethod('eval', [script]);
       }
     } catch (error) {
       debugPrint('Could not install EPUB page gestures: $error');
@@ -349,7 +348,6 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
   static const _pageGestureScript = r"""(function (continuousScroll) {
     if (typeof rendition === 'undefined' || !rendition || rendition.booklynnGestures) return;
-    rendition.booklynnGestures = true;
     let timer;
     let lastTap;
     if (continuousScroll) {
@@ -496,7 +494,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
     };
     function send(gesture) {
       const bridge = window.flutter_inappwebview || window.parent?.flutter_inappwebview;
-      bridge?.callHandler('booklynnPageGesture', gesture);
+      if (bridge && typeof bridge.callHandler === 'function') {
+        bridge.callHandler('booklynnPageGesture', gesture);
+      } else {
+        console.warn('Booklynn EPUB gesture bridge unavailable');
+      }
     }
     function attachDocument(doc) {
       if (!doc || doc.booklynnGestures) return;
@@ -512,13 +514,13 @@ class EpubReaderViewState extends State<EpubReaderView> {
       doc.addEventListener('pointerdown', (event) => {
         origin = event.isPrimary && event.button === 0
           ? { x: event.clientX, y: event.clientY, time: Date.now() } : null;
-      }, { passive: true });
-      doc.addEventListener('pointercancel', () => { origin = null; });
+      }, { passive: true, capture: true });
+      doc.addEventListener('pointercancel', () => { origin = null; }, { capture: true });
       doc.addEventListener('pointermove', (event) => {
         if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 12) {
           origin = null;
         }
-      }, { passive: true });
+      }, { passive: true, capture: true });
       doc.addEventListener('pointerup', (event) => {
         const start = origin;
         origin = null;
@@ -554,13 +556,14 @@ class EpubReaderViewState extends State<EpubReaderView> {
           if (doc.getSelection()?.isCollapsed !== false) {
             send('single');
           }
-        }, 295);
-      }, { passive: true });
+        }, 350);
+      }, { passive: true, capture: true });
     }
     const attach = contents => attachDocument(contents.document);
     rendition.hooks.content.register(attach);
     rendition.getContents().forEach(attach);
     attachDocument(document);
+    rendition.booklynnGestures = true;
   })""";
 
   Future<void> markSpeech(
