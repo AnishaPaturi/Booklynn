@@ -394,12 +394,15 @@ class BookshelfSection extends ConsumerWidget {
           FigurineStudioModal.show(
             context,
             shelfId: figure.shelfId,
-            tierCount: 3,
-            initial: figure.copyWith(positionX: position),
+            tierCount: ((totalBooks ?? books.length) / ShelfSlots.perTier).ceil().clamp(1, 1000).toInt(),
+            initial: figure.copyWith(
+              positionX: position,
+              targetTierIndex: (tierStart ?? 0) ~/ ShelfSlots.perTier,
+            ),
           );
         },
         builder: (context, candidates, rejected) => SizedBox(
-          width: candidates.isEmpty ? 4 : 28,
+          width: candidates.isEmpty ? 12 : 28,
           height: bookHeight,
           child: candidates.isEmpty ? null : const ColoredBox(color: Color(0x557D5AB5)),
         ),
