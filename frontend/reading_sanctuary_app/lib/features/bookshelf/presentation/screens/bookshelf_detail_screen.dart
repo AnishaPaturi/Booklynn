@@ -558,10 +558,31 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                 layoutStyle: layoutStyle,
                 books: orderedBooks,
                 figures: shelfFigurines,
-                onMove: _arrangeMode && _searchQuery.isEmpty
+                onMove: _searchQuery.isEmpty
                     ? (from, to) {
-                        if (from >= orderedBooks.length) return;
-                        _moveBookInDraft(orderedBooks[from].id, to - from);
+                        if (from < 0 || from >= orderedBooks.length || orderedBooks.isEmpty) return;
+                        if (_arrangeMode) {
+                          _moveBookInDraft(orderedBooks[from].id, to - from);
+                          return;
+                        }
+                        final reordered = List<Book>.from(orderedBooks);
+                        final target = to.clamp(0, reordered.length - 1);
+                        final moved = reordered.removeAt(from);
+                        reordered.insert(target, moved);
+                        final base = _effectiveConfig(shelf);
+                        final placements = [
+                          for (var i = 0; i < reordered.length; i++)
+                            BookPlacementSpec(
+                              bookId: reordered[i].id,
+                              compartmentIndex: i ~/ ShelfSlots.perTier,
+                              orderIndex: i,
+                              orientation: base.manualPlacements.where((p) => p.bookId == reordered[i].id).firstOrNull?.orientation ?? BookDisplayOrientation.upright,
+                            ),
+                        ];
+                        unawaited(_saveConfig(shelf, base.copyWith(
+                          arrangementMode: BookArrangementMode.manual,
+                          manualPlacements: placements,
+                        )));
                       }
                     : null,
                 theme: theme,
