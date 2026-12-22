@@ -234,9 +234,6 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                             ),
                           ),
 
-                          // Mobile Bottom Nav
-                          if (!isWide)
-                            const ClayBottomNav(activeRoute: '/discover'),
                         ],
                       ),
                     ],
