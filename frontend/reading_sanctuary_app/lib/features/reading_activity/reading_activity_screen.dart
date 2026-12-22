@@ -323,6 +323,11 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Back',
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () => context.canPop() ? context.pop() : context.go('/home'),
+        ),
         title: Text(switch (_view) {
           0 => 'Daily Reading Activity',
           1 => 'Weekly Reading Activity',
@@ -401,7 +406,10 @@ class _ReadingActivityScreenState extends ConsumerState<ReadingActivityScreen> {
           const SizedBox(height: 12),
           data.when(
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, __) => const Text('Could not open your activity history.'),
+            error: (_, __) => Column(children: [
+              const Text('Could not open your activity history.'),
+              TextButton(onPressed: () => ref.invalidate(activityRowsProvider((first: from, last: through))), child: const Text('Retry')),
+            ]),
             data: (rawRows) {
               final rows = _applyModalityFilter(rawRows);
               return switch (_view) {
