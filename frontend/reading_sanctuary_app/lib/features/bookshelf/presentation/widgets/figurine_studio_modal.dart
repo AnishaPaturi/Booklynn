@@ -426,6 +426,40 @@ class ShelfFigurinesNotifier
     unawaited(_saveCache(next));
   }
 
+  Future<void> moveToShelf(FigurineSpec original, String targetShelfId, {required double positionX}) async {
+    final sourceId = original.shelfId;
+    final moved = original.copyWith(shelfId: targetShelfId,
+      positionX: positionX.clamp(-1.0, 1.0), pendingSync: true);
+    _revision++;
+    final next = Map<String, List<FigurineSpec>>.from(state);
+    next[sourceId] = List<FigurineSpec>.from(next[sourceId] ?? const [])
+      ..removeWhere((f) => f.id == original.id);
+    final target = List<FigurineSpec>.from(next[targetShelfId] ?? const [])
+      ..removeWhere((f) => f.id == original.id);
+    target.add(moved);
+    next[targetShelfId] = target;
+    state = next;
+    unawaited(_saveCache(next));
+    final client = _apiClient;
+    if (!_isAuthenticated || client == null || original.id == null ||
+        original.id!.startsWith('local_')) return;
+    try {
+      final result = await client.put('/shelves-studio/figurines/${original.id}',
+        body: {
+          'bookTitle': original.bookTitle, 'tierIndex': moved.targetTierIndex,
+          'positionX': moved.positionX, 'pose': moved.pose, 'scale': moved.scale,
+          'rotationDeg': moved.rotationYDeg,
+          'rigConfigJson': jsonEncode(moved.toRigJson()),
+          'shelfId': targetShelfId, 'expectedVersion': original.version,
+        });
+      if (result is Map && result['version'] is num) {
+        upsertLocal(moved.copyWith(version: (result['version'] as num).toInt(), pendingSync: false));
+      }
+    } catch (_) {
+      // Keep the account-scoped local move for later reconciliation.
+    }
+  }
+
   void removeLocal(String shelfId, String figurineId) {
     _revision++;
     final current = List<FigurineSpec>.from(state[shelfId] ?? const [])
