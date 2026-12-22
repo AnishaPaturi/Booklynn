@@ -166,6 +166,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   Future<void> _handleDropToCustomShelf(
     ShelfBookDragPayload payload,
     BookshelfModel targetShelf,
+    List<Book> destinationBooks,
+    int targetIndex,
   ) async {
     final fromShelfId = payload.sourceShelfId.startsWith('custom:')
         ? payload.sourceShelfId.substring('custom:'.length)
@@ -179,6 +181,16 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
             toShelfId: targetShelf.id,
             bookId: payload.book.id,
           );
+      if (!mounted) return;
+      final ordered = destinationBooks.where((book) => book.id != payload.book.id).toList();
+      ordered.add(payload.book);
+      await _reorderWithinShelf(
+        'custom:${targetShelf.id}',
+        ordered,
+        ordered.length - 1,
+        targetIndex.clamp(0, ordered.length - 1).toInt(),
+        customShelf: targetShelf,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1195,10 +1207,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   newIdx,
                                                   customShelf: shelf,
                                                 ),
-                                                onAcceptBookDrop: (payload,
-                                                        _) =>
+                                                onAcceptBookDrop: (payload, targetIndex) =>
                                                     _handleDropToCustomShelf(
-                                                        payload, shelf),
+                                                        payload, shelf, filteredShelfBooks, targetIndex),
                                                 onHeaderTap: () =>
                                                     _openShelfDetail(shelf),
                                                 onAddBooksTap: () =>
