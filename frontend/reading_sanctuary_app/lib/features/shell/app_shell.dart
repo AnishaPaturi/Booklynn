@@ -1048,7 +1048,7 @@ class _AppShellState extends ConsumerState<AppShell>
         _scheduleBookshelfSnapshot();
       });
     }
-    final location = widget.location;
+    final location = Uri.parse(widget.location).path;
     final segments = Uri.parse(location).pathSegments;
     final isReaderRoute = segments.length >= 2 && segments.first == 'reader';
     final isAudioPlayer = segments.length == 3 &&
@@ -1114,15 +1114,15 @@ class _AppShellState extends ConsumerState<AppShell>
                         padding:
                             const EdgeInsets.only(left: 16, top: 8, bottom: 4),
                         child: ClayCard(
-                          color: const Color(0xFFFFF1D1),
+                          color: Theme.of(context).colorScheme.primaryContainer,
                           borderRadius: 16,
                           padding: EdgeInsets.zero,
                           child: IconButton(
                             tooltip: 'Open menu',
                             onPressed: () =>
                                 _navigationScaffold.currentState?.openDrawer(),
-                            icon: const Icon(Icons.menu_rounded,
-                                color: ClayColors.deepPurple),
+                            icon: Icon(Icons.menu_rounded,
+                                color: Theme.of(context).colorScheme.onPrimaryContainer),
                           ),
                         ),
                       )
