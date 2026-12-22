@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/widgets/clay_components.dart';
 import '../../data/models/decor_catalog.dart';
+import '../../application/shelf_slots.dart';
 import 'figurine_studio_modal.dart';
 
 class ShelfDecorDragPayload {
@@ -63,7 +64,7 @@ class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
     final shelfId = widget.shelfId.startsWith('custom:')
         ? widget.shelfId.substring(7) : widget.shelfId;
     await FigurineStudioModal.show(context, shelfId: shelfId,
-        tierCount: ((widget.bookCount + 9) ~/ 10).clamp(1, 100).toInt(), initial: figure);
+        tierCount: (widget.bookCount / ShelfSlots.perTier).ceil().clamp(1, 100).toInt(), initial: figure);
   }
   int _targetGapIndex = 0;
 
