@@ -694,12 +694,6 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       },
       child: Scaffold(
         backgroundColor: _canvas,
-        bottomNavigationBar: MediaQuery.sizeOf(context).width >= 850
-            ? null
-            : const SafeArea(
-                top: false,
-                child: ClayBottomNav(activeRoute: '/voice-recorder'),
-              ),
         body: SafeArea(
           bottom: false,
           child: Center(
