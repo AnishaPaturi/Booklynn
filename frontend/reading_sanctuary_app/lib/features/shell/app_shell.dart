@@ -1052,7 +1052,8 @@ class _AppShellState extends ConsumerState<AppShell>
     final segments = Uri.parse(location).pathSegments;
     final isReaderRoute = segments.length >= 2 && segments.first == 'reader';
     final isAudioPlayer = segments.length == 3 &&
-        segments.first == 'audiobooks' && segments.last == 'player';
+        ((segments.first == 'audiobooks' && segments.last == 'player') ||
+         segments.first == 'listen');
     final immersiveReader = isReaderRoute &&
         ref.watch(bookReaderSettingsProvider(segments[1])).fullScreenMode;
     final width = MediaQuery.sizeOf(context).width;
@@ -1071,6 +1072,12 @@ class _AppShellState extends ConsumerState<AppShell>
       '/notifications',
       '/help',
       '/library/discover',
+      '/discover-online',
+      '/library/add',
+      '/library/add-manual',
+      '/library/import',
+      '/add-book',
+      '/audiobooks/import',
     }.contains(location);
     final showBar = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
