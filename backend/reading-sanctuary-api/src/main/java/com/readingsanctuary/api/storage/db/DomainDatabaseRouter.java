@@ -123,8 +123,21 @@ public class DomainDatabaseRouter {
             HikariConfig cfg = new HikariConfig();
             cfg.setPoolName("booklynn-" + key);
             cfg.setJdbcUrl(resolveJdbcUrl(key));
-            cfg.setUsername(username);
-            cfg.setPassword(password);
+            String prefix = "BOOKLYNN_DB_" + key.toUpperCase(Locale.ROOT);
+            String domainUsername = System.getenv(prefix + "_USERNAME");
+            String domainPassword = System.getenv(prefix + "_PASSWORD");
+            String explicitUrl = System.getenv(prefix + "_URL");
+            if (explicitUrl != null && !explicitUrl.isBlank()) {
+                if (domainUsername == null || domainUsername.isBlank()
+                        || domainPassword == null || domainPassword.isBlank()) {
+                    throw new IllegalStateException("Missing independent credentials for domain " + key);
+                }
+                cfg.setUsername(domainUsername);
+                cfg.setPassword(domainPassword);
+            } else {
+                cfg.setUsername(username);
+                cfg.setPassword(password);
+            }
             cfg.setDriverClassName("org.postgresql.Driver");
             cfg.setMaximumPoolSize(2);
             cfg.setMinimumIdle(0);
@@ -147,7 +160,7 @@ public class DomainDatabaseRouter {
             try {
                 templateFor(domainKey).update(sql, args);
             } catch (Exception ex) {
-                log.warn("Domain DB mirror failed for {}: {}", domainKey, ex.getMessage());
+                log.warn("Domain DB mirror failed for {}: {}", domainKey, ex.getClass().getSimpleName());
             }
         });
     }
@@ -183,7 +196,7 @@ public class DomainDatabaseRouter {
                 domains.put(key, Map.of(
                         "database", dbName,
                         "status", "DOWN",
-                        "error", ex.getMessage() != null ? ex.getMessage() : "connection_failed"
+                        "error", ex.getClass().getSimpleName()
                 ));
             }
         }
