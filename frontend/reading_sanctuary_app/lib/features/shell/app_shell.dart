@@ -1082,7 +1082,7 @@ class _AppShellState extends ConsumerState<AppShell>
     final showBar = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
         location != '/calendar' &&
-        (isWide || !_pagesWithMobileBar.contains(location));
+        (isWide || !_pagesWithMobileBar.contains(location) || location == '/home' || location == '/dashboard');
     final isGoals = location == '/statistics/goals';
     final activeRoute = isGoals
         ? '/home'
