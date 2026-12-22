@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../core/widgets/clay_components.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../utils/audiobook_duration_utils.dart';
 import '../providers/audiobook_providers.dart';
