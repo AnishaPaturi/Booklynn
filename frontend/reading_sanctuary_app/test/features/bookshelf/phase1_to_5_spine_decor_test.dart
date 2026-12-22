@@ -123,9 +123,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Shelf Decorations (30)'), findsOneWidget);
-      expect(find.text('All (30)'), findsOneWidget);
-      await tester.tap(find.text('Plants'));
+      expect(find.text('Shelf Collectibles (139)'), findsOneWidget);
+      expect(find.text('All (139)'), findsOneWidget);
+      expect(tester.widget<GridView>(find.byType(GridView)).childrenDelegate.estimatedChildCount, 139);
+      await tester.tap(find.text('Original (30)'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<GridView>(find.byType(GridView)).childrenDelegate.estimatedChildCount, 30);
+      await tester.enterText(find.byType(TextField), 'Monstera');
       await tester.pumpAndSettle();
       expect(find.text('Monstera Pot'), findsOneWidget);
 
