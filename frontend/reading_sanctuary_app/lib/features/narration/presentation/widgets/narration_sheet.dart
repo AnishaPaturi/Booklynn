@@ -1603,8 +1603,6 @@ class NarrationCompactBar extends ConsumerWidget {
     final controller = ref.watch(narrationControllerProvider(scope).notifier);
     final state = ref.watch(narrationControllerProvider(scope));
     if (!state.hasSession) return const SizedBox.shrink();
-    final book = ref.watch(booksProvider).valueOrNull
-        ?.where((book) => book.id == scope.bookId).firstOrNull;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF221B36) : Colors.white;
     final onSurface = isDark ? Colors.white : const Color(0xFF2A2140);
