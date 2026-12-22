@@ -176,7 +176,10 @@ public class BookService {
             book.setCurrentPage(request.currentPage());
         }
         if (request.totalPages() != null) {
-            book.setTotalPages(request.totalPages());
+            if (request.totalPages() < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Total pages must not be negative");
+            }
+            book.setTotalPages(request.totalPages() == 0 ? null : request.totalPages());
         }
         book.setAudioDurationSeconds(request.audioDurationSeconds());
         if (request.startedAt() != null) {
@@ -310,7 +313,10 @@ public class BookService {
             book.setCurrentPage(request.currentPage());
         }
         if (request.totalPages() != null) {
-            book.setTotalPages(request.totalPages());
+            if (request.totalPages() < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Total pages must not be negative");
+            }
+            book.setTotalPages(request.totalPages() == 0 ? null : request.totalPages());
         }
         if (request.startedAt() != null) {
             book.setStartedAt(request.startedAt());
