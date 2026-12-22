@@ -68,23 +68,6 @@ class _AppShellState extends ConsumerState<AppShell>
     '/settings',
     '/journal',
   };
-  static const _pagesWithMobileBar = {
-    '/home',
-    '/dashboard',
-    '/library',
-    '/bookshelves',
-    '/audiobooks',
-    '/discover',
-    '/reading',
-    '/favorites',
-    '/profile',
-    '/settings',
-    '/library/discover',
-    '/audiobooks/settings',
-    '/audiobooks/history',
-    '/audiobooks/bookmarks',
-    '/voice-recorder',
-  };
 
   final _navigationScaffold = GlobalKey<ScaffoldState>();
   static const _widgets = MethodChannel('booklynn/launcher_widgets');
@@ -1056,8 +1039,6 @@ class _AppShellState extends ConsumerState<AppShell>
          segments.first == 'listen');
     final immersiveReader = isReaderRoute &&
         ref.watch(bookReaderSettingsProvider(segments[1])).fullScreenMode;
-    final width = MediaQuery.sizeOf(context).width;
-    final isWide = width >= 850;
     final showMenu = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
         !_pagesWithMenu.contains(location);
@@ -1081,13 +1062,14 @@ class _AppShellState extends ConsumerState<AppShell>
     }.contains(location);
     final showBar = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
-        location != '/calendar' &&
-        (isWide || !_pagesWithMobileBar.contains(location) || location == '/home' || location == '/dashboard');
+        location != '/calendar';
     final isGoals = location == '/statistics/goals';
     final activeRoute = isGoals
         ? '/home'
         : switch (segments.firstOrNull) {
             'dashboard' => '/home',
+            'library' => '/library',
+            'audiobooks' => '/audiobooks',
             'bookshelf' => '/bookshelves',
             'book' || 'reader' || 'add-book' => '/library',
             'listen' || 'read-aloud' => '/audiobooks',
