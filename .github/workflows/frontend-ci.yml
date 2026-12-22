@@ -3,7 +3,7 @@ name: Frontend CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, step12-production-readiness, codex/booklynn-full-stack-integration]
+    branches: [main, step12-production-readiness, codex/booklynn-full-stack-integration, integration/p1-native-storage]
   pull_request:
     branches: [main]
 
