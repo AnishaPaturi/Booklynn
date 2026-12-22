@@ -15,6 +15,7 @@ import '../services/discovery_engine.dart';
 import '../services/duplicate_detection_service.dart';
 import '../services/file_checksum_service.dart';
 import '../services/folder_manager_service.dart';
+import '../services/platform/ios_book_scanner.dart';
 import '../services/platform_file_stream_service.dart';
 import 'batch_import_provider.dart';
 import 'book_selection_provider.dart';
@@ -32,7 +33,7 @@ final folderManagerServiceProvider =
 
 final bookScannerServiceProvider =
     ChangeNotifierProvider<BookScannerService>((ref) {
-  final folderManager = ref.watch(folderManagerServiceProvider);
+  final folderManager = ref.watch(folderManagerServiceProvider.notifier);
   final general = ref.watch(generalSettingsProvider);
   return BookScannerService(
     scanner: folderManager.scanner,
@@ -70,7 +71,7 @@ final duplicateDetectionServiceProvider =
 });
 
 final discoveryEngineProvider = ChangeNotifierProvider<DiscoveryEngine>((ref) {
-  final scannerService = ref.watch(bookScannerServiceProvider);
+  final scannerService = ref.watch(bookScannerServiceProvider.notifier);
   final duplicateService = ref.watch(duplicateDetectionServiceProvider);
   return DiscoveryEngine(
     scannerService: scannerService,
@@ -126,10 +127,19 @@ final folderImportJobProvider = Provider<
   Future<void> run(bool useBackgroundSnapshot) async {
     final folders = ref.read(folderManagerServiceProvider);
     final batch = ref.read(batchImportProvider.notifier);
-    final engine = ref.read(discoveryEngineProvider);
     if (!folders.isInitialized) await folders.initialize();
+    if (folders.scanner is IosBookScanner && active) {
+      await folders.verifyAllPermissions();
+    }
     if (!active || ref.read(batchImportProvider).isImporting) return;
-    if (!folders.folders.any((folder) => folder.isAccessible)) return;
+    if (!folders.folders.any((folder) => folder.isAccessible)) {
+      if (folders.folders.isNotEmpty) {
+        ref.read(folderImportMessageProvider.notifier).state =
+            'Folder access unavailable. Reconnect your folder in Files.';
+      }
+      return;
+    }
+    final engine = ref.read(discoveryEngineProvider);
     if (ref.read(bookUploadServiceProvider) is LocalBookImportService) {
       await importFolderBooks(ref,
           canImport: () => active,
@@ -139,6 +149,7 @@ final folderImportJobProvider = Provider<
             }
           },
           useBackgroundSnapshot: useBackgroundSnapshot);
+      if (active) await engine.runDiscovery(useBackgroundSnapshot: false);
       return;
     }
     ref.read(bookSelectionProvider.notifier).deselectAll();

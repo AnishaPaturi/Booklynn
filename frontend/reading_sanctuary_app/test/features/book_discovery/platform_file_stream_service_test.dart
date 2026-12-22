@@ -79,6 +79,38 @@ void main() {
     expect(channelCalls.any((c) => c.method == 'closeDocumentStream'), isTrue);
   });
 
+  test('iOS folder stream reads all expected bytes and closes', () async {
+    final chunks = await streamService
+        .streamIosFolderFile('ios-folder://test/book.m4b', 20)
+        .toList();
+    expect(chunks.expand((chunk) => chunk).length, 20);
+    expect(channelCalls.last.method, 'closeDocumentStream');
+  });
+
+  test('iOS folder stream rejects premature EOF and closes', () async {
+    const channel = MethodChannel('reading_sanctuary/saf');
+    var reads = 0;
+    var closed = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'openDocumentStream':
+          return 'ios-test';
+        case 'readDocumentStreamChunk':
+          return reads++ == 0 ? Uint8List.fromList([1, 2, 3]) : Uint8List(0);
+        case 'closeDocumentStream':
+          closed = true;
+          return null;
+      }
+      return null;
+    });
+    await expectLater(
+      streamService.streamIosFolderFile('ios-folder://test/book.epub', 20).toList(),
+      throwsStateError,
+    );
+    expect(closed, isTrue);
+  });
+
   test('Android attachments with unknown size stream until EOF', () async {
     const channel = MethodChannel('reading_sanctuary/saf');
     var reads = 0;

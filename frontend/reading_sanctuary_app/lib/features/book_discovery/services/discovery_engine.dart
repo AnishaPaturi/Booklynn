@@ -118,6 +118,9 @@ class DiscoveryEngine extends ChangeNotifier {
       final discovered = await scannerService.scanAllFolders(
           useBackgroundSnapshot: useBackgroundSnapshot);
 
+      if (discovered.isEmpty && scannerService.lastError != null) {
+        throw StateError(scannerService.lastError!);
+      }
       if (discovered.isEmpty) {
         _classifiedBooks = [];
         _updateProgress(

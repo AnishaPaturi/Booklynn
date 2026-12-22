@@ -43,12 +43,15 @@ Future<void> importFolderBooks(
   final keys = existing.map((file) => file.storageKey).toSet();
   final prefs = await AccountPreferences.getInstance();
   final reviewed = (prefs.getStringList(_reviewKey) ?? []).toSet();
+  hasher.startNewSession();
   onProgress('Scanning folders…');
   final files = List.of(await scanner.scanAllFolders(
     useBackgroundSnapshot: useBackgroundSnapshot,
   ))
     ..sort((a, b) => a.sizeBytes.compareTo(b.sizeBytes));
 
+  final scanError = scanner.lastError;
+  final failures = <String>[];
   var imported = 0;
   var failed = 0;
   final oversized = <String>[];
@@ -77,6 +80,10 @@ Future<void> importFolderBooks(
       onProgress('Importing ${file.name}… You can leave this page.');
       final header = file.headerBytes ??
           await platformScanner.readFileHeader(file.pathOrUri, maxBytes: 12);
+      if (file.pathOrUri.startsWith('ios-folder://') &&
+          (header == null || header.isEmpty)) {
+        throw StateError('File is unreadable. Check access or download it in Files.');
+      }
       final invalid = FileSignatureValidator.validateSignature(
           file.extension, header, file.sizeBytes);
       if (invalid != null) throw FormatException(invalid);
@@ -102,16 +109,25 @@ Future<void> importFolderBooks(
       oversized.add(file.name);
     } catch (error) {
       failed++;
+      failures.add('${file.name}: $error');
       debugPrint('Folder import failed for ${file.name}: $error');
     } finally {
-      if (importId != null) await importer.discard(importId);
+      if (importId != null) {
+        try {
+          await importer.discard(importId);
+        } catch (error) {
+          debugPrint('Folder import cleanup failed: $error');
+        }
+      }
     }
   }
   if (!canImport()) return;
   if (imported > 0) ref.invalidate(booksProvider);
   onProgress([
     '$imported new files imported.',
+    if (scanError != null) 'Scan issue: $scanError',
     if (failed > 0) '$failed failed. Scan again to retry.',
+    if (failures.isNotEmpty) failures.take(3).join('\n'),
     if (oversized.isNotEmpty)
       'Files exceeding the 1 GiB per-file limit: ${oversized.join(", ")}. '
           'Compress each file to 1 GiB or less, then scan again.',

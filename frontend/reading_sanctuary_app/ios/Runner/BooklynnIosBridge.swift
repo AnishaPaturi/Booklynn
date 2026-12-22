@@ -399,7 +399,7 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         includingResourceValuesForKeys: nil,
         relativeTo: nil
       )
-      let folderId = UUID().uuidString
+      let folderId = UUID().uuidString.lowercased()
       UserDefaults.standard.set(bookmark, forKey: "booklynn_ios_folder_\(folderId)")
       let name = url.lastPathComponent.isEmpty ? "Books" : url.lastPathComponent
       result([
@@ -420,8 +420,10 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
   }
 
   private func resolveFolderBookmark(folderId: String) -> URL? {
-    guard !folderId.isEmpty,
-          let bookmark = UserDefaults.standard.data(forKey: "booklynn_ios_folder_\(folderId)") else {
+    guard let uuid = UUID(uuidString: folderId) else { return nil }
+    let key = "booklynn_ios_folder_\(uuid.uuidString.lowercased())"
+    let legacyKey = "booklynn_ios_folder_\(uuid.uuidString)"
+    guard let bookmark = UserDefaults.standard.data(forKey: key) ?? UserDefaults.standard.data(forKey: legacyKey) else {
       return nil
     }
     var stale = false
@@ -430,8 +432,16 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       options: [],
       relativeTo: nil,
       bookmarkDataIsStale: &stale
-    ), !stale else {
+    ) else {
       return nil
+    }
+    if stale {
+      let accessing = url.startAccessingSecurityScopedResource()
+      defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+      guard let refreshed = try? url.bookmarkData(
+        options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil
+      ) else { return nil }
+      UserDefaults.standard.set(refreshed, forKey: key)
     }
     return url
   }
@@ -445,12 +455,18 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     let relative = components.percentEncodedPath
       .removingPercentEncoding?
       .trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
-    guard !relative.isEmpty else { return nil }
+    guard !relative.isEmpty,
+          !relative.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else { return nil }
     var url = root
     for component in relative.split(separator: "/") {
       url.appendPathComponent(String(component), isDirectory: false)
     }
     let accessing = root.startAccessingSecurityScopedResource()
+    let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+    guard url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(rootPath + "/") else {
+      if accessing { root.stopAccessingSecurityScopedResource() }
+      return nil
+    }
     return (url, folderId, root, accessing)
   }
 
@@ -461,15 +477,22 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
     }
     let accessing = root.startAccessingSecurityScopedResource()
     defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+    var enumerationError: Error?
     guard let enumerator = FileManager.default.enumerator(
       at: root,
       includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey],
-      options: [.skipsHiddenFiles]
+      options: [.skipsHiddenFiles],
+      errorHandler: { _, error in
+        enumerationError = error
+        return false
+      }
     ) else {
       result(FlutterError(code: "FOLDER_SCAN", message: "Unable to read the selected folder.", details: nil))
       return
     }
     var files: [[String: Any]] = []
+    var pendingCloudFiles: [String] = []
+    var cloudDownloadErrors: [String] = []
     for case let url as URL in enumerator {
       guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]),
             values.isDirectory != true else {
@@ -477,6 +500,17 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       }
       let ext = url.pathExtension.lowercased()
       guard supportedExtensions.contains(ext) else { continue }
+      if let cloud = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+         cloud.isUbiquitousItem == true,
+         cloud.ubiquitousItemDownloadingStatus == .notDownloaded {
+        do {
+          try FileManager.default.startDownloadingUbiquitousItem(at: url)
+          pendingCloudFiles.append(url.lastPathComponent)
+        } catch {
+          cloudDownloadErrors.append("\(url.lastPathComponent): \(error.localizedDescription)")
+        }
+        continue
+      }
       let rootPath = root.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
       let fullPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
       let relative = fullPath.hasPrefix(rootPath)
@@ -494,8 +528,20 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         "sizeBytes": values.fileSize ?? 0,
         "lastModifiedMs": Int64(modified.timeIntervalSince1970 * 1000),
         "parentFolderIdentifier": "ios-folder://\(folderId)",
-        "hasReliableMetadata": true,
+        "hasReliableMetadata": values.fileSize != nil && values.contentModificationDate != nil,
       ])
+    }
+    if let error = enumerationError {
+      result(FlutterError(code: "FOLDER_SCAN", message: error.localizedDescription, details: nil))
+      return
+    }
+    if !cloudDownloadErrors.isEmpty {
+      result(FlutterError(code: "ICLOUD_DOWNLOAD", message: cloudDownloadErrors.joined(separator: "; "), details: nil))
+      return
+    }
+    if !pendingCloudFiles.isEmpty {
+      result(FlutterError(code: "ICLOUD_PENDING", message: "Downloading \(pendingCloudFiles.count) iCloud file(s). Rescan after downloads finish in Files.", details: nil))
+      return
     }
     result(files)
   }
@@ -511,8 +557,12 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       return
     }
     defer { handle.closeFile() }
-    let data = handle.readData(ofLength: max(0, maxBytes))
-    result(FlutterStandardTypedData(bytes: data))
+    do {
+      let data = try handle.read(upToCount: max(0, maxBytes)) ?? Data()
+      result(FlutterStandardTypedData(bytes: data))
+    } catch {
+      result(FlutterError(code: "FILE_READ", message: error.localizedDescription, details: nil))
+    }
   }
 
   private var iosFolderStreamSessions: [String: (handle: FileHandle, root: URL, accessing: Bool)] = [:]
@@ -534,11 +584,15 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
 
   private func readIosFolderStreamChunk(sessionId: String, length: Int, result: @escaping FlutterResult) {
     guard let session = iosFolderStreamSessions[sessionId] else {
-      result(FlutterStandardTypedData(bytes: Data()))
+      result(FlutterError(code: "STREAM_CLOSED", message: "File stream is no longer open.", details: nil))
       return
     }
-    let data = session.handle.readData(ofLength: max(0, length))
-    result(FlutterStandardTypedData(bytes: data))
+    do {
+      let data = try session.handle.read(upToCount: max(0, length)) ?? Data()
+      result(FlutterStandardTypedData(bytes: data))
+    } catch {
+      result(FlutterError(code: "FILE_READ", message: error.localizedDescription, details: nil))
+    }
   }
 
   private func closeIosFolderStream(sessionId: String, result: @escaping FlutterResult) {
@@ -569,13 +623,15 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
         resolved.root.stopAccessingSecurityScopedResource()
       }
     }
-    var digest = SHA256()
-    while true {
-      let chunk = handle.readData(ofLength: 1024 * 1024)
-      if chunk.isEmpty { break }
-      digest.update(data: chunk)
+    do {
+      var digest = SHA256()
+      while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+        digest.update(data: chunk)
+      }
+      result(digest.finalize().map { String(format: "%02x", $0) }.joined())
+    } catch {
+      result(FlutterError(code: "FILE_HASH", message: error.localizedDescription, details: nil))
     }
-    result(digest.finalize().map { String(format: "%02x", $0) }.joined())
   }
 
   // MARK: - reading_sanctuary/saf
@@ -612,10 +668,19 @@ final class BooklynnIosBridge: NSObject, UIImagePickerControllerDelegate, UINavi
       pickFolder(result: result)
     case "verifyFolder":
       let folderId = (args?["folderId"] as? String) ?? ""
-      result(resolveFolderBookmark(folderId: folderId) != nil)
+      if let root = resolveFolderBookmark(folderId: folderId) {
+        let accessing = root.startAccessingSecurityScopedResource()
+        defer { if accessing { root.stopAccessingSecurityScopedResource() } }
+        result((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) != nil)
+      } else {
+        result(false)
+      }
     case "releaseFolder":
       let folderId = (args?["folderId"] as? String) ?? ""
-      UserDefaults.standard.removeObject(forKey: "booklynn_ios_folder_\(folderId)")
+      if let uuid = UUID(uuidString: folderId) {
+        UserDefaults.standard.removeObject(forKey: "booklynn_ios_folder_\(uuid.uuidString.lowercased())")
+        UserDefaults.standard.removeObject(forKey: "booklynn_ios_folder_\(uuid.uuidString)")
+      }
       result(true)
     case "scanFolder":
       let folderId = (args?["folderId"] as? String) ?? ""

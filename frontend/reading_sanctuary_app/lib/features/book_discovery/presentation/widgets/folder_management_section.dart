@@ -9,6 +9,7 @@ class FolderManagementSection extends StatelessWidget {
   final VoidCallback onAddFolder;
   final VoidCallback? onAddSdCardFolder;
   final ValueChanged<String> onRemoveFolder;
+  final ValueChanged<String>? onReconnectFolder;
 
   const FolderManagementSection({
     super.key,
@@ -16,6 +17,7 @@ class FolderManagementSection extends StatelessWidget {
     required this.onAddFolder,
     this.onAddSdCardFolder,
     required this.onRemoveFolder,
+    this.onReconnectFolder,
   });
 
   @override
@@ -227,6 +229,12 @@ class FolderManagementSection extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (isRevoked && onReconnectFolder != null)
+                      IconButton(
+                        icon: const Icon(Icons.refresh),
+                        tooltip: 'Reconnect folder',
+                        onPressed: () => onReconnectFolder!(folder.id),
+                      ),
                     IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, color: ClayColors.coral, size: 20),
                       tooltip: 'Remove folder',

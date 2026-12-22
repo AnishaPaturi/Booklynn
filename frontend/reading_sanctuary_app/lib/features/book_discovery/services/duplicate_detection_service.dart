@@ -78,6 +78,18 @@ class DuplicateDetectionService {
         } catch (_) {}
       }
 
+      if (file.pathOrUri.startsWith('ios-folder://') &&
+          (header == null || header.isEmpty)) {
+        classified.add(ClassifiedBook(
+          file: file,
+          checksum: '',
+          classification: DuplicateClassification.error,
+          errorMessage: 'Unable to read file header. Check folder access and download the file in Files.',
+          isValidFormat: false,
+        ));
+        continue;
+      }
+
       // 3. Validate format signature (magic bytes)
       final signatureError = FileSignatureValidator.validateSignature(
         file.extension,
@@ -214,7 +226,7 @@ class DuplicateDetectionService {
             b.classification == DuplicateClassification.verificationFailed)
         .toList();
 
-    if (unverified.isEmpty || apiClient == null) {
+    if (unverified.isEmpty || (apiClient == null && localLibrary == null)) {
       if (apiClient == null) {
         return books.map((b) {
           if (b.classification == DuplicateClassification.verificationFailed) {
@@ -230,7 +242,13 @@ class DuplicateDetectionService {
     }
 
     final unverifiedFiles = unverified.map((b) => b.file).toList();
-    final checkResult = await _checkBackendDuplicates(unverifiedFiles);
+    final loadLocalLibrary = localLibrary;
+    final checkResult = loadLocalLibrary != null
+        ? BackendDuplicateCheckResult(
+            matchesByChecksum: await loadLocalLibrary(),
+            verifiedChecksums: unverified.map((book) => book.checksum).toSet(),
+          )
+        : await _checkBackendDuplicates(unverifiedFiles);
 
     final updated = books.map((book) {
       if (book.classification != DuplicateClassification.verificationFailed) {

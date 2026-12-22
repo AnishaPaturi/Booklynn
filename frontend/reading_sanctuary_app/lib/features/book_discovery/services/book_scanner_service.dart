@@ -152,6 +152,7 @@ class BookScannerService extends ChangeNotifier {
 
           await folderManager.updateFolderScanStats(folder.id, files.length);
         } catch (e) {
+          _lastError = '${folder.name}: $e';
           debugPrint('Error scanning folder ${folder.name}: $e');
         }
       }
