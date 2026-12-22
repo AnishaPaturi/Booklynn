@@ -676,4 +676,49 @@ void main() {
     expect(progressUpdates[0], {'processed': 1, 'total': 2, 'currentName': 'b1.pdf'});
     expect(progressUpdates[1], {'processed': 2, 'total': 2, 'currentName': 'b2.pdf'});
   });
+
+  test('Local library verification works offline and preserves duplicates', () async {
+    final api = FakeApiClient(
+      postError: const NetworkException('Offline'),
+    );
+    final service = DuplicateDetectionService(
+      apiClient: api,
+      checksumService: FakeChecksumService({
+        'ios-folder://folder/new.mp3': 'new-hash',
+        'ios-folder://folder/existing.mp3': 'existing-hash',
+        'ios-folder://folder/copy.mp3': 'new-hash',
+        'ios-folder://folder/locked.mp3': null,
+      }),
+      localLibrary: () async => {
+        'existing-hash': {
+          'existingBookId': 'local-existing',
+          'existingBookTitle': 'Existing audiobook',
+        },
+      },
+    );
+    final files = [
+      for (final name in ['new', 'existing', 'copy', 'locked'])
+        DiscoveredFile(
+          id: name,
+          name: '$name.mp3',
+          pathOrUri: 'ios-folder://folder/$name.mp3',
+          extension: 'mp3',
+          sizeBytes: 10000,
+          lastModified: DateTime.now(),
+          parentFolderIdentifier: 'folder',
+          headerBytes: mp3Header,
+        ),
+    ];
+    final results = await service.classifyFiles(files);
+    final byId = {for (final result in results) result.file.id: result};
+    expect(byId['new']!.isImportable, isTrue);
+    expect(byId['existing']!.classification, DuplicateClassification.alreadyImported);
+    expect(byId['existing']!.existingBookId, 'local-existing');
+    expect(byId['existing']!.isImportable, isFalse);
+    expect(byId['copy']!.classification, DuplicateClassification.duplicateInScan);
+    expect(byId['copy']!.isImportable, isFalse);
+    expect(byId['locked']!.classification, DuplicateClassification.error);
+    expect(byId['locked']!.isImportable, isFalse);
+    expect(api.postCalls, isEmpty);
+  });
 }
