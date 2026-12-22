@@ -369,7 +369,7 @@ ${_contentController.text.trim()}
         }
       },
       child: Scaffold(
-        backgroundColor: palette.canvasTop,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
@@ -380,7 +380,9 @@ ${_contentController.text.trim()}
           leadingWidth: 82,
           title: Text(
             _editingEntry != null ? 'Edit Journal Entry' : 'New Journal Entry',
-            style: BooklynnTypography.display(context, size: 18),
+            style: Theme.of(context).textTheme.titleMedium,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
           actions: [
             IconButton(
@@ -409,7 +411,7 @@ ${_contentController.text.trim()}
           ],
         ),
         body: Container(
-          decoration: BoxDecoration(gradient: palette.backgroundGradient),
+          color: Theme.of(context).scaffoldBackgroundColor,
           child: SafeArea(
             top: false,
             child: SingleChildScrollView(
@@ -484,7 +486,7 @@ ${_contentController.text.trim()}
                             TextField(
                               controller: _titleController,
                               textCapitalization: TextCapitalization.sentences,
-                              style: GoogleFonts.playfairDisplay(
+                              style: GoogleFonts.inter(
                                 fontSize: 21,
                                 fontWeight: FontWeight.w700,
                                 color: palette.ink,
@@ -492,6 +494,9 @@ ${_contentController.text.trim()}
                               decoration: const InputDecoration(
                                 hintText:
                                     'Entry Title (e.g. Chapter 4 Thoughts)',
+                                filled: false,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 border: InputBorder.none,
                               ),
                             ),
@@ -593,6 +598,9 @@ ${_contentController.text.trim()}
                               decoration: const InputDecoration(
                                 hintText:
                                     'What are you thinking? Key takeaways, favourite quotes, or emotional reactions...',
+                                filled: false,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
                                 border: InputBorder.none,
                               ),
                             ),
