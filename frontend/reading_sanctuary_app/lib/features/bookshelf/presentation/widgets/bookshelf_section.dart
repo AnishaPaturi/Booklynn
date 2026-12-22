@@ -384,6 +384,26 @@ class BookshelfSection extends ConsumerWidget {
     }
 
     void addDecorGap(int gapIndex) {
+      displayEntries.add(DragTarget<FigurineSpec>(
+        onWillAcceptWithDetails: (details) =>
+            details.data.shelfId == shelfId ||
+            'custom:${details.data.shelfId}' == shelfId,
+        onAcceptWithDetails: (details) {
+          final figure = details.data;
+          final position = books.isEmpty ? 0.0 : (2.0 * gapIndex / books.length - 1.0);
+          FigurineStudioModal.show(
+            context,
+            shelfId: figure.shelfId,
+            tierCount: 3,
+            initial: figure.copyWith(positionX: position),
+          );
+        },
+        builder: (context, candidates, rejected) => SizedBox(
+          width: candidates.isEmpty ? 4 : 28,
+          height: bookHeight,
+          child: candidates.isEmpty ? null : const ColoredBox(color: Color(0x557D5AB5)),
+        ),
+      ));
       final itemsAtGap = decorByGap[gapIndex];
       if (itemsAtGap == null) return;
       for (final d in itemsAtGap) {
@@ -395,19 +415,28 @@ class BookshelfSection extends ConsumerWidget {
       for (final fig in figurines) {
         final x = ShelfSlots.figureGap(fig.positionX, books.length);
         if (slot != x) continue;
+        final sprite = GestureDetector(
+          onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
+          child: Tooltip(
+            message: '${fig.characterName} (hold to move)',
+            child: wrapWithShadow(
+                Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: fig.scale > 1 ? (fig.scale - 1) * 37 : 0),
+                    child: RiggedFigurineWidget(spec: fig, size: 92)),
+                68),
+          ),
+        );
         displayEntries.add(Align(
           alignment: Alignment.bottomCenter,
-          child: GestureDetector(
-            onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
-            child: Tooltip(
-              message: fig.characterName,
-              child: wrapWithShadow(
-                  Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: fig.scale > 1 ? (fig.scale - 1) * 37 : 0),
-                      child: RiggedFigurineWidget(spec: fig, size: 92)),
-                  68),
+          child: LongPressDraggable<FigurineSpec>(
+            data: fig,
+            feedback: Material(
+              color: Colors.transparent,
+              child: RiggedFigurineWidget(spec: fig, size: 92),
             ),
+            childWhenDragging: Opacity(opacity: 0.35, child: sprite),
+            child: sprite,
           ),
         ));
       }
