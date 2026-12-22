@@ -46,6 +46,12 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
                     onItemTapped: () => Navigator.of(context).pop(),
                   ),
                 ),
+          bottomNavigationBar: ShellNavigation.present(context) || isWide
+              ? null
+              : const SafeArea(
+                  top: false,
+                  child: ClayBottomNav(activeRoute: '/favorites'),
+                ),
           body: Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(

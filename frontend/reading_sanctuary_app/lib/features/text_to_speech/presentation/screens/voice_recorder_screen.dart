@@ -1,3 +1,4 @@
+import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -954,6 +955,12 @@ class _VoiceRecorderScreenState extends State<VoiceRecorderScreen> {
       },
       child: Scaffold(
         backgroundColor: _canvas,
+        bottomNavigationBar: ShellNavigation.present(context) || MediaQuery.sizeOf(context).width >= 850
+            ? null
+            : const SafeArea(
+                top: false,
+                child: ClayBottomNav(activeRoute: '/voice-recorder'),
+              ),
         body: SafeArea(
           bottom: false,
           child: Center(

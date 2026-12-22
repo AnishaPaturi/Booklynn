@@ -84,6 +84,17 @@ abstract final class ClayColors {
 
 /// Floating 3D Purple Bottom Navigation Bar with the 6 primary destinations:
 /// Home, Library, Bookshelves, Audio, Voice Recorder, and Profile.
+/// Routes rendered outside AppShell supply their own mobile navigation.
+class ShellNavigation extends InheritedWidget {
+  const ShellNavigation({super.key, required super.child});
+
+  static bool present(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ShellNavigation>() != null;
+
+  @override
+  bool updateShouldNotify(ShellNavigation oldWidget) => false;
+}
+
 class ClayBottomNav extends StatelessWidget {
   final String activeRoute;
 

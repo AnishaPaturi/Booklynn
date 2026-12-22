@@ -197,6 +197,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
           ),
+          bottomNavigationBar: ShellNavigation.present(context) || isWide
+              ? null
+              : const SafeArea(
+                  top: false,
+                  child: ClayBottomNav(activeRoute: '/home'),
+                ),
         );
       },
     );

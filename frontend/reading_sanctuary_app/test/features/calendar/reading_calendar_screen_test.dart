@@ -243,7 +243,7 @@ void main() {
     // 5. Verify Day Stats card
     expect(find.text('Day Stats'), findsOneWidget);
     expect(find.text('Pages Read'), findsOneWidget);
-    expect(find.text('Min Listened'), findsOneWidget);
+    expect(find.text('Activity mins'), findsOneWidget);
     expect(find.text('Books Active'), findsOneWidget);
     expect(find.text('45'), findsWidgets);
     expect(find.text('52'), findsWidgets);

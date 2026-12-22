@@ -401,6 +401,12 @@ class _DiscoverBooksScreenState extends ConsumerState<DiscoverBooksScreen>
               ],
             ),
           ),
+          bottomNavigationBar: ShellNavigation.present(context) || isWide
+              ? null
+              : const SafeArea(
+                  top: false,
+                  child: ClayBottomNav(activeRoute: '/library'),
+                ),
         );
       },
     );

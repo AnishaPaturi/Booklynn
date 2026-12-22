@@ -236,7 +236,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                 ),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => _openNewEntry(),
-            icon: const Icon(Icons.edit_note_rounded),
+            icon: const Icon(Icons.add_rounded),
             label: const Text('New Entry'),
           ),
           body: Container(

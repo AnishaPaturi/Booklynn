@@ -1128,7 +1128,7 @@ class _AppShellState extends ConsumerState<AppShell>
             ),
           Expanded(
             key: const ValueKey('route-content'),
-            child: widget.child,
+            child: ShellNavigation(child: widget.child),
           ),
           if (!isAudioPlayer && !immersiveReader && segments.firstOrNull != 'read-aloud')
             const MiniAudioPlayer(),

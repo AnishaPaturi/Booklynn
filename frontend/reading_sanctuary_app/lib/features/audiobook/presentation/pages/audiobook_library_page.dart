@@ -1,3 +1,4 @@
+import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../../shared/models/book.dart';
 import '../../../../core/network/network_providers.dart';
@@ -94,6 +95,12 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
               ),
             ),
           ),
+          bottomNavigationBar: ShellNavigation.present(context) || isWide
+              ? null
+              : const SafeArea(
+                  top: false,
+                  child: ClayBottomNav(activeRoute: '/audiobooks'),
+                ),
           body: CustomPaint(
             painter: _LibraryBackdrop(isDark),
             child: SafeArea(

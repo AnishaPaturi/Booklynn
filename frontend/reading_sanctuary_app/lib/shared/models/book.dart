@@ -90,10 +90,7 @@ String bookEditionTitleKey(String value) => bookEditionKey(value
             caseSensitive: false),
         '')
     .replaceFirst(RegExp(r'\s+(?:ggl|vlbs\d+)\s*$', caseSensitive: false), '')
-    .replaceFirst(RegExp(r'\s*:\s*an enemies to lovers romance\s*$',
-        caseSensitive: false), '')
-    .trim()
-    .replaceFirst(RegExp(r'^the\s+', caseSensitive: false), ''));
+    .trim());
 
 String bookEditionKey(String value) =>
     value.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');

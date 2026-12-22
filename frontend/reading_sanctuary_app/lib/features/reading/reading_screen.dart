@@ -188,6 +188,12 @@ class _ReadingScreenState extends ConsumerState<ReadingScreen> {
               ),
             ),
           ),
+          bottomNavigationBar: ShellNavigation.present(context) || isWide
+              ? null
+              : const SafeArea(
+                  top: false,
+                  child: ClayBottomNav(activeRoute: '/reading'),
+                ),
         );
       },
     );
