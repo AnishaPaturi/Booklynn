@@ -36,11 +36,17 @@ class _FigureGallery extends StatefulWidget {
 
 class _FigureGalleryState extends State<_FigureGallery> {
   String query = '';
+  int? collection;
+  static const collections = [
+    'Premium fantasy', 'Designer vinyl', 'Realistic fantasy',
+    'Whimsical cottagecore', 'Book boyfriends',
+  ];
   @override
   Widget build(BuildContext context) {
     final results = [...figurinePresets.skip(100), ...figurinePresets.take(100)]
         .where((f) =>
-            '${f.characterName} ${f.bookTitle}'.toLowerCase().contains(query))
+            (collection == null || f.artwork ~/ 25 == collection) &&
+            '${f.characterName} ${f.bookTitle} ${collections[f.artwork ~/ 25]}'.toLowerCase().contains(query))
         .toList();
     return SafeArea(
         child: CustomScrollView(
@@ -59,6 +65,17 @@ class _FigureGalleryState extends State<_FigureGallery> {
                     decoration: const InputDecoration(
                         prefixIcon: Icon(Icons.search),
                         hintText: 'Search by character or book'))),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(spacing: 8, runSpacing: 4, children: [
+                ChoiceChip(label: const Text('All (109)'), selected: collection == null,
+                    onSelected: (_) => setState(() => collection = null)),
+                for (var i = 0; i < collections.length; i++)
+                  ChoiceChip(label: Text('${collections[i]} (${i == 4 ? 9 : 25})'),
+                    selected: collection == i,
+                    onSelected: (_) => setState(() => collection = i)),
+              ]),
+            ),
             ListTile(
                 leading: const Icon(Icons.person_add_alt_1),
                 title: const Text('Create custom figurine'),
