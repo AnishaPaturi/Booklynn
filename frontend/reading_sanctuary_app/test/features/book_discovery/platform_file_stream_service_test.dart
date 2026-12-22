@@ -155,4 +155,59 @@ void main() {
     expect(selected.hasBytes, isFalse);
     await expectLater(selected.readStream, emitsError(isA<StateError>()));
   });
+
+  test('iOS folder stream reads complete file and closes session', () async {
+    final bytes = await streamService
+        .streamIosFolderFile('ios-folder://folder/book.m4b', 20)
+        .expand((chunk) => chunk)
+        .toList();
+    expect(bytes.length, 20);
+    expect(channelCalls.last.method, 'closeDocumentStream');
+  });
+
+  test('iOS folder stream rejects premature EOF and closes session', () async {
+    const channel = MethodChannel('reading_sanctuary/saf');
+    var closed = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'openDocumentStream') return 'session';
+      if (call.method == 'readDocumentStreamChunk') return Uint8List(0);
+      if (call.method == 'closeDocumentStream') closed = true;
+      return null;
+    });
+    await expectLater(
+      streamService.streamIosFolderFile('ios-folder://folder/book.m4b', 20).toList(),
+      throwsA(isA<StateError>()),
+    );
+    expect(closed, isTrue);
+  });
+
+  test('iOS folder stream propagates native read errors', () async {
+    const channel = MethodChannel('reading_sanctuary/saf');
+    var closed = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'openDocumentStream') return 'session';
+      if (call.method == 'readDocumentStreamChunk') {
+        throw PlatformException(code: 'ACCESS_DENIED');
+      }
+      if (call.method == 'closeDocumentStream') closed = true;
+      return null;
+    });
+    await expectLater(
+      streamService.streamIosFolderFile('ios-folder://folder/book.m4b', 20).toList(),
+      throwsA(isA<PlatformException>()),
+    );
+    expect(closed, isTrue);
+  });
+
+  test('iOS folder stream rejects missing native session', () async {
+    const channel = MethodChannel('reading_sanctuary/saf');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async => null);
+    await expectLater(
+      streamService.streamIosFolderFile('ios-folder://folder/book.m4b', 20).toList(),
+      throwsA(isA<StateError>()),
+    );
+  });
 }
