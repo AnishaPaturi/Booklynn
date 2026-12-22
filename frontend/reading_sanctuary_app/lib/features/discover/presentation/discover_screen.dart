@@ -39,7 +39,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: ClayColors.background,
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           drawer: isWide
               ? null
               : Drawer(
@@ -84,10 +84,35 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                           Expanded(
                             child: catalogAsync.when(
                               loading: () => const Center(
-                                child: CircularProgressIndicator(color: ClayColors.primaryPurple),
+                                child: CircularProgressIndicator(),
                               ),
                               error: (e, _) => Center(
-                                child: Text('Failed to load discovery', style: GoogleFonts.inter()),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: ClayCard(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.cloud_off_rounded,
+                                            color: Theme.of(context).colorScheme.primary,
+                                            size: 32),
+                                        const SizedBox(height: 12),
+                                        Text('Unable to load discovery',
+                                            style: Theme.of(context).textTheme.titleLarge,
+                                            textAlign: TextAlign.center),
+                                        const SizedBox(height: 8),
+                                        const Text('Check your connection and try again.',
+                                            textAlign: TextAlign.center),
+                                        const SizedBox(height: 16),
+                                        FilledButton.icon(
+                                          onPressed: () => ref.invalidate(catalogProvider),
+                                          icon: const Icon(Icons.refresh),
+                                          label: const Text('Retry'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                               data: (catalog) {
                                 final results = filterCatalog(
@@ -110,14 +135,14 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                                             style: GoogleFonts.inter(
                                               fontSize: 18,
                                               fontWeight: FontWeight.w700,
-                                              color: ClayColors.textDark,
+                                              color: Theme.of(context).colorScheme.onSurface,
                                             ),
                                           ),
                                           const SizedBox(height: 8),
                                           Text(
                                             'Books you add to your library will appear here.',
                                             textAlign: TextAlign.center,
-                                            style: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
+                                            style: GoogleFonts.inter(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
                                           ),
                                           const SizedBox(height: 20),
                                           ClayPillButton(
@@ -148,7 +173,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                                               style: GoogleFonts.inter(
                                                 fontSize: 18,
                                                 fontWeight: FontWeight.w700,
-                                                color: ClayColors.textDark,
+                                                color: Theme.of(context).colorScheme.onSurface,
                                               ),
                                             ),
                                             TextButton(
@@ -172,7 +197,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                                           style: GoogleFonts.inter(
                                             fontSize: 18,
                                             fontWeight: FontWeight.w800,
-                                            color: ClayColors.textDark,
+                                            color: Theme.of(context).colorScheme.onSurface,
                                           ),
                                         ),
                                         const SizedBox(height: 14),
@@ -186,7 +211,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                                           style: GoogleFonts.inter(
                                             fontSize: 18,
                                             fontWeight: FontWeight.w800,
-                                            color: ClayColors.textDark,
+                                            color: Theme.of(context).colorScheme.onSurface,
                                           ),
                                         ),
                                         const SizedBox(height: 12),
@@ -247,7 +272,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                 style: GoogleFonts.inter(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
-                  color: ClayColors.textDark,
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
             ),
@@ -282,7 +307,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
         Container(
           height: 48,
           decoration: BoxDecoration(
-            color: const Color(0xFFDDD2F5),
+            color: Theme.of(context).colorScheme.surface,
             borderRadius: BorderRadius.circular(24),
             boxShadow: [
               BoxShadow(
@@ -301,16 +326,20 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                   onChanged: (v) => setState(() => _query = v),
                   style: GoogleFonts.inter(
                     fontSize: 14.5,
-                    color: ClayColors.textDark,
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.w500,
                   ),
                   decoration: InputDecoration(
                     hintText: 'Search books, authors, genres...',
                     hintStyle: GoogleFonts.inter(
                       fontSize: 14,
-                      color: const Color(0xFF8873A7),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
+                    filled: false,
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
                     isDense: true,
                   ),
                 ),
@@ -532,7 +561,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           style: GoogleFonts.inter(
             fontSize: 18,
             fontWeight: FontWeight.w800,
-            color: ClayColors.textDark,
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
         const SizedBox(height: 14),
@@ -571,7 +600,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: ClayColors.textDark,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ],
@@ -590,7 +619,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
           padding: const EdgeInsets.all(24.0),
           child: Text(
             'No books found matching criteria.',
-            style: GoogleFonts.inter(color: ClayColors.textMuted),
+            style: GoogleFonts.inter(color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ),
       );
@@ -622,7 +651,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       style: GoogleFonts.inter(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: ClayColors.textDark,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -630,7 +659,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                       'by ${b.author} • ${b.genre}',
                       style: GoogleFonts.inter(
                         fontSize: 12,
-                        color: ClayColors.textMuted,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
