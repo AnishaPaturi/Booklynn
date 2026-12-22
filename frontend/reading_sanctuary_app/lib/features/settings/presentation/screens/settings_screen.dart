@@ -238,9 +238,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                           ),
 
-                          // Mobile Bottom Nav
-                          if (!isWide)
-                            const ClayBottomNav(activeRoute: '/settings'),
                         ],
                       ),
                     ],
