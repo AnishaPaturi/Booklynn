@@ -125,8 +125,21 @@ public class DomainDatabaseRouter {
             HikariConfig cfg = new HikariConfig();
             cfg.setPoolName("booklynn-" + key);
             cfg.setJdbcUrl(resolveJdbcUrl(key));
-            cfg.setUsername(username);
-            cfg.setPassword(password);
+            String prefix = "BOOKLYNN_DB_" + key.toUpperCase(Locale.ROOT);
+            String domainUsername = System.getenv(prefix + "_USERNAME");
+            String domainPassword = System.getenv(prefix + "_PASSWORD");
+            String explicitUrl = System.getenv(prefix + "_URL");
+            if (explicitUrl != null && !explicitUrl.isBlank()) {
+                if (domainUsername == null || domainUsername.isBlank()
+                        || domainPassword == null || domainPassword.isBlank()) {
+                    throw new IllegalStateException("Missing independent credentials for domain " + key);
+                }
+                cfg.setUsername(domainUsername);
+                cfg.setPassword(domainPassword);
+            } else {
+                cfg.setUsername(username);
+                cfg.setPassword(password);
+            }
             cfg.setDriverClassName("org.postgresql.Driver");
             cfg.setMaximumPoolSize(2);
             cfg.setMinimumIdle(0);
