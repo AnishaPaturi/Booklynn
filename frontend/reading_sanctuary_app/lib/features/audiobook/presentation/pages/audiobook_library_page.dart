@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../app/theme/app_colors.dart';
-import '../../../../core/widgets/clay_components.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../data/models/audiobook.dart';
 import '../providers/audiobook_library_provider.dart';
@@ -95,12 +94,6 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
               ),
             ),
           ),
-          bottomNavigationBar: isWide
-              ? null
-              : const SafeArea(
-                  top: false,
-                  child: ClayBottomNav(activeRoute: '/audiobooks'),
-                ),
           body: CustomPaint(
             painter: _LibraryBackdrop(isDark),
             child: SafeArea(

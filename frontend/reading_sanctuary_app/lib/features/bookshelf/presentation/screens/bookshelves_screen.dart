@@ -1256,8 +1256,6 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                               ],
                             ),
                           ),
-                          if (!isWide)
-                            ClayBottomNav(activeRoute: widget.activeRoute),
                         ],
                       ),
                     ),

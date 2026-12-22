@@ -68,23 +68,6 @@ class _AppShellState extends ConsumerState<AppShell>
     '/settings',
     '/journal',
   };
-  static const _pagesWithMobileBar = {
-    '/home',
-    '/dashboard',
-    '/library',
-    '/bookshelves',
-    '/audiobooks',
-    '/discover',
-    '/reading',
-    '/favorites',
-    '/profile',
-    '/settings',
-    '/library/discover',
-    '/audiobooks/settings',
-    '/audiobooks/history',
-    '/audiobooks/bookmarks',
-    '/voice-recorder',
-  };
 
   final _navigationScaffold = GlobalKey<ScaffoldState>();
   static const _widgets = MethodChannel('booklynn/launcher_widgets');
@@ -1050,29 +1033,45 @@ class _AppShellState extends ConsumerState<AppShell>
         _scheduleBookshelfSnapshot();
       });
     }
-    final location = widget.location;
+    final location = Uri.parse(widget.location).path;
     final segments = Uri.parse(location).pathSegments;
     final isReaderRoute = segments.length >= 2 && segments.first == 'reader';
     final isAudioPlayer = segments.length == 3 &&
-        segments.first == 'audiobooks' && segments.last == 'player';
+        ((segments.first == 'audiobooks' && segments.last == 'player') ||
+         segments.first == 'listen');
     final immersiveReader = isReaderRoute &&
         ref.watch(bookReaderSettingsProvider(segments[1])).fullScreenMode;
-    final width = MediaQuery.sizeOf(context).width;
-    final isWide = width >= 850;
     final showMenu = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
         !_pagesWithMenu.contains(location);
-    final hasHeaderMenu =
-        location == '/voice-recorder' || location == '/audiobooks/read-aloud';
+    // Secondary screens own their back button and page header. Do not
+    // insert a second toolbar above their Scaffold.
+    final hasHeaderMenu = const {
+      '/voice-recorder',
+      '/audiobooks/read-aloud',
+      '/reading-activity',
+      '/calendar',
+      '/library/deleted',
+      '/notifications',
+      '/help',
+      '/library/discover',
+      '/discover-online',
+      '/library/add',
+      '/library/add-manual',
+      '/library/import',
+      '/add-book',
+      '/audiobooks/import',
+    }.contains(location);
     final showBar = !isAudioPlayer && !isReaderRoute &&
         !immersiveReader &&
-        location != '/calendar' &&
-        (isWide || !_pagesWithMobileBar.contains(location));
+        location != '/calendar';
     final isGoals = location == '/statistics/goals';
     final activeRoute = isGoals
         ? '/home'
         : switch (segments.firstOrNull) {
             'dashboard' => '/home',
+            'library' => '/library',
+            'audiobooks' => '/audiobooks',
             'bookshelf' => '/bookshelves',
             'book' || 'reader' || 'add-book' => '/library',
             'listen' || 'read-aloud' => '/audiobooks',
@@ -1080,7 +1079,7 @@ class _AppShellState extends ConsumerState<AppShell>
           };
     return Scaffold(
       key: _navigationScaffold,
-      backgroundColor: const Color(0xFFF4F0FA),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       drawer: showMenu
           ? Drawer(
               width: 220,
@@ -1106,15 +1105,15 @@ class _AppShellState extends ConsumerState<AppShell>
                         padding:
                             const EdgeInsets.only(left: 16, top: 8, bottom: 4),
                         child: ClayCard(
-                          color: const Color(0xFFFFF1D1),
+                          color: Theme.of(context).colorScheme.primaryContainer,
                           borderRadius: 16,
                           padding: EdgeInsets.zero,
                           child: IconButton(
                             tooltip: 'Open menu',
                             onPressed: () =>
                                 _navigationScaffold.currentState?.openDrawer(),
-                            icon: const Icon(Icons.menu_rounded,
-                                color: ClayColors.deepPurple),
+                            icon: Icon(Icons.menu_rounded,
+                                color: Theme.of(context).colorScheme.onPrimaryContainer),
                           ),
                         ),
                       )
@@ -1122,8 +1121,8 @@ class _AppShellState extends ConsumerState<AppShell>
                         tooltip: 'Open menu',
                         onPressed: () =>
                             _navigationScaffold.currentState?.openDrawer(),
-                        icon: const Icon(Icons.menu_rounded,
-                            color: ClayColors.deepPurple),
+                        icon: Icon(Icons.menu_rounded,
+                            color: Theme.of(context).colorScheme.primary),
                       ),
               ),
             ),

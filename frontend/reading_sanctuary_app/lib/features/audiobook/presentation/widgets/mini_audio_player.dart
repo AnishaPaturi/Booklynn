@@ -61,12 +61,15 @@ class MiniAudioPlayer extends ConsumerWidget {
           ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
           : 0.0;
 
-      return Material(
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        child: Material(
         elevation: 8,
         color: theme.colorScheme.surfaceContainer,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
         ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
             context.push('/audiobooks/${currentBook.id}/player');
@@ -146,6 +149,7 @@ class MiniAudioPlayer extends ConsumerWidget {
             ],
           ),
         ),
+        ),
       );
     }
 
@@ -165,12 +169,15 @@ class MiniAudioPlayer extends ConsumerWidget {
             : 0.0)
         : (ttsState.progressPercentage / 100.0).clamp(0.0, 1.0);
 
-    return Material(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Material(
       elevation: 8,
       color: theme.colorScheme.surfaceContainer,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
       ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () {
           if (isAudio && audioState.currentTrack != null) {
@@ -272,6 +279,7 @@ class MiniAudioPlayer extends ConsumerWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

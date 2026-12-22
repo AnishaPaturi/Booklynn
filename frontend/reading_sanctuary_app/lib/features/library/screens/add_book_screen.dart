@@ -534,7 +534,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               color: ClayColors.textDark, size: 20),
           onPressed: () {
             ref.read(bookUploadProvider.notifier).reset();
-            context.pop();
+            if (context.canPop()) { context.pop(); } else { context.go('/library'); }
           },
         ),
         title: Text(
@@ -551,6 +551,7 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
         ),
       ),
       body: SafeArea(
+        top: false,
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           child: isUploading
@@ -640,6 +641,8 @@ class _AddBookScreenState extends ConsumerState<AddBookScreen> {
               // Supported Formats Pills
               const Wrap(
                 spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
                 children: [
                   _FormatBadge(
                       label: 'PDF', icon: Icons.picture_as_pdf_rounded),

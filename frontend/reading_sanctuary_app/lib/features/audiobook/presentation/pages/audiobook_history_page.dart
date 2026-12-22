@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import '../../../../core/widgets/clay_components.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../utils/audiobook_duration_utils.dart';
 import '../providers/audiobook_providers.dart';
@@ -34,12 +33,6 @@ class AudiobookHistoryPage extends ConsumerWidget {
         return Scaffold(
           backgroundColor: const Color(0xFFF4F0FA),
           extendBody: true,
-          bottomNavigationBar: isWide
-              ? null
-              : const SafeArea(
-                  top: false,
-                  child: ClayBottomNav(activeRoute: '/audiobooks'),
-                ),
           body: Stack(
             children: [
               // Soft pastel lavender gradient canvas

@@ -189,9 +189,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             ),
                           ),
 
-                          // Mobile Bottom Nav
-                          if (!isWide)
-                            const ClayBottomNav(activeRoute: '/profile'),
                         ],
                       ),
                     ),
