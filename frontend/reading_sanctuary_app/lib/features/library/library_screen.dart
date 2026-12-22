@@ -530,12 +530,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               ),
             ),
           ),
-          bottomNavigationBar: isWide
-              ? null
-              : const SafeArea(
-                  top: false,
-                  child: ClayBottomNav(activeRoute: '/library'),
-                ),
         );
       },
     );
