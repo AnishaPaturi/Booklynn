@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:reading_sanctuary_app/core/design/booklynn_tokens.dart';
 import 'package:reading_sanctuary_app/core/widgets/clay_components.dart';
 
 class _HelpTopic {
@@ -118,8 +119,7 @@ class _HelpScreenState extends State<HelpScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final palette = BooklynnPalette.of(context);
     final q = _query.trim().toLowerCase();
     final filtered = _topics.where((t) {
       if (_category != 'All' && t.category != _category) return false;
@@ -130,12 +130,12 @@ class _HelpScreenState extends State<HelpScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: palette.canvasTop,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_rounded, color: scheme.onSurface),
+          icon: Icon(Icons.arrow_back_rounded, color: palette.ink),
           tooltip: 'Back',
           onPressed: () =>
               context.canPop() ? context.pop() : context.go('/home'),
@@ -143,24 +143,28 @@ class _HelpScreenState extends State<HelpScreen> {
         title: Text(
           'Help & Support',
           style: GoogleFonts.inter(
-            color: scheme.onSurface,
+            color: palette.ink,
             fontWeight: FontWeight.w800,
             fontSize: 18,
           ),
         ),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
           // App Version & Quick Diagnostics Card
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: scheme.primaryContainer,
+              gradient: const LinearGradient(
+                colors: [ClayColors.peach, ClayColors.coral],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
                 BoxShadow(
-                  color: scheme.shadow.withValues(alpha: 0.12),
+                  color: ClayColors.coral.withValues(alpha: 0.25),
                   blurRadius: 16,
                   offset: const Offset(0, 6),
                 ),
@@ -171,8 +175,8 @@ class _HelpScreenState extends State<HelpScreen> {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.support_agent_rounded,
-                        color: scheme.onPrimaryContainer, size: 28),
+                    const Icon(Icons.support_agent_rounded,
+                        color: Colors.white, size: 34),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
@@ -181,16 +185,16 @@ class _HelpScreenState extends State<HelpScreen> {
                           Text(
                             'Booklynn Reading Sanctuary',
                             style: GoogleFonts.inter(
-                              color: scheme.onPrimaryContainer,
+                              color: Colors.white,
                               fontWeight: FontWeight.w800,
                               fontSize: 16,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Account, library and device support',
+                            'Version 0.1.0 (Build 4012) · Railway & Neon',
                             style: GoogleFonts.inter(
-                              color: scheme.onPrimaryContainer,
+                              color: Colors.white.withValues(alpha: 0.92),
                               fontSize: 12.5,
                               height: 1.35,
                             ),
@@ -226,7 +230,7 @@ class _HelpScreenState extends State<HelpScreen> {
           TextField(
             controller: _search,
             decoration: InputDecoration(
-              hintText: 'Search help topics...',
+              hintText: 'Search help topics (sync, contrast, AltStore, widgets)...',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _query.isEmpty
                   ? null
@@ -244,19 +248,17 @@ class _HelpScreenState extends State<HelpScreen> {
           const SizedBox(height: 12),
 
           // Category pills
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
               for (final cat in _helpCategories)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(cat),
-                    selected: _category == cat,
-                    onSelected: (_) => setState(() => _category = cat),
-                  ),
+                ChoiceChip(
+                  label: Text(cat),
+                  selected: _category == cat,
+                  onSelected: (_) => setState(() => _category = cat),
                 ),
-            ]),
+            ],
           ),
           const SizedBox(height: 16),
 
@@ -266,7 +268,7 @@ class _HelpScreenState extends State<HelpScreen> {
               child: Text(
                 'No help topics matched "$_query". Try clearing the filter or search another term.',
                 style: GoogleFonts.inter(
-                  color: scheme.onSurfaceVariant,
+                  color: palette.inkMuted,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -282,14 +284,14 @@ class _HelpScreenState extends State<HelpScreen> {
                   child: ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: const EdgeInsets.only(bottom: 12),
-                    iconColor: scheme.primary,
-                    collapsedIconColor: scheme.primary,
+                    iconColor: palette.accent,
+                    collapsedIconColor: palette.accent,
                     subtitle: Text(
                       topic.category,
                       style: GoogleFonts.inter(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
-                        color: scheme.primary,
+                        color: palette.accent,
                       ),
                     ),
                     title: Text(
@@ -297,14 +299,14 @@ class _HelpScreenState extends State<HelpScreen> {
                       style: GoogleFonts.inter(
                         fontWeight: FontWeight.w700,
                         fontSize: 14.5,
-                        color: scheme.onSurface,
+                        color: palette.ink,
                       ),
                     ),
                     children: [
                       Text(
                         topic.answer,
                         style: GoogleFonts.inter(
-                          color: scheme.onSurfaceVariant,
+                          color: palette.inkMuted,
                           fontSize: 13.5,
                           height: 1.5,
                         ),
