@@ -2,7 +2,7 @@ name: iOS Build
 
 on:
   push:
-    branches: [main, codex/booklynn-phase-2, codex/booklynn-phase-5, codex/booklynn-phase-h, codex/booklynn-full-stack-integration]
+    branches: [main, fix/widget-network-probe, codex/booklynn-phase-2, codex/booklynn-phase-5, codex/booklynn-phase-h, codex/booklynn-full-stack-integration]
     paths:
       - 'frontend/reading_sanctuary_app/**'
       - '.github/workflows/ios-build.yml'
@@ -71,7 +71,7 @@ jobs:
         id: ios_compile
         working-directory: frontend/reading_sanctuary_app
         env:
-          IOS_CLOUD_LIBRARY: ${{ github.ref == 'refs/heads/main' }}
+          IOS_CLOUD_LIBRARY: 'true'
         run: |
           flutter build ios --release --no-codesign \
             --dart-define=API_BASE_URL=https://accomplished-clarity-production-b8bf7f4b.up.railway.app \

@@ -208,7 +208,7 @@ class _EnhancedCurrentlyReadingCardState
             children: [
               Flexible(
                 child: Text(
-                  invalidPagination && progressFraction == 0 && book.status != ReadingStatus.completed ? 'Progress unavailable' : '$progressPct% read',
+                  invalidPagination && progressFraction == 0 && book.status != ReadingStatus.completed ? 'Progress unavailable' : '$progressPct% Completed',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.plusJakartaSans(
