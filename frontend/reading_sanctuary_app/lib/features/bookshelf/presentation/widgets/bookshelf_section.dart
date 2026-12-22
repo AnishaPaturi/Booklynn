@@ -29,6 +29,12 @@ class ShelfBookDragPayload {
   });
 }
 
+class ShelfFigurineDragPayload {
+  final FigurineSpec figurine;
+  final String sourceShelfId;
+  const ShelfFigurineDragPayload({required this.figurine, required this.sourceShelfId});
+}
+
 class BookshelfSection extends ConsumerWidget {
   final String shelfId;
   final Map<String, BookDisplayOrientation> poses;
@@ -126,7 +132,17 @@ class BookshelfSection extends ConsumerWidget {
     final primaryAccent = accentColor ?? ClayColors.primaryPurple;
     final sizeSettings = ref.watch(bookSizeProvider);
 
-    return DragTarget<ShelfBookDragPayload>(
+    return DragTarget<ShelfFigurineDragPayload>(
+      onWillAcceptWithDetails: (details) => details.data.figurine.id != null,
+      onAcceptWithDetails: (details) {
+        final targetId = shelfId.startsWith('custom:') ? shelfId.substring(7) : shelfId;
+        final fig = details.data.figurine;
+        final local = context.findRenderObject();
+        final box = local is RenderBox ? local : null;
+        final x = box == null ? 0.0 : ((details.offset.dx - box.localToGlobal(Offset.zero).dx) / box.size.width * 2 - 1).clamp(-1.0, 1.0);
+        ref.read(shelfFigurinesProvider.notifier).moveToShelf(fig, targetId, positionX: x);
+      },
+      builder: (context, figureCandidates, figureRejected) => DragTarget<ShelfBookDragPayload>(
       onWillAcceptWithDetails: (details) =>
           onAcceptBookDrop != null || onReorderBook != null,
       onAcceptWithDetails: (details) {
@@ -172,7 +188,7 @@ class BookshelfSection extends ConsumerWidget {
           ),
         );
       },
-    );
+    ));
   }
 
   Widget _buildShelfHeader(
@@ -395,19 +411,24 @@ class BookshelfSection extends ConsumerWidget {
       for (final fig in figurines) {
         final x = ShelfSlots.figureGap(fig.positionX, books.length);
         if (slot != x) continue;
+        final figureSprite = GestureDetector(
+          onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
+          child: Tooltip(
+            message: '${fig.characterName} (hold to move)',
+            child: wrapWithShadow(
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: fig.scale > 1 ? (fig.scale - 1) * 37 : 0),
+                child: RiggedFigurineWidget(spec: fig, size: 92)),
+              68),
+          ),
+        );
         displayEntries.add(Align(
           alignment: Alignment.bottomCenter,
-          child: GestureDetector(
-            onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
-            child: Tooltip(
-              message: fig.characterName,
-              child: wrapWithShadow(
-                  Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: fig.scale > 1 ? (fig.scale - 1) * 37 : 0),
-                      child: RiggedFigurineWidget(spec: fig, size: 92)),
-                  68),
-            ),
+          child: LongPressDraggable<ShelfFigurineDragPayload>(
+            data: ShelfFigurineDragPayload(figurine: fig, sourceShelfId: shelfId),
+            feedback: Material(color: Colors.transparent, child: Opacity(opacity: .85, child: RiggedFigurineWidget(spec: fig, size: 92))),
+            childWhenDragging: Opacity(opacity: .3, child: figureSprite),
+            child: figureSprite,
           ),
         ));
       }
