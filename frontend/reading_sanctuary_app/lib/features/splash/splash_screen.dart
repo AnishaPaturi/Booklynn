@@ -171,16 +171,22 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final ink = dark ? const Color(0xFFF1E8FF) : const Color(0xFF49336F);
     return Scaffold(
       body: Container(
+        width: double.infinity,
+        height: double.infinity,
         decoration: BoxDecoration(gradient: palette.backgroundGradient),
         child: SafeArea(
           child: LayoutBuilder(builder: (context, constraints) {
             return SingleChildScrollView(
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                constraints: BoxConstraints(
+                  minWidth: constraints.maxWidth,
+                  minHeight: constraints.maxHeight,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       SizedBox(height: constraints.maxHeight * .14),
                       _AnimatedOpenBook(color: palette.warmGold),
