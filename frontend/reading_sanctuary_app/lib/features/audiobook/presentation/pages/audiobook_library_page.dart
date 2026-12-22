@@ -95,12 +95,6 @@ class _AudiobookLibraryPageState extends ConsumerState<AudiobookLibraryPage> {
               ),
             ),
           ),
-          bottomNavigationBar: isWide
-              ? null
-              : const SafeArea(
-                  top: false,
-                  child: ClayBottomNav(activeRoute: '/audiobooks'),
-                ),
           body: CustomPaint(
             painter: _LibraryBackdrop(isDark),
             child: SafeArea(
