@@ -52,15 +52,15 @@ class ReadingCalendarNotifier extends StateNotifier<CalendarState> {
 
     try {
       final repo = _ref.read(analyticsRepositoryProvider);
-      var data = await repo.getCalendar(year: year, month: month);
+      var data = await repo.getCalendar(year: year, month: month).timeout(const Duration(seconds: 20));
       final store = _ref.read(readingActivityProvider);
       if (store != null) {
         final first = DateTime(year, month);
         final last = DateTime(year, month + 1, 0);
         try {
-          await store.pull(first, last);
+          await store.pull(first, last).timeout(const Duration(seconds: 10));
         } catch (_) {}
-        final rows = await store.between(first, last);
+        final rows = await store.between(first, last).timeout(const Duration(seconds: 10));
         if (rows.isNotEmpty) data = _withActivity(data, rows);
       }
       if (!mounted || generation != _generation) return;
