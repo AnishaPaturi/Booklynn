@@ -3,12 +3,32 @@ import asyncio
 import logging
 import os
 import psycopg
-from telethon import TelegramClient
+from telethon import TelegramClient, utils
+from telethon.tl.types import Channel
 from telethon.sessions import StringSession
 from telethon.errors import FloodWaitError
 from metadata import parse_metadata
 
 logging.basicConfig(level=logging.INFO)
+
+async def discover_channels(client):
+    """Inspect matching channel metadata only; never join or read messages."""
+    targets = {"good girl's library", "booklyn api test", "booklynn api test"}
+    found = set()
+    async for dialog in client.iter_dialogs():
+        entity = dialog.entity
+        if not isinstance(entity, Channel):
+            continue
+        name = (entity.title or "").replace("’", "'").strip().casefold()
+        if name not in targets:
+            continue
+        found.add(name)
+        logging.info("Channel candidate: %s id=%s protected=%s creator=%s admin=%s",
+                     name, utils.get_peer_id(entity), bool(getattr(entity, "noforwards", False)),
+                     bool(entity.creator), bool(entity.admin_rights))
+    logging.info("Channel discovery complete; matched names=%d; source found=%s; destination found=%s",
+                 len(found), "good girl's library" in found,
+                 bool(found & {"booklyn api test", "booklynn api test"}))
 
 async def sync(client, db):
     sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled ORDER BY channel_id").fetchall()
@@ -54,6 +74,9 @@ async def run():
         if not await client.is_user_authorized():
             raise RuntimeError("Telegram session is not authorized")
         logging.info("Telegram authentication verified")
+        if os.getenv("CATALOGUE_DISCOVER_CHANNELS", "false").lower() == "true":
+            await discover_channels(client)
+            return
         while True:
             try:
                 with psycopg.connect(
