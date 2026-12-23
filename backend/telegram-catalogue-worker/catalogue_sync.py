@@ -56,6 +56,8 @@ async def sync(client, db):
                         RETURNING id
                     """, (metadata.title,metadata.author,metadata.identity_key,metadata.description,metadata.series,metadata.series_number,list(metadata.tropes),list(metadata.genres),metadata.cover_url)).fetchone()[0]
                 url = f"https://t.me/{username}/{msg.id}" if username else None
+                if not url and isinstance(entity, Channel) and bool(getattr(entity, "creator", False)) and not getattr(entity, "noforwards", False):
+                    url = f"https://t.me/c/{entity.id}/{msg.id}"
                 db.execute("""
                     INSERT INTO telegram_catalogue.messages(channel_id,message_id,book_id,message_url,posted_at,state)
                     VALUES (%s,%s,%s,%s,%s,%s)
