@@ -1,0 +1,67 @@
+"""Opt-in metadata ingestion; never forwards or downloads media."""
+import asyncio
+import logging
+import os
+import psycopg
+from telethon import TelegramClient
+from telethon.sessions import StringSession
+from telethon.errors import FloodWaitError
+from metadata import parse_metadata
+
+logging.basicConfig(level=logging.INFO)
+
+async def sync(client, db):
+    sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled ORDER BY channel_id").fetchall()
+    for channel_id, cursor in sources:
+        entity = await client.get_entity(channel_id)
+        username = getattr(entity, "username", None)
+        async for msg in client.iter_messages(entity, min_id=cursor, reverse=True, limit=200):
+            metadata = parse_metadata(msg.message or "") if not msg.action else None
+            with db.transaction():
+                enabled = db.execute("SELECT enabled FROM telegram_catalogue.sources WHERE channel_id=%s FOR UPDATE", (channel_id,)).fetchone()
+                if not enabled or not enabled[0]:
+                    break
+                book_id = None
+                if metadata:
+                    book_id = db.execute("""
+                        INSERT INTO telegram_catalogue.books(title,author,identity_key,description,series)
+                        VALUES (%s,%s,%s,%s,%s)
+                        ON CONFLICT(identity_key) DO UPDATE SET
+                        description=COALESCE(telegram_catalogue.books.description,EXCLUDED.description),
+                        series=COALESCE(telegram_catalogue.books.series,EXCLUDED.series),
+                        updated_at=now()
+                        RETURNING id
+                    """, (metadata.title,metadata.author,metadata.identity_key,metadata.description,metadata.series)).fetchone()[0]
+                url = f"https://t.me/{username}/{msg.id}" if username else None
+                db.execute("""
+                    INSERT INTO telegram_catalogue.messages(channel_id,message_id,book_id,message_url,posted_at,state)
+                    VALUES (%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT(channel_id,message_id) DO NOTHING
+                """, (channel_id,msg.id,book_id,url,msg.date,"indexed" if metadata else ("ignored" if msg.action else "review")))
+                db.execute("UPDATE telegram_catalogue.sources SET last_message_id=GREATEST(last_message_id,%s),last_synced_at=now() WHERE channel_id=%s", (msg.id,channel_id))
+
+async def run():
+    interval = max(30,int(os.getenv("CATALOGUE_SYNC_INTERVAL_SECONDS","60")))
+    client = TelegramClient(StringSession(os.environ["TELEGRAM_SESSION"]),int(os.environ["TELEGRAM_API_ID"]),os.environ["TELEGRAM_API_HASH"])
+    await client.connect()
+    try:
+        if not await client.is_user_authorized():
+            raise RuntimeError("Telegram session is not authorized")
+        while True:
+            try:
+                with psycopg.connect(os.environ["WORKER_DATABASE_URL"],autocommit=True) as db:
+                    if not db.execute("SELECT pg_try_advisory_lock(719283645)").fetchone()[0]:
+                        logging.warning("Another catalogue worker is active")
+                    else:
+                        await sync(client,db)
+            except FloodWaitError as exc:
+                await asyncio.sleep(exc.seconds+1)
+                continue
+            except (psycopg.OperationalError, OSError):
+                logging.warning("Temporary connection failure; retrying")
+            await asyncio.sleep(interval)
+    finally:
+        await client.disconnect()
+
+if __name__ == "__main__":
+    asyncio.run(run())
