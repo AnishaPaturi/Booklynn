@@ -14,6 +14,14 @@ class MetadataTests(unittest.TestCase):
         b = parse_metadata("Book Title: EXAMPLE   BOOK\nWritten By: jane doe")
         self.assertEqual(a.identity_key, b.identity_key)
 
+    def test_series_number(self):
+        book = parse_metadata("Title: Example\nAuthor: Jane Doe\nSeries: Example Series\nSeries Number: 2.5")
+        self.assertEqual(book.series_number, "2.5")
+
+    def test_invalid_series_number(self):
+        book = parse_metadata("Title: Example\nAuthor: Jane Doe\nSeries Number: unknown")
+        self.assertIsNone(book.series_number)
+
     def test_missing_author(self):
         self.assertIsNone(parse_metadata("Title: Example Book"))
 
