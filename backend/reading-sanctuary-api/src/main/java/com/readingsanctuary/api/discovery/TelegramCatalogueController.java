@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -16,8 +18,12 @@ import org.springframework.http.HttpStatus;
 public class TelegramCatalogueController {
     private final JdbcTemplate jdbc;
 
-    public TelegramCatalogueController(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public TelegramCatalogueController(
+            @Value("${booklynn.telegram.catalogue.jdbc-url}") String url,
+            @Value("${booklynn.telegram.catalogue.username}") String username,
+            @Value("${booklynn.telegram.catalogue.password}") String password) {
+        DriverManagerDataSource source = new DriverManagerDataSource(url, username, password);
+        this.jdbc = new JdbcTemplate(source);
     }
 
     @GetMapping
