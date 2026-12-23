@@ -1,0 +1,27 @@
+name: Telegram catalogue checks
+on:
+  push:
+    branches: [main, feature/telegram-discovery-catalogue]
+    paths:
+      - 'backend/telegram-catalogue-worker/**'
+      - '.github/workflows/telegram-catalogue-tests.yml'
+  pull_request:
+    paths:
+      - 'backend/telegram-catalogue-worker/**'
+      - '.github/workflows/telegram-catalogue-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/telegram-catalogue-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -v
+      - run: python -m py_compile metadata.py catalogue_sync.py
