@@ -101,44 +101,37 @@ class DearLifeWorker {
                 update dear_life_link set grants=?::jsonb,zone=?,history=?,request_id=?,error=null
                 where account=? and lease=? and state='active'
                 """,status.get("permissions").toString(),zone.getId(),history,request,account,lease)==0)return false;
-            if(!request.equals(previous)){
-                db.update("""
-                  update dear_life_outbox set state='pending',attempts=0,next_at=now(),error=null,
-                    revision=revision+1,eid=gen_random_uuid(),created=now(),digest=null
-                  where account=? and removed
-                  """,account);
-                db.update("""
-                  update dear_life_outbox set state='skipped' where account=? and not removed and occurred<? and state<>'delivered'
-                  """,account,cutoff);
+            db.update("update dear_life_outbox set state='skipped' where account=? and kind<>'metadata' and state in ('pending','failed')",account);
+            if(grants.contains("metadata")){
                 db.update("""
                   insert into dear_life_outbox as q(account,kind,rid,occurred)
-                  select account,kind,rid,occurred from dear_life_export
-                  where account=? and occurred>=? and (kind<>'completion' or extra->>'completed'='true'
-                    or exists(select 1 from dear_life_outbox o where o.account=? and o.kind='completion' and o.rid=dear_life_export.rid))
-                  on conflict(account,kind,rid) do update set state='pending',attempts=0,error=null,
-                    revision=q.revision+1,eid=gen_random_uuid(),created=clock_timestamp(),digest=null,
-                    occurred=excluded.occurred,next_at=now(),removed=false
-                  """,account,cutoff,account);
+                  select created_by,'metadata',id,now() from books
+                  where created_by=? and deleted_at is null and reading_status::text<>'DELETED'
+                  on conflict(account,kind,rid) do nothing
+                  """,account);
+                if(!request.equals(previous)) db.update("""
+                  update dear_life_outbox set state='pending',attempts=0,error=null,
+                  revision=revision+1,eid=gen_random_uuid(),created=clock_timestamp(),digest=null,
+                  occurred=now(),next_at=now() where account=? and kind='metadata'
+                  """,account);
             }
             return true;
         }));
         if(!valid)return;
         boolean metricFailure=false;
-        try {
-            metrics(account,lease,zone,grants,!request.equals(previous));
-        } catch(RuntimeException ex) {
-            // A temporarily unavailable analytics repository must not stall session delivery.
-            metricFailure=true;
-        }
         var rows=db.queryForList("""
             select q.*,s.occurred source_time,s.book_id,s.ending,s.seconds,s.pages,s.extra,
               coalesce(b.title,a.title) title,coalesce(a.author,
                (select min(au.name) from book_authors ba join authors au on au.id=ba.author_id where ba.book_id=b.id)) author
             from dear_life_outbox q
-            left join dear_life_export s on s.account=q.account and s.kind=q.kind and s.rid=q.rid
+            left join (
+              select created_by account,'metadata'::text kind,id rid, null::timestamptz occurred,
+              id book_id,null::timestamptz ending,null::integer seconds,null::integer pages,'{}'::jsonb extra
+              from books where deleted_at is null and reading_status::text<>'DELETED'
+            ) s on s.account=q.account and s.kind=q.kind and s.rid=q.rid
             left join books b on b.id=s.book_id and b.created_by=q.account and q.kind<>'listening'
             left join audiobooks a on a.id=s.book_id and a.user_id=q.account and q.kind='listening'
-            where q.account=? and q.state='pending' and q.next_at<=now()
+            where q.account=? and q.kind='metadata' and q.state='pending' and q.next_at<=now()
             order by q.next_at,q.created limit 25
             """,account);
         var events=new ArrayList<Map<String,Object>>();
@@ -239,7 +232,7 @@ class DearLifeWorker {
             case "streak","milestone"->"streaks";
             default->kind;};
         boolean deleted=Boolean.TRUE.equals(row.get("removed"));
-        if(!grants.contains(category)||(!deleted&&row.get("extra")==null))return null;
+        if(!kind.equals("metadata")||!grants.contains(category)||(!deleted&&row.get("extra")==null))return null;
         var event=new TreeMap<>(DearLifeController.identity((UUID)row.get("account"),connection));
         event.put("source","booklynn");event.put("version",1);event.put("eventId",row.get("eid"));
         event.put("recordId",row.get("rid"));event.put("revision",row.get("revision"));
@@ -251,6 +244,7 @@ class DearLifeWorker {
         var payload=new TreeMap<String,Object>();
         event.put("payload",payload);
         event.put("type",switch(kind){
+            case "metadata" -> "book.metadata.updated";
             case "status" -> "reading.status.changed";
             case "rating" -> "rating.upserted";
             case "progress" -> "reading.progress.updated";
