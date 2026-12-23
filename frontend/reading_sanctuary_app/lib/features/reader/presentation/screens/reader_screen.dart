@@ -1,3 +1,4 @@
+import '../../../../core/network/network_providers.dart';
 import '../../../reading_activity/activity_store.dart';
 import '../../../text_to_speech/data/services/reading_assistant_client.dart';
 import 'dart:async';
@@ -951,7 +952,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final totalPages = position.totalPages ??
         ((book != null && book.pages > 0) ? book.pages : null);
     if (!mounted || ref.read(authNotifierProvider).user?.id != owner) return;
+    final widgetApi = ref.read(apiClientProvider).boundToCurrentSession();
+
     await IOSWidgetService.updateReader(
+      publishCloudSnapshot: (snapshot) async {
+        if (!mounted || ref.read(authNotifierProvider).user?.id != owner) {
+          return;
+        }
+
+        final preferences = await widgetApi.get('/widgets/reader/preferences');
+
+        if (!mounted ||
+            ref.read(authNotifierProvider).user?.id != owner ||
+            preferences['enabled'] != true) {
+          return;
+        }
+
+        await widgetApi.put(
+          '/widgets/reader/snapshot',
+          body: {
+            ...snapshot,
+            'darkTheme': _effectiveSettings(
+              ref.read(bookReaderSettingsProvider(widget.bookId)),
+            ).themeMode.isDark,
+          },
+        );
+      },
       accountId: owner,
       title: widget.bookTitle,
       text: snippet,

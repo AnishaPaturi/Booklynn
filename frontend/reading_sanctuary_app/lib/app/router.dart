@@ -250,10 +250,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               return _page(
                 state,
                 VoiceRecorderScreen(
-                  bookId:q['bookId'],
-                  locationType:q['locationType'],
-                  locationValue:q['locationValue'],
-                  pageNumber:int.tryParse(q['page'] ?? ''),
+                  bookId: q['bookId'],
+                  locationType: q['locationType'],
+                  locationValue: q['locationValue'],
+                  pageNumber: int.tryParse(q['page'] ?? ''),
                   autoStartDictation: autoStart,
                   dictateKey: autoStart ? (q['ts'] ?? q['dictate']) : null,
                 ),
@@ -328,7 +328,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/audiobooks/:id/player',
             builder: (context, state) {
               final id = state.pathParameters['id']!;
-              return AudiobookPlayerPage(audiobookId: id);
+              return AudiobookPlayerPage(
+                audiobookId: id,
+                autoPlay: state.uri.queryParameters['autoplay'] == '1',
+              );
             },
           ),
           GoRoute(

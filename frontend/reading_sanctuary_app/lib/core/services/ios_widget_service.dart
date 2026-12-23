@@ -305,11 +305,11 @@ class IOSWidgetService {
     String? localFilePath,
     String? authToken,
     bool cachePages = true,
+    Future<void> Function(Map<String, dynamic>)? publishCloudSnapshot,
   }) async {
     if (!supported || accountId.isEmpty) return;
     final issuedAt = DateTime.now().millisecondsSinceEpoch;
     try {
-      await initialize();
       final resolvedFormat = (format ?? 'PDF').toUpperCase();
       var resolvedPage = page < 1 ? 1 : page;
       var resolvedTotalPages = totalPages;
@@ -363,6 +363,33 @@ class IOSWidgetService {
           }
         } catch (_) {}
       }
+
+      if (publishCloudSnapshot != null &&
+          bookId != null &&
+          fileId != null &&
+          resolvedText.trim().isNotEmpty) {
+        try {
+          await publishCloudSnapshot({
+            'title': String.fromCharCodes(title.runes.take(150)),
+            'bookId': bookId,
+            'fileId': fileId,
+            'format': resolvedFormat,
+            'page': resolvedPage,
+            'totalPages':
+                resolvedTotalPages != null && resolvedTotalPages >= resolvedPage
+                    ? resolvedTotalPages
+                    : null,
+            'excerpt': String.fromCharCodes(
+              resolvedText.runes.take(2000),
+            ),
+            'darkTheme': false,
+          });
+        } catch (_) {
+          // Cloud widget failures must not interrupt reading.
+        }
+      }
+
+      await initialize();
 
       String? route;
       if (bookId != null && fileId != null) {

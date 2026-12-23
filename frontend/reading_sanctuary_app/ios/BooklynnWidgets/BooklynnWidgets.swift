@@ -874,15 +874,15 @@ enum BooklynnWidgetType: String {
 
   var name: String {
     switch self {
-    case .nowPlaying: return "Booklynn Now Playing"
+    case .nowPlaying: return "Booklynn Audiobook Player"
     case .shelf: return "Booklynn Listening Shelf"
-    case .reader: return "Booklynn PDF & EPUB Reader"
+    case .reader: return "Booklynn Reader"
     case .streak: return "Booklynn Reading Streak"
-    case .transcript: return "Booklynn Voice Notes"
+    case .transcript: return "Booklynn Voice Recorder"
     case .todayActivity: return "Booklynn Today's Activity"
     case .goals: return "Booklynn Reading Goals"
     case .calendar: return "Booklynn Reading Calendar"
-    case .bookshelf: return "Booklynn Personal Bookshelf"
+    case .bookshelf: return "Booklynn Library"
     }
   }
 
@@ -3239,19 +3239,11 @@ struct BooklynnWidgetsBundle: WidgetBundle {
   @WidgetBundleBuilder
   var body: some Widget {
     AudiobookNowPlayingWidget()
-    AudiobookShelfWidget()
     ReaderWidget()
-    ReadingStreakWidget()
     TranscriptWidget()
-    TodayActivityWidget()
-    ReadingCalendarWidget()
-    // The WidgetBundleBuilder does not support runtime availability branches.
-    // Register only the iOS 17+ intent widgets on supported deployments.
     #if canImport(AppIntents)
-    ReadingGoalsWidget()
     PersonalBookshelfWidget()
     #else
-    ReadingGoalsLegacyWidget()
     PersonalBookshelfLegacyWidget()
     #endif
   }

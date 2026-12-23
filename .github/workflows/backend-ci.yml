@@ -48,7 +48,16 @@ jobs:
         working-directory: backend/reading-sanctuary-api
         run: |
           export READING_SANCTUARY_JWT_SECRET="$(openssl rand -base64 64 | tr -d '\n')"
-          mvn -B test
+          mvn -B \
+            -Duser.timezone=UTC \
+            -Dspring.datasource.url="$DATABASE_URL" \
+            -Dspring.datasource.driverClassName=org.postgresql.Driver \
+            -Dspring.datasource.username="$DATABASE_USERNAME" \
+            -Dspring.datasource.password="$DB_PASSWORD" \
+            -Dspring.jpa.hibernate.ddl-auto=validate \
+            -Dspring.flyway.enabled=true \
+            -Dspring.sql.init.mode=never \
+            test
 
       - name: Build Package
         working-directory: backend/reading-sanctuary-api

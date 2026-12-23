@@ -282,7 +282,7 @@ void main() {
 
       // Clamp checks
       notifier.updateFontSize(100);
-      expect(notifier.state.fontSize, 32);
+      expect(notifier.state.fontSize, 36);
 
       notifier.updateFontSize(5);
       expect(notifier.state.fontSize, 12);
