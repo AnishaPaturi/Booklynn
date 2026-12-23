@@ -41,6 +41,7 @@ async def sync(client, db):
                 db.execute("UPDATE telegram_catalogue.sources SET last_message_id=GREATEST(last_message_id,%s),last_synced_at=now() WHERE channel_id=%s", (msg.id,channel_id))
 
 async def run():
+    once = os.getenv("CATALOGUE_SYNC_ONCE", "true").lower() == "true"
     interval = max(30,int(os.getenv("CATALOGUE_SYNC_INTERVAL_SECONDS","60")))
     client = TelegramClient(StringSession(os.environ["TELEGRAM_SESSION"]),int(os.environ["TELEGRAM_API_ID"]),os.environ["TELEGRAM_API_HASH"])
     await client.connect()
@@ -55,10 +56,17 @@ async def run():
                     else:
                         await sync(client,db)
             except FloodWaitError as exc:
+                if once:
+                    logging.warning("Telegram rate limit; defer until next scheduled run")
+                    return
                 await asyncio.sleep(exc.seconds+1)
                 continue
             except (psycopg.OperationalError, OSError):
+                if once:
+                    raise
                 logging.warning("Temporary connection failure; retrying")
+            if once:
+                return
             await asyncio.sleep(interval)
     finally:
         await client.disconnect()
