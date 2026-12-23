@@ -21,6 +21,7 @@ class AddBooksSheet extends ConsumerStatefulWidget {
 class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
   final TextEditingController _searchController = TextEditingController();
 
+  bool _saving = false;
   late Set<String> _selectedIds;
   String _query = '';
 
@@ -53,7 +54,8 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
     final filtered = allBooks.where((b) {
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
-      return b.title.toLowerCase().contains(q) || b.author.toLowerCase().contains(q);
+      return b.title.toLowerCase().contains(q) ||
+          b.author.toLowerCase().contains(q);
     }).toList();
 
     final isForShelf = widget.shelf != null;
@@ -87,7 +89,9 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isForShelf ? 'Add Books to Shelf' : 'Add Books to Library',
+                      isForShelf
+                          ? 'Add Books to Shelf'
+                          : 'Add Books to Library',
                       style: GoogleFonts.inter(
                         fontSize: 22,
                         fontWeight: FontWeight.w700,
@@ -105,7 +109,8 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
                   ],
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, color: ClayColors.textDark),
+                  icon: const Icon(Icons.close_rounded,
+                      color: ClayColors.textDark),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
@@ -125,11 +130,14 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
               child: TextField(
                 controller: _searchController,
                 onChanged: (v) => setState(() => _query = v.trim()),
-                style: GoogleFonts.inter(fontSize: 13, color: ClayColors.textDark),
+                style:
+                    GoogleFonts.inter(fontSize: 13, color: ClayColors.textDark),
                 decoration: InputDecoration(
                   hintText: 'Search by title or author...',
-                  hintStyle: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
-                  prefixIcon: const Icon(Icons.search_rounded, size: 18, color: ClayColors.primaryPurple),
+                  hintStyle: GoogleFonts.inter(
+                      fontSize: 13, color: ClayColors.textMuted),
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      size: 18, color: ClayColors.primaryPurple),
                   border: InputBorder.none,
                   contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
@@ -158,7 +166,9 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Text(
-                    isForShelf ? 'OR SELECT FROM LIBRARY' : 'BOOKS IN YOUR LIBRARY',
+                    isForShelf
+                        ? 'OR SELECT FROM LIBRARY'
+                        : 'BOOKS IN YOUR LIBRARY',
                     style: GoogleFonts.inter(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
@@ -183,11 +193,15 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.menu_book_rounded, size: 36, color: ClayColors.softLilac),
+                          const Icon(Icons.menu_book_rounded,
+                              size: 36, color: ClayColors.softLilac),
                           const SizedBox(height: 8),
                           Text(
-                            _query.isEmpty ? 'No books in your library yet' : 'No matching books found',
-                            style: GoogleFonts.inter(fontSize: 13, color: ClayColors.textMuted),
+                            _query.isEmpty
+                                ? 'No books in your library yet'
+                                : 'No matching books found',
+                            style: GoogleFonts.inter(
+                                fontSize: 13, color: ClayColors.textMuted),
                           ),
                         ],
                       ),
@@ -202,8 +216,10 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
 
                       if (isForShelf) {
                         return CheckboxListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
                           activeColor: ClayColors.primaryPurple,
                           checkColor: Colors.white,
                           value: isSelected,
@@ -246,7 +262,8 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
                         );
                       } else {
                         return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
                           leading: SizedBox(
                             width: 36,
                             height: 52,
@@ -286,7 +303,8 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               decoration: BoxDecoration(
                 color: Colors.white,
-                border: const Border(top: BorderSide(color: ClayColors.clayBorder)),
+                border:
+                    const Border(top: BorderSide(color: ClayColors.clayBorder)),
                 boxShadow: [
                   BoxShadow(
                     color: ClayColors.deepPurple.withValues(alpha: 0.04),
@@ -308,46 +326,65 @@ class _AddBooksSheetState extends ConsumerState<AddBooksSheet> {
                     ),
                   ),
                   ElevatedButton(
-                    onPressed: () async {
-                      final notifier = ref.read(bookshelfListNotifierProvider.notifier);
-                      final origIds = widget.shelf!.bookIds.toSet();
+                    onPressed: _saving
+                        ? null
+                        : () async {
+                            setState(() => _saving = true);
+                            final messenger = ScaffoldMessenger.of(context);
+                            try {
+                              final notifier = ref
+                                  .read(bookshelfListNotifierProvider.notifier);
+                              final shelfId = widget.shelf!.id;
+                              final current =
+                                  ref.read(bookshelfByIdProvider(shelfId));
+                              final origIds =
+                                  (current ?? widget.shelf!).bookIds.toSet();
+                              final selected = _selectedIds.toSet();
 
-                      // Add newly selected books
-                      for (final id in _selectedIds) {
-                        if (!origIds.contains(id)) {
-                          await notifier.addBookToShelf(widget.shelf!.id, id);
-                        }
-                      }
+                              for (final id in selected.difference(origIds)) {
+                                await notifier.addBookToShelf(shelfId, id);
+                              }
 
-                      // Remove unselected books
-                      for (final id in origIds) {
-                        if (!_selectedIds.contains(id)) {
-                          await notifier.removeBookFromShelf(widget.shelf!.id, id);
-                        }
-                      }
+                              for (final id in origIds.difference(selected)) {
+                                await notifier.removeBookFromShelf(shelfId, id);
+                              }
 
-                      if (context.mounted) {
-                        Navigator.of(context).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Updated "${widget.shelf!.name}" books!'),
-                            backgroundColor: const Color(0xFF2E9E67),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      }
-                    },
+                              if (!mounted) return;
+                              Navigator.of(this.context).pop();
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      'Updated "${widget.shelf!.name}" books!'),
+                                  backgroundColor: const Color(0xFF2E9E67),
+                                ),
+                              );
+                            } catch (error) {
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('Could not save books: $error'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            } finally {
+                              if (mounted) {
+                                setState(() => _saving = false);
+                              }
+                            }
+                          },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: ClayColors.primaryPurple,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 24, vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        side: const BorderSide(color: ClayColors.softLilac, width: 1),
+                        side: const BorderSide(
+                            color: ClayColors.softLilac, width: 1),
                       ),
                     ),
                     child: Text(
-                      'Save to Shelf',
+                      _saving ? 'Saving...' : 'Save to Shelf',
                       style: GoogleFonts.inter(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,

@@ -15,11 +15,29 @@ class BookshelfRepository {
   })  : _apiService = apiService,
         _preferences = preferences ?? AccountPreferences.getInstance;
 
+  bool _isLocalId(String id) =>
+      id.startsWith('local_') || id.startsWith('local-audio:');
+
+  BookshelfModel _retainLocalBooks(
+      BookshelfModel remote, List<BookshelfModel> cached) {
+    final ids = <String>{
+      ...remote.bookIds,
+      for (final shelf in cached)
+        if (shelf.id == remote.id) ...shelf.bookIds.where(_isLocalId),
+    }.toList();
+    return remote.copyWith(bookIds: ids, bookCount: ids.length);
+  }
+
   Future<List<BookshelfModel>> getShelves({bool forceRefresh = false}) async {
     final api = _apiService;
     if (api == null) return _loadCachedShelves();
     try {
-      final remote = await api.fetchShelves();
+      final cached = await _loadCachedShelves();
+      final remote = (await api.fetchShelves())
+          .map((shelf) => _retainLocalBooks(shelf, cached))
+          .toList();
+      remote.addAll(cached.where((shelf) =>
+          _isLocalId(shelf.id) && !remote.any((item) => item.id == shelf.id)));
       await _cacheShelves(remote);
       return remote;
     } catch (_) {
@@ -114,9 +132,10 @@ class BookshelfRepository {
         arrangementConfig: arrangementConfig,
       );
       final current = await _loadCachedShelves();
-      final next = current.map((s) => s.id == shelfId ? updated : s).toList();
+      final merged = _retainLocalBooks(updated, current);
+      final next = current.map((s) => s.id == shelfId ? merged : s).toList();
       await _cacheShelves(next);
-      return updated;
+      return merged;
     }
     final current = await _loadCachedShelves();
     final idx = current.indexWhere((s) => s.id == shelfId);
@@ -149,7 +168,9 @@ class BookshelfRepository {
   }
 
   Future<void> addBookToShelf(String shelfId, String bookId) async {
-    await _apiService?.addBookToShelf(shelfId, bookId);
+    if (!_isLocalId(shelfId) && !_isLocalId(bookId)) {
+      await _apiService?.addBookToShelf(shelfId, bookId);
+    }
     final current = await _loadCachedShelves();
     final updated = current.map((s) {
       if (s.id == shelfId) {
@@ -164,7 +185,9 @@ class BookshelfRepository {
   }
 
   Future<void> removeBookFromShelf(String shelfId, String bookId) async {
-    await _apiService?.removeBookFromShelf(shelfId, bookId);
+    if (!_isLocalId(shelfId) && !_isLocalId(bookId)) {
+      await _apiService?.removeBookFromShelf(shelfId, bookId);
+    }
     final current = await _loadCachedShelves();
     final updated = current.map((s) {
       if (s.id == shelfId) {
