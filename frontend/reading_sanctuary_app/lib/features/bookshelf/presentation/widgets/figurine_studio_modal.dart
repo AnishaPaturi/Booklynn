@@ -1,3 +1,4 @@
+import '../providers/bookshelf_provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 import 'dart:async';
@@ -27,9 +28,19 @@ FigurineSpec applyFigurinePatch(
   Never invalid(String key) =>
       throw FormatException('Invalid figurine field: $key');
   const allowed = {
-    'targetTierIndex', 'positionX', 'scale', 'rotationYDeg',
-    'hairColor', 'eyeColor', 'skinColor', 'outfitColor',
-    'pose', 'expression', 'heldAccessory', 'joints', 'summary',
+    'targetTierIndex',
+    'positionX',
+    'scale',
+    'rotationYDeg',
+    'hairColor',
+    'eyeColor',
+    'skinColor',
+    'outfitColor',
+    'pose',
+    'expression',
+    'heldAccessory',
+    'joints',
+    'summary',
   };
   for (final key in ops.keys) {
     if (!allowed.contains(key)) invalid(key);
@@ -136,7 +147,8 @@ class FigurineSpec {
   final Color eyeColor;
 
   const FigurineSpec({
-    this.artwork = -1, this.relief = false,
+    this.artwork = -1,
+    this.relief = false,
     this.joints = const {},
     this.id,
     this.version,
@@ -161,7 +173,8 @@ class FigurineSpec {
   });
 
   FigurineSpec copyWith({
-    int? artwork, bool? relief,
+    int? artwork,
+    bool? relief,
     Map<String, double>? joints,
     String? id,
     int? version,
@@ -186,7 +199,8 @@ class FigurineSpec {
     Color? eyeColor,
   }) =>
       FigurineSpec(
-        artwork: artwork ?? this.artwork, relief: relief ?? this.relief,
+        artwork: artwork ?? this.artwork,
+        relief: relief ?? this.relief,
         joints: joints ?? this.joints,
         id: id ?? this.id,
         version: version ?? this.version,
@@ -377,7 +391,8 @@ class ShelfFigurinesNotifier
           grouped.putIfAbsent(fig.shelfId, () => []).add(fig);
         }
         for (final draft in state.values.expand((items) => items)) {
-          if (!draft.pendingSync && !(draft.id?.startsWith('local_') ?? false)) {
+          if (!draft.pendingSync &&
+              !(draft.id?.startsWith('local_') ?? false)) {
             continue;
           }
           final items = grouped.putIfAbsent(draft.shelfId, () => []);
@@ -403,7 +418,8 @@ class ShelfFigurinesNotifier
     } catch (_) {}
   }
 
-  void upsertLocal(FigurineSpec spec, {String? previousId}) {
+  void upsertLocal(FigurineSpec spec,
+      {String? previousId, String? sourceShelfId}) {
     _revision++;
     final shelfKey = spec.shelfId;
     if (shelfKey.isEmpty) return;
@@ -412,8 +428,7 @@ class ShelfFigurinesNotifier
         ? current.indexWhere((f) => f.id == (previousId ?? spec.id))
         : -1;
     final withId = spec.id == null
-        ? spec.copyWith(
-            id: 'local_fig_${const Uuid().v4()}')
+        ? spec.copyWith(id: 'local_fig_${const Uuid().v4()}')
         : spec;
     if (idx >= 0) {
       current[idx] = withId;
@@ -422,6 +437,13 @@ class ShelfFigurinesNotifier
     }
     final next = Map<String, List<FigurineSpec>>.from(state)
       ..[shelfKey] = current;
+    if (sourceShelfId != null &&
+        sourceShelfId != shelfKey &&
+        previousId != null) {
+      next[sourceShelfId] = (next[sourceShelfId] ?? const <FigurineSpec>[])
+          .where((figure) => figure.id != previousId)
+          .toList();
+    }
     state = next;
     unawaited(_saveCache(next));
   }
@@ -466,30 +488,34 @@ class RiggedFigurineWidget extends StatelessWidget {
       child: SizedBox(
         width: size * 0.78,
         height: size,
-        child: spec.artwork >= 0 ? FutureBuilder<CollectibleArt>(
-          key: ValueKey(spec.artwork),
-          future: CollectibleArt.load(spec.artwork),
-          builder: (_, result) {
-            if (result.hasData) {
-              return CustomPaint(painter: _ArtPainter(result.requireData, spec));
-            }
-            if (result.hasError) {
-              return Semantics(
-                label: 'Artwork unavailable for ${spec.characterName}',
-                child: const Center(child: Icon(Icons.broken_image_outlined)),
-              );
-            }
-            return const Center(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+        child: spec.artwork >= 0
+            ? FutureBuilder<CollectibleArt>(
+                key: ValueKey(spec.artwork),
+                future: CollectibleArt.load(spec.artwork),
+                builder: (_, result) {
+                  if (result.hasData) {
+                    return CustomPaint(
+                        painter: _ArtPainter(result.requireData, spec));
+                  }
+                  if (result.hasError) {
+                    return Semantics(
+                      label: 'Artwork unavailable for ${spec.characterName}',
+                      child: const Center(
+                          child: Icon(Icons.broken_image_outlined)),
+                    );
+                  }
+                  return const Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  );
+                },
+              )
+            : CustomPaint(
+                painter: _FigureMesh(spec),
               ),
-            );
-          },
-        ) : CustomPaint(
-          painter: _FigureMesh(spec),
-        ),
       ),
     );
   }
@@ -556,12 +582,14 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
   final String shelfId;
   final int tierCount;
   final FigurineSpec? initial;
+  final String? destinationShelfId;
 
   const FigurineStudioModal({
     super.key,
     required this.shelfId,
     this.tierCount = 3,
     this.initial,
+    this.destinationShelfId,
   });
 
   static Future<FigurineSpec?> show(
@@ -569,18 +597,8 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
     required String shelfId,
     int tierCount = 3,
     FigurineSpec? initial,
-  }) async {
-    if (initial == null) {
-      initial = await showModalBottomSheet<FigurineSpec>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => const FractionallySizedBox(
-          heightFactor: .85,
-          child: _FigureGallery(),
-        ),
-      );
-      if (!context.mounted || initial == null) return null;
-    }
+    String? destinationShelfId,
+  }) {
     return showModalBottomSheet<FigurineSpec>(
       context: context,
       isScrollControlled: true,
@@ -589,6 +607,7 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
         shelfId: shelfId,
         tierCount: tierCount,
         initial: initial,
+        destinationShelfId: destinationShelfId,
       ),
     );
   }
@@ -600,6 +619,7 @@ class FigurineStudioModal extends ConsumerStatefulWidget {
 
 class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
   late FigurineSpec _spec;
+  late String _destinationShelfId = widget.destinationShelfId ?? widget.shelfId;
   final List<FigurineSpec> _history = [];
   int _historyIdx = -1;
   final TextEditingController _nameController = TextEditingController();
@@ -686,8 +706,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       final previousName = _spec.characterName;
       final previousBook = _spec.bookTitle;
       _spec = _history[_historyIdx];
-      if (previousBook != _spec.bookTitle && _bookController.text == previousBook) _bookController.text = _spec.bookTitle;
-      if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
+      if (previousBook != _spec.bookTitle &&
+          _bookController.text == previousBook)
+        _bookController.text = _spec.bookTitle;
+      if (previousName != _spec.characterName)
+        _nameController.text = _spec.characterName;
     });
   }
 
@@ -698,8 +721,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       final previousName = _spec.characterName;
       final previousBook = _spec.bookTitle;
       _spec = _history[_historyIdx];
-      if (previousBook != _spec.bookTitle && _bookController.text == previousBook) _bookController.text = _spec.bookTitle;
-      if (previousName != _spec.characterName) _nameController.text = _spec.characterName;
+      if (previousBook != _spec.bookTitle &&
+          _bookController.text == previousBook)
+        _bookController.text = _spec.bookTitle;
+      if (previousName != _spec.characterName)
+        _nameController.text = _spec.characterName;
     });
   }
 
@@ -936,8 +962,10 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
       _statusNotice = null;
     });
     final finalSpec = _spec.copyWith(
-      id: (_saveAsCopy || _spec.id == null) ? 'local_fig_${const Uuid().v4()}' : _spec.id,
-      shelfId: widget.shelfId,
+      id: (_saveAsCopy || _spec.id == null)
+          ? 'local_fig_${const Uuid().v4()}'
+          : _spec.id,
+      shelfId: _destinationShelfId,
       characterName: _nameController.text.trim().isEmpty
           ? 'Figurine'
           : _nameController.text.trim(),
@@ -946,13 +974,26 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
 
     FigurineSpec savedSpec = finalSpec;
     final isAuthenticated = ref.read(authNotifierProvider).isAuthenticated;
-    final isSyncableShelf =
-        !widget.shelfId.startsWith('local_') && widget.shelfId.length >= 16;
+    final isSyncableShelf = _destinationShelfId.startsWith('system:') ||
+        (!_destinationShelfId.startsWith('local_') &&
+            _destinationShelfId.length >= 16);
 
+    if (_destinationShelfId != widget.shelfId &&
+        (!isAuthenticated || !isSyncableShelf) &&
+        !_saveAsCopy &&
+        _spec.id != null &&
+        !_spec.id!.startsWith('local_')) {
+      setState(() {
+        _saving = false;
+        _statusNotice =
+            'Connect to the cloud to move this synced figurine safely.';
+      });
+      return;
+    }
     if (isAuthenticated && isSyncableShelf) {
       try {
         final body = {
-          'shelfId': widget.shelfId,
+          'shelfId': _destinationShelfId,
           'characterName': finalSpec.characterName,
           if (!_saveAsCopy && finalSpec.version != null)
             'expectedVersion': finalSpec.version,
@@ -973,6 +1014,26 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                 body: body)
             : await client.post('/shelves-studio/figurines', body: body);
         if (res is Map && res['id'] != null) {
+          if (_destinationShelfId != widget.shelfId) {
+            final confirmedShelf = res['shelfId'] ?? res['shelf_id'];
+            if (confirmedShelf == null) {
+              // Older API versions return only ID and version. Read back the
+              // saved figure instead of treating a successful move as failure.
+              final figures = await client.get('/shelves-studio/figurines');
+              if (figures is! List ||
+                  !figures.any((row) =>
+                      row is Map &&
+                      row['id'].toString() == res['id'].toString() &&
+                      (row['shelf_id'] ?? row['shelfId']).toString() ==
+                          _destinationShelfId)) {
+                throw const FormatException(
+                    'Cloud did not confirm destination bookshelf.');
+              }
+            } else if (confirmedShelf.toString() != _destinationShelfId) {
+              throw const FormatException(
+                  'Cloud confirmed a different bookshelf.');
+            }
+          }
           savedSpec = finalSpec.copyWith(
               id: res['id'].toString(),
               version: (res['version'] as num?)?.toInt(),
@@ -998,6 +1059,14 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           });
           return;
         }
+        if (_destinationShelfId != widget.shelfId) {
+          setState(() {
+            _saving = false;
+            _statusNotice =
+                'Could not move figurine. Original placement preserved. Please retry.';
+          });
+          return;
+        }
         savedSpec = savedSpec.copyWith(pendingSync: true);
         setState(() {
           _saving = false;
@@ -1014,9 +1083,12 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     }
 
     if (!mounted) return;
-    ref
-        .read(shelfFigurinesProvider.notifier)
-        .upsertLocal(savedSpec, previousId: finalSpec.id);
+    final notifier = ref.read(shelfFigurinesProvider.notifier);
+    notifier.upsertLocal(
+      savedSpec,
+      previousId: _saveAsCopy ? null : _spec.id,
+      sourceShelfId: _saveAsCopy ? null : widget.shelfId,
+    );
     if (_saveAsCopy) {
       unawaited(ref.read(shelfFigurinesProvider.notifier).loadAll());
     }
@@ -1025,7 +1097,21 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
 
   @override
   Widget build(BuildContext context) {
-    final maxTier = math.max(1, widget.tierCount);
+    final maxTier = math.max(
+        1,
+        _destinationShelfId == widget.shelfId ||
+                _destinationShelfId == widget.destinationShelfId
+            ? widget.tierCount
+            : 1);
+    final destinations = <String, String>{
+      'system:all': 'All Books',
+      'system:currently_reading': 'Currently Reading',
+      'system:want_to_read': 'Want to Read',
+      'system:completed': 'Completed',
+      'system:dnf': 'Did Not Finish',
+      for (final shelf in ref.watch(bookshelfListProvider))
+        shelf.id: shelf.name,
+    }..remove(widget.shelfId);
     return Container(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.92,
@@ -1041,7 +1127,8 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           children: [
             Row(
               children: [
-                Expanded(child: Text(
+                Expanded(
+                    child: Text(
                   '3D Figurine Studio',
                   style: GoogleFonts.nunito(
                     fontSize: 19,
@@ -1070,36 +1157,53 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                   context: context,
                   isScrollControlled: true,
                   builder: (_) => const FractionallySizedBox(
-                    heightFactor: .8, child: _FigureGallery()),
+                      heightFactor: .8, child: _FigureGallery()),
                 );
                 if (!mounted || pick == null) return;
-                final current = _spec.copyWith(characterName: _nameController.text, bookTitle: _bookController.text);
+                final current = _spec.copyWith(
+                    characterName: _nameController.text,
+                    bookTitle: _bookController.text);
                 _history[_historyIdx] = current;
                 _nameController.text = pick.characterName;
-                if (pick.bookTitle.isNotEmpty && _bookController.text.trim().isEmpty) {
+                if (pick.bookTitle.isNotEmpty &&
+                    _bookController.text.trim().isEmpty) {
                   _bookController.text = pick.bookTitle;
                 }
                 setState(() => _pushHistory(current.copyWith(
-                  artwork: pick.artwork, bookTitle: _bookController.text, relief: false, characterName: pick.characterName, pose: pick.pose,
-                  expression: pick.expression, heldAccessory: pick.heldAccessory,
-                  clearHeldAccessory: pick.heldAccessory == null,
-                  hairColor: pick.hairColor, eyeColor: pick.eyeColor,
-                  skinColor: pick.skinColor, outfitColor: pick.outfitColor,
-                  joints: pick.joints, rotationYDeg: pick.rotationYDeg,
-                )));
+                      artwork: pick.artwork,
+                      bookTitle: _bookController.text,
+                      relief: false,
+                      characterName: pick.characterName,
+                      pose: pick.pose,
+                      expression: pick.expression,
+                      heldAccessory: pick.heldAccessory,
+                      clearHeldAccessory: pick.heldAccessory == null,
+                      hairColor: pick.hairColor,
+                      eyeColor: pick.eyeColor,
+                      skinColor: pick.skinColor,
+                      outfitColor: pick.outfitColor,
+                      joints: pick.joints,
+                      rotationYDeg: pick.rotationYDeg,
+                    )));
               },
             ),
             // Live Volumetric 3D Preview
             GestureDetector(
-              onHorizontalDragEnd: _spec.artwork >= 0 && !_spec.relief ? null : (_) {
-                if(_history[_historyIdx].rotationYDeg!=_spec.rotationYDeg)setState(()=>_pushHistory(_spec));
-              },
-              onHorizontalDragUpdate: _spec.artwork >= 0 && !_spec.relief ? null : (d) => setState(() {
-                _spec = _spec.copyWith(
-                  rotationYDeg: (_spec.rotationYDeg + d.delta.dx * 1.1)
-                      .clamp(-180.0, 180.0),
-                );
-              }),
+              onHorizontalDragEnd: _spec.artwork >= 0 && !_spec.relief
+                  ? null
+                  : (_) {
+                      if (_history[_historyIdx].rotationYDeg !=
+                          _spec.rotationYDeg)
+                        setState(() => _pushHistory(_spec));
+                    },
+              onHorizontalDragUpdate: _spec.artwork >= 0 && !_spec.relief
+                  ? null
+                  : (d) => setState(() {
+                        _spec = _spec.copyWith(
+                          rotationYDeg: (_spec.rotationYDeg + d.delta.dx * 1.1)
+                              .clamp(-180.0, 180.0),
+                        );
+                      }),
               child: Container(
                 height: 162,
                 decoration: BoxDecoration(
@@ -1115,7 +1219,11 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                   children: [
                     RiggedFigurineWidget(spec: _spec, size: 120),
                     Text(
-                      _spec.artwork >= 0 ? (_spec.relief ? 'Drag to rotate the 3D relief' : '2D illustration') : 'Tier ${_spec.targetTierIndex + 1} · ${_spec.pose} · Drag to rotate',
+                      _spec.artwork >= 0
+                          ? (_spec.relief
+                              ? 'Drag to rotate the 3D relief'
+                              : '2D illustration')
+                          : 'Tier ${_spec.targetTierIndex + 1} · ${_spec.pose} · Drag to rotate',
                       style: GoogleFonts.inter(
                           fontSize: 11, color: const Color(0xFF5D4E7B)),
                     ),
@@ -1155,164 +1263,197 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
             const SizedBox(height: 10),
             if (_spec.artwork >= 0)
               Wrap(spacing: 8, children: [
-                for (final mode in [false,true])
-                  ChoiceChip(label: Text(mode ? '3D relief' : '2D artwork'),
-                    selected: _spec.relief == mode,
-                    onSelected: (_) => setState(() => _pushHistory(_spec.copyWith(relief:mode)))),
-                TextButton(onPressed: () => setState(() => _pushHistory(_spec.copyWith(artwork:-1,relief:false))),
-                  child: const Text('Switch to poseable doll')),
+                for (final mode in [false, true])
+                  ChoiceChip(
+                      label: Text(mode ? '3D relief' : '2D artwork'),
+                      selected: _spec.relief == mode,
+                      onSelected: (_) => setState(
+                          () => _pushHistory(_spec.copyWith(relief: mode)))),
+                TextButton(
+                    onPressed: () => setState(() => _pushHistory(
+                        _spec.copyWith(artwork: -1, relief: false))),
+                    child: const Text('Switch to poseable doll')),
               ])
             else ...[
-            TextButton.icon(
-              onPressed: _readingPhoto || _applyingAi ? null : _referencePhoto,
-              icon: const Icon(Icons.palette_outlined),
-              label: Text(_readingPhoto
-                  ? 'Sampling colours...'
-                  : 'Use colours from a reference photo'),
-            ),
-            TextField(
-              controller: _aiPromptController,
-              onSubmitted: (_) => _applyAiInstruction(),
-              decoration: InputDecoration(
-                labelText: 'AI Pose, Style & Shelf Command',
-                hintText:
-                    'e.g. Second shelf, dangling legs, crimson coat, holding a lantern',
-                filled: true,
-                fillColor: Colors.white,
-                suffixIcon: IconButton(
-                  tooltip: 'Apply AI Command',
-                  onPressed: _applyingAi ? null : _applyAiInstruction,
-                  icon: _applyingAi
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.auto_awesome_rounded,
-                          color: ClayColors.deepPurple),
+              TextButton.icon(
+                onPressed:
+                    _readingPhoto || _applyingAi ? null : _referencePhoto,
+                icon: const Icon(Icons.palette_outlined),
+                label: Text(_readingPhoto
+                    ? 'Sampling colours...'
+                    : 'Use colours from a reference photo'),
+              ),
+              TextField(
+                controller: _aiPromptController,
+                onSubmitted: (_) => _applyAiInstruction(),
+                decoration: InputDecoration(
+                  labelText: 'AI Pose, Style & Shelf Command',
+                  hintText:
+                      'e.g. Second shelf, dangling legs, crimson coat, holding a lantern',
+                  filled: true,
+                  fillColor: Colors.white,
+                  suffixIcon: IconButton(
+                    tooltip: 'Apply AI Command',
+                    onPressed: _applyingAi ? null : _applyAiInstruction,
+                    icon: _applyingAi
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.auto_awesome_rounded,
+                            color: ClayColors.deepPurple),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final (id, label) in _poses)
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final (id, label) in _poses)
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: _spec.pose == id,
+                      onSelected: (_) => setState(
+                          () => _pushHistory(_spec.copyWith(pose: id))),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final (id, label) in _expressions)
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: _spec.expression == id,
+                      onSelected: (_) => setState(
+                          () => _pushHistory(_spec.copyWith(expression: id))),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('Prop:'),
                   ChoiceChip(
-                    label: Text(label),
-                    selected: _spec.pose == id,
-                    onSelected: (_) =>
-                        setState(() => _pushHistory(_spec.copyWith(pose: id))),
+                    label: const Text('None'),
+                    selected: _spec.heldAccessory == null,
+                    onSelected: (_) => setState(() =>
+                        _pushHistory(_spec.copyWith(clearHeldAccessory: true))),
                   ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final (id, label) in _expressions)
                   ChoiceChip(
-                    label: Text(label),
-                    selected: _spec.expression == id,
-                    onSelected: (_) => setState(
-                        () => _pushHistory(_spec.copyWith(expression: id))),
+                    label: const Text('Book'),
+                    selected: _spec.heldAccessory == 'open_book',
+                    onSelected: (v) => setState(() => _pushHistory(
+                        _spec.copyWith(
+                            heldAccessory: v ? 'open_book' : null,
+                            clearHeldAccessory: !v))),
                   ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text('Prop:'),
-                ChoiceChip(
-                  label: const Text('None'),
-                  selected: _spec.heldAccessory == null,
-                  onSelected: (_) => setState(() =>
-                      _pushHistory(_spec.copyWith(clearHeldAccessory: true))),
-                ),
-                ChoiceChip(
-                  label: const Text('Book'),
-                  selected: _spec.heldAccessory == 'open_book',
-                  onSelected: (v) => setState(() => _pushHistory(_spec.copyWith(
-                      heldAccessory: v ? 'open_book' : null,
-                      clearHeldAccessory: !v))),
-                ),
-                ChoiceChip(
-                  label: const Text('Blade'),
-                  selected: _spec.heldAccessory == 'sword',
-                  onSelected: (v) => setState(() => _pushHistory(_spec.copyWith(
-                      heldAccessory: v ? 'sword' : null,
-                      clearHeldAccessory: !v))),
-                ),
-                ChoiceChip(
-                  label: const Text('Lantern'),
-                  selected: _spec.heldAccessory == 'lantern',
-                  onSelected: (v) => setState(() => _pushHistory(_spec.copyWith(
-                      heldAccessory: v ? 'lantern' : null,
-                      clearHeldAccessory: !v))),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Text('Outfit: '),
-                const SizedBox(width: 6),
-                for (final c in _outfitPalette)
-                  GestureDetector(
-                    onTap: () => setState(
-                        () => _pushHistory(_spec.copyWith(outfitColor: c))),
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      margin: const EdgeInsets.only(right: 6),
-                      decoration: BoxDecoration(
-                        color: c,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _spec.outfitColor == c
-                              ? ClayColors.amberDark
-                              : Colors.white,
-                          width: _spec.outfitColor == c ? 2.5 : 1.5,
+                  ChoiceChip(
+                    label: const Text('Blade'),
+                    selected: _spec.heldAccessory == 'sword',
+                    onSelected: (v) => setState(() => _pushHistory(
+                        _spec.copyWith(
+                            heldAccessory: v ? 'sword' : null,
+                            clearHeldAccessory: !v))),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Lantern'),
+                    selected: _spec.heldAccessory == 'lantern',
+                    onSelected: (v) => setState(() => _pushHistory(
+                        _spec.copyWith(
+                            heldAccessory: v ? 'lantern' : null,
+                            clearHeldAccessory: !v))),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Text('Outfit: '),
+                  const SizedBox(width: 6),
+                  for (final c in _outfitPalette)
+                    GestureDetector(
+                      onTap: () => setState(
+                          () => _pushHistory(_spec.copyWith(outfitColor: c))),
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(
+                          color: c,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _spec.outfitColor == c
+                                ? ClayColors.amberDark
+                                : Colors.white,
+                            width: _spec.outfitColor == c ? 2.5 : 1.5,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Text('Hair: '),
-                const SizedBox(width: 14),
-                for (final c in _hairPalette)
-                  GestureDetector(
-                    onTap: () => setState(
-                        () => _pushHistory(_spec.copyWith(hairColor: c))),
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      margin: const EdgeInsets.only(right: 6),
-                      decoration: BoxDecoration(
-                        color: c,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _spec.hairColor == c
-                              ? ClayColors.amberDark
-                              : Colors.white,
-                          width: _spec.hairColor == c ? 2.5 : 1.5,
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Text('Hair: '),
+                  const SizedBox(width: 14),
+                  for (final c in _hairPalette)
+                    GestureDetector(
+                      onTap: () => setState(
+                          () => _pushHistory(_spec.copyWith(hairColor: c))),
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        margin: const EdgeInsets.only(right: 6),
+                        decoration: BoxDecoration(
+                          color: c,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _spec.hairColor == c
+                                ? ClayColors.amberDark
+                                : Colors.white,
+                            width: _spec.hairColor == c ? 2.5 : 1.5,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
+                ],
+              ),
+              const SizedBox(height: 10),
             ],
+            if (widget.initial != null && destinations.isNotEmpty)
+              DropdownButtonFormField<String>(
+                value: destinations.containsKey(_destinationShelfId)
+                    ? _destinationShelfId
+                    : widget.shelfId,
+                decoration:
+                    const InputDecoration(labelText: 'Move to Bookshelf'),
+                items: [
+                  DropdownMenuItem(
+                      value: widget.shelfId,
+                      child: const Text('Current bookshelf')),
+                  for (final shelf in destinations.entries)
+                    DropdownMenuItem(
+                        value: shelf.key, child: Text(shelf.value)),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) {
+                        if (value == null) return;
+                        setState(() {
+                          _destinationShelfId = value;
+                          _spec = _spec.copyWith(targetTierIndex: 0);
+                        });
+                      },
+              ),
             Row(
               children: [
                 Text('Tier:', style: GoogleFonts.inter(fontSize: 12.5)),
@@ -1329,27 +1470,28 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                   ),
               ],
             ),
-            if (_spec.artwork < 0) ExpansionTile(title: const Text('Adjust joints'), children: [
-              for (final joint in figurineJointNames)
-                Row(children: [
-                  SizedBox(width: 112, child: Text(joint)),
-                  Expanded(
-                      child: Slider(
-                    min: -85,
-                    max: 85,
-                    divisions: 34,
-                    value: _spec.jointDegrees(joint),
-                    label: '${_spec.jointDegrees(joint).round()}°',
-                    onChanged: (v) => setState(() => _spec =
-                        _spec.copyWith(joints: {..._spec.joints, joint: v})),
-                    onChangeEnd: (_) => setState(() => _pushHistory(_spec)),
-                  )),
-                ]),
-              TextButton(
-                  onPressed: () => setState(
-                      () => _pushHistory(_spec.copyWith(joints: const {}))),
-                  child: const Text('Reset joints')),
-            ]),
+            if (_spec.artwork < 0)
+              ExpansionTile(title: const Text('Adjust joints'), children: [
+                for (final joint in figurineJointNames)
+                  Row(children: [
+                    SizedBox(width: 112, child: Text(joint)),
+                    Expanded(
+                        child: Slider(
+                      min: -85,
+                      max: 85,
+                      divisions: 34,
+                      value: _spec.jointDegrees(joint),
+                      label: '${_spec.jointDegrees(joint).round()}°',
+                      onChanged: (v) => setState(() => _spec =
+                          _spec.copyWith(joints: {..._spec.joints, joint: v})),
+                      onChangeEnd: (_) => setState(() => _pushHistory(_spec)),
+                    )),
+                  ]),
+                TextButton(
+                    onPressed: () => setState(
+                        () => _pushHistory(_spec.copyWith(joints: const {}))),
+                    child: const Text('Reset joints')),
+              ]),
             Row(
               children: [
                 Text('Position', style: GoogleFonts.inter(fontSize: 12)),

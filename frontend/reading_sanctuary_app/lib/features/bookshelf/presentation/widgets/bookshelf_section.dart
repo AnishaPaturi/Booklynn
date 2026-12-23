@@ -165,7 +165,14 @@ class BookshelfSection extends ConsumerWidget {
                   !ref
                       .watch(shelfDecorProvider)
                       .any((item) => item.shelfId == shelfId))
-                _buildEmptyShelf(context)
+                DragTarget<FigurineSpec>(
+                  onWillAcceptWithDetails: (details) =>
+                      _canAcceptFigurine(details.data),
+                  onAcceptWithDetails: (details) =>
+                      _openFigurineDrop(context, details.data, 0),
+                  builder: (context, candidates, _) =>
+                      _buildEmptyShelf(context),
+                )
               else
                 _buildActiveShelf(context, ref, sizeSettings),
             ],
@@ -308,6 +315,26 @@ class BookshelfSection extends ConsumerWidget {
     );
   }
 
+  bool _canAcceptFigurine(FigurineSpec figure) => figure.id != null;
+
+  void _openFigurineDrop(BuildContext context, FigurineSpec figure, int gap) {
+    final position = books.isEmpty ? 0.0 : (2.0 * gap / books.length - 1.0);
+    FigurineStudioModal.show(
+      context,
+      shelfId: figure.shelfId,
+      destinationShelfId:
+          shelfId.startsWith('custom:') ? shelfId.substring(7) : shelfId,
+      tierCount: ((totalBooks ?? books.length) / ShelfSlots.perTier)
+          .ceil()
+          .clamp(1, 1000)
+          .toInt(),
+      initial: figure.copyWith(
+        positionX: position,
+        targetTierIndex: (tierStart ?? 0) ~/ ShelfSlots.perTier,
+      ),
+    );
+  }
+
   Widget _buildActiveShelf(
     BuildContext context,
     WidgetRef ref,
@@ -384,6 +411,18 @@ class BookshelfSection extends ConsumerWidget {
     }
 
     void addDecorGap(int gapIndex) {
+      displayEntries.add(DragTarget<FigurineSpec>(
+        onWillAcceptWithDetails: (details) => _canAcceptFigurine(details.data),
+        onAcceptWithDetails: (details) =>
+            _openFigurineDrop(context, details.data, gapIndex),
+        builder: (context, candidates, rejected) => SizedBox(
+          width: candidates.isEmpty ? 12 : 28,
+          height: bookHeight,
+          child: candidates.isEmpty
+              ? null
+              : const ColoredBox(color: Color(0x557D5AB5)),
+        ),
+      ));
       final itemsAtGap = decorByGap[gapIndex];
       if (itemsAtGap == null) return;
       for (final d in itemsAtGap) {
@@ -395,19 +434,28 @@ class BookshelfSection extends ConsumerWidget {
       for (final fig in figurines) {
         final x = ShelfSlots.figureGap(fig.positionX, books.length);
         if (slot != x) continue;
+        final sprite = GestureDetector(
+          onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
+          child: Tooltip(
+            message: '${fig.characterName} (hold to move)',
+            child: wrapWithShadow(
+                Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: fig.scale > 1 ? (fig.scale - 1) * 37 : 0),
+                    child: RiggedFigurineWidget(spec: fig, size: 92)),
+                68),
+          ),
+        );
         displayEntries.add(Align(
           alignment: Alignment.bottomCenter,
-          child: GestureDetector(
-            onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
-            child: Tooltip(
-              message: fig.characterName,
-              child: wrapWithShadow(
-                  Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: fig.scale > 1 ? (fig.scale - 1) * 37 : 0),
-                      child: RiggedFigurineWidget(spec: fig, size: 92)),
-                  68),
+          child: LongPressDraggable<FigurineSpec>(
+            data: fig,
+            feedback: Material(
+              color: Colors.transparent,
+              child: RiggedFigurineWidget(spec: fig, size: 92),
             ),
+            childWhenDragging: Opacity(opacity: 0.35, child: sprite),
+            child: sprite,
           ),
         ));
       }
@@ -448,6 +496,8 @@ class BookshelfSection extends ConsumerWidget {
         }
       }
 
+      final canDrag = (onReorderBook != null || onAcceptBookDrop != null) &&
+          !sizeSettings.isResizeModeActive;
       Widget baseTile = AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         decoration: isSelected && !showAsSpine
@@ -469,7 +519,7 @@ class BookshelfSection extends ConsumerWidget {
                 height: currentH,
                 isSelected: isSelected,
                 onTap: handleTap,
-                onLongPress: onBookLongPress != null
+                onLongPress: !canDrag && onBookLongPress != null
                     ? () => onBookLongPress!(book)
                     : null,
               )
@@ -478,7 +528,7 @@ class BookshelfSection extends ConsumerWidget {
                 width: currentW,
                 height: currentH,
                 onTap: handleTap,
-                onLongPress: onBookLongPress != null
+                onLongPress: !canDrag && onBookLongPress != null
                     ? () => onBookLongPress!(book)
                     : null,
               ),
@@ -499,8 +549,8 @@ class BookshelfSection extends ConsumerWidget {
         );
       }
 
-      Widget bookTile = wrapWithShadow(baseTile, isStacked ? currentH : currentW);
-      final canDrag = onReorderBook != null || onAcceptBookDrop != null;
+      Widget bookTile =
+          wrapWithShadow(baseTile, isStacked ? currentH : currentW);
       if (canDrag) {
         final dragPayload = ShelfBookDragPayload(
           book: book,

@@ -16,6 +16,7 @@ import '../../../../shared/services/providers.dart';
 import '../../../dnf/screens/dnf_cinematic_screen.dart';
 import '../../../home/presentation/widgets/reader_sidebar.dart';
 import '../../application/smart_shelf_service.dart';
+import '../../application/shelf_slots.dart';
 import '../../data/models/bookshelf_model.dart';
 import '../../data/models/shelf_customization.dart';
 import '../providers/book_size_provider.dart';
@@ -118,21 +119,38 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     int oldIndex,
     int newIndex, {
     BookshelfModel? customShelf,
+    List<Book>? fullShelfBooks,
   }) async {
     if (oldIndex < 0 || oldIndex >= currentBooks.length) return;
-    final list = List<Book>.from(currentBooks);
-    var target = newIndex.clamp(0, list.length);
-    if (oldIndex < target) target -= 1;
-    if (target == oldIndex || target < 0 || target >= list.length) return;
-    final moved = list.removeAt(oldIndex);
-    list.insert(target, moved);
+    final target = newIndex.clamp(0, currentBooks.length);
+    if (target == oldIndex || target == oldIndex + 1) return;
+    final orderedIds = ShelfSlots.insertAtVisibleGap(
+      (fullShelfBooks ?? currentBooks).map((b) => b.id).toList(),
+      currentBooks.map((b) => b.id).toList(),
+      currentBooks[oldIndex].id,
+      target,
+    );
+    try {
+      await _persistShelfOrder(shelfKey, orderedIds, customShelf: customShelf);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save shelf order: $e')),
+      );
+    }
+  }
 
-    final orderedIds = list.map((b) => b.id).toList();
+  Future<void> _persistShelfOrder(
+    String shelfKey,
+    List<String> orderedIds, {
+    BookshelfModel? customShelf,
+  }) async {
     setState(() {
       _shelfBookOrders = Map<String, List<String>>.from(_shelfBookOrders)
         ..[shelfKey] = orderedIds;
     });
-    unawaited(_saveShelfBookOrders());
+    await _saveShelfBookOrders();
+    if (!mounted) return;
 
     if (customShelf != null) {
       final existingCfg =
@@ -141,7 +159,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         for (var i = 0; i < orderedIds.length; i++)
           BookPlacementSpec(
             bookId: orderedIds[i],
-            compartmentIndex: i ~/ 8,
+            compartmentIndex: i ~/ ShelfSlots.perTier,
             orderIndex: i,
             orientation: existingCfg.manualPlacements
                     .where((p) => p.bookId == orderedIds[i])
@@ -154,18 +172,19 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
         arrangementMode: BookArrangementMode.manual,
         manualPlacements: placements,
       );
-      try {
-        await ref.read(bookshelfListNotifierProvider.notifier).updateShelf(
-              shelfId: customShelf.id,
-              arrangementConfig: nextCfg.toJsonString(),
-            );
-      } catch (_) {}
+      await ref.read(bookshelfListNotifierProvider.notifier).updateShelf(
+            shelfId: customShelf.id,
+            arrangementConfig: nextCfg.toJsonString(),
+          );
     }
   }
 
   Future<void> _handleDropToCustomShelf(
     ShelfBookDragPayload payload,
     BookshelfModel targetShelf,
+    List<Book> destinationBooks,
+    List<Book> visibleBooks,
+    int targetIndex,
   ) async {
     final fromShelfId = payload.sourceShelfId.startsWith('custom:')
         ? payload.sourceShelfId.substring('custom:'.length)
@@ -179,6 +198,18 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
             toShelfId: targetShelf.id,
             bookId: payload.book.id,
           );
+      if (!mounted) return;
+      final orderedIds = ShelfSlots.insertAtVisibleGap(
+        destinationBooks.map((book) => book.id).toList(),
+        visibleBooks.map((book) => book.id).toList(),
+        payload.book.id,
+        targetIndex,
+      );
+      await _persistShelfOrder(
+        'custom:${targetShelf.id}',
+        orderedIds,
+        customShelf: targetShelf,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -940,6 +971,24 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   _filterBooks(allBooks));
                                               return BookshelfSection(
                                                 shelfId: 'system:all',
+                                                figurines: ref.watch(
+                                                            shelfFigurinesProvider)[
+                                                        'system:all'] ??
+                                                    const [],
+                                                onFigurineTap: (fig) =>
+                                                    FigurineStudioModal.show(
+                                                        context,
+                                                        shelfId: 'system:all',
+                                                        tierCount: ((ordered
+                                                                        .length +
+                                                                    ShelfSlots
+                                                                        .perTier -
+                                                                    1) ~/
+                                                                ShelfSlots
+                                                                    .perTier)
+                                                            .clamp(1, 100)
+                                                            .toInt(),
+                                                        initial: fig),
                                                 title: 'All Books',
                                                 bookCount: allBooks.length,
                                                 books: ordered,
@@ -979,6 +1028,25 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                               return BookshelfSection(
                                                 shelfId:
                                                     'system:currently_reading',
+                                                figurines: ref.watch(
+                                                            shelfFigurinesProvider)[
+                                                        'system:currently_reading'] ??
+                                                    const [],
+                                                onFigurineTap: (fig) =>
+                                                    FigurineStudioModal.show(
+                                                        context,
+                                                        shelfId:
+                                                            'system:currently_reading',
+                                                        tierCount: ((ordered
+                                                                        .length +
+                                                                    ShelfSlots
+                                                                        .perTier -
+                                                                    1) ~/
+                                                                ShelfSlots
+                                                                    .perTier)
+                                                            .clamp(1, 100)
+                                                            .toInt(),
+                                                        initial: fig),
                                                 title:
                                                     'Currently Reading / Listening',
                                                 bookCount: currentlyReadingBooks
@@ -1026,6 +1094,25 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                       wantToReadBooks));
                                               return BookshelfSection(
                                                 shelfId: 'system:want_to_read',
+                                                figurines: ref.watch(
+                                                            shelfFigurinesProvider)[
+                                                        'system:want_to_read'] ??
+                                                    const [],
+                                                onFigurineTap: (fig) =>
+                                                    FigurineStudioModal.show(
+                                                        context,
+                                                        shelfId:
+                                                            'system:want_to_read',
+                                                        tierCount: ((ordered
+                                                                        .length +
+                                                                    ShelfSlots
+                                                                        .perTier -
+                                                                    1) ~/
+                                                                ShelfSlots
+                                                                    .perTier)
+                                                            .clamp(1, 100)
+                                                            .toInt(),
+                                                        initial: fig),
                                                 title: 'Want to Read',
                                                 bookCount:
                                                     wantToReadBooks.length,
@@ -1069,6 +1156,25 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   _filterBooks(completedBooks));
                                               return BookshelfSection(
                                                 shelfId: 'system:completed',
+                                                figurines: ref.watch(
+                                                            shelfFigurinesProvider)[
+                                                        'system:completed'] ??
+                                                    const [],
+                                                onFigurineTap: (fig) =>
+                                                    FigurineStudioModal.show(
+                                                        context,
+                                                        shelfId:
+                                                            'system:completed',
+                                                        tierCount: ((ordered
+                                                                        .length +
+                                                                    ShelfSlots
+                                                                        .perTier -
+                                                                    1) ~/
+                                                                ShelfSlots
+                                                                    .perTier)
+                                                            .clamp(1, 100)
+                                                            .toInt(),
+                                                        initial: fig),
                                                 title: 'Completed',
                                                 bookCount:
                                                     completedBooks.length,
@@ -1113,6 +1219,24 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   _filterBooks(dnfBooks));
                                               return BookshelfSection(
                                                 shelfId: 'system:dnf',
+                                                figurines: ref.watch(
+                                                            shelfFigurinesProvider)[
+                                                        'system:dnf'] ??
+                                                    const [],
+                                                onFigurineTap: (fig) =>
+                                                    FigurineStudioModal.show(
+                                                        context,
+                                                        shelfId: 'system:dnf',
+                                                        tierCount: ((ordered
+                                                                        .length +
+                                                                    ShelfSlots
+                                                                        .perTier -
+                                                                    1) ~/
+                                                                ShelfSlots
+                                                                    .perTier)
+                                                            .clamp(1, 100)
+                                                            .toInt(),
+                                                        initial: fig),
                                                 title: 'Did Not Finish',
                                                 bookCount: dnfBooks.length,
                                                 books: ordered,
@@ -1158,12 +1282,15 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   .where((b) =>
                                                       b.belongsToShelf(idsSet))
                                                   .toList();
-                                              final filteredShelfBooks =
+                                              final orderedShelfBooks =
                                                   _applyShelfOrder(
                                                 'custom:${shelf.id}',
-                                                _filterBooks(shelfBooks),
+                                                shelfBooks,
                                                 customShelf: shelf,
                                               );
+                                              final filteredShelfBooks =
+                                                  _filterBooks(
+                                                      orderedShelfBooks);
                                               final figurines = ref.watch(
                                                           shelfFigurinesProvider)[
                                                       shelf.id] ??
@@ -1194,11 +1321,17 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                   oldIdx,
                                                   newIdx,
                                                   customShelf: shelf,
+                                                  fullShelfBooks:
+                                                      orderedShelfBooks,
                                                 ),
                                                 onAcceptBookDrop: (payload,
-                                                        _) =>
+                                                        targetIndex) =>
                                                     _handleDropToCustomShelf(
-                                                        payload, shelf),
+                                                        payload,
+                                                        shelf,
+                                                        orderedShelfBooks,
+                                                        filteredShelfBooks,
+                                                        targetIndex),
                                                 onHeaderTap: () =>
                                                     _openShelfDetail(shelf),
                                                 onAddBooksTap: () =>

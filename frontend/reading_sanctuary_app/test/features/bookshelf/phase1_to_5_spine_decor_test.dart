@@ -123,8 +123,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Shelf Decorations (30)'), findsOneWidget);
-      expect(find.text('All (30)'), findsOneWidget);
+      expect(find.text('Shelf Collectibles (192)'), findsOneWidget);
+      expect(find.text('All (192)'), findsOneWidget);
+      await tester.ensureVisible(find.text('Original Decor (30)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Original Decor (30)'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Plants'),
+        200,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.right,
+            )
+            .last,
+      );
+      await tester.ensureVisible(find.text('Plants'));
+      await tester.pumpAndSettle();
+      expect(find.text('Plants').hitTestable(), findsOneWidget);
       await tester.tap(find.text('Plants'));
       await tester.pumpAndSettle();
       expect(find.text('Monstera Pot'), findsOneWidget);
