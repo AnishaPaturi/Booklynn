@@ -31,5 +31,23 @@ class MetadataTests(unittest.TestCase):
     def test_unstructured_post(self):
         self.assertIsNone(parse_metadata("Welcome to our catalogue"))
 
+    def test_tags_and_cover(self):
+        book = parse_metadata("Title: Example\nAuthor: Jane Doe\nTropes: Slow burn; slow BURN, Found family\nGenre: Fantasy\nCover URL: https://example.org/cover.jpg")
+        self.assertEqual(book.tropes, ("Slow burn", "Found family"))
+        self.assertEqual(book.genres, ("Fantasy",))
+        self.assertEqual(book.cover_url, "https://example.org/cover.jpg")
+
+    def test_missing_optional_fields(self):
+        book = parse_metadata("Title: Example\nAuthor: Jane Doe")
+        self.assertEqual(book.tropes, ())
+        self.assertEqual(book.genres, ())
+        self.assertIsNone(book.cover_url)
+
+    def test_invalid_cover_urls(self):
+        for url in ("http://example.org/a", "javascript:alert(1)", "https://user:pass@example.org/a", "https://"):
+            with self.subTest(url=url):
+                book = parse_metadata("Title: Example\nAuthor: Jane Doe\nCover URL: " + url)
+                self.assertIsNone(book.cover_url)
+
 if __name__ == "__main__":
     unittest.main()
