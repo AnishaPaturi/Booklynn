@@ -67,15 +67,15 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
       const SnackBar(content: Text('Unable to open Telegram')));
   }
 
-  Widget _cover(Map<String, dynamic> item) {
+  Widget _cover(Map<String, dynamic> item, {double width = 44, double height = 64}) {
     final uri = Uri.tryParse(item['cover_url']?.toString() ?? '');
-    const fallback = SizedBox(width: 44, height: 64,
-      child: Icon(Icons.menu_book));
+    final fallback = SizedBox(width: width, height: height,
+      child: const Icon(Icons.menu_book));
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
         uri.userInfo.isNotEmpty) return fallback;
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
-      child: Image.network(uri.toString(), width: 44, height: 64,
+      child: Image.network(uri.toString(), width: width, height: height,
         fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback),
     );
   }
@@ -89,6 +89,45 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
     ].whereType<String>().join(' • ');
   }
 
+  Widget _details(BuildContext context, Map<String, dynamic> item) {
+    final title = item['title']?.toString() ?? 'Book details';
+    final description = item['description']?.toString() ?? '';
+    final link = Uri.tryParse(item['message_url']?.toString() ?? '');
+    final canOpen = link != null && link.scheme == 'https' &&
+        link.host == 't.me' && link.userInfo.isEmpty;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Book details')),
+      body: SafeArea(child: ListView(padding: const EdgeInsets.all(24), children: [
+        Center(child: _cover(item, width: 160, height: 232)),
+        const SizedBox(height: 20),
+        Text(title, style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 8),
+        Text(_subtitle(item), style: Theme.of(context).textTheme.titleMedium),
+        for (final field in ['genres', 'tropes'])
+          if ((item[field]?.toString() ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Text(field == 'genres' ? 'Genres' : 'Tropes',
+                style: Theme.of(context).textTheme.titleMedium),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final tag in item[field].toString().split(','))
+                if (tag.trim().isNotEmpty) Chip(label: Text(tag.trim())),
+            ]),
+          ],
+        const SizedBox(height: 24),
+        Text('About the book', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(description.isEmpty ? 'No synopsis available.' : description),
+        const SizedBox(height: 24),
+        FilledButton.icon(
+          onPressed: canOpen ? () => _open(link.toString()) : null,
+          icon: const Icon(Icons.send),
+          label: const Text('Open in Telegram'),
+        ),
+        if (!canOpen) const Text('No Telegram message link available.'),
+      ])),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Telegram Catalogue')),
@@ -97,7 +136,7 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
         controller: _search, maxLength: 200,
         textInputAction: TextInputAction.search,
         onSubmitted: (_) => _load(reset: true),
-        decoration: InputDecoration(labelText: 'Search title, author or series',
+        decoration: InputDecoration(labelText: 'Search title, author, series or tropes',
           suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: () => _load(reset: true))),
       )),
       Expanded(child: RefreshIndicator(onRefresh: () => _load(reset: true),
@@ -113,16 +152,13 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
               return const SizedBox(height: 24);
             }
             final item = _items[index];
-            return Card(child: ExpansionTile(
+            return Card(child: ListTile(
               leading: _cover(item),
               title: Text(item['title']?.toString() ?? ''),
               subtitle: Text(_subtitle(item)),
-              children: [
-                if (item['description'] != null) Padding(padding: const EdgeInsets.all(16), child: Text(item['description'].toString())),
-                if (item['message_url'] != null) TextButton.icon(
-                  onPressed: () => _open(item['message_url'].toString()),
-                  icon: const Icon(Icons.send), label: const Text('View in Telegram')),
-              ],
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (context) => _details(context, item))),
             ));
           },
         ),
