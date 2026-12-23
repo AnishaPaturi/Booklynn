@@ -21,6 +21,9 @@ async def discover_channels(client):
             continue
         name = (entity.title or "").replace("’", "'").strip().casefold()
         if name not in targets:
+            if "good girl" in name or "library" in name:
+                logging.info("Possible source candidate: %r id=%s protected=%s",
+                             name, utils.get_peer_id(entity), bool(getattr(entity, "noforwards", False)))
             continue
         found.add(name)
         logging.info("Channel candidate: %s id=%s protected=%s creator=%s admin=%s",
