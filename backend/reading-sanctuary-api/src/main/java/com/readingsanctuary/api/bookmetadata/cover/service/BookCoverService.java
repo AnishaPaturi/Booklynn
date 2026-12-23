@@ -163,10 +163,20 @@ public class BookCoverService {
 
     @Transactional
     public CoverDownload getCover(UUID userId, UUID bookId) {
+        return getCover(userId, bookId, true);
+    }
+
+    @Transactional(readOnly = true)
+    public CoverDownload getExistingCover(UUID userId, UUID bookId) {
+        return getCover(userId, bookId, false);
+    }
+
+    private CoverDownload getCover(
+            UUID userId, UUID bookId, boolean allowRecovery) {
 
         Book book = getOwnedBook(bookId, userId);
 
-        if (book.getCoverStorageKey() == null) {
+        if (allowRecovery && book.getCoverStorageKey() == null) {
             try {
                 recoverCover(book);
                 book = getOwnedBook(bookId, userId);

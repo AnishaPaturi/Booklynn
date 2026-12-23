@@ -334,7 +334,7 @@ class ReaderSettings {
         orElse: () => ReaderThemeMode.twilight,
       ),
       fontSize:
-          ((json['fontSize'] as num?)?.toDouble() ?? 18.0).clamp(10.0, 36.0),
+          ((json['fontSize'] as num?)?.toDouble() ?? 18.0).clamp(12.0, 36.0),
       lineSpacing:
           ((json['lineSpacing'] as num?)?.toDouble() ?? 1.6).clamp(1.0, 2.5),
       margin: ReaderMargin.values.firstWhere(

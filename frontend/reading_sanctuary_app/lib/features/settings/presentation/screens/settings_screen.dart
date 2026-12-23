@@ -1,3 +1,4 @@
+import 'scriptable_settings_screen.dart';
 import '../../../../core/services/widget_snapshot_service.dart';
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
 import 'package:flutter/material.dart';
@@ -759,6 +760,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.link),
+                  title: const Text('Scriptable Widgets'),
+                  subtitle: const Text('Connect widgets without App Groups.'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ScriptableSettingsScreen(),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.widgets_outlined),
                   title: const Text('Home-Screen Widgets'),
                   subtitle: const Text('Check widget access and account sync.'),
@@ -1310,7 +1323,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             child: ListTile(
               leading: const Icon(Icons.link),
               title: const Text('Connected Apps'),
-              subtitle: const Text('Dear, Life · Reading and listening activity'),
+              subtitle:
+                  const Text('Dear, Life · Reading and listening activity'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const DearLifeScreen()),

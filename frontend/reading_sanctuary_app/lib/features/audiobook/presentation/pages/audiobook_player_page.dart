@@ -13,10 +13,12 @@ import '../../services/audiobook_playback_service.dart';
 
 class AudiobookPlayerPage extends ConsumerStatefulWidget {
   final String audiobookId;
+  final bool autoPlay;
 
   const AudiobookPlayerPage({
     super.key,
     required this.audiobookId,
+    this.autoPlay = false,
   });
 
   @override
@@ -60,14 +62,23 @@ class _AudiobookPlayerPageState extends ConsumerState<AudiobookPlayerPage> {
   }
 
   Future<void> _ensureBookLoaded() async {
+    if (!mounted) return;
     final playbackService = ref.read(audiobookPlaybackServiceProvider);
+
     if (playbackService.currentBook?.id != widget.audiobookId) {
       final localDb = ref.read(audiobookLocalDatasourceProvider);
       await localDb.init();
+      if (!mounted) return;
+
       final book = localDb.getAudiobook(widget.audiobookId);
       if (book != null) {
-        await playbackService.loadAudiobook(book: book, autoPlay: false);
+        await playbackService.loadAudiobook(
+          book: book,
+          autoPlay: widget.autoPlay,
+        );
       }
+    } else if (widget.autoPlay && playbackService.player?.playing == false) {
+      await playbackService.play();
     }
   }
 

@@ -94,7 +94,7 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
   }
 
   void updateFontSize(double size) {
-    state = state.copyWith(fontSize: size.clamp(12.0, 32.0));
+    state = state.copyWith(fontSize: size.clamp(12.0, 36.0));
     _save();
   }
 

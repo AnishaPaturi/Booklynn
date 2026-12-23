@@ -410,7 +410,7 @@ class _ReaderSettingsPanelState extends State<ReaderSettingsPanel> {
                       children: [
                         IconButton(
                           visualDensity: VisualDensity.compact,
-                          onPressed: settings.fontSize > 10
+                          onPressed: settings.fontSize > 12
                               ? () => widget
                                   .onFontSizeChanged(settings.fontSize - 1)
                               : null,
@@ -433,10 +433,10 @@ class _ReaderSettingsPanelState extends State<ReaderSettingsPanel> {
                   ],
                 ),
                 Slider(
-                  value: settings.fontSize.clamp(12, 32),
+                  value: settings.fontSize.clamp(12, 36),
                   min: 12,
-                  max: 32,
-                  divisions: 20,
+                  max: 36,
+                  divisions: 24,
                   onChanged: widget.onFontSizeChanged,
                 ),
                 if (widget.onFontWeightChanged != null ||

@@ -33,6 +33,12 @@ public class SecurityConfig {
                 .requestMatchers("/actuator/health", "/actuator/info", "/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/books/*/files/*/stream").permitAll()
                 .requestMatchers(HttpMethod.HEAD, "/api/v1/books/*/files/*/stream").permitAll()
+                .requestMatchers(HttpMethod.GET,
+                    "/api/v1/widgets/covers/*",
+                    "/api/v1/widgets/library",
+                    "/api/v1/widgets/audiobooks",
+                    "/api/v1/widgets/voice-notes", "/api/v1/widgets/reader"
+                ).permitAll()
                 .anyRequest().authenticated();
             })
             .oauth2ResourceServer(oauth2 -> oauth2.bearerTokenResolver(browser).jwt(Customizer.withDefaults()));
