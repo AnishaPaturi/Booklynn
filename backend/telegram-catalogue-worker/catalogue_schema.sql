@@ -31,4 +31,5 @@ CREATE TABLE IF NOT EXISTS telegram_catalogue.messages (
 CREATE INDEX IF NOT EXISTS catalogue_messages_book_idx ON telegram_catalogue.messages(book_id);
 CREATE INDEX IF NOT EXISTS catalogue_books_recent_idx ON telegram_catalogue.books(created_at DESC);
 CREATE INDEX IF NOT EXISTS catalogue_books_series_idx ON telegram_catalogue.books(lower(series));
+ALTER TABLE telegram_catalogue.books ADD COLUMN IF NOT EXISTS tropes TEXT[] NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS genres TEXT[] NOT NULL DEFAULT '{}';
 COMMIT;
