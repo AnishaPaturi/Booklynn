@@ -39,6 +39,8 @@ public class TelegramCatalogueController {
         return jdbc.queryForList("""
             SELECT b.id, b.title, b.author, b.description, b.series,
                    b.series_number, b.cover_url, b.created_at,
+                   array_to_string(b.tropes, ', ') AS tropes,
+                   array_to_string(b.genres, ', ') AS genres,
                    (SELECT m.message_url FROM telegram_catalogue.messages m
                     JOIN telegram_catalogue.sources s ON s.channel_id=m.channel_id
                     WHERE m.book_id=b.id AND s.enabled AND m.state='indexed'
@@ -50,9 +52,11 @@ public class TelegramCatalogueController {
                           WHERE m.book_id=b.id AND s.enabled AND m.state='indexed')
               AND (strpos(lower(b.title),lower(?)) > 0
                 OR strpos(lower(b.author),lower(?)) > 0
-                OR strpos(lower(coalesce(b.series,'')),lower(?)) > 0)
+                OR strpos(lower(coalesce(b.series,'')),lower(?)) > 0
+                OR EXISTS (SELECT 1 FROM unnest(b.tropes || b.genres) AS tag(value)
+                           WHERE strpos(lower(tag.value),lower(?)) > 0))
             ORDER BY b.created_at DESC,b.id DESC
             LIMIT ? OFFSET ?
-            """, term,term,term,limit,offset);
+            """, term,term,term,term,limit,offset);
     }
 }
