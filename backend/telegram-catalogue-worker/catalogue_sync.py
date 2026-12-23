@@ -25,15 +25,18 @@ async def sync(client, db):
                 book_id = None
                 if metadata:
                     book_id = db.execute("""
-                        INSERT INTO telegram_catalogue.books(title,author,identity_key,description,series,series_number)
-                        VALUES (%s,%s,%s,%s,%s,%s)
+                        INSERT INTO telegram_catalogue.books(title,author,identity_key,description,series,series_number,tropes,genres,cover_url)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
                         ON CONFLICT(identity_key) DO UPDATE SET
                         description=COALESCE(telegram_catalogue.books.description,EXCLUDED.description),
                         series=COALESCE(telegram_catalogue.books.series,EXCLUDED.series),
                         series_number=COALESCE(telegram_catalogue.books.series_number,EXCLUDED.series_number),
+                        tropes=ARRAY(SELECT DISTINCT unnest(telegram_catalogue.books.tropes || EXCLUDED.tropes)),
+                        genres=ARRAY(SELECT DISTINCT unnest(telegram_catalogue.books.genres || EXCLUDED.genres)),
+                        cover_url=COALESCE(telegram_catalogue.books.cover_url,EXCLUDED.cover_url),
                         updated_at=now()
                         RETURNING id
-                    """, (metadata.title,metadata.author,metadata.identity_key,metadata.description,metadata.series,metadata.series_number)).fetchone()[0]
+                    """, (metadata.title,metadata.author,metadata.identity_key,metadata.description,metadata.series,metadata.series_number,list(metadata.tropes),list(metadata.genres),metadata.cover_url)).fetchone()[0]
                 url = f"https://t.me/{username}/{msg.id}" if username else None
                 db.execute("""
                     INSERT INTO telegram_catalogue.messages(channel_id,message_id,book_id,message_url,posted_at,state)
