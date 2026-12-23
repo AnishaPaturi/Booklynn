@@ -19,6 +19,8 @@ class DearLifeWorker {
     private com.readingsanctuary.api.analytics.service.ReadingStreakService streaks;
     @org.springframework.beans.factory.annotation.Autowired
     private com.readingsanctuary.api.analytics.service.ReadingGoalService goals;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.readingsanctuary.api.bookmetadata.cover.service.BookCoverService covers;
     private final DearLifeClient client;
     private final DearLifeController links;
     private final TransactionTemplate tx;
@@ -268,6 +270,10 @@ class DearLifeWorker {
         if(row.get("book_id")!=null)payload.put("bookId",row.get("book_id"));
         if(grants.contains("metadata")){
             metadata(payload,"title",row.get("title"));metadata(payload,"author",row.get("author"));
+            if (!kind.equals("listening") && row.get("book_id") instanceof UUID bookId) {
+                String cover = coverThumbnail((UUID)row.get("account"), bookId);
+                if (cover != null) payload.put("cover", cover);
+            }
         }
         if(row.get("ending")!=null){
             payload.put("end",stamp(row.get("ending")));
@@ -276,4 +282,40 @@ class DearLifeWorker {
         }
         return event;
     }
+    private String coverThumbnail(UUID account, UUID bookId) {
+        if (covers == null) return null;
+        try (var input = covers.getCover(account, bookId).resource().getInputStream();
+             var stream = javax.imageio.ImageIO.createImageInputStream(input)) {
+            if (stream == null) return null;
+            var readers = javax.imageio.ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            java.awt.image.BufferedImage original;
+            try {
+                reader.setInput(stream, true, true);
+                int w = reader.getWidth(0), h = reader.getHeight(0);
+                if (w <= 0 || h <= 0 || (long)w * h > 25000000L) return null;
+                var param = reader.getDefaultReadParam();
+                int sample = Math.max(1, Math.max(w,h)/640);
+                param.setSourceSubsampling(sample,sample,0,0);
+                original = reader.read(0,param);
+            } finally { reader.dispose(); }
+            for (int size : new int[]{360,240,160}) {
+                double scale = Math.min(1.0, (double)size / Math.max(original.getWidth(), original.getHeight()));
+                var thumb = new java.awt.image.BufferedImage(Math.max(1,(int)(original.getWidth()*scale)), Math.max(1,(int)(original.getHeight()*scale)), java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var g = thumb.createGraphics();
+                try {
+                    g.setColor(java.awt.Color.WHITE); g.fillRect(0,0,thumb.getWidth(),thumb.getHeight());
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    g.drawImage(original,0,0,thumb.getWidth(),thumb.getHeight(),null);
+                } finally { g.dispose(); }
+                var out = new java.io.ByteArrayOutputStream();
+                if (!javax.imageio.ImageIO.write(thumb,"jpeg",out)) return null;
+                String encoded = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+                if (encoded.length() <= 90000) return encoded;
+            }
+        } catch (Exception ignored) { /* Missing or unsupported cover must not block metadata delivery. */ }
+        return null;
+    }
+
 }
