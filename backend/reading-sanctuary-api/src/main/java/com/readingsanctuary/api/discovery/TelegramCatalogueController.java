@@ -1,0 +1,52 @@
+package com.readingsanctuary.api.discovery;
+
+import java.util.List;
+import java.util.Map;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+
+@RestController
+@RequestMapping("/api/v1/discovery/catalogue")
+@ConditionalOnProperty(name = "booklynn.telegram.catalogue.enabled", havingValue = "true")
+public class TelegramCatalogueController {
+    private final JdbcTemplate jdbc;
+
+    public TelegramCatalogueController(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @GetMapping
+    public List<Map<String,Object>> catalogue(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (q.length() > 200 || limit < 1 || limit > 100 || offset < 0 || offset > 100000)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        String term = q.strip();
+        return jdbc.queryForList("""
+            SELECT b.id, b.title, b.author, b.description, b.series,
+                   b.series_number, b.cover_url, b.created_at,
+                   (SELECT m.message_url FROM telegram_catalogue.messages m
+                    JOIN telegram_catalogue.sources s ON s.channel_id=m.channel_id
+                    WHERE m.book_id=b.id AND s.enabled AND m.state='indexed'
+                      AND m.message_url IS NOT NULL
+                    ORDER BY m.posted_at DESC NULLS LAST, m.message_id DESC LIMIT 1) AS message_url
+            FROM telegram_catalogue.books b
+            WHERE EXISTS (SELECT 1 FROM telegram_catalogue.messages m
+                          JOIN telegram_catalogue.sources s ON s.channel_id=m.channel_id
+                          WHERE m.book_id=b.id AND s.enabled AND m.state='indexed')
+              AND (strpos(lower(b.title),lower(?)) > 0
+                OR strpos(lower(b.author),lower(?)) > 0
+                OR strpos(lower(coalesce(b.series,'')),lower(?)) > 0)
+            ORDER BY b.created_at DESC,b.id DESC
+            LIMIT ? OFFSET ?
+            """, term,term,term,limit,offset);
+    }
+}
