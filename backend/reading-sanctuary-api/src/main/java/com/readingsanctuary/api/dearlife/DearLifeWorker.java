@@ -232,7 +232,7 @@ class DearLifeWorker {
             case "streak","milestone"->"streaks";
             default->kind;};
         boolean deleted=Boolean.TRUE.equals(row.get("removed"));
-        if(!kind.equals("metadata")||!grants.contains(category)||(!deleted&&row.get("extra")==null))return null;
+        if(!grants.contains(category)||(!deleted&&row.get("extra")==null))return null;
         var event=new TreeMap<>(DearLifeController.identity((UUID)row.get("account"),connection));
         event.put("source","booklynn");event.put("version",1);event.put("eventId",row.get("eid"));
         event.put("recordId",row.get("rid"));event.put("revision",row.get("revision"));
@@ -264,7 +264,7 @@ class DearLifeWorker {
         if(row.get("book_id")!=null)payload.put("bookId",row.get("book_id"));
         if(grants.contains("metadata")){
             metadata(payload,"title",row.get("title"));metadata(payload,"author",row.get("author"));
-            if (!kind.equals("listening") && row.get("book_id") instanceof UUID bookId) {
+            if (kind.equals("metadata") && row.get("book_id") instanceof UUID bookId) {
                 String cover = coverThumbnail((UUID)row.get("account"), bookId);
                 if (cover != null) payload.put("cover", cover);
             }
