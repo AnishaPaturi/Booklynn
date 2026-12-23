@@ -50,7 +50,12 @@ async def run():
             raise RuntimeError("Telegram session is not authorized")
         while True:
             try:
-                with psycopg.connect(os.environ["WORKER_DATABASE_URL"],autocommit=True) as db:
+                with psycopg.connect(
+                    os.environ["CATALOGUE_JDBC_URL"].removeprefix("jdbc:"),
+                    user=os.environ["CATALOGUE_DB_USERNAME"],
+                    password=os.environ["CATALOGUE_DB_PASSWORD"],
+                    autocommit=True,
+                ) as db:
                     if not db.execute("SELECT pg_try_advisory_lock(719283645)").fetchone()[0]:
                         logging.warning("Another catalogue worker is active")
                     else:
