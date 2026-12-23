@@ -1,0 +1,35 @@
+name: Telegram integration build
+on:
+  push:
+    branches: [feature/telegram-discovery-catalogue]
+  pull_request:
+    paths:
+      - 'backend/reading-sanctuary-api/**'
+      - 'frontend/reading_sanctuary_app/**'
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend/reading-sanctuary-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: mvn -B -DskipTests compile
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/reading_sanctuary_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/features/discover
