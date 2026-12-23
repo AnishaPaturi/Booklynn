@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS local_audio_journal (
 );
 
 CREATE TABLE IF NOT EXISTS dear_life_milestone (
- id uuid PRIMARY KEY DEFAULT RANDOM_UUID(),
+ id uuid DEFAULT RANDOM_UUID() PRIMARY KEY,
  user_id uuid NOT NULL,
  kind text NOT NULL, dedupe_key text NOT NULL, reference_id text NOT NULL,
  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), UNIQUE(user_id,dedupe_key)
