@@ -12,6 +12,7 @@ logging.basicConfig(level=logging.INFO)
 
 async def sync(client, db):
     sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled ORDER BY channel_id").fetchall()
+    logging.info("Catalogue source query succeeded; enabled sources=%d", len(sources))
     for channel_id, cursor in sources:
         entity = await client.get_entity(channel_id)
         username = getattr(entity, "username", None)
@@ -49,6 +50,7 @@ async def run():
     try:
         if not await client.is_user_authorized():
             raise RuntimeError("Telegram session is not authorized")
+        logging.info("Telegram authentication verified")
         while True:
             try:
                 with psycopg.connect(
@@ -57,10 +59,15 @@ async def run():
                     password=os.environ["CATALOGUE_DB_PASSWORD"],
                     autocommit=True,
                 ) as db:
+                    tables = db.execute("SELECT to_regclass('telegram_catalogue.sources'), to_regclass('telegram_catalogue.books'), to_regclass('telegram_catalogue.messages')").fetchone()
+                    if not all(tables):
+                        raise RuntimeError("Catalogue database schema is incomplete")
+                    logging.info("Catalogue database connection verified; all three tables present")
                     if not db.execute("SELECT pg_try_advisory_lock(719283645)").fetchone()[0]:
                         logging.warning("Another catalogue worker is active")
                     else:
                         await sync(client,db)
+                        logging.info("Catalogue sync completed successfully")
             except FloodWaitError as exc:
                 if once:
                     logging.warning("Telegram rate limit; defer until next scheduled run")
