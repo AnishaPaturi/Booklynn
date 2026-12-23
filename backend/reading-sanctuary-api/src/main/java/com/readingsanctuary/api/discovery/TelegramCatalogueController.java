@@ -19,9 +19,9 @@ public class TelegramCatalogueController {
     private final JdbcTemplate jdbc;
 
     public TelegramCatalogueController(
-            @Value("${booklynn.telegram.catalogue.jdbc-url}") String url,
-            @Value("${booklynn.telegram.catalogue.username}") String username,
-            @Value("${booklynn.telegram.catalogue.password}") String password) {
+            @Value("${booklynn.db.catalogue.url}") String url,
+            @Value("${booklynn.db.catalogue.username}") String username,
+            @Value("${booklynn.db.catalogue.password}") String password) {
         DriverManagerDataSource source = new DriverManagerDataSource(url, username, password);
         this.jdbc = new JdbcTemplate(source);
     }
