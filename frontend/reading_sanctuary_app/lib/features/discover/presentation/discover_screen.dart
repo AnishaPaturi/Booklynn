@@ -9,6 +9,7 @@ import 'package:reading_sanctuary_app/features/home/presentation/widgets/reader_
 import 'package:reading_sanctuary_app/features/library/theme/bookshelf_theme.dart';
 import 'package:reading_sanctuary_app/features/library/widgets/clay_decorations.dart';
 import '../discover_logic.dart';
+import 'telegram_catalogue_screen.dart';
 
 class DiscoverScreen extends ConsumerStatefulWidget {
   const DiscoverScreen({super.key});
@@ -300,6 +301,14 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => const TelegramCatalogueScreen(),
+          )),
+          icon: const Icon(Icons.send),
+          label: const Text('Telegram Catalogue'),
         ),
         const SizedBox(height: 12),
 
