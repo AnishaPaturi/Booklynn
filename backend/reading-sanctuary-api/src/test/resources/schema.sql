@@ -43,3 +43,42 @@ CREATE TABLE IF NOT EXISTS dear_life_link (
  error VARCHAR,
  metrics_due TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS local_audio_progress (
+    user_id uuid NOT NULL,
+    book_id uuid NOT NULL,
+    track_sha256 varchar(64) NOT NULL CHECK (REGEXP_LIKE(track_sha256, '^[a-f0-9]{64}$')),
+    position_ms bigint NOT NULL CHECK (position_ms >= 0),
+    playback_speed double precision NOT NULL CHECK (playback_speed BETWEEN 0.25 AND 4),
+    completed boolean NOT NULL DEFAULT false,
+    listened_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    PRIMARY KEY (user_id, book_id),
+    FOREIGN KEY (user_id, track_sha256) REFERENCES local_file_fingerprints(user_id, sha256) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS local_audio_journal (
+    user_id uuid NOT NULL,
+    book_id uuid NOT NULL,
+    entry_id uuid NOT NULL,
+    kind varchar(8) NOT NULL CHECK (kind IN ('bookmark','session')),
+    changed_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    deleted boolean NOT NULL,
+    track_sha256 varchar(64),
+    position_ms bigint CHECK (position_ms >= 0),
+    title varchar(256),
+    note varchar(4096),
+    category varchar(32),
+    favorite boolean NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    ended_at TIMESTAMP WITH TIME ZONE,
+    listened_ms bigint CHECK (listened_ms >= 0),
+    PRIMARY KEY (user_id,book_id,entry_id),
+    FOREIGN KEY (user_id,track_sha256) REFERENCES local_file_fingerprints(user_id,sha256) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS dear_life_milestone (
+ id uuid PRIMARY KEY DEFAULT RANDOM_UUID(),
+ user_id uuid NOT NULL,
+ kind text NOT NULL, dedupe_key text NOT NULL, reference_id text NOT NULL,
+ created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), UNIQUE(user_id,dedupe_key)
+);
