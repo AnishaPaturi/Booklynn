@@ -12,26 +12,21 @@ from metadata import parse_metadata
 logging.basicConfig(level=logging.INFO)
 
 async def discover_channels(client):
-    """Inspect matching channel metadata only; never join or read messages."""
-    targets = {"good girl's library", "booklyn api test", "booklynn api test"}
-    found = set()
+    """Identify the sole intended catalogue source without reading messages."""
+    targets = {"booklyn source test", "booklynn source test"}
+    matches = 0
     async for dialog in client.iter_dialogs():
         entity = dialog.entity
         if not isinstance(entity, Channel):
             continue
-        name = (entity.title or "").replace("’", "'").strip().casefold()
+        name = (entity.title or "").strip().casefold()
         if name not in targets:
-            if "good girl" in name or "library" in name:
-                logging.info("Possible source candidate: %r id=%s protected=%s",
-                             name, utils.get_peer_id(entity), bool(getattr(entity, "noforwards", False)))
             continue
-        found.add(name)
-        logging.info("Channel candidate: %s id=%s protected=%s creator=%s admin=%s",
+        matches += 1
+        logging.info("Source candidate: %r id=%s protected=%s creator=%s admin=%s",
                      name, utils.get_peer_id(entity), bool(getattr(entity, "noforwards", False)),
                      bool(entity.creator), bool(entity.admin_rights))
-    logging.info("Channel discovery complete; matched names=%d; source found=%s; destination found=%s",
-                 len(found), "good girl's library" in found,
-                 bool(found & {"booklyn api test", "booklynn api test"}))
+    logging.info("Source discovery complete; candidates=%d; unique=%s", matches, matches == 1)
 
 async def sync(client, db):
     sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled ORDER BY channel_id").fetchall()
