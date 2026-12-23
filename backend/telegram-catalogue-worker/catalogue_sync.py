@@ -28,6 +28,21 @@ async def discover_channels(client):
                      bool(entity.creator), bool(entity.admin_rights))
     logging.info("Source discovery complete; candidates=%d; unique=%s", matches, matches == 1)
 
+async def inspect_test_message(client):
+    """Locate only the synthetic fixture; do not write to the catalogue."""
+    entity = await client.get_entity(-1005754796108)
+    if not isinstance(entity, Channel) or not entity.creator or getattr(entity, "noforwards", False):
+        raise RuntimeError("Test source ownership or access check failed")
+    if (entity.title or "").strip().casefold() not in {"booklyn source test", "booklynn source test"}:
+        raise RuntimeError("Test source name mismatch")
+    matches = []
+    async for msg in client.iter_messages(entity, search="The Midnight Garden", limit=20):
+        metadata = parse_metadata(msg.message or "") if not msg.action else None
+        if metadata and metadata.title == "The Midnight Garden" and metadata.author == "Alex Example" and metadata.description == "A fictional book created to test Booklynn's Discovery catalogue.":
+            matches.append(msg.id)
+    logging.info("Synthetic fixture discovery complete; matches=%d; message_id=%s",
+                 len(matches), matches[0] if len(matches) == 1 else None)
+
 async def sync(client, db):
     sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled ORDER BY channel_id").fetchall()
     logging.info("Catalogue source query succeeded; enabled sources=%d", len(sources))
@@ -74,6 +89,9 @@ async def run():
         if not await client.is_user_authorized():
             raise RuntimeError("Telegram session is not authorized")
         logging.info("Telegram authentication verified")
+        if os.getenv("CATALOGUE_INSPECT_TEST_MESSAGE", "false").lower() == "true":
+            await inspect_test_message(client)
+            return
         if os.getenv("CATALOGUE_DISCOVER_CHANNELS", "false").lower() == "true":
             await discover_channels(client)
             return
