@@ -79,10 +79,34 @@ public class BookshelfFigurinesController {
         return Map.of("deleted", true);
     }
 
-    public record FigurineDto(UUID shelfId, String characterName, String bookTitle, String authorName,
+    public record FigurineDto(String shelfId, String characterName, String bookTitle, String authorName,
                               String seriesName, String appearanceDescription, Integer tierIndex,
                               double positionX, String pose, double scale, double rotationDeg,
                               String rigConfigJson, String instructionText, Integer expectedVersion) {}
+
+    private UUID customShelfId(String shelfId) {
+        if (shelfId == null || shelfId.startsWith("system:")) {
+            return null;
+        }
+        try {
+            return UUID.fromString(shelfId);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid shelf ID");
+        }
+    }
+
+    private String systemShelfId(String shelfId) {
+        if (shelfId == null || !shelfId.startsWith("system:")) {
+            return null;
+        }
+        return switch (shelfId) {
+            case "system:all", "system:currently_reading",
+                 "system:want_to_read", "system:completed",
+                 "system:dnf" -> shelfId;
+            default -> throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "Invalid system shelf");
+        };
+    }
 
     private void validateShelf(UUID userId, UUID shelfId) {
         if (shelfId != null && !Boolean.TRUE.equals(db.queryForObject(
@@ -96,7 +120,7 @@ public class BookshelfFigurinesController {
     public List<Map<String, Object>> listFigurines(@AuthenticationPrincipal Jwt jwt) {
         UUID userId = UUID.fromString(jwt.getSubject());
         return db.queryForList("""
-            SELECT id, shelf_id, character_name, book_title, author_name, series_name,
+            SELECT id, COALESCE(system_shelf_id, shelf_id::text) AS shelf_id, character_name, book_title, author_name, series_name,
                    appearance_description, tier_index, position_x, pose, scale, rotation_deg,
                    rig_config_json::text as rig_config_json, current_version, updated_at
               FROM figurine_profiles
@@ -109,16 +133,18 @@ public class BookshelfFigurinesController {
     @PostMapping("/figurines")
     public Map<String, Object> createFigurine(@AuthenticationPrincipal Jwt jwt, @RequestBody FigurineDto dto) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        validateShelf(userId, dto.shelfId());
+        UUID customId = customShelfId(dto.shelfId());
+        String systemId = systemShelfId(dto.shelfId());
+        validateShelf(userId, customId);
         UUID id = UUID.randomUUID();
         int tier = dto.tierIndex() != null ? dto.tierIndex() : 0;
         String pose = Objects.requireNonNullElse(dto.pose(), "STANDING");
         String rig = boundedConfig(dto.rigConfigJson());
         db.update("""
-            INSERT INTO figurine_profiles (id, user_id, shelf_id, character_name, book_title, author_name, series_name,
+            INSERT INTO figurine_profiles (id, user_id, shelf_id, system_shelf_id, character_name, book_title, author_name, series_name,
                 appearance_description, tier_index, position_x, pose, scale, rotation_deg, rig_config_json, current_version)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, 1)
-            """, id, userId, dto.shelfId(), dto.characterName(), dto.bookTitle(), dto.authorName(), dto.seriesName(),
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, 1)
+            """, id, userId, customId, systemId, dto.characterName(), dto.bookTitle(), dto.authorName(), dto.seriesName(),
                 dto.appearanceDescription(), tier, dto.positionX(), pose, dto.scale() > 0 ? dto.scale() : 1.0,
                 dto.rotationDeg(), rig);
         db.update("""
@@ -132,7 +158,9 @@ public class BookshelfFigurinesController {
     @PutMapping("/figurines/{id}")
     public Map<String, Object> updateFigurine(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestBody FigurineDto dto) {
         UUID userId = UUID.fromString(jwt.getSubject());
-        validateShelf(userId, dto.shelfId());
+        UUID customId = customShelfId(dto.shelfId());
+        String systemId = systemShelfId(dto.shelfId());
+        validateShelf(userId, customId);
         Integer ver = db.queryForList(
                 "SELECT current_version FROM figurine_profiles WHERE id = ? AND user_id = ? FOR UPDATE",
                 Integer.class, id, userId).stream().findFirst()
@@ -146,12 +174,13 @@ public class BookshelfFigurinesController {
         String rig = boundedConfig(dto.rigConfigJson());
         db.update("""
             UPDATE figurine_profiles
-               SET shelf_id = COALESCE(?, shelf_id),
+               SET shelf_id = CASE WHEN ? THEN shelf_id ELSE ? END,
+         system_shelf_id = CASE WHEN ? THEN system_shelf_id ELSE ? END,
                    character_name = COALESCE(?, character_name), book_title = COALESCE(?, book_title),
                    tier_index = ?, position_x = ?, pose = ?, scale = ?, rotation_deg = ?,
                    rig_config_json = ?::jsonb, current_version = ?, updated_at = CURRENT_TIMESTAMP
              WHERE id = ? AND user_id = ?
-            """, dto.shelfId(), dto.characterName(), dto.bookTitle(), tier, dto.positionX(), pose, dto.scale() > 0 ? dto.scale() : 1.0,
+            """, dto.shelfId() == null, customId, dto.shelfId() == null, systemId, dto.characterName(), dto.bookTitle(), tier, dto.positionX(), pose, dto.scale() > 0 ? dto.scale() : 1.0,
                 dto.rotationDeg(), rig, nextVer, id, userId);
         db.update("""
             INSERT INTO figurine_versions (figurine_id, version, instruction_text, rig_config_json, pose, tier_index, position_x)
