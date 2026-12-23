@@ -3239,11 +3239,17 @@ struct BooklynnWidgetsBundle: WidgetBundle {
   @WidgetBundleBuilder
   var body: some Widget {
     AudiobookNowPlayingWidget()
+    AudiobookShelfWidget()
     ReaderWidget()
+    ReadingStreakWidget()
     TranscriptWidget()
+    TodayActivityWidget()
+    ReadingCalendarWidget()
     #if canImport(AppIntents)
+    ReadingGoalsWidget()
     PersonalBookshelfWidget()
     #else
+    ReadingGoalsLegacyWidget()
     PersonalBookshelfLegacyWidget()
     #endif
   }
