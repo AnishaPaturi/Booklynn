@@ -67,6 +67,28 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
       const SnackBar(content: Text('Unable to open Telegram')));
   }
 
+  Widget _cover(Map<String, dynamic> item) {
+    final uri = Uri.tryParse(item['cover_url']?.toString() ?? '');
+    const fallback = SizedBox(width: 44, height: 64,
+      child: Icon(Icons.menu_book));
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: Image.network(uri.toString(), width: 44, height: 64,
+        fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback),
+    );
+  }
+
+  String _subtitle(Map<String, dynamic> item) {
+    final series = item['series']?.toString();
+    final number = item['series_number']?.toString();
+    return [item['author']?.toString(),
+      if (series != null && series.isNotEmpty)
+        number == null ? series : '$series #$number',
+    ].whereType<String>().join(' • ');
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Telegram Catalogue')),
@@ -92,9 +114,9 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
             }
             final item = _items[index];
             return Card(child: ExpansionTile(
-              leading: const Icon(Icons.menu_book),
+              leading: _cover(item),
               title: Text(item['title']?.toString() ?? ''),
-              subtitle: Text([item['author'], item['series']].whereType<String>().join(' • ')),
+              subtitle: Text(_subtitle(item)),
               children: [
                 if (item['description'] != null) Padding(padding: const EdgeInsets.all(16), child: Text(item['description'].toString())),
                 if (item['message_url'] != null) TextButton.icon(
