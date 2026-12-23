@@ -24,14 +24,15 @@ async def sync(client, db):
                 book_id = None
                 if metadata:
                     book_id = db.execute("""
-                        INSERT INTO telegram_catalogue.books(title,author,identity_key,description,series)
-                        VALUES (%s,%s,%s,%s,%s)
+                        INSERT INTO telegram_catalogue.books(title,author,identity_key,description,series,series_number)
+                        VALUES (%s,%s,%s,%s,%s,%s)
                         ON CONFLICT(identity_key) DO UPDATE SET
                         description=COALESCE(telegram_catalogue.books.description,EXCLUDED.description),
                         series=COALESCE(telegram_catalogue.books.series,EXCLUDED.series),
+                        series_number=COALESCE(telegram_catalogue.books.series_number,EXCLUDED.series_number),
                         updated_at=now()
                         RETURNING id
-                    """, (metadata.title,metadata.author,metadata.identity_key,metadata.description,metadata.series)).fetchone()[0]
+                    """, (metadata.title,metadata.author,metadata.identity_key,metadata.description,metadata.series,metadata.series_number)).fetchone()[0]
                 url = f"https://t.me/{username}/{msg.id}" if username else None
                 db.execute("""
                     INSERT INTO telegram_catalogue.messages(channel_id,message_id,book_id,message_url,posted_at,state)
