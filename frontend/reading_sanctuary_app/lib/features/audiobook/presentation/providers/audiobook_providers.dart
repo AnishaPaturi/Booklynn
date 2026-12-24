@@ -320,7 +320,7 @@ final audiobookPlaybackServiceProvider =
           (await AccountPreferences.getInstance()).accountId != accountId) return null;
       final baseline = result ?? progress;
       if (canonical.lastActiveMode != SyncReadingMode.audiobook) {
-        final anchor = canonical.textAnchor;
+        final anchor = ChapterIdentity.key(canonical.chapterId ?? '') ?? canonical.textAnchor;
         if (anchor == null) return result;
         final chapters = await chapterService.getChaptersForBook(
             progress.audiobookId, tracks);
