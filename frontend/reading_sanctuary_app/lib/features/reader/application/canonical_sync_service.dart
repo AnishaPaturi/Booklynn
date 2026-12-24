@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../../../core/account_preferences.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception.dart';
 
 enum SyncReadingMode {
   pdf('PDF'),
@@ -214,6 +215,7 @@ class CanonicalSyncService {
       return;
     }
     var failed = false;
+    var conflicted = false;
     try {
       final payload = jsonDecode(raw) as Map<String, dynamic>;
       if ((await AccountPreferences.getInstance()).accountId != prefs.accountId) return;
@@ -223,6 +225,17 @@ class CanonicalSyncService {
         throw StateError('Canonical acknowledgement missing');
       }
       if ((await AccountPreferences.getInstance()).accountId != prefs.accountId) return;
+      final newerRaw = prefs.getString(_outboxKey(bookId));
+      if (newerRaw != null && newerRaw.isNotEmpty && newerRaw != raw) {
+        final newer = jsonDecode(newerRaw) as Map<String, dynamic>;
+        if (newer['expectedVersion'] == payload['expectedVersion'] &&
+            response['version'] is num &&
+            (response['version'] as num).toInt() == ((payload['expectedVersion'] as num?)?.toInt() ?? -2) + 1 &&
+            prefs.getString(_outboxKey(bookId)) == newerRaw) {
+          newer['expectedVersion'] = response['version'];
+          await prefs.setString(_outboxKey(bookId), jsonEncode(newer));
+        }
+      }
       if (prefs.getString(_outboxKey(bookId)) == raw) {
         final accepted = CanonicalReadingPosition.fromJson(bookId, response);
         final cached = prefs.getString(_cacheKey(bookId));
@@ -247,12 +260,15 @@ class CanonicalSyncService {
           await prefs.setString(_outboxKey(bookId), '');
         }
       }
+    } on ConflictException {
+      // Keep the local position and outbox intact; never blindly retry a stale write.
+      conflicted = true;
     } catch (_) {
       failed = true;
     } finally {
       _inFlight.remove(key);
       final pending = prefs.getString(_outboxKey(bookId));
-      if (pending != null && pending.isNotEmpty &&
+      if (!conflicted && pending != null && pending.isNotEmpty &&
           (await AccountPreferences.getInstance()).accountId == prefs.accountId) {
         final delay = failed ? (attempt >= 5 ? 60 : 2 << attempt) : 1;
         _retryTimers.remove(key)?.cancel();
@@ -369,7 +385,10 @@ class CanonicalSyncService {
 
     if (prefs.accountId != null && !next.bookId.startsWith('local')) {
       await prefs.setString(_outboxKey(next.bookId),
-          jsonEncode(updated.toPayload(intentionalBackward: intentionalBackward)));
+          jsonEncode({
+            ...updated.toPayload(intentionalBackward: intentionalBackward),
+            'expectedVersion': updated.version,
+          }));
     }
     final client = apiClient;
     if (client != null && !next.bookId.startsWith('local')) {
