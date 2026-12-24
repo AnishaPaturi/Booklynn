@@ -387,6 +387,7 @@ class NarrationController extends StateNotifier<NarrationState> {
   int? _restoredPage;
   String? _restoredCfi;
   int? _restoredChapterIndex;
+  String? _canonicalResumeChapter;
   int? _restoredOffset;
   String? _restoredSegmentId;
   bool _disposed = false;
@@ -449,6 +450,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     _restoredPage = initialPage;
     _restoredCfi = initialCfi;
     _restoredChapterIndex = initialChapterIndex;
+    _canonicalResumeChapter = null;
     _restoredOffset = initialOffset;
     state = state.copyWith(
       title: title,
@@ -675,6 +677,14 @@ class NarrationController extends StateNotifier<NarrationState> {
           await CanonicalSyncService(apiClient: _ref.read(apiClientProvider))
               .load(scope.bookId);
       if (!mounted) return;
+      if (canonical.lastActiveMode == SyncReadingMode.pdf ||
+          canonical.lastActiveMode == SyncReadingMode.epub ||
+          canonical.lastActiveMode == SyncReadingMode.audiobook) {
+        _canonicalResumeChapter = ChapterIdentity.key(canonical.chapterId ?? '') ??
+            ChapterIdentity.key(canonical.textAnchor ?? '');
+        // Cross-edition locators are not interchangeable.
+        return;
+      }
       if (_restoredPage == null && canonical.pdfPage != null) {
         _restoredPage = canonical.pdfPage;
       }
@@ -3162,6 +3172,23 @@ class NarrationController extends StateNotifier<NarrationState> {
 
   int _resolveStartIndex(List<NarrationSegment> units) {
     if (units.isEmpty) return 0;
+    final resumeChapter = _canonicalResumeChapter;
+    if (resumeChapter != null) {
+      final match = ChapterIdentity.uniqueMatch(
+          resumeChapter, state.chapters.map((chapter) => chapter.title));
+      if (match != null) {
+        final chapter = state.chapters[match].chapterIndex;
+        final target = units.indexWhere((unit) => unit.chapterIndex == chapter);
+        final saved = units.indexWhere((unit) => unit.segmentId == _restoredSegmentId);
+        final currentChapter = saved >= 0
+            ? units[saved].chapterIndex : _restoredChapterIndex;
+        if (target >= 0 && currentChapter != null && chapter > currentChapter) {
+          _utteranceBaseOffset = 0;
+          _canonicalResumeChapter = null;
+          return target;
+        }
+      }
+    }
     final savedId = _restoredSegmentId;
     if (savedId != null) {
       final exact = units.indexWhere((u) => u.segmentId == savedId);
