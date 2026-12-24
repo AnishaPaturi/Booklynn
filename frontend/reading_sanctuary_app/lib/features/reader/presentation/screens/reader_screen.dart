@@ -1185,6 +1185,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             .updateEpubPosition(
               chapterHref: position.chapterHref,
               chapterAnchor: _epubChapterTitle(position.chapterHref),
+              chapterFraction: _epubChapterTitle(position.chapterHref) == null
+                  ? null : position.chapterFraction,
               // Spine position is edition-local, not a matched chapter.
               chapterIndex: position.spineIndex,
               cfi: position.locationValue,
