@@ -416,7 +416,7 @@ class BookshelfSection extends ConsumerWidget {
         onAcceptWithDetails: (details) =>
             _openFigurineDrop(context, details.data, gapIndex),
         builder: (context, candidates, rejected) => SizedBox(
-          width: candidates.isEmpty ? 18 : 28,
+          width: candidates.isEmpty ? 0 : 28,
           height: bookHeight,
           child: candidates.isEmpty
               ? null
@@ -694,7 +694,7 @@ class BookshelfSection extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             itemCount: displayEntries.length,
             separatorBuilder: (_, __) =>
-                SizedBox(width: isSpines ? 3 : (isHybrid ? 8 : 14)),
+                SizedBox(width: isSpines || isHybrid ? 0 : 2),
             itemBuilder: (_, idx) => displayEntries[idx],
           ),
         ),
