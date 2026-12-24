@@ -184,6 +184,7 @@ class CanonicalReadingPosition {
 class CanonicalSyncService {
   final ApiClient? apiClient;
   static final Map<(String?, String), Timer> _debounceTimers = {};
+  static final Map<(String?, String), Future<void> Function()> _pendingPushes = {};
 
   CanonicalSyncService({this.apiClient});
 
@@ -206,9 +207,14 @@ class CanonicalSyncService {
         final remote = await client.get('/sync/canonical/$bookId');
         if (remote is Map<String, dynamic> && remote['exists'] == true) {
           final parsed = CanonicalReadingPosition.fromJson(bookId, remote);
-          if (parsed.version >= local.version) {
+          if (parsed.version >= local.version &&
+              parsed.overallPercentage >= local.overallPercentage) {
             await prefs.setString(
-                _cacheKey(bookId), jsonEncode(parsed.toPayload()));
+                _cacheKey(bookId), jsonEncode({
+                  ...parsed.toPayload(),
+                  'version': parsed.version,
+                  'furthestPercentage': parsed.furthestPercentage,
+                }));
             return parsed;
           }
         }
@@ -233,6 +239,10 @@ class CanonicalSyncService {
         prior = CanonicalReadingPosition.fromJson(
             next.bookId, jsonDecode(raw) as Map<String, dynamic>);
     } catch (_) {}
+    if (prior != null && !intentionalBackward &&
+        next.overallPercentage < prior.overallPercentage) {
+      return prior;
+    }
     final reading = next.lastActiveMode == SyncReadingMode.pdf ||
         next.lastActiveMode == SyncReadingMode.epub;
     final updated = next.copyWith(
@@ -274,13 +284,16 @@ class CanonicalSyncService {
 
       if (immediateCloudSync) {
         _debounceTimers.remove(key)?.cancel();
+        _pendingPushes.remove(key);
         await push();
       } else {
-        _debounceTimers.remove(key)?.cancel();
-        _debounceTimers[key] = Timer(const Duration(seconds: 4), () {
+        _pendingPushes[key] = push;
+        _debounceTimers.putIfAbsent(key, () =>
+            Timer(const Duration(seconds: 4), () {
           _debounceTimers.remove(key);
-          unawaited(push());
-        });
+          final pending = _pendingPushes.remove(key);
+          if (pending != null) unawaited(pending());
+        }));
       }
     }
     return updated;
@@ -304,5 +317,6 @@ class CanonicalSyncService {
       t.cancel();
     }
     _debounceTimers.clear();
+    _pendingPushes.clear();
   }
 }
