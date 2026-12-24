@@ -221,6 +221,18 @@ class EpubReaderViewState extends State<EpubReaderView> {
     }
   }
 
+  Future<String?> chapterTargetCfi(String href, double fraction) async {
+    if (!_isEpubLoaded || _isDisposed || href.contains('#')) return null;
+    try {
+      final raw = await _controller.webViewController?.callAsync(
+        'booklynnChapterTarget', [href, fraction],
+      ).timeout(const Duration(milliseconds: 500));
+      return raw is String && raw.startsWith('epubcfi(') ? raw : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> toCfi(String cfi) async {
     if (!_isEpubLoaded || _isDisposed || cfi.isEmpty) return;
 
@@ -448,6 +460,27 @@ class EpubReaderViewState extends State<EpubReaderView> {
           doc.body.append(box);
         }
       }
+    };
+    window.booklynnChapterTarget = function(href, fraction) {
+      try {
+        if (!Number.isFinite(fraction) || fraction < 0 || fraction >= 1 || href.includes('#')) return null;
+        const section = rendition.book.spine.get(href);
+        const locations = rendition.book.locations;
+        if (!section || !locations.length()) return null;
+        const count = locations.length();
+        const spineAt = i => new ePub.CFI(locations.cfiFromLocation(i)).spinePos;
+        const lower = target => {
+          let lo = 0, hi = count;
+          while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (spineAt(mid) < target) lo = mid + 1; else hi = mid;
+          }
+          return lo;
+        };
+        const start = lower(section.index), end = lower(section.index + 1);
+        if (start >= end || spineAt(start) !== section.index) return null;
+        return locations.cfiFromLocation(start + Math.floor(fraction * (end - start)));
+      } catch (_) { return null; }
     };
     window.booklynnMetrics = async function(cfi) {
       const loc = await rendition.currentLocation();
