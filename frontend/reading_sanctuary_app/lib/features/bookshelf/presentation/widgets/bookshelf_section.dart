@@ -540,7 +540,7 @@ class BookshelfSection extends ConsumerWidget {
       if (isLeaning) {
         baseTile = Padding(
           padding: EdgeInsets.symmetric(
-              horizontal: currentH * math.sin(0.075) / 2 + 2),
+              horizontal: currentH * math.sin(0.075) / 2),
           child: Transform.rotate(
             angle: -0.075,
             alignment: Alignment.bottomCenter,
@@ -691,7 +691,7 @@ class BookshelfSection extends ConsumerWidget {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             itemCount: displayEntries.length,
             separatorBuilder: (_, __) =>
                 SizedBox(width: isSpines || isHybrid ? 0 : 2),
