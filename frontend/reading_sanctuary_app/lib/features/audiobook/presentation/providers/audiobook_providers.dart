@@ -240,21 +240,10 @@ final audiobookPlaybackServiceProvider =
   ref.onDispose(() => disposed = true);
   final db = ref.watch(audiobookLocalDatasourceProvider);
   final chapterService = ref.watch(audiobookChapterServiceProvider);
-  final service = AudiobookPlaybackService(
-    localDatasource: ref.watch(audiobookLocalDatasourceProvider),
-    chapterService: ref.watch(audiobookChapterServiceProvider),
-    sleepTimerService: ref.watch(audiobookSleepTimerServiceProvider),
-    historyService: ref.watch(audiobookHistoryServiceProvider),
-    onProgressSaved: () =>
-        ref.read(audiobookLibraryProvider.notifier).refresh(),
-    syncProgress: (progress, tracks, upload) async {
-      if (kIsWeb ||
-          (defaultTargetPlatform != TargetPlatform.iOS &&
-              defaultTargetPlatform != TargetPlatform.android)) return null;
-      if (disposed || accountId == null) return null;
-      if (upload) {
+  Future<void> publishCanonical(PlaybackProgress progress, List<AudioTrack> tracks,
+      {bool intentionalBackward = false}) async {
         final owner = await AccountPreferences.getInstance();
-        if (disposed || owner.accountId != accountId) return null;
+        if (disposed || owner.accountId != accountId) return;
         final audio = db.getAudiobook(progress.audiobookId);
         final library = ref.read(booksProvider).valueOrNull;
         final book = audio == null || library == null
@@ -289,12 +278,30 @@ final audiobookPlaybackServiceProvider =
                     lastActiveMode: SyncReadingMode.audiobook,
                     alignmentConfidence: 0.0,
                     compatibilityStatus: 'UNALIGNED',
-                  ));
+                  ), intentionalBackward: intentionalBackward,
+                     immediateCloudSync: intentionalBackward);
             } catch (_) {
               // Keep standalone progress synchronization available.
             }
           }
         }
+  }
+  final service = AudiobookPlaybackService(
+    localDatasource: ref.watch(audiobookLocalDatasourceProvider),
+    chapterService: ref.watch(audiobookChapterServiceProvider),
+    sleepTimerService: ref.watch(audiobookSleepTimerServiceProvider),
+    historyService: ref.watch(audiobookHistoryServiceProvider),
+    onProgressSaved: () =>
+        ref.read(audiobookLibraryProvider.notifier).refresh(),
+    onBackwardSeek: (progress, tracks) =>
+        publishCanonical(progress, tracks, intentionalBackward: true),
+    syncProgress: (progress, tracks, upload) async {
+      if (kIsWeb ||
+          (defaultTargetPlatform != TargetPlatform.iOS &&
+              defaultTargetPlatform != TargetPlatform.android)) return null;
+      if (disposed || accountId == null) return null;
+      if (upload) {
+        await publishCanonical(progress, tracks);
         if (disposed) return null;
         final queue = await ref.read(audioOutboxProvider.future);
         if (!disposed && queue?.owner.accountId == accountId)
