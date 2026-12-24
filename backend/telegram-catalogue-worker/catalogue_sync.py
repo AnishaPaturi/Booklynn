@@ -43,6 +43,36 @@ async def inspect_test_message(client):
     logging.info("Synthetic fixture discovery complete; matches=%d; message_id=%s",
                  len(matches), matches[0] if len(matches) == 1 else None)
 
+async def import_test_message(client, db):
+    """Import only the verified synthetic fixture, without enabling the source."""
+    channel_id = -1005754796108
+    entity = await client.get_entity(channel_id)
+    if not isinstance(entity, Channel) or not entity.creator or getattr(entity, "noforwards", False):
+        raise RuntimeError("Test source access check failed")
+    if (entity.title or "").strip().casefold() not in {"booklyn source test", "booklynn source test"}:
+        raise RuntimeError("Test source name mismatch")
+    msg = await client.get_messages(entity, ids=1684)
+    metadata = parse_metadata(msg.message or "") if msg and not msg.action else None
+    if not metadata or metadata.title != "The Midnight Garden" or metadata.author != "Alex Example" or metadata.description != "A fictional book created to test Booklynn's Discovery catalogue.":
+        raise RuntimeError("Synthetic fixture mismatch")
+    with db.transaction():
+        source = db.execute("SELECT enabled FROM telegram_catalogue.sources WHERE channel_id=%s FOR UPDATE", (channel_id,)).fetchone()
+        if not source or source[0]:
+            raise RuntimeError("Expected disabled test source")
+        book_id = db.execute("""
+            INSERT INTO telegram_catalogue.books(title,author,identity_key,description,tropes,genres)
+            VALUES (%s,%s,%s,%s,%s,%s)
+            ON CONFLICT(identity_key) DO UPDATE SET description=EXCLUDED.description,
+                tropes=EXCLUDED.tropes, genres=EXCLUDED.genres
+            RETURNING id
+        """, (metadata.title,metadata.author,metadata.identity_key,metadata.description,list(metadata.tropes),list(metadata.genres))).fetchone()[0]
+        db.execute("""
+            INSERT INTO telegram_catalogue.messages(channel_id,message_id,book_id,message_url,posted_at,state)
+            VALUES (%s,%s,%s,%s,%s,'indexed')
+            ON CONFLICT(channel_id,message_id) DO NOTHING
+        """, (channel_id,msg.id,book_id,f"https://t.me/c/{entity.id}/{msg.id}",msg.date))
+    logging.info("Synthetic fixture imported; message_id=%s book_id=%s", msg.id, book_id)
+
 async def sync(client, db):
     sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled ORDER BY channel_id").fetchall()
     logging.info("Catalogue source query succeeded; enabled sources=%d", len(sources))
@@ -89,6 +119,10 @@ async def run():
         if not await client.is_user_authorized():
             raise RuntimeError("Telegram session is not authorized")
         logging.info("Telegram authentication verified")
+        if os.getenv("CATALOGUE_IMPORT_TEST_MESSAGE", "false").lower() == "true":
+            with psycopg.connect(os.environ["CATALOGUE_JDBC_URL"].removeprefix("jdbc:"), user=os.environ["CATALOGUE_DB_USERNAME"], password=os.environ["CATALOGUE_DB_PASSWORD"], autocommit=True) as db:
+                await import_test_message(client, db)
+            return
         if os.getenv("CATALOGUE_INSPECT_TEST_MESSAGE", "false").lower() == "true":
             await inspect_test_message(client)
             return
