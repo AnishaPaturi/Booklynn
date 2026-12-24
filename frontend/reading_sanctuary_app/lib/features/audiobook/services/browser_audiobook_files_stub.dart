@@ -33,3 +33,5 @@ Future<AudioMetadataResult> readStoredBrowserTags(
     const AudioMetadataResult();
 Future<void> saveBrowserCover(String path, Uint8List bytes) async {}
 Future<Uint8List?> readBrowserCover(String path) async => null;
+
+Future<void> deleteBrowserAudioPrefix(String prefix) async {}
