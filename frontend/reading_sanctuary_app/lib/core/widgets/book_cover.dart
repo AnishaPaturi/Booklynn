@@ -399,6 +399,30 @@ class AuthenticatedCoverImage extends ConsumerStatefulWidget {
 
 class AuthenticatedCoverImageState
     extends ConsumerState<AuthenticatedCoverImage> {
+  static final _protectedCache = <String, Uint8List>{};
+  static String? _cacheSession;
+  static const _protectedByteLimit = 16 * 1024 * 1024;
+  static int _protectedBytes = 0;
+
+  static void _selectCacheSession(String? token) {
+    if (_cacheSession == token) return;
+    _protectedCache.clear();
+    _protectedBytes = 0;
+    _cacheSession = token;
+  }
+
+  static void _cacheProtected(String url, Uint8List bytes) {
+    if (bytes.length > _protectedByteLimit) return;
+    _protectedBytes -= _protectedCache.remove(url)?.length ?? 0;
+    while (_protectedCache.isNotEmpty &&
+        (_protectedBytes + bytes.length > _protectedByteLimit ||
+            _protectedCache.length >= 120)) {
+      _protectedBytes -= _protectedCache.remove(_protectedCache.keys.first)!.length;
+    }
+    _protectedCache[url] = bytes;
+    _protectedBytes += bytes.length;
+  }
+
   static final _pending = <(String, String?), Future<http.Response>>{};
   int _requestGeneration = 0;
   Uint8List? _bytes;
@@ -425,8 +449,10 @@ class AuthenticatedCoverImageState
     final token = ref.read(authTokenProvider);
     final protected = isBooklynnCover(targetUrl);
     final key = (targetUrl, protected ? token : null);
-    // Protected covers are not stored in the shared URL-only byte cache.
-    final cached = protected ? null : CoverImageCache.get(targetUrl);
+    _selectCacheSession(token);
+    final cached = protected
+        ? (token == null || token.isEmpty ? null : _protectedCache[targetUrl])
+        : CoverImageCache.get(targetUrl);
     if (cached != null) {
       if (mounted) {
         setState(() {
@@ -467,7 +493,11 @@ class AuthenticatedCoverImageState
       if (response.statusCode >= 200 &&
           response.statusCode < 300 &&
           response.bodyBytes.isNotEmpty) {
-        if (!protected) CoverImageCache.set(targetUrl, response.bodyBytes);
+        if (!protected) {
+          CoverImageCache.set(targetUrl, response.bodyBytes);
+        } else if (token != null && token.isNotEmpty && _cacheSession == token) {
+          _cacheProtected(targetUrl, response.bodyBytes);
+        }
         setState(() {
           _bytes = response.bodyBytes;
           _isLoading = false;
@@ -492,6 +522,7 @@ class AuthenticatedCoverImageState
   @override
   Widget build(BuildContext context) {
     ref.listen<String?>(authTokenProvider, (previous, next) {
+      if (previous != next) _selectCacheSession(next);
       if (previous != next && isBooklynnCover(widget.url)) {
         _loadImage();
       }
