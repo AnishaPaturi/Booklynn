@@ -332,10 +332,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     final match = ChapterIdentity.uniqueMatch(
       (ChapterIdentity.key(canonical.chapterId ?? '') ?? canonical.textAnchor)!, entries.map((chapter) => chapter.title));
     if (match == null) return;
-    final page = entries[match].pageNumber!;
+    final start = entries[match].pageNumber!;
     final current = _latestReaderPosition?.pageNumber ?? _pdfCurrentPage;
-    if (current == null || page <= current) return;
     final total = _latestReaderPosition?.totalPages ?? _pdfPageTotal;
+    var page = start;
+    final fraction = canonical.chapterFraction;
+    if (fraction != null && total != null &&
+        entries.where((node) => node.pageNumber == start).length == 1) {
+      var end = total + 1;
+      for (final node in entries) {
+        final next = node.pageNumber!;
+        if (next > start && next < end) end = next;
+      }
+      page = ChapterIdentity.project(fraction, start, end) ?? start;
+    }
+    if (current == null || page <= current) return;
     if (total != null && page > total) return;
     _pdfKey.currentState?.goToPage(page);
   }
@@ -354,6 +365,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     collect(_chapters);
     return matches.length == 1 ? matches.single.title : null;
+  }
+
+  double? _pdfChapterFraction(int page, int total) {
+    final active = _pdfChapterAt(page);
+    if (active == null || ChapterIdentity.key(active.$2) == null) return null;
+    final entries = <ReaderChapter>[];
+    void collect(List<ReaderChapter> nodes) {
+      for (final node in nodes) {
+        if (node.pageNumber != null && node.pageNumber! > 0) entries.add(node);
+        collect(node.subchapters);
+      }
+    }
+    collect(_chapters);
+    final start = entries[active.$1].pageNumber!;
+    if (entries.where((node) => node.pageNumber == start).length != 1) return null;
+    var end = total + 1;
+    for (final node in entries) {
+      final next = node.pageNumber!;
+      if (next > start && next < end) end = next;
+    }
+    return ChapterIdentity.fraction(page, start, end);
   }
 
   (int, String)? _pdfChapterAt(int page) {
@@ -691,6 +723,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               totalPages: position.totalPages!,
               chapterIndex: _pdfChapterAt(position.pageNumber!)?.$1,
               chapterAnchor: _pdfChapterAt(position.pageNumber!)?.$2,
+              chapterFraction: _pdfChapterFraction(position.pageNumber!, position.totalPages!),
             );
         _scheduleBookProgressUpdate(position.progressPercentage / 100.0);
       } else if (position.progressPercentage > 0) {
@@ -1180,6 +1213,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 totalPages: position.totalPages!,
                 chapterIndex: _pdfChapterAt(position.pageNumber!)?.$1,
                 chapterAnchor: _pdfChapterAt(position.pageNumber!)?.$2,
+              chapterFraction: _pdfChapterFraction(position.pageNumber!, position.totalPages!),
               );
         }
 
