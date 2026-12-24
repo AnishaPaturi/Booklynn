@@ -69,10 +69,13 @@ final backCoverArtworkProvider =
 
 Future<bool> showSpineArtworkDialog(
     BuildContext context, WidgetRef ref, Book book) async {
+  final existing = await ref.read(spineArtworkProvider(book.id).future);
+  if (!context.mounted) return false;
   final result = await showDialog<_SpineSelectionResult>(
     context: context,
     builder: (_) => _SpineDialog(
       book: book,
+      existingArtwork: existing,
       service: R02SpineService(apiClient: ref.read(apiClientProvider)),
     ),
   );
@@ -116,7 +119,8 @@ class _SpineSelectionResult {
 }
 
 class _SpineDialog extends StatefulWidget {
-  const _SpineDialog({required this.book, required this.service});
+  const _SpineDialog({required this.book, required this.service, this.existingArtwork});
+  final Uint8List? existingArtwork;
   final Book book;
   final R02SpineService service;
 
@@ -345,6 +349,15 @@ class _SpineDialogState extends State<_SpineDialog> {
                 'Photograph or upload your book spine, adjust its corners, then preview it on your bookshelf.',
                 style: TextStyle(fontSize: 12.5),
               ),
+              if (widget.existingArtwork != null && _art == null) ...[
+                const SizedBox(height: 12),
+                const Text('Current spine'),
+                const SizedBox(height: 6),
+                Image.memory(widget.existingArtwork!, height: 140, fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Text('Current artwork unavailable')),
+                const SizedBox(height: 6),
+                const Text('Choose a new photo to replace this spine. Your current artwork stays until you save.'),
+              ],
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 6, children: [
                 FilledButton.tonalIcon(
