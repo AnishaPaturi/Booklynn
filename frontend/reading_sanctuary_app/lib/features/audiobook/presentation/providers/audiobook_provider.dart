@@ -342,13 +342,15 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         if (!mounted || state.currentTrack?.fileId != track.fileId ||
             state.currentTrack?.bookId != track.bookId) return;
       }
-      final saved = await _positionService.getPosition(
-          bookId: track.bookId, fileId: track.fileId);
+      // Position restoration and local metadata extraction are independent.
+      final (saved, meta) = await (
+        _positionService.getPosition(bookId: track.bookId, fileId: track.fileId),
+        isLocal
+            ? AudiobookMetadataService().readMetadata(track.fileId)
+            : Future.value(null),
+      ).wait;
       final initialPosition = Duration(milliseconds: saved?.positionMs ?? 0);
       final speed = saved?.playbackSpeed ?? 1.0;
-      final meta = isLocal
-          ? await AudiobookMetadataService().readMetadata(track.fileId)
-          : null;
       final artwork = meta?.pictureBytes;
       final loaded = track.copyWith(
         fileName: meta?.album ?? meta?.title,
