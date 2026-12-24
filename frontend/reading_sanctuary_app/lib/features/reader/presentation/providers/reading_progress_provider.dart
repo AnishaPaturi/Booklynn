@@ -228,6 +228,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
   }
 
   void updateEpubPosition({
+    double? chapterFraction,
     required String? chapterHref,
     required String? cfi,
     double? progressPercentage,
@@ -239,7 +240,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     if (!_canUpdateState || cfi == null || !cfi.startsWith('epubcfi(')) return;
     _chapterIndex = chapterIndex;
     _chapterAnchor = chapterAnchor;
-    _chapterFraction = null;
+    _chapterFraction = chapterFraction;
     state = state.copyWith(
       isRestoring: false,
       isLoading: false,
@@ -307,7 +308,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
           CanonicalReadingPosition(
             bookId: bookId ?? snapshot.bookFileId,
             chapterIndex: _chapterIndex ?? 0,
-            chapterFraction: mode == SyncReadingMode.pdf ? _chapterFraction : null,
+            chapterFraction: _chapterFraction,
             textAnchor: _chapterAnchor,
             alignmentConfidence: 0.0,
             compatibilityStatus: 'UNALIGNED',
