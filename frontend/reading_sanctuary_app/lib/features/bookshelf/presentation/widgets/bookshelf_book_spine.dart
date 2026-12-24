@@ -263,8 +263,8 @@ class BookshelfBookSpine extends ConsumerWidget {
                   if (art != null)
                     Image.memory(
                       art,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: false,
                       errorBuilder: (_, __, ___) => generatedSpine(),
                     )
                   else
