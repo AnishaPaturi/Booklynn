@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../core/account_preferences.dart';
-import '../../core/sync/providers/sync_providers.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
 import '../../features/reader/presentation/providers/reader_provider.dart'
     show authTokenProvider;
@@ -55,8 +54,6 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       await moveToDeleted(id);
       return;
     }
-    final previous =
-        state.valueOrNull?.where((book) => book.id == id).firstOrNull;
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateStatus(
       id,
@@ -65,13 +62,6 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       dnfReason: dnfReason,
       dnfNotes: dnfNotes,
     );
-    if (previous != null &&
-        (status == ReadingStatus.completed || status == ReadingStatus.dnf)) {
-      final downloads = ref.read(downloadManagerProvider);
-      for (final file in previous.files) {
-        await downloads.deleteDownload(file.id);
-      }
-    }
     state = AsyncData(await repo.getBooks());
   }
 
