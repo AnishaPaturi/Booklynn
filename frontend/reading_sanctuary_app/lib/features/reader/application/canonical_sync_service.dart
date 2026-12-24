@@ -261,8 +261,31 @@ class CanonicalSyncService {
         }
       }
     } on ConflictException {
-      // Keep the local position and outbox intact; never blindly retry a stale write.
+      // Rebase only demonstrably forward progress in the same known edition.
+      // Ambiguous or intentional backward conflicts remain in the durable outbox.
       conflicted = true;
+      try {
+        final remote = await client.get('/sync/canonical/$bookId')
+            .timeout(const Duration(seconds: 2));
+        if ((await AccountPreferences.getInstance()).accountId == prefs.accountId &&
+            prefs.getString(_outboxKey(bookId)) == raw &&
+            remote is Map<String, dynamic> && remote['exists'] == true) {
+          final queued = jsonDecode(raw) as Map<String, dynamic>;
+          final local = CanonicalReadingPosition.fromJson(bookId, queued);
+          final server = CanonicalReadingPosition.fromJson(bookId, remote);
+          if (queued['intentionalBackward'] != true &&
+              local.editionId != null && local.editionId == server.editionId &&
+              local.lastActiveMode == server.lastActiveMode &&
+              local.overallPercentage > server.overallPercentage &&
+              server.version > ((queued['expectedVersion'] as num?)?.toInt() ?? -1)) {
+            queued['expectedVersion'] = server.version;
+            await prefs.setString(_outboxKey(bookId), jsonEncode(queued));
+            conflicted = false;
+          }
+        }
+      } catch (_) {
+        // Preserve the queued write if reconciliation cannot be completed.
+      }
     } catch (_) {
       failed = true;
     } finally {
@@ -274,7 +297,11 @@ class CanonicalSyncService {
         _retryTimers.remove(key)?.cancel();
         _retryTimers[key] = Timer(Duration(seconds: delay), () {
           _retryTimers.remove(key);
-          unawaited(flushPending(bookId, attempt: failed ? attempt + 1 : 0));
+          unawaited(() async {
+            if ((await AccountPreferences.getInstance()).accountId == key.$1) {
+              await flushPending(bookId, attempt: failed ? attempt + 1 : 0);
+            }
+          }());
         });
       }
     }
@@ -431,10 +458,7 @@ class CanonicalSyncService {
   }
 
   void dispose() {
-    for (final t in _debounceTimers.values) {
-      t.cancel();
-    }
-    _debounceTimers.clear();
-    _pendingPushes.clear();
+    // Queues are account/book scoped and shared across reader instances.
+    // Closing one reader must not cancel another reader's pending upload.
   }
 }
