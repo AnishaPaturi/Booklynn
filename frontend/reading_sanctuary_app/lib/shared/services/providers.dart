@@ -29,7 +29,7 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
     localDeviceBooksService: LocalDeviceBooksService(preferences: preferences),
     localOnly: !isAuthenticated,
     syncLocalImports: nativeLocal || usesMobileLocalLibrary || ApiConfig.iosCloudLibrary,
-    metadataOnlyImports: nativeLocal,
+    metadataOnlyImports: nativeLocal || kIsWeb,
     cloudMetadata: ApiConfig.iosCloudLibrary,
   );
 });
