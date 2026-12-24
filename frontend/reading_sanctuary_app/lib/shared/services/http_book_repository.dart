@@ -177,32 +177,6 @@ class HttpBookRepository implements BookRepository {
               }
               continue;
             }
-            if (!metadataOnlyImports && _retired(remote.status) &&
-                remote.files.isEmpty &&
-                local.files.every((file) => links.containsKey(file.id)) &&
-                !(local.files.isEmpty && local.status == remote.status)) {
-              await _localDeviceBooksService.saveLocalBook(local.copyWith(
-                status: remote.status,
-                progress: remote.progress,
-                coverImageUrl:
-                    local.effectiveCoverUrl ?? remote.effectiveCoverUrl,
-                audioDurationSeconds: remote.audioDurationSeconds,
-                startDate: remote.startDate ?? local.startDate,
-                completionDate: remote.completionDate ?? local.completionDate,
-                dnfDate: remote.dnfDate,
-                dnfReason: remote.dnfReason,
-                dnfNotes: remote.dnfNotes,
-                clearDnf: remote.status != ReadingStatus.dnf,
-              ));
-              await _localDeviceBooksService.removeManagedFiles(local.id,
-                  detachReferences: true);
-              for (final file in local.files) {
-                links.remove(file.id);
-              }
-              links[local.id] = remoteId;
-              await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
-              continue;
-            }
             if (_shouldAdoptRemoteMetadata(local, remote)) {
               await _localDeviceBooksService.saveLocalBook(
                 _mergeLinkedEditions(local, remote)
@@ -580,12 +554,6 @@ class HttpBookRepository implements BookRepository {
                 if (book.dnfReason != null) 'dnfReason': book.dnfReason,
                 if (book.dnfNotes != null) 'dnfNotes': book.dnfNotes,
               });
-              if (book.id.startsWith('local_') && book.files.isNotEmpty) {
-                try {
-                  await _localDeviceBooksService.removeManagedFiles(book.id,
-                      detachReferences: true);
-                } catch (_) {}
-              }
             }
             if (_apiClient.tokenProvider() != token)
               return 'Sync stopped because the account changed.';
@@ -1100,30 +1068,6 @@ class HttpBookRepository implements BookRepository {
               clearDnf: status != ReadingStatus.dnf,
             ),
           );
-          if (!metadataOnlyImports && _retired(status)) {
-            if (syncLocalImports) {
-              final prefs = await _accountStore;
-              final links = _cloudLinks(prefs);
-              final remoteId = links[id] ??
-                  lb.files
-                      .map((file) => links[file.id])
-                      .whereType<String>()
-                      .firstOrNull;
-              for (final file in lb.files) {
-                links.remove(file.id);
-              }
-              if (remoteId != null) links[id] = remoteId;
-              await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
-              await prefs.setStringList(
-                  _retirementsKey,
-                  {
-                    ...?prefs.getStringList(_retirementsKey),
-                    id,
-                  }.toList());
-            }
-            await _localDeviceBooksService.removeManagedFiles(id,
-                detachReferences: true);
-          }
           await _patchRemoteReading(
               id,
               lb.copyWith(
