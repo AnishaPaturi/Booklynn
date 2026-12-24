@@ -152,6 +152,9 @@ class LocalDeviceBooksService {
     await _persistAll(all);
   }
 
+  Future<String> resolveMediaPath(String path) async =>
+      (await _accountStore).resolveMediaPath(path);
+
   Future<String> _managedRoot()async{
     final support=await getApplicationSupportDirectory();
     final owner=(await _accountStore).accountId??'signed-out';
