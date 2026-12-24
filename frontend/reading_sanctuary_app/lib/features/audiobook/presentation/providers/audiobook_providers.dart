@@ -12,6 +12,7 @@ import '../../services/audiobook_metadata_sync_service.dart';
 import 'audiobook_library_provider.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../reader/application/canonical_sync_service.dart';
+import '../../../reader/application/chapter_identity.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/datasources/audiobook_local_datasource.dart';
@@ -276,6 +277,7 @@ final audiobookPlaybackServiceProvider =
                   .updatePosition(CanonicalReadingPosition(
                     bookId: book.id,
                     chapterIndex: chapter == null ? 0 : chapters.indexOf(chapter),
+                    textAnchor: chapter?.title,
                     audioTimestampMs: elapsed,
                     overallPercentage: progress.completed ? 100.0 : elapsed * 100.0 / total,
                     lastActiveMode: SyncReadingMode.audiobook,
@@ -316,10 +318,31 @@ final audiobookPlaybackServiceProvider =
           apiClient: client.boundToCurrentSession()).load(book.id);
       if (disposed || client.tokenProvider() != token ||
           (await AccountPreferences.getInstance()).accountId != accountId) return null;
-      // Do not guess a cross-edition chapter from an unaligned percentage.
-      if (canonical.lastActiveMode != SyncReadingMode.audiobook ||
-          canonical.audioTimestampMs <= 0) return result;
       final baseline = result ?? progress;
+      if (canonical.lastActiveMode != SyncReadingMode.audiobook) {
+        final anchor = canonical.textAnchor;
+        if (anchor == null) return result;
+        final chapters = await chapterService.getChaptersForBook(
+            progress.audiobookId, tracks);
+        if (disposed || client.tokenProvider() != token ||
+            (await AccountPreferences.getInstance()).accountId != accountId) return null;
+        final index = ChapterIdentity.uniqueMatch(
+            anchor, chapters.map((chapter) => chapter.title));
+        if (index == null) return result;
+        final chapter = chapters[index];
+        final trackIndex = tracks.indexWhere((track) => track.id == chapter.trackId);
+        if (trackIndex < 0 || chapter.start.inMilliseconds < 0 ||
+            chapter.start.inMilliseconds >= tracks[trackIndex].durationMs) return result;
+        // A chapter start is a coarse target; never rewind existing progress.
+        if (trackIndex < baseline.trackIndex ||
+            (trackIndex == baseline.trackIndex &&
+                chapter.start.inMilliseconds <= baseline.positionMs)) return result;
+        return baseline.copyWith(
+          trackIndex: trackIndex, currentTrackId: tracks[trackIndex].id,
+          positionMs: chapter.start.inMilliseconds,
+        );
+      }
+      if (canonical.audioTimestampMs <= 0) return result;
       if (baseline.trackIndex < 0 || baseline.trackIndex >= tracks.length) return result;
       final elapsed = tracks.take(baseline.trackIndex)
           .fold<int>(0, (sum, track) => sum + track.durationMs) + baseline.positionMs;
