@@ -200,7 +200,9 @@ bool isConvexSpine(List<Offset> points) {
 }
 
 class SpineCropDialog extends StatefulWidget {
-  const SpineCropDialog({super.key, required this.image});
+  const SpineCropDialog({super.key, required this.image, this.autoDetect = false});
+
+  final bool autoDetect;
 
   final ui.Image image;
 
@@ -226,6 +228,7 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
   @override
   void initState() {
     super.initState();
+    if (!widget.autoDetect) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_saving) _detect();
     });
@@ -728,7 +731,7 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
               onPressed: _saving ? null : () => Navigator.pop(context),
               child: const Text('Cancel')),
           FilledButton(
-              onPressed: _saving ? null : _save, child: const Text('Preview spine')),
+              onPressed: _saving ? null : _save, child: const Text('Crop')),
         ],
       );
 }
