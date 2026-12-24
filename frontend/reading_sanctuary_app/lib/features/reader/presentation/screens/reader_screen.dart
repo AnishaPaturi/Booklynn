@@ -301,8 +301,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       final currentTitle = _epubChapterTitle(initial.chapterHref);
       if (target == null || currentTitle == null) return;
       final current = ChapterIdentity.uniqueMatch(currentTitle, titles);
-      if (current == null || target <= current) return;
-      await _epubKey.currentState?.toCfi(entries[target].href!);
+      if (current == null || target < current) return;
+      final href = entries[target].href!;
+      final fraction = canonical.chapterFraction;
+      final sameChapter = target == current;
+      if (sameChapter && (fraction == null || initial.chapterFraction == null ||
+          fraction <= initial.chapterFraction!)) return;
+      final uniqueSpine = entries.where((entry) =>
+          entry.href?.split('#').first == href.split('#').first).length == 1;
+      final cfi = fraction != null && uniqueSpine
+          ? await _epubKey.currentState?.chapterTargetCfi(href, fraction)
+          : null;
+      if (!mounted || ref.read(authNotifierProvider).user?.id != owner ||
+          !identical(initial, _latestReaderPosition)) return;
+      if (sameChapter && cfi == null) return;
+      await _epubKey.currentState?.toCfi(cfi ?? href);
     } catch (error) {
       debugPrint('Canonical EPUB restoration skipped: $error');
     }
