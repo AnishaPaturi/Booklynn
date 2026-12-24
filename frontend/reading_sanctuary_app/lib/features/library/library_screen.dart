@@ -589,7 +589,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   Widget _libraryCover(Book book, double radius) {
-    final audio = ref.watch(standaloneLibraryAudiobooksProvider)[book.id];
+    final audio = ref.watch(
+      standaloneLibraryAudiobooksProvider.select((books) => books[book.id]),
+    );
     return audio == null
         ? BookCover(book: book, borderRadius: radius, fit: BoxFit.contain)
         : AudiobookCover(
