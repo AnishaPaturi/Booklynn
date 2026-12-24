@@ -373,6 +373,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               try {
                 final result = await linkBrowserDocument(webDocument);
                 if (!context.mounted || result == null) return;
+                if (mounted) setState(() {});
                 final message = switch (result) {
                   LocalBookLinkResult.linked => 'Local file linked. You can now read this edition.',
                   LocalBookLinkResult.incompatible => 'This file does not match the saved edition.',
@@ -399,6 +400,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               try {
                 final result = await pickAndLinkBrowserAudio(webAudio);
                 if (!context.mounted || result == BrowserAudioLinkResult.cancelled) return;
+                if (mounted) setState(() {});
                 final message = switch (result) {
                   BrowserAudioLinkResult.linked => 'Audiobook saved on this browser.',
                   BrowserAudioLinkResult.incompatible => 'This audio does not match the saved edition.',
@@ -439,6 +441,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                   await store.remove(LocalBookKey(accountId: account, editionId: file.id));
                 }
                 if (context.mounted) {
+                  if (mounted) setState(() {});
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Linked local copy removed. Library record retained.')),
                   );
@@ -452,9 +455,42 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               }
             }
 
+            final linkedEdition = webAudio ?? webDocument;
+            Future<bool> linkedFileAvailable(BookFile file) async {
+              try {
+                if (!AccountPreferences.isScoped) return false;
+                final account = (await AccountPreferences.getInstance()).accountId;
+                if (file.format.isAudio) {
+                  final url = await openBrowserAudio(
+                    browserLinkedAudioPath(account, file.id), filename: file.fileName);
+                  releaseBrowserAudio(url);
+                  return true;
+                }
+                final store = createBrowserBookStore();
+                return store != null && await store.availability(
+                  LocalBookKey(accountId: account, editionId: file.id),
+                ) == LocalBookAvailability.available;
+              } catch (_) {
+                return false;
+              }
+            }
+
             final readActionBtn = Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+              if (linkedEdition != null)
+                FutureBuilder<bool>(
+                  future: linkedFileAvailable(linkedEdition),
+                  builder: (context, snapshot) => Text(
+                    snapshot.connectionState != ConnectionState.done
+                        ? 'Checking local file…'
+                        : snapshot.data == true
+                            ? 'Available on this browser'
+                            : 'Local file required — link matching edition',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
               Container(
               height: 44,
               decoration: BoxDecoration(
@@ -481,7 +517,17 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 ],
               ),
               child: ElevatedButton.icon(
-                onPressed: () {
+                onPressed: () async {
+                  if (linkedEdition != null && !await linkedFileAvailable(linkedEdition)) {
+                    if (!context.mounted) return;
+                    if (webAudio != null) {
+                      await linkSelectedAudio();
+                    } else {
+                      await linkSelectedDocument();
+                    }
+                    return;
+                  }
+                  if (!context.mounted) return;
                   if (format < 0 &&
                       (b.status == ReadingStatus.completed ||
                           b.status == ReadingStatus.dnf)) {
