@@ -224,7 +224,28 @@ class CanonicalSyncService {
       }
       if ((await AccountPreferences.getInstance()).accountId != prefs.accountId) return;
       if (prefs.getString(_outboxKey(bookId)) == raw) {
-        await prefs.setString(_outboxKey(bookId), '');
+        final accepted = CanonicalReadingPosition.fromJson(bookId, response);
+        final cached = prefs.getString(_cacheKey(bookId));
+        if (cached != null) {
+          final local = CanonicalReadingPosition.fromJson(
+              bookId, jsonDecode(cached) as Map<String, dynamic>);
+          // Record server version without lowering the local high-water mark.
+          final reconciled = accepted.copyWith(
+            furthestPercentage: accepted.furthestPercentage > local.furthestPercentage
+                ? accepted.furthestPercentage : local.furthestPercentage,
+          );
+          if (prefs.getString(_outboxKey(bookId)) == raw &&
+              prefs.getString(_cacheKey(bookId)) == cached) {
+            await prefs.setString(_cacheKey(bookId), jsonEncode({
+              ...reconciled.toPayload(),
+              'version': reconciled.version,
+              'furthestPercentage': reconciled.furthestPercentage,
+            }));
+          }
+        }
+        if (prefs.getString(_outboxKey(bookId)) == raw) {
+          await prefs.setString(_outboxKey(bookId), '');
+        }
       }
     } catch (_) {
       failed = true;
@@ -273,8 +294,9 @@ class CanonicalSyncService {
           if (prefs.getString(_cacheKey(bookId)) != raw) {
             return load(bookId, localFirst: true);
           }
-          if (parsed.version >= local.version &&
-              parsed.overallPercentage >= local.overallPercentage) {
+          if (parsed.version > local.version ||
+              (parsed.version == local.version &&
+               parsed.overallPercentage >= local.overallPercentage)) {
             await prefs.setString(
                 _cacheKey(bookId), jsonEncode({
                   ...parsed.toPayload(),
