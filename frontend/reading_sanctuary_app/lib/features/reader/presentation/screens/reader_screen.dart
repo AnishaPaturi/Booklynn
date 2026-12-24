@@ -4,6 +4,7 @@ import '../../../text_to_speech/data/services/reading_assistant_client.dart';
 import 'dart:async';
 import '../../application/canonical_sync_service.dart';
 import '../../application/chapter_identity.dart';
+import '../../application/edition_chapter_alignment.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -392,24 +393,30 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   double? _pdfChapterFraction(int page, int total) {
-    final active = _pdfChapterAt(page);
-    if (active == null || ChapterIdentity.key(active.$2) == null) return null;
-    final entries = <ReaderChapter>[];
+    final entries = <(String, int)>[];
     void collect(List<ReaderChapter> nodes) {
       for (final node in nodes) {
-        if (node.pageNumber != null && node.pageNumber! > 0) entries.add(node);
+        final start = node.pageNumber;
+        if (start != null && start > 0 &&
+            ChapterIdentity.key(node.title) != null) {
+          entries.add((node.title, start));
+        }
         collect(node.subchapters);
       }
     }
     collect(_chapters);
-    final start = entries[active.$1].pageNumber!;
-    if (entries.where((node) => node.pageNumber == start).length != 1) return null;
-    var end = total + 1;
-    for (final node in entries) {
-      final next = node.pageNumber!;
-      if (next > start && next < end) end = next;
+    final ranges = EditionChapterAlignment.fromStarts(entries, total + 1);
+    for (final range in ranges) {
+      if (page >= range.start && page < range.endExclusive) {
+        if (ChapterIdentity.uniqueMatch(range.title,
+            ranges.map((r) => r.title)) == null) return null;
+        final active = _pdfChapterAt(page);
+        if (active == null ||
+            ChapterIdentity.key(active.$2) != ChapterIdentity.key(range.title)) return null;
+        return ChapterIdentity.fraction(page, range.start, range.endExclusive);
+      }
     }
-    return ChapterIdentity.fraction(page, start, end);
+    return null;
   }
 
   (int, String)? _pdfChapterAt(int page) {
