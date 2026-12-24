@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
+import 'package:crypto/crypto.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/reader/presentation/providers/reader_provider.dart';
 import '../network/api_config.dart';
@@ -53,6 +55,46 @@ class CoverImageCache {
   static void clear() {
     _cache.clear();
     _order.clear();
+  }
+}
+
+/// Small persistent cache for explicitly public, non-expiring image URLs.
+class PublicCoverDiskCache {
+  static const _prefix = 'public_cover_v1_';
+  static const _maxEntries = 40;
+  static const _maxBytes = 128 * 1024;
+  static String _key(String url) => '$_prefix${sha256.convert(utf8.encode(url))}';
+
+  static Future<Uint8List?> read(String url) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key(url));
+      if (raw == null) return null;
+      final separator = raw.indexOf(':');
+      if (separator < 0) return null;
+      final saved = int.tryParse(raw.substring(0, separator));
+      if (saved == null || DateTime.now().millisecondsSinceEpoch - saved >
+          const Duration(days: 1).inMilliseconds) return null;
+      return base64Decode(raw.substring(separator + 1));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> write(String url, Uint8List bytes) async {
+    if (bytes.length > _maxBytes) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _key(url);
+      final keys = prefs.getKeys().where((k) => k.startsWith(_prefix) && k != key).toList();
+      keys.sort((a, b) => (prefs.getString(a) ?? '').compareTo(prefs.getString(b) ?? ''));
+      while (keys.length >= _maxEntries) {
+        await prefs.remove(keys.removeAt(0));
+      }
+      await prefs.setString(key, '${DateTime.now().millisecondsSinceEpoch}:${base64Encode(bytes)}');
+    } catch (_) {
+      // Storage quota or platform errors must not prevent cover rendering.
+    }
   }
 }
 
@@ -473,6 +515,18 @@ class AuthenticatedCoverImageState
     }
 
     try {
+      final uri = Uri.parse(targetUrl);
+      final diskEligible = !protected && uri.scheme == 'https' &&
+          !uri.hasQuery && uri.userInfo.isEmpty;
+      if (diskEligible) {
+        final disk = await PublicCoverDiskCache.read(targetUrl);
+        if (!mounted || generation != _requestGeneration) return;
+        if (disk != null) {
+          CoverImageCache.set(targetUrl, disk);
+          setState(() { _bytes = disk; _isLoading = false; _hasError = false; });
+          return;
+        }
+      }
       final headers = <String, String>{
         'Accept': 'image/*',
         if (isBooklynnCover(targetUrl) && token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
@@ -495,6 +549,14 @@ class AuthenticatedCoverImageState
           response.bodyBytes.isNotEmpty) {
         if (!protected) {
           CoverImageCache.set(targetUrl, response.bodyBytes);
+          final policy = (response.headers['cache-control'] ?? '').toLowerCase();
+          if (diskEligible && policy.split(',').any((p) => p.trim() == 'public') &&
+              !policy.contains('no-store') && !policy.contains('no-cache') &&
+              !policy.contains('private') && !policy.contains('max-age') &&
+              !policy.contains('must-revalidate')) {
+            await PublicCoverDiskCache.write(targetUrl, response.bodyBytes);
+            if (!mounted || generation != _requestGeneration) return;
+          }
         } else if (token != null && token.isNotEmpty && _cacheSession == token) {
           _cacheProtected(targetUrl, response.bodyBytes);
         }
