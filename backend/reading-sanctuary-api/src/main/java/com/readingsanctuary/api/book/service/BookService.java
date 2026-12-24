@@ -460,11 +460,6 @@ public class BookService {
 
     // Convert entity into response DTO
     private BookResponse mapToResponse(Book book) {
-        if ((book.getCoverStorageKey() == null || book.getCoverStorageKey().isBlank()) && bookCoverService != null) {
-            try {
-                bookCoverService.recoverCover(book);
-            } catch (Exception ignored) {}
-        }
         boolean hasCover = book.getCoverStorageKey() != null && !book.getCoverStorageKey().isBlank();
         String coverUrl = hasCover ? "/api/v1/books/" + book.getId() + "/cover" : null;
         OffsetDateTime coverUpdatedAt = book.getCoverUpdatedAt();
