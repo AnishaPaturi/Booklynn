@@ -399,13 +399,17 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
           weekly == null) weekly = g;
     }
     final progress = <String, GoalProgressResponse>{};
-    for (final goal in goals) {
-      if (!goal.active) continue;
-      try {
-        progress[goal.id] = await repo.getGoalProgress(goal.id);
-      } catch (_) {
-        // Missing progress stays unavailable instead of showing a fake zero.
-      }
+    final activeGoals = goals.where((goal) => goal.active).toList();
+    for (var offset = 0; offset < activeGoals.length; offset += 4) {
+      if (generation != _widgetGeneration ||
+          owner != ref.read(authNotifierProvider).user?.id) return;
+      await Future.wait(activeGoals.skip(offset).take(4).map((goal) async {
+        try {
+          progress[goal.id] = await repo.getGoalProgress(goal.id);
+        } catch (_) {
+          // Missing progress stays unavailable instead of showing a fake zero.
+        }
+      }));
     }
     final annualCurrent =
         annual == null ? 0 : (progress[annual.id]?.currentValue ?? 0);
