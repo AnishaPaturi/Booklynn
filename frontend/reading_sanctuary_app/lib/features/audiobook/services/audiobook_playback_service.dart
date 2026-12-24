@@ -36,6 +36,8 @@ class AudiobookPlaybackService {
   AudioSettings _settings = const AudioSettings();
 
   Timer? _progressSaveTimer;
+  int _lastObservedChapter = -1;
+  bool _loadingBook = false;
   DateTime? _lastPauseTime;
   Duration? _chapterStopTarget;
 
@@ -140,6 +142,14 @@ class AudiobookPlaybackService {
 
     player.positionStream.listen((pos) {
       _checkChapterStop(pos);
+      if (_loadingBook || !player.playing ||
+          player.processingState != ProcessingState.ready) return;
+      final index = currentChapterIndex;
+      if (index >= 0 && index != _lastObservedChapter) {
+        _lastObservedChapter = index;
+        unawaited(_saveProgress());
+        _updateWidget();
+      }
     });
 
     player.currentIndexStream.listen((idx) {
@@ -182,6 +192,9 @@ class AudiobookPlaybackService {
   }) async {
     final loadRequest = ++_playRequest;
     await initialize();
+    _loadingBook = true;
+    _lastObservedChapter = -1;
+    try {
     _currentBook = book;
     _tracks = tracks ?? _localDatasource.getTracksForBook(book.id);
 
@@ -230,6 +243,9 @@ class AudiobookPlaybackService {
     await _handler?.setVolumeBoost(_settings.volumeBoost);
     _updateWidget();
 
+    } finally {
+      if (loadRequest == _playRequest) _loadingBook = false;
+    }
     if (autoPlay && loadRequest == _playRequest) {
       unawaited(play().catchError((Object error) {
         debugPrint('Could not start audiobook playback: $error');
@@ -461,7 +477,7 @@ class AudiobookPlaybackService {
   }
 
   Future<void> _saveProgress() async {
-    if (_currentBook == null || _handler == null) return;
+    if (_loadingBook || _currentBook == null || _handler == null) return;
     final posMs = _handler!.player.position.inMilliseconds;
     final progress = PlaybackProgress(
       audiobookId: _currentBook!.id,
