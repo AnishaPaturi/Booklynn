@@ -195,7 +195,53 @@ class CanonicalSyncService {
   static final Map<(String?, String), Timer> _debounceTimers = {};
   static final Map<(String?, String), Future<void> Function()> _pendingPushes = {};
 
+  static final Set<(String?, String)> _inFlight = {};
+  static final Map<(String?, String), Timer> _retryTimers = {};
+
   CanonicalSyncService({this.apiClient});
+
+  String _outboxKey(String bookId) => 'booklynn_canonical_outbox_v1:$bookId';
+
+  Future<void> flushPending(String bookId, {int attempt = 0}) async {
+    final client = apiClient;
+    if (client == null || bookId.startsWith('local')) return;
+    final prefs = await AccountPreferences.getInstance();
+    final key = (prefs.accountId, bookId);
+    if (prefs.accountId == null || !_inFlight.add(key)) return;
+    final raw = prefs.getString(_outboxKey(bookId));
+    if (raw == null || raw.isEmpty) {
+      _inFlight.remove(key);
+      return;
+    }
+    var failed = false;
+    try {
+      final payload = jsonDecode(raw) as Map<String, dynamic>;
+      if ((await AccountPreferences.getInstance()).accountId != prefs.accountId) return;
+      final response = await client.put('/sync/canonical/$bookId', body: payload)
+          .timeout(const Duration(seconds: 10));
+      if (response is! Map<String, dynamic> || response['exists'] != true) {
+        throw StateError('Canonical acknowledgement missing');
+      }
+      if ((await AccountPreferences.getInstance()).accountId != prefs.accountId) return;
+      if (prefs.getString(_outboxKey(bookId)) == raw) {
+        await prefs.setString(_outboxKey(bookId), '');
+      }
+    } catch (_) {
+      failed = true;
+    } finally {
+      _inFlight.remove(key);
+      final pending = prefs.getString(_outboxKey(bookId));
+      if (pending != null && pending.isNotEmpty &&
+          (await AccountPreferences.getInstance()).accountId == prefs.accountId) {
+        final delay = failed ? (attempt >= 5 ? 60 : 2 << attempt) : 1;
+        _retryTimers.remove(key)?.cancel();
+        _retryTimers[key] = Timer(Duration(seconds: delay), () {
+          _retryTimers.remove(key);
+          unawaited(flushPending(bookId, attempt: failed ? attempt + 1 : 0));
+        });
+      }
+    }
+  }
 
   String _cacheKey(String bookId) => 'booklynn_canonical_pos_v1:$bookId';
 
@@ -210,6 +256,11 @@ class CanonicalSyncService {
       } catch (_) {}
     }
 
+    final pending = prefs.getString(_outboxKey(bookId));
+    if (pending != null && pending.isNotEmpty) {
+      unawaited(flushPending(bookId));
+      if (raw != null) return local;
+    }
     if (localFirst && raw != null) return local;
     final client = apiClient;
     if (client != null && !bookId.startsWith('local')) {
@@ -284,16 +335,17 @@ class CanonicalSyncService {
           'version': updated.version
         }));
 
+    if (prefs.accountId != null && !next.bookId.startsWith('local')) {
+      await prefs.setString(_outboxKey(next.bookId),
+          jsonEncode(updated.toPayload(intentionalBackward: intentionalBackward)));
+    }
     final client = apiClient;
     if (client != null && !next.bookId.startsWith('local')) {
       Future<void> push() async {
         try {
           if ((await AccountPreferences.getInstance()).accountId !=
               prefs.accountId) return;
-          await client.put(
-            '/sync/canonical/${next.bookId}',
-            body: updated.toPayload(intentionalBackward: intentionalBackward),
-          );
+          await flushPending(next.bookId);
         } catch (_) {}
       }
 
