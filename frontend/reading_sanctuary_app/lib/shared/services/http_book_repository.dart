@@ -1849,7 +1849,7 @@ class HttpBookRepository implements BookRepository {
   }
 
   Future<List<Book>> _loadFromCache() async {
-    if (cloudMetadata && _sessionBooks.isNotEmpty) return _sessionBooks;
+    if (cloudMetadata) return _sessionBooks;
     try {
       final prefs =
           await _accountStore;
@@ -1876,6 +1876,7 @@ class HttpBookRepository implements BookRepository {
   Future<void> _saveToCache(List<Book> books) async {
     if (cloudMetadata) {
       _sessionBooks = List.unmodifiable(books);
+      return;
     }
     try {
       final prefs =
