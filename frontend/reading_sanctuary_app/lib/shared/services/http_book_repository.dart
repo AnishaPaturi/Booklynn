@@ -72,6 +72,16 @@ class HttpBookRepository implements BookRepository {
         _localDeviceBooksService =
             localDeviceBooksService ?? LocalDeviceBooksService();
 
+  /// Read account-scoped metadata and local attachments without network I/O.
+  Future<List<Book>> getCachedBooks() async {
+    final cached = await _loadFromCache();
+    final local = await _localDeviceBooksService.getLocalBooks();
+    return _mergeWithLocalBooks(
+      cached.where((book) => book.status != ReadingStatus.deleted).toList(),
+      local,
+    );
+  }
+
   @override
   Future<List<Book>> getBooks() async {
     await _localDeviceBooksService.purgeExpiredTrash(DateTime.now());
