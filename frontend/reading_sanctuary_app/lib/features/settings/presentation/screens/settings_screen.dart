@@ -1397,6 +1397,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 : () async {
                     if (kIsWeb && AccountPreferences.isScoped) {
                       final account = (await AccountPreferences.getInstance()).accountId;
+                      if (account == null || account.isEmpty) throw StateError('Account unavailable.');
                       if (!mounted) return;
                       final clear = await showDialog<bool>(
                         context: context,
