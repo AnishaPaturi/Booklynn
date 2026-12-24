@@ -250,7 +250,39 @@ public class BookReadingService {
                         HttpStatus.NOT_FOUND, "Book not found"));
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, ReadingResponse> getLibraryReading(
+            UUID userId, List<Book> books) {
+
+        var histories = historyRepository.findAllForLibrary(userId)
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        entry -> entry.getBook().getId()));
+
+        var result = new java.util.HashMap<UUID, ReadingResponse>();
+
+        for (Book book : books) {
+            if (!userId.equals(book.getCreatedBy().getId())) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN, "Book access denied");
+            }
+
+            result.put(book.getId(), toResponse(
+                    book,
+                    histories.getOrDefault(book.getId(), List.of())));
+        }
+
+        return result;
+    }
+
     private ReadingResponse toResponse(Book book) {
+        return toResponse(
+                book,
+                historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId()));
+    }
+
+    private ReadingResponse toResponse(
+            Book book, List<BookReadingHistory> timeline) {
         Double percentage = null;
         if (book.getTotalPages() != null && book.getTotalPages() > 0) {
             percentage = Math.round(
@@ -258,7 +290,7 @@ public class BookReadingService {
                             / book.getTotalPages()) / 100.0;
         }
 
-        var timeline = historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId());
+
         var rereadStarts = timeline.stream()
                 .filter(entry -> "CURRENTLY_READING".equals(entry.getNewStatus())
                         && ("COMPLETED".equals(entry.getPreviousStatus())
