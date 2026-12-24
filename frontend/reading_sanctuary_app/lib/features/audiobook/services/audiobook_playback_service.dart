@@ -27,6 +27,7 @@ class AudiobookPlaybackService {
   final AudiobookSleepTimerService _sleepTimerService;
   final AudiobookHistoryService _historyService;
   final VoidCallback? onProgressSaved;
+  final Future<void> Function(PlaybackProgress, List<AudioTrack>)? onBackwardSeek;
   final Future<PlaybackProgress?> Function(PlaybackProgress, List<AudioTrack>, bool)? syncProgress;
 
   Audiobook? _currentBook;
@@ -49,6 +50,7 @@ class AudiobookPlaybackService {
     AudiobookSleepTimerService? sleepTimerService,
     AudiobookHistoryService? historyService,
     this.onProgressSaved,
+    this.onBackwardSeek,
     this.syncProgress,
   })  : _localDatasource = localDatasource ?? AudiobookLocalDatasource(),
         _chapterService = chapterService ?? AudiobookChapterService(),
@@ -318,7 +320,7 @@ class AudiobookPlaybackService {
 
     _historyService.onSeek(
         _currentTrackIndex, position.inMilliseconds, isForward);
-    await _saveProgress();
+    await _saveProgress(intentionalBackward: position < currentPos);
     _updateWidget();
   }
 
@@ -364,12 +366,14 @@ class AudiobookPlaybackService {
   Future<void> seekToTrack(int index, Duration position) async {
     final handler = _handler;
     if (handler == null || index < 0 || index >= _tracks.length) return;
+    final backward = index < _currentTrackIndex ||
+        (index == _currentTrackIndex && position < handler.player.position);
     _chapterStopTarget = null;
     _lastPauseTime = null;
     await handler.seekTrack(index, position);
     _currentTrackIndex = index;
     if (_settings.stopAtChapterEnd) _setChapterStopTarget();
-    await _saveProgress();
+    await _saveProgress(intentionalBackward: backward);
     _updateWidget();
   }
 
@@ -476,7 +480,7 @@ class AudiobookPlaybackService {
     onProgressSaved?.call();
   }
 
-  Future<void> _saveProgress() async {
+  Future<void> _saveProgress({bool intentionalBackward = false}) async {
     if (_loadingBook || _currentBook == null || _handler == null) return;
     final posMs = _handler!.player.position.inMilliseconds;
     final progress = PlaybackProgress(
@@ -490,6 +494,9 @@ class AudiobookPlaybackService {
       completed: false,
     );
     await _localDatasource.saveProgressRecord(progress);
+    if (intentionalBackward && onBackwardSeek != null) {
+      await onBackwardSeek!(progress, List<AudioTrack>.of(_tracks));
+    }
     final sync = syncProgress;
     if (sync != null) {
       final snapshot = List<AudioTrack>.of(_tracks);
