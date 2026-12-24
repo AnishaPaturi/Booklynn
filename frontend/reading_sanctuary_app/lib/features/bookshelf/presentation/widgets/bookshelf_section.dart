@@ -484,9 +484,12 @@ class BookshelfSection extends ConsumerWidget {
       final currentH = bookHeight *
           factor *
           (showAsSpine ? BookshelfBookSpine.heightFactorFor(book) : 1);
-      final currentW =
-          (showAsSpine ? BookshelfBookSpine.widthFor(book) : bookWidth) *
-              factor;
+      final artworkRatio = showAsSpine
+          ? ref.watch(spineAspectRatioProvider(book.id)).valueOrNull
+          : null;
+      final currentW = artworkRatio != null && artworkRatio.isFinite && artworkRatio > 0
+          ? (currentH * artworkRatio).clamp(12.0 * factor, 72.0 * factor).toDouble()
+          : (showAsSpine ? BookshelfBookSpine.widthFor(book) : bookWidth) * factor;
 
       void handleTap() {
         if (sizeSettings.isResizeModeActive) {
