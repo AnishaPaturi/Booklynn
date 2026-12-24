@@ -346,6 +346,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
           throw StateError('Sign in to access local audio.');
         }
         final account = (await AccountPreferences.getInstance()).accountId;
+        if (account == null || account.isEmpty) throw StateError('Account unavailable.');
         final url = await openBrowserAudio(
           browserLinkedAudioPath(account, track.fileId),
           filename: track.fileName,
