@@ -40,12 +40,22 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
     if (repo is! HttpBookRepository) return repo.getBooks();
     var disposed = false;
     ref.onDispose(() => disposed = true);
+    final cacheClock = Stopwatch()..start();
     final cached = await repo.getCachedBooks();
+    debugPrint('Booklynn perf library_cache_ms=${cacheClock.elapsedMilliseconds}');
     if (disposed) return cached;
-    if (cached.isEmpty) return repo.getBooks();
+    if (cached.isEmpty) {
+      final fetchClock = Stopwatch()..start();
+      try {
+        return await repo.getBooks();
+      } finally {
+        debugPrint('Booklynn perf library_cold_fetch_ms=${fetchClock.elapsedMilliseconds}');
+      }
+    }
     // Let Riverpod publish the cached result before refreshing the library.
     Future<void>.delayed(Duration.zero, () async {
       if (disposed) return;
+      final refreshClock = Stopwatch()..start();
       try {
         final fresh = await repo.getBooks();
         if (!disposed && identical(state.valueOrNull, cached)) {
@@ -53,6 +63,8 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
         }
       } catch (_) {
         // Keep the usable cached library when refresh fails.
+      } finally {
+        debugPrint('Booklynn perf library_refresh_ms=${refreshClock.elapsedMilliseconds}');
       }
     });
     return cached;
