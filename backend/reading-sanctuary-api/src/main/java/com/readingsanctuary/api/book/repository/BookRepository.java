@@ -16,6 +16,8 @@ import org.springframework.stereotype.Repository;
 public interface BookRepository extends JpaRepository<Book, UUID> {
     List<Book> findAllByCreatedBy_Id(UUID userId);
 
+    List<Book> findAllByCreatedBy_IdAndIdIn(UUID userId, java.util.Collection<UUID> bookIds);
+
     Optional<Book> findByIdAndCreatedBy_Id(
         UUID bookId,
         UUID userId
