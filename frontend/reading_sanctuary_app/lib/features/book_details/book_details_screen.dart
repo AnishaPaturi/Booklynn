@@ -1,3 +1,7 @@
+import '../../core/account_preferences.dart';
+import '../../core/storage/local_book_store.dart';
+import '../../core/storage/local_book_store_factory.dart';
+import '../audiobook/services/browser_audiobook_files.dart';
 import '../book_discovery/services/local_device_books_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -411,6 +415,43 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               }
             }
 
+            Future<void> removeLinkedBrowserFile(BookFile file) async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Remove local file?'),
+                  content: const Text('Your book, metadata and saved progress will remain in your library. You can link the file again later.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+                  ],
+                ),
+              );
+              if (confirmed != true || !context.mounted) return;
+              try {
+                if (!AccountPreferences.isScoped) throw StateError('Sign in required.');
+                final account = (await AccountPreferences.getInstance()).accountId;
+                if (file.format.isAudio) {
+                  await deleteBrowserAudio([browserLinkedAudioPath(account, file.id)]);
+                } else {
+                  final store = createBrowserBookStore();
+                  if (store == null) throw StateError('Browser storage unavailable.');
+                  await store.remove(LocalBookKey(accountId: account, editionId: file.id));
+                }
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Linked local copy removed. Library record retained.')),
+                  );
+                }
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Could not remove the local copy.')),
+                  );
+                }
+              }
+            }
+
             final readActionBtn = Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -506,6 +547,12 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 ),
               ),
               ),
+              if (webAudio != null || webDocument != null)
+                TextButton.icon(
+                  onPressed: () => removeLinkedBrowserFile((webAudio ?? webDocument)!),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Remove linked local copy'),
+                ),
               if (webAudio != null)
                 TextButton.icon(
                   onPressed: linkSelectedAudio,
