@@ -85,6 +85,26 @@ class CanonicalSyncIntegrationTest {
         assertEquals(3L, ((Number) stale.get("version")).longValue());
     }
     @Test
+    void isolatesCanonicalWritesAndAlignmentMapsByOwner() {
+        User owner = user();
+        UUID id = book(owner);
+        Jwt authorized = jwt(owner);
+        Jwt stranger = jwt(user());
+        var alignment = new CanonicalSyncController.AlignmentRequest(
+            "PDF", "EPUB", "READY", new BigDecimal("0.95"), "[]", 0L);
+        sync.upsertPosition(authorized, id, position("PDF", 70, false, 0L, "0.5"));
+        assertEquals(true, sync.saveAlignment(authorized, id, alignment).get("saved"));
+        assertEquals(1, sync.getAlignments(authorized, id).size());
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+            () -> sync.upsertPosition(stranger, id, position("PDF", 90, false, 0L, "0.8")))
+            .getStatusCode().value());
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+            () -> sync.getAlignments(stranger, id)).getStatusCode().value());
+        assertEquals(404, assertThrows(ResponseStatusException.class,
+            () -> sync.saveAlignment(stranger, id, alignment)).getStatusCode().value());
+        assertEquals(70, ((Number) sync.getPosition(authorized, id).get("overall_percentage")).intValue());
+    }
+    @Test
     void rejectsStaleVersion() {
         User u = user();
         UUID id = book(u);
