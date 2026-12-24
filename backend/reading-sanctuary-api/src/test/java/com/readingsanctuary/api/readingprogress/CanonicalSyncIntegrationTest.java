@@ -63,6 +63,27 @@ class CanonicalSyncIntegrationTest {
         assertEquals(70, ((Number) reread.get("furthest_percentage")).intValue());
         assertEquals(false, sync.getPosition(jwt(user()), id).get("exists"));
     }
+    private CanonicalPositionRequest aligned(String mode, int chapter, int pct, long version, String fraction) {
+        return new CanonicalPositionRequest(null, null, "chapter:" + chapter, chapter, new BigDecimal(fraction),
+            null, null, 0, "Chapter " + chapter, null, null, null, null, null, null,
+            BigDecimal.valueOf(pct), false, mode, null, new BigDecimal("0.95"), "ALIGNED", version);
+    }
+    @Test
+    void alignedChaptersOverrideEditionPercentages() {
+        User u = user();
+        UUID id = book(u);
+        Jwt j = jwt(u);
+        sync.upsertPosition(j, id, aligned("PDF", 30, 70, 0, "0.9"));
+        var advanced = sync.upsertPosition(j, id, aligned("AUDIOBOOK", 39, 40, 1, "0.2"));
+        assertEquals("chapter:39", advanced.get("chapter_id"));
+        assertEquals(40, ((Number) advanced.get("overall_percentage")).intValue());
+        assertEquals(70, ((Number) advanced.get("furthest_percentage")).intValue());
+        var within = sync.upsertPosition(j, id, aligned("EPUB", 39, 35, 2, "0.5"));
+        assertEquals(3L, ((Number) within.get("version")).longValue());
+        var stale = sync.upsertPosition(j, id, aligned("PDF", 30, 90, 3, "0.9"));
+        assertEquals("chapter:39", stale.get("chapter_id"));
+        assertEquals(3L, ((Number) stale.get("version")).longValue());
+    }
     @Test
     void rejectsStaleVersion() {
         User u = user();
