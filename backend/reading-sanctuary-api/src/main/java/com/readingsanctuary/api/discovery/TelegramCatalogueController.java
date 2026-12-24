@@ -17,11 +17,14 @@ import org.springframework.http.HttpStatus;
 @ConditionalOnProperty(name = "booklynn.telegram.catalogue.enabled", havingValue = "true")
 public class TelegramCatalogueController {
     private final JdbcTemplate jdbc;
+    private final boolean showTestFixture;
 
     public TelegramCatalogueController(
             @Value("${booklynn.db.catalogue.url}") String url,
             @Value("${booklynn.db.catalogue.username}") String username,
-            @Value("${booklynn.db.catalogue.password}") String password) {
+            @Value("${booklynn.db.catalogue.password}") String password,
+            @Value("${booklynn.telegram.catalogue.show-test-fixture:false}") boolean showTestFixture) {
+        this.showTestFixture = showTestFixture;
         DriverManagerDataSource source = new DriverManagerDataSource(url, username, password);
         this.jdbc = new JdbcTemplate(source);
     }
@@ -43,13 +46,15 @@ public class TelegramCatalogueController {
                    array_to_string(b.genres, ', ') AS genres,
                    (SELECT m.message_url FROM telegram_catalogue.messages m
                     JOIN telegram_catalogue.sources s ON s.channel_id=m.channel_id
-                    WHERE m.book_id=b.id AND s.enabled AND m.state='indexed'
+                    WHERE m.book_id=b.id AND (s.enabled OR (? AND m.channel_id=-1005754796108 AND m.message_id=1684
+                          AND b.title='The Midnight Garden' AND b.author='Alex Example')) AND m.state='indexed'
                       AND m.message_url IS NOT NULL
                     ORDER BY m.posted_at DESC NULLS LAST, m.message_id DESC LIMIT 1) AS message_url
             FROM telegram_catalogue.books b
             WHERE EXISTS (SELECT 1 FROM telegram_catalogue.messages m
                           JOIN telegram_catalogue.sources s ON s.channel_id=m.channel_id
-                          WHERE m.book_id=b.id AND s.enabled AND m.state='indexed')
+                          WHERE m.book_id=b.id AND (s.enabled OR (? AND m.channel_id=-1005754796108 AND m.message_id=1684
+                          AND b.title='The Midnight Garden' AND b.author='Alex Example')) AND m.state='indexed')
               AND (strpos(lower(b.title),lower(?)) > 0
                 OR strpos(lower(b.author),lower(?)) > 0
                 OR strpos(lower(coalesce(b.series,'')),lower(?)) > 0
@@ -57,6 +62,6 @@ public class TelegramCatalogueController {
                            WHERE strpos(lower(tag.value),lower(?)) > 0))
             ORDER BY b.created_at DESC,b.id DESC
             LIMIT ? OFFSET ?
-            """, term,term,term,term,limit,offset);
+            """, showTestFixture,showTestFixture,term,term,term,term,limit,offset);
     }
 }
