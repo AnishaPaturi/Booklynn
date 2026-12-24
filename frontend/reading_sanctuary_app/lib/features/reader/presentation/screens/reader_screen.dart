@@ -271,6 +271,42 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   ReaderTextSelectionState? _activeSelection;
   List<ReaderChapter> _chapters = const [];
   bool _canonicalPdfRestoreAttempted = false;
+  bool _canonicalEpubRestoreAttempted = false;
+
+  Future<void> _restoreCanonicalEpubChapter() async {
+    if (!mounted || _canonicalEpubRestoreAttempted || _chapters.isEmpty) return;
+    final initial = _latestReaderPosition;
+    if (initial == null || initial.locationType != 'EPUB_CFI') return;
+    _canonicalEpubRestoreAttempted = true;
+    final owner = ref.read(authNotifierProvider).user?.id;
+    if (owner == null) return;
+    try {
+      final canonical = await CanonicalSyncService(
+        apiClient: ref.read(apiClientProvider).boundToCurrentSession(),
+      ).load(widget.bookId);
+      if (!mounted || ref.read(authNotifierProvider).user?.id != owner ||
+          !identical(initial, _latestReaderPosition)) return;
+      if (canonical.lastActiveMode == SyncReadingMode.epub ||
+          canonical.textAnchor == null) return;
+      final entries = <ReaderChapter>[];
+      void collect(List<ReaderChapter> nodes) {
+        for (final node in nodes) {
+          if (node.href != null && node.href!.isNotEmpty) entries.add(node);
+          collect(node.subchapters);
+        }
+      }
+      collect(_chapters);
+      final titles = entries.map((chapter) => chapter.title);
+      final target = ChapterIdentity.uniqueMatch(canonical.textAnchor!, titles);
+      final currentTitle = _epubChapterTitle(initial.chapterHref);
+      if (target == null || currentTitle == null) return;
+      final current = ChapterIdentity.uniqueMatch(currentTitle, titles);
+      if (current == null || target <= current) return;
+      await _epubKey.currentState?.toCfi(entries[target].href!);
+    } catch (error) {
+      debugPrint('Canonical EPUB restoration skipped: $error');
+    }
+  }
 
   Future<void> _restoreCanonicalPdfChapter() async {
     if (!mounted || _canonicalPdfRestoreAttempted || _chapters.isEmpty) return;
@@ -1073,6 +1109,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   void _onPositionChanged(ReaderPosition position) {
     _latestReaderPosition = position;
+    if (position.locationType == 'EPUB_CFI') {
+      unawaited(_restoreCanonicalEpubChapter());
+    }
     _scheduleNarrationFollowCheck(position);
     _trackVisibleLocation(position);
     _scheduleIosWidgetSync(position);
@@ -2811,7 +2850,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           onPageTap: _toggleReaderFullScreen,
           onPageDoubleTap: _toggleEpubDayNight,
           onChaptersLoaded: (chapters) {
-            if (mounted) setState(() => _chapters = chapters);
+            if (mounted) {
+              setState(() => _chapters = chapters);
+              unawaited(_restoreCanonicalEpubChapter());
+            }
           },
           onAnnotationTap: (_) => _scaffoldKey.currentState?.openEndDrawer(),
           onTextSelected: (text, start, end, [targetRect]) {
