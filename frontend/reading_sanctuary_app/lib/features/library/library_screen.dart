@@ -1,3 +1,4 @@
+import '../../core/widgets/library_loading_skeleton.dart';
 import 'dart:async';
 import 'library_logic.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
@@ -434,10 +435,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                       ? booksAsync
                                       : AsyncData(allBooks))
                                   .when(
-                                loading: () => const Center(
-                                  child: CircularProgressIndicator(
-                                      color: ClayColors.deepPurple),
-                                ),
+                                loading: () => const LibraryLoadingSkeleton(),
                                 error: (e, _) => Center(
                                   child: Text('Failed to load books: $e',
                                       style: GoogleFonts.inter(
