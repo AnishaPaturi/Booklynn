@@ -8,6 +8,7 @@ import 'app/app.dart';
 import 'features/audiobook/services/launcher_playback.dart';
 
 Future<void> main() async {
+  final startupClock = Stopwatch()..start();
   WidgetsFlutterBinding.ensureInitialized();
   if (kIsWeb ||
       (defaultTargetPlatform != TargetPlatform.iOS &&
@@ -54,6 +55,7 @@ Future<void> main() async {
       dotenv.testLoad(fileInput: '');
     }
 
+    debugPrint('Booklynn perf environment_ms=${startupClock.elapsedMilliseconds}');
     stage = 'providers';
     final container = ProviderContainer();
     stage = 'application';
@@ -63,10 +65,14 @@ Future<void> main() async {
     ));
     // Render the first frame before initializing the audio/widget bridge.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      debugPrint('Booklynn perf first_frame_ms=${startupClock.elapsedMilliseconds}');
+      final launcherClock = Stopwatch()..start();
       try {
         installLauncherPlayback(container);
       } catch (error) {
         debugPrint('Booklynn launcher initialization: ${error.runtimeType}');
+      } finally {
+        debugPrint('Booklynn perf launcher_setup_ms=${launcherClock.elapsedMilliseconds}');
       }
     });
   } catch (error, stack) {
