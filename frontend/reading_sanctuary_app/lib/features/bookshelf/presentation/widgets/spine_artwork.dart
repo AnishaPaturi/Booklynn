@@ -35,6 +35,7 @@ final spineArtworkProvider =
   if (value != null && value.isNotEmpty) {
     return base64Decode(value);
   }
+  if (prefs.getString(_sourceKey(id)) == 'designed_fallback') return null;
   if (R02SpineService.isSyncableBookId(id)) {
     final service = R02SpineService(apiClient: ref.read(apiClientProvider));
     final remote =
@@ -81,7 +82,11 @@ Future<bool> showSpineArtworkDialog(
   );
   if (result == null || !context.mounted) return false;
   final prefs = await AccountPreferences.getInstance();
-  await prefs.setString(_key(book.id), base64Encode(result.bytes));
+  if (result.bytes.isEmpty && result.isDesignedFallback) {
+    await prefs.setString(_key(book.id), '');
+  } else {
+    await prefs.setString(_key(book.id), base64Encode(result.bytes));
+  }
   await prefs.setString(_sourceKey(book.id), result.sourceKind);
   if (context.mounted) {
     ref.invalidate(spineArtworkProvider(book.id));
@@ -478,6 +483,14 @@ class _SpineDialogState extends State<_SpineDialog> {
         ),
       ),
       actions: [
+        if (widget.existingArtwork != null)
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context,
+              _SpineSelectionResult(bytes: Uint8List(0), stage: 'STAGE_D_DESIGNED',
+                sourceKind: 'designed_fallback', editionVerified: false,
+                isDesignedFallback: true, sourceLabel: 'Reset to generated spine')),
+            child: const Text('Reset spine'),
+          ),
         TextButton(
             onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
