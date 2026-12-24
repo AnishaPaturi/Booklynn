@@ -1542,7 +1542,7 @@ class HttpBookRepository implements BookRepository {
     if (id == null || id.isEmpty) {
       throw const ServerException('Booklynn did not confirm the saved book.');
     }
-    if (!metadataOnlyImports && book.coverImageUrl != null &&
+    if ((!metadataOnlyImports || kIsWeb) && book.coverImageUrl != null &&
         _apiClient.tokenProvider() == token) {
       final transport = http.Client();
       try {
