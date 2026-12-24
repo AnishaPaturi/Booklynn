@@ -128,6 +128,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
   bool _disposed = false;
   int? _chapterIndex;
   String? _chapterAnchor;
+  double? _chapterFraction;
 
   ReadingProgressNotifier({
     required ReadingProgressRepository repository,
@@ -196,6 +197,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     required int page,
     required int totalPages,
     double scrollOffset = 0.0,
+    double? chapterFraction,
     int? chapterIndex,
     String? chapterAnchor,
   }) {
@@ -204,6 +206,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     if (totalPages < 1 || page < 1 || page > totalPages) return;
     _chapterIndex = chapterIndex;
     _chapterAnchor = chapterAnchor;
+    _chapterFraction = chapterFraction;
     final safeTotal = totalPages;
     final safePage = page.clamp(1, safeTotal);
 
@@ -236,6 +239,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     if (!_canUpdateState || cfi == null || !cfi.startsWith('epubcfi(')) return;
     _chapterIndex = chapterIndex;
     _chapterAnchor = chapterAnchor;
+    _chapterFraction = null;
     state = state.copyWith(
       isRestoring: false,
       isLoading: false,
@@ -303,6 +307,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
           CanonicalReadingPosition(
             bookId: bookId ?? snapshot.bookFileId,
             chapterIndex: _chapterIndex ?? 0,
+            chapterFraction: mode == SyncReadingMode.pdf ? _chapterFraction : null,
             textAnchor: _chapterAnchor,
             alignmentConfidence: 0.0,
             compatibilityStatus: 'UNALIGNED',
