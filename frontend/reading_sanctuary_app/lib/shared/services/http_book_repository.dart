@@ -95,6 +95,46 @@ class HttpBookRepository implements BookRepository {
     return request;
   }
 
+  bool _legacyLibraryEndpoint = false;
+
+  Future<dynamic> _loadLibraryResponse() async {
+    final session = _apiClient.tokenProvider();
+    if (!_legacyLibraryEndpoint) {
+      final byId = <String, Map<String, dynamic>>{};
+      try {
+        for (var page = 0; page < 10000; page++) {
+          if (_apiClient.tokenProvider() != session) {
+            throw StateError('Library session changed');
+          }
+          final result = await _apiClient.get('/books/library',
+              queryParameters: {'page': page, 'size': 50},
+              timeout: const Duration(seconds: 20));
+          if (result is! Map || result['content'] is! List ||
+              result['last'] is! bool) {
+            throw const FormatException('Invalid library page');
+          }
+          for (final item in result['content'] as List) {
+            if (item is! Map<String, dynamic> || item['id'] == null) {
+              throw const FormatException('Invalid library record');
+            }
+            byId[item['id'].toString()] = item;
+          }
+          if (_apiClient.tokenProvider() != session) {
+            throw StateError('Library session changed');
+          }
+          if (result['last'] == true) return byId.values.toList();
+        }
+        throw StateError('Library pagination limit exceeded');
+      } on NotFoundException {
+        _legacyLibraryEndpoint = true;
+      }
+    }
+    if (_apiClient.tokenProvider() != session) {
+      throw StateError('Library session changed');
+    }
+    return _apiClient.get('/books', timeout: const Duration(seconds: 20));
+  }
+
   Future<List<Book>> _fetchBooks() async {
     await _localDeviceBooksService.purgeExpiredTrash(DateTime.now());
     final cachedBooks = await _loadFromCache();
@@ -114,10 +154,7 @@ class HttpBookRepository implements BookRepository {
     }
 
     try {
-      final response = await _apiClient.get(
-        '/books',
-        timeout: const Duration(seconds: 20),
-      );
+      final response = await _loadLibraryResponse();
       if (response is List) {
         final rawItems = response.whereType<Map<String, dynamic>>().toList();
         final serverBooks = <Book>[];
