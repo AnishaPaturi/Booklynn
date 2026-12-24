@@ -225,6 +225,95 @@ class BookFile {
   final String fileName;
   final int fileSize;
   final String? storageKey;
+  final String? checksum;
+
+  String? get verifiedSha256 {
+    final raw = checksum ?? (storageKey?.startsWith('sha256:') == true
+        ? storageKey!.substring(7) : null);
+    final hash = raw?.trim().toLowerCase();
+    return hash != null && RegExp(r'^[a-f0-9]{64}
+  final int? durationSeconds;
+  final String? ownerBookId;
+
+  const BookFile({
+    required this.id,
+    required this.format,
+    required this.fileName,
+    required this.fileSize,
+    this.storageKey,
+    this.checksum,
+    this.durationSeconds,
+    this.ownerBookId,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'format': format.name,
+        'fileName': fileName,
+        'fileSize': fileSize,
+        'storageKey': storageKey,
+        if (checksum != null) 'checksum': checksum,
+        'durationSeconds': durationSeconds,
+        if (ownerBookId != null) 'ownerBookId': ownerBookId,
+      };
+
+  factory BookFile.fromJson(Map<String, dynamic> json) {
+    BookFileFormat parseFormat(dynamic val) {
+      if (val == null) return BookFileFormat.epub;
+      final str = val.toString().toLowerCase();
+      if (str.contains('docx')) return BookFileFormat.docx;
+      if (str.contains('txt')) return BookFileFormat.txt;
+      if (str.contains('pdf')) return BookFileFormat.pdf;
+      if (str.contains('epub')) return BookFileFormat.epub;
+      if (str.contains('mp3')) return BookFileFormat.mp3;
+      if (str.contains('m4b')) return BookFileFormat.m4b;
+      if (str.contains('m4a')) return BookFileFormat.m4a;
+      return BookFileFormat.epub;
+    }
+
+    return BookFile(
+      id: json['id']?.toString() ?? '',
+      format: parseFormat(json['format'] ?? json['fileFormat']),
+      fileName: json['fileName']?.toString() ??
+          json['filename']?.toString() ??
+          'untitled',
+      fileSize: (json['fileSize'] ?? json['fileSizeBytes'] ?? 0) is num
+          ? ((json['fileSize'] ?? json['fileSizeBytes'] ?? 0) as num).toInt()
+          : 0,
+      storageKey: json['storageKey']?.toString(),
+      checksum: json['checksum']?.toString(),
+      ownerBookId: json['ownerBookId']?.toString(),
+      durationSeconds: json['durationSeconds'] is num
+          ? (json['durationSeconds'] as num).toInt()
+          : null,
+    );
+  }
+
+  BookFile copyWith({
+    String? id,
+    BookFileFormat? format,
+    String? fileName,
+    int? fileSize,
+    String? storageKey,
+    String? checksum,
+    int? durationSeconds,
+    String? ownerBookId,
+  }) {
+    return BookFile(
+      id: id ?? this.id,
+      format: format ?? this.format,
+      fileName: fileName ?? this.fileName,
+      fileSize: fileSize ?? this.fileSize,
+      storageKey: storageKey ?? this.storageKey,
+      checksum: checksum ?? this.checksum,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      ownerBookId: ownerBookId ?? this.ownerBookId,
+    );
+  }
+}
+).hasMatch(hash)
+        ? hash : null;
+  }
   final int? durationSeconds;
   final String? ownerBookId;
 
