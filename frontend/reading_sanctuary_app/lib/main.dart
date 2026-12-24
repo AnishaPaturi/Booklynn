@@ -56,17 +56,19 @@ Future<void> main() async {
 
     stage = 'providers';
     final container = ProviderContainer();
-    stage = 'launcher playback';
-    try {
-      installLauncherPlayback(container);
-    } catch (error) {
-      debugPrint('Booklynn launcher initialization: ${error.runtimeType}');
-    }
     stage = 'application';
     runApp(UncontrolledProviderScope(
       container: container,
       child: const ReadingSanctuaryApp(),
     ));
+    // Render the first frame before initializing the audio/widget bridge.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      try {
+        installLauncherPlayback(container);
+      } catch (error) {
+        debugPrint('Booklynn launcher initialization: ${error.runtimeType}');
+      }
+    });
   } catch (error, stack) {
     FlutterError.reportError(FlutterErrorDetails(
       exception: error,
