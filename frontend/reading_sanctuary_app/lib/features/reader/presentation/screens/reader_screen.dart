@@ -269,6 +269,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   ReaderTextSelectionState? _activeSelection;
   List<ReaderChapter> _chapters = const [];
 
+  String? _epubChapterTitle(String? href) {
+    if (href == null || href.isEmpty) return null;
+    String path(String value) => Uri.tryParse(value)?.path ?? value;
+    final matches = <ReaderChapter>[];
+    void collect(List<ReaderChapter> nodes) {
+      for (final node in nodes) {
+        if (node.href != null && path(node.href!) == path(href)) {
+          matches.add(node);
+        }
+        collect(node.subchapters);
+      }
+    }
+    collect(_chapters);
+    return matches.length == 1 ? matches.single.title : null;
+  }
+
   (int, String)? _pdfChapterAt(int page) {
     final entries = <ReaderChapter>[];
     void collect(List<ReaderChapter> nodes) {
@@ -1060,7 +1076,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         ref
             .read(readingProgressNotifierProvider(params).notifier)
             .updateEpubPosition(
-              chapterHref: null,
+              chapterHref: position.chapterHref,
+              chapterAnchor: _epubChapterTitle(position.chapterHref),
               // Spine position is edition-local, not a matched chapter.
               chapterIndex: position.spineIndex,
               cfi: position.locationValue,
