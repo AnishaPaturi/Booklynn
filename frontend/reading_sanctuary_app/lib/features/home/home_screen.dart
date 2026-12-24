@@ -1,3 +1,4 @@
+import '../../core/widgets/library_loading_skeleton.dart';
 import '../audiobook/presentation/providers/audiobook_provider.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
@@ -140,10 +141,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         Expanded(
                           child: booksAsync.when(
-                            loading: () => const Center(
-                              child: CircularProgressIndicator(
-                                  color: ClayColors.primaryPurple),
-                            ),
+                            loading: () => const LibraryLoadingSkeleton(),
                             error: (e, _) => Center(
                               child: Text(
                                 'Failed to load library',
