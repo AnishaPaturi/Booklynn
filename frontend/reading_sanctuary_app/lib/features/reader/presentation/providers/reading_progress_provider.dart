@@ -126,6 +126,8 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
 
   Timer? _saveDebounce;
   bool _disposed = false;
+  int? _chapterIndex;
+  String? _chapterAnchor;
 
   ReadingProgressNotifier({
     required ReadingProgressRepository repository,
@@ -194,10 +196,14 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     required int page,
     required int totalPages,
     double scrollOffset = 0.0,
+    int? chapterIndex,
+    String? chapterAnchor,
   }) {
     if (!_canUpdateState) return;
 
     if (totalPages < 1 || page < 1 || page > totalPages) return;
+    _chapterIndex = chapterIndex;
+    _chapterAnchor = chapterAnchor;
     final safeTotal = totalPages;
     final safePage = page.clamp(1, safeTotal);
 
@@ -224,8 +230,12 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     double? progressPercentage,
     int? pageNumber,
     int? totalPages,
+    int? chapterIndex,
+    String? chapterAnchor,
   }) {
     if (!_canUpdateState || cfi == null || !cfi.startsWith('epubcfi(')) return;
+    _chapterIndex = chapterIndex;
+    _chapterAnchor = chapterAnchor;
     state = state.copyWith(
       isRestoring: false,
       isLoading: false,
@@ -292,6 +302,10 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
         (canonical ?? CanonicalSyncService()).updatePosition(
           CanonicalReadingPosition(
             bookId: bookId ?? snapshot.bookFileId,
+            chapterIndex: _chapterIndex ?? 0,
+            textAnchor: _chapterAnchor,
+            alignmentConfidence: 0.0,
+            compatibilityStatus: 'UNALIGNED',
             pdfPage: mode == SyncReadingMode.pdf ? state.currentPage : null,
             epubCfi: state.epubCfi,
             audioTimestampMs: state.audioPositionMs ?? 0,
