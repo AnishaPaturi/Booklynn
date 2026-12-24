@@ -1,3 +1,8 @@
+import 'package:flutter/foundation.dart';
+import '../../../../core/account_preferences.dart';
+import '../../../../core/storage/local_book_store_factory.dart';
+import '../../../audiobook/services/browser_audiobook_files.dart';
+import '../../../audiobook/services/browser_audio_relink_service.dart';
 import 'scriptable_settings_screen.dart';
 import '../../../../core/services/widget_snapshot_service.dart';
 import '../../../authentication/presentation/widgets/forgot_password_dialog.dart';
@@ -1390,6 +1395,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onPressed: _deletingAccount
                 ? null
                 : () async {
+                    if (kIsWeb && AccountPreferences.isScoped) {
+                      final account = (await AccountPreferences.getInstance()).accountId;
+                      if (!mounted) return;
+                      final clear = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Log out'),
+                          content: const Text('Keep linked books on this browser for your next sign-in, or remove the linked copies. Cloud records and progress are retained.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep local files')),
+                            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Clear linked files')),
+                          ],
+                        ),
+                      );
+                      if (clear == null || !mounted) return;
+                      try {
+                        if (!AccountPreferences.isScoped ||
+                            (await AccountPreferences.getInstance()).accountId != account) return;
+                        if (clear) {
+                          final store = createBrowserBookStore();
+                          if (store == null) throw StateError('Browser storage unavailable.');
+                          await store.clearAccount(account);
+                          await deleteBrowserAudioPrefix(browserLinkedAudioPath(account, ''));
+                        }
+                      } catch (_) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Could not clear all linked files. Please retry.')),
+                        );
+                        return;
+                      }
+                      if (!mounted) return;
+                    }
                     await ref.read(authNotifierProvider.notifier).logout();
                     if (mounted) {
                       context.go('/login');
