@@ -558,15 +558,15 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                   final frame = applyBoxFit(
                     BoxFit.contain,
                     _imageSize,
-                    Size(constraints.maxWidth - 28,
-                        math.min(360.0, constraints.maxHeight) - 28),
+                    Size(constraints.maxWidth - 48,
+                        math.min(360.0, constraints.maxHeight) - 48),
                   ).destination;
                   if (frame.isEmpty) return const SizedBox.shrink();
 
                   final quadPx = _corners
                       .map((p) => Offset(
-                            14 + p.dx * frame.width,
-                            14 + p.dy * frame.height,
+                            24 + p.dx * frame.width,
+                            24 + p.dy * frame.height,
                           ))
                       .toList();
 
@@ -580,13 +580,13 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                   return Center(
                     heightFactor: 1,
                     child: SizedBox(
-                      width: frame.width + 28,
-                      height: frame.height + 28,
+                      width: frame.width + 48,
+                      height: frame.height + 48,
                       child: Stack(
                         children: [
                           Positioned(
-                            left: 14,
-                            top: 14,
+                            left: 24,
+                            top: 24,
                             width: frame.width,
                             height: frame.height,
                             child: RotatedBox(
@@ -607,16 +607,16 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                             ),
                             for (var i = 0; i < 4; i++)
                               Positioned(
-                                left: quadPx[i].dx - 14,
-                                top: quadPx[i].dy - 14,
+                                left: quadPx[i].dx - 24,
+                                top: quadPx[i].dy - 24,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onPanUpdate: _saving
                                       ? null
                                       : (e) => _dragCorner(i, e.delta, frame),
                                   child: SizedBox(
-                                    width: 28,
-                                    height: 28,
+                                    width: 48,
+                                    height: 48,
                                     child: Center(
                                       child: Container(
                                         width: 15,
@@ -634,7 +634,7 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                               ),
                           ] else ...[
                             Positioned.fromRect(
-                              rect: crop.shift(const Offset(14, 14)),
+                              rect: crop.shift(const Offset(24, 24)),
                               child: IgnorePointer(
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(
@@ -666,8 +666,8 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                                       : (event) => _resizeRect(
                                           alignment, event.delta, frame),
                                   child: SizedBox(
-                                    width: 28,
-                                    height: 28,
+                                    width: 48,
+                                    height: 48,
                                     child: Center(
                                       child: Container(
                                         width: 12,
