@@ -40,8 +40,7 @@ class LocalDeviceBooksService {
 
   Future<List<Book>> getLocalBooks() async {
     try {
-      final prefs =
-          await _accountStore.timeout(const Duration(milliseconds: 500));
+      final prefs = await _accountStore;
       final raw = prefs.getString(_storageKey);
       if (raw == null || raw.isEmpty) return <Book>[];
       final decoded = jsonDecode(raw);
