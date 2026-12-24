@@ -10,6 +10,22 @@ class EditionChapterRange {
 
 /// Candidate anchors are not proof that two editions contain identical text.
 class EditionChapterAlignment {
+  /// Convert ordered chapter starts into bounded edition-local intervals.
+  /// Reject ambiguous destinations rather than silently inventing ranges.
+  static List<EditionChapterRange> fromStarts(
+    List<(String, int)> starts, int endExclusive,
+  ) {
+    if (starts.isEmpty || endExclusive <= 0) return [];
+    final ranges = <EditionChapterRange>[];
+    for (var i = 0; i < starts.length; i++) {
+      final (title, start) = starts[i];
+      final end = i + 1 < starts.length ? starts[i + 1].$2 : endExclusive;
+      if (start < 0 || end <= start || end > endExclusive) return [];
+      ranges.add(EditionChapterRange(title, start, end));
+    }
+    return ranges;
+  }
+
   static bool _valid(List<EditionChapterRange> ranges) {
     var end = 0;
     for (final range in ranges) {
