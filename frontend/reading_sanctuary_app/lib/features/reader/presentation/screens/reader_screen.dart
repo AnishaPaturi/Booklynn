@@ -283,7 +283,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     try {
       final canonical = await CanonicalSyncService(
         apiClient: ref.read(apiClientProvider).boundToCurrentSession(),
-      ).load(widget.bookId);
+      ).load(widget.bookId, localFirst: true);
       if (!mounted || ref.read(authNotifierProvider).user?.id != owner ||
           !identical(initial, _latestReaderPosition)) return;
       if (canonical.lastActiveMode == SyncReadingMode.epub ||
@@ -329,7 +329,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (owner == null) return;
     final canonical = await CanonicalSyncService(
       apiClient: ref.read(apiClientProvider).boundToCurrentSession(),
-    ).load(widget.bookId);
+    ).load(widget.bookId, localFirst: true);
     if (!mounted || ref.read(authNotifierProvider).user?.id != owner ||
         !identical(initial, _latestReaderPosition)) return;
     if (canonical.lastActiveMode == SyncReadingMode.pdf ||
