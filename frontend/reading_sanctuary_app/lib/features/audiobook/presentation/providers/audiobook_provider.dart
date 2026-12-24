@@ -1,3 +1,6 @@
+import '../../../../core/account_preferences.dart';
+import '../../services/browser_audiobook_files.dart';
+import '../../services/browser_audio_relink_service.dart';
 import '../../../reading_activity/activity_store.dart';
 import '../../../reading_activity/audiobook_activity_sampler.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
@@ -230,6 +233,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
   }
 
   Timer? _ticketRenewal;
+  Uri? _linkedBrowserAudio;
   DateTime? _ticketExpires;
   bool _renewingTicket = false;
 
@@ -338,9 +342,23 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
           'Authorization': 'Bearer $token',
       };
       if (kIsWeb && !isLocal) {
-        audioUrl = await _requestPlaybackUrl(track);
+        if (!AccountPreferences.isScoped) {
+          throw StateError('Sign in to access local audio.');
+        }
+        final account = (await AccountPreferences.getInstance()).accountId;
+        final url = await openBrowserAudio(
+          browserLinkedAudioPath(account, track.fileId),
+          filename: track.fileName,
+        );
         if (!mounted || state.currentTrack?.fileId != track.fileId ||
-            state.currentTrack?.bookId != track.bookId) return;
+            state.currentTrack?.bookId != track.bookId) {
+          releaseBrowserAudio(url);
+          return;
+        }
+        final previous = _linkedBrowserAudio;
+        _linkedBrowserAudio = url;
+        if (previous != null) releaseBrowserAudio(previous);
+        audioUrl = url.toString();
       }
       final saved = await _positionService.getPosition(
           bookId: track.bookId, fileId: track.fileId);
@@ -426,7 +444,9 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         isLoading: false,
         isPlaying: false,
         status: AudioPlaybackStatus.error,
-        errorMessage: 'Failed to load audio. Please retry playback.',
+        errorMessage: kIsWeb
+            ? 'Could not open local audio. Link the matching audiobook from Library and retry.'
+            : 'Failed to load audio. Please retry playback.',
       );
     }
   }
@@ -621,6 +641,9 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
 
   @override
   void dispose() {
+    final url = _linkedBrowserAudio;
+    if (url != null) releaseBrowserAudio(url);
+    _linkedBrowserAudio = null;
     _ticketRenewal?.cancel();
     _posSub?.cancel();
     _durSub?.cancel();
