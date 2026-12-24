@@ -16,6 +16,7 @@ import '../../../shared/services/providers.dart' show booksProvider;
 import '../../audiobook/presentation/providers/audiobook_providers.dart';
 import '../../authentication/presentation/providers/auth_provider.dart';
 import '../../reader/application/canonical_sync_service.dart';
+import '../../reader/application/chapter_identity.dart';
 import '../../reader/data/models/reader_document.dart';
 import '../../text_to_speech/data/models/tts_document.dart';
 import '../../text_to_speech/data/services/tts_service.dart';
@@ -3289,7 +3290,11 @@ class NarrationController extends StateNotifier<NarrationState> {
           .updatePosition(
         CanonicalReadingPosition(
           bookId: scope.bookId,
-          chapterId: unit.chapterId,
+          chapterId: state.chapters
+                  .where((chapter) => chapter.chapterIndex == unit.chapterIndex)
+                  .map((chapter) => ChapterIdentity.key(chapter.title))
+                  .firstOrNull ??
+              unit.chapterId,
           chapterIndex: unit.chapterIndex,
           sentenceId: unit.segmentId,
           wordOffset: offset,
