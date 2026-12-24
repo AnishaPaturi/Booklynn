@@ -303,7 +303,7 @@ class _SpineDialogState extends State<_SpineDialog> {
             if (!mounted) return;
             final crop = await showDialog<Uint8List>(
               context: context,
-              builder: (_) => SpineCropDialog(image: frame.image),
+              builder: (_) => SpineCropDialog(image: frame.image, autoDetect: true),
             );
             if (mounted && crop != null) {
               setState(() {
