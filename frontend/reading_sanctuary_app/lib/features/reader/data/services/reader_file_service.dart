@@ -92,6 +92,7 @@ class ReaderFileService {
     // Browser-local editions use the canonical file ID, scoped to the account.
     if (kIsWeb && AccountPreferences.isScoped) {
       final account = (await AccountPreferences.getInstance()).accountId;
+      if (account == null || account.isEmpty) throw StateError('Account unavailable.');
       final store = createBrowserBookStore();
       if (store != null) {
         final key = LocalBookKey(accountId: account, editionId: fileId);
