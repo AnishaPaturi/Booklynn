@@ -268,6 +268,30 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   double? _pendingBookProgress;
   ReaderTextSelectionState? _activeSelection;
   List<ReaderChapter> _chapters = const [];
+
+  (int, String)? _pdfChapterAt(int page) {
+    final entries = <ReaderChapter>[];
+    void collect(List<ReaderChapter> nodes) {
+      for (final node in nodes) {
+        if (node.pageNumber != null && node.pageNumber! > 0) {
+          entries.add(node);
+        }
+        collect(node.subchapters);
+      }
+    }
+    collect(_chapters);
+    // Preserve outline order for equal destinations.
+    int? active;
+    for (var i = 0; i < entries.length; i++) {
+      final start = entries[i].pageNumber!;
+      if (start <= page &&
+          (active == null || start > entries[active].pageNumber!)) {
+        active = i;
+      }
+    }
+    if (active == null) return null;
+    return (active, entries[active].title);
+  }
   bool _narrationSheetOpen = false;
   Timer? _narrationFollowTimer;
   ReaderPosition? _latestReaderPosition;
@@ -578,6 +602,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             .updatePdfPage(
               page: position.pageNumber!,
               totalPages: position.totalPages!,
+              chapterIndex: _pdfChapterAt(position.pageNumber!)?.$1,
+              chapterAnchor: _pdfChapterAt(position.pageNumber!)?.$2,
             );
         _scheduleBookProgressUpdate(position.progressPercentage / 100.0);
       } else if (position.progressPercentage > 0) {
@@ -1059,6 +1085,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               .updatePdfPage(
                 page: position.pageNumber!,
                 totalPages: position.totalPages!,
+                chapterIndex: _pdfChapterAt(position.pageNumber!)?.$1,
+                chapterAnchor: _pdfChapterAt(position.pageNumber!)?.$2,
               );
         }
 
