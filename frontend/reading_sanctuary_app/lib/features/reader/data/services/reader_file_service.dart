@@ -151,7 +151,7 @@ class ReaderFileService {
       );
     }
 
-    if (localOnly) {
+    if (kIsWeb || localOnly) {
       throw const FileSystemException(
         'This book has no available file on this device. Import or relink your local copy from Library.',
       );
