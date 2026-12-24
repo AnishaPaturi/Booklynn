@@ -35,7 +35,27 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
 
 class BooksNotifier extends AsyncNotifier<List<Book>> {
   @override
-  Future<List<Book>> build() => ref.watch(bookRepositoryProvider).getBooks();
+  Future<List<Book>> build() async {
+    final repo = ref.watch(bookRepositoryProvider);
+    if (repo is! HttpBookRepository) return repo.getBooks();
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
+    final cached = await repo.getCachedBooks();
+    if (disposed || cached.isEmpty) return disposed ? cached : repo.getBooks();
+    // Let Riverpod publish the cached result before refreshing the library.
+    Future<void>.delayed(Duration.zero, () async {
+      if (disposed) return;
+      try {
+        final fresh = await repo.getBooks();
+        if (!disposed && identical(state.valueOrNull, cached)) {
+          state = AsyncData(fresh);
+        }
+      } catch (_) {
+        // Keep the usable cached library when refresh fails.
+      }
+    });
+    return cached;
+  }
 
   /// Publish the already-persisted local file without blocking on the network.
   void publishLocalImport(Book book) {
