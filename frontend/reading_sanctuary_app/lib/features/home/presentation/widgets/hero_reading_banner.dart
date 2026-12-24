@@ -45,6 +45,10 @@ class HeroReadingBanner extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final bannerWidth = constraints.maxWidth;
+        final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+        final decodeWidth = bannerWidth.isFinite
+            ? (bannerWidth * pixelRatio).ceil().clamp(1, 4096).toInt()
+            : null;
         final titleFontSize = (bannerWidth * 0.046).clamp(14.0, 34.0);
         final subtitleFontSize = (bannerWidth * 0.030).clamp(10.0, 20.0);
         final starSize = (bannerWidth * 0.045).clamp(14.0, 24.0);
@@ -89,7 +93,8 @@ class HeroReadingBanner extends ConsumerWidget {
                   Image.asset(
                     bannerAsset,
                     fit: BoxFit.fitWidth,
-                    filterQuality: FilterQuality.high,
+                    cacheWidth: decodeWidth,
+                    filterQuality: FilterQuality.medium,
                     excludeFromSemantics: true,
                     width: double.infinity,
                   ),
@@ -130,6 +135,7 @@ class HeroReadingBanner extends ConsumerWidget {
                                 'assets/images/dashboard/star_mascot.png',
                                 width: starSize,
                                 height: starSize,
+                                cacheWidth: (starSize * pixelRatio).ceil(),
                                 errorBuilder: (_, __, ___) => const Text(
                                   '⭐',
                                   style: TextStyle(fontSize: 16),
