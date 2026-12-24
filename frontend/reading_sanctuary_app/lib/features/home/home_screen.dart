@@ -141,7 +141,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         Expanded(
                           child: booksAsync.when(
-                            loading: () => const LibraryLoadingSkeleton(),
+                            loading: () => const Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                                  child: HeroReadingBanner(),
+                                ),
+                                Expanded(child: LibraryLoadingSkeleton()),
+                              ],
+                            ),
                             error: (e, _) => Center(
                               child: Text(
                                 'Failed to load library',
@@ -157,9 +166,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 onRefresh: () async {
                                   ref.invalidate(homeReadingProgressProvider);
                                   ref.invalidate(booksProvider);
-                                  await ref.read(booksProvider.future);
-                                  await ref
-                                      .read(homeReadingProgressProvider.future);
+                                  await Future.wait<void>([
+                                    ref.read(booksProvider.future).then<void>((_) {}),
+                                    ref.read(homeReadingProgressProvider.future).then<void>((_) {}),
+                                  ]);
                                 },
                                 child: SingleChildScrollView(
                                   controller: _mainScrollController,
