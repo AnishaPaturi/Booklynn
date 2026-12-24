@@ -255,8 +255,7 @@ public class BookReadingService {
         if (bookIds.isEmpty()) return java.util.Map.of();
         var timelines = historyRepository.findForLibraryBooks(userId, bookIds).stream()
                 .collect(java.util.stream.Collectors.groupingBy(h -> h.getBook().getId()));
-        return bookRepository.findAllById(bookIds).stream()
-                .filter(book -> userId.equals(book.getCreatedBy().getId()))
+        return bookRepository.findAllByCreatedBy_IdAndIdIn(userId, bookIds).stream()
                 .collect(java.util.stream.Collectors.toMap(Book::getId,
                         book -> toResponse(book, timelines.getOrDefault(book.getId(), List.of()))));
     }
