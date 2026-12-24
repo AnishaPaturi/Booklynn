@@ -1,6 +1,7 @@
 import '../book_discovery/services/local_device_books_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import '../audiobook/services/browser_audio_relink_service.dart';
 import '../../core/storage/browser_book_link_action.dart';
 import '../../core/storage/local_book_linker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -385,6 +386,31 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               }
             }
 
+            final webAudio = kIsWeb && format == 2
+                ? attachments.where((f) => f.format.isAudio).firstOrNull
+                : null;
+
+            Future<void> linkSelectedAudio() async {
+              if (webAudio == null) return;
+              try {
+                final result = await pickAndLinkBrowserAudio(webAudio);
+                if (!context.mounted || result == BrowserAudioLinkResult.cancelled) return;
+                final message = switch (result) {
+                  BrowserAudioLinkResult.linked => 'Audiobook saved on this browser.',
+                  BrowserAudioLinkResult.incompatible => 'This audio does not match the saved edition.',
+                  BrowserAudioLinkResult.verificationUnavailable => 'This edition has no verified fingerprint.',
+                  BrowserAudioLinkResult.cancelled => '',
+                };
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Could not link the local audiobook.')),
+                  );
+                }
+              }
+            }
+
             final readActionBtn = Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -480,6 +506,12 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                 ),
               ),
               ),
+              if (webAudio != null)
+                TextButton.icon(
+                  onPressed: linkSelectedAudio,
+                  icon: const Icon(Icons.link),
+                  label: const Text('Link local audiobook'),
+                ),
               if (webDocument != null)
                 TextButton.icon(
                   onPressed: linkSelectedDocument,
