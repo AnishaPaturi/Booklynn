@@ -73,14 +73,37 @@ async def import_test_message(client, db):
         """, (channel_id,msg.id,book_id,f"https://t.me/c/{entity.id}/{msg.id}",msg.date))
     logging.info("Synthetic fixture imported; message_id=%s book_id=%s", msg.id, book_id)
 
+async def activate_new_posts(client, db):
+    """Set the initial cursor to the current channel head, never backfill."""
+    channel_id = -1005754796108
+    entity = await client.get_entity(channel_id)
+    if not isinstance(entity, Channel) or not entity.creator or getattr(entity, "noforwards", False):
+        raise RuntimeError("Source ownership or access check failed")
+    if (entity.title or "").strip().casefold() not in {"booklyn source test", "booklynn source test"}:
+        raise RuntimeError("Source name mismatch")
+    latest = await client.get_messages(entity, limit=1)
+    cursor = latest[0].id if latest else 0
+    with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(719283645)")
+        row = db.execute("SELECT enabled FROM telegram_catalogue.sources WHERE channel_id=%s FOR UPDATE", (channel_id,)).fetchone()
+        if not row:
+            raise RuntimeError("Source not registered")
+        if not row[0]:
+            db.execute("UPDATE telegram_catalogue.sources SET enabled=true,last_message_id=GREATEST(last_message_id,%s),display_name='Booklyn Source Test' WHERE channel_id=%s", (cursor,channel_id))
+            logging.info("New-post synchronization activated; initial cursor=%s", cursor)
+
 async def sync(client, db):
-    sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled ORDER BY channel_id").fetchall()
+    sources = db.execute("SELECT channel_id,last_message_id FROM telegram_catalogue.sources WHERE enabled AND channel_id=-1005754796108 ORDER BY channel_id").fetchall()
     logging.info("Catalogue source query succeeded; enabled sources=%d", len(sources))
     for channel_id, cursor in sources:
         entity = await client.get_entity(channel_id)
+        if not isinstance(entity, Channel) or not entity.creator or getattr(entity, "noforwards", False) or (entity.title or "").strip().casefold() not in {"booklyn source test", "booklynn source test"}:
+            raise RuntimeError("Source authorization check failed")
         username = getattr(entity, "username", None)
         async for msg in client.iter_messages(entity, min_id=cursor, reverse=True, limit=200):
-            metadata = parse_metadata(msg.message or "") if not msg.action else None
+            body = msg.message or ""
+            authorized = any(line.strip().casefold() == "catalogue authorized: yes" for line in body.splitlines()) and not msg.fwd_from
+            metadata = parse_metadata("\n".join(line for line in body.splitlines() if line.strip().casefold() != "catalogue authorized: yes")) if authorized and not msg.action else None
             with db.transaction():
                 enabled = db.execute("SELECT enabled FROM telegram_catalogue.sources WHERE channel_id=%s FOR UPDATE", (channel_id,)).fetchone()
                 if not enabled or not enabled[0]:
@@ -144,7 +167,9 @@ async def run():
                     if not db.execute("SELECT pg_try_advisory_lock(719283645)").fetchone()[0]:
                         logging.warning("Another catalogue worker is active")
                     else:
-                        await sync(client,db)
+                        if os.getenv("CATALOGUE_ENABLE_NEW_POSTS", "false").lower() == "true":
+                            await activate_new_posts(client, db)
+                            await sync(client,db)
                         logging.info("Catalogue sync completed successfully")
             except FloodWaitError as exc:
                 if once:
