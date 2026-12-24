@@ -1837,10 +1837,10 @@ class HttpBookRepository implements BookRepository {
   }
 
   Future<List<Book>> _loadFromCache() async {
-    if (cloudMetadata) return _sessionBooks;
+    if (cloudMetadata && _sessionBooks.isNotEmpty) return _sessionBooks;
     try {
       final prefs =
-          await _accountStore.timeout(const Duration(milliseconds: 500));
+          await _accountStore;
       final jsonStr = prefs.getString(_storageKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final decoded = jsonDecode(jsonStr);
@@ -1864,11 +1864,10 @@ class HttpBookRepository implements BookRepository {
   Future<void> _saveToCache(List<Book> books) async {
     if (cloudMetadata) {
       _sessionBooks = List.unmodifiable(books);
-      return;
     }
     try {
       final prefs =
-          await _accountStore.timeout(const Duration(milliseconds: 100));
+          await _accountStore;
       final jsonList = books.map((b) => b.toJson()).toList();
       await prefs.setString(_storageKey, jsonEncode(jsonList));
     } catch (_) {}
