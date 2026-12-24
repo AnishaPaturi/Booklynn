@@ -250,7 +250,22 @@ public class BookReadingService {
                         HttpStatus.NOT_FOUND, "Book not found"));
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, ReadingResponse> getReadingForBooks(UUID userId, java.util.Collection<UUID> bookIds) {
+        if (bookIds.isEmpty()) return java.util.Map.of();
+        var timelines = historyRepository.findForLibraryBooks(userId, bookIds).stream()
+                .collect(java.util.stream.Collectors.groupingBy(h -> h.getBook().getId()));
+        return bookRepository.findAllById(bookIds).stream()
+                .filter(book -> userId.equals(book.getCreatedBy().getId()))
+                .collect(java.util.stream.Collectors.toMap(Book::getId,
+                        book -> toResponse(book, timelines.getOrDefault(book.getId(), List.of()))));
+    }
+
     private ReadingResponse toResponse(Book book) {
+        return toResponse(book, historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId()));
+    }
+
+    private ReadingResponse toResponse(Book book, List<BookReadingHistory> timeline) {
         Double percentage = null;
         if (book.getTotalPages() != null && book.getTotalPages() > 0) {
             percentage = Math.round(
@@ -258,7 +273,6 @@ public class BookReadingService {
                             / book.getTotalPages()) / 100.0;
         }
 
-        var timeline = historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId());
         var rereadStarts = timeline.stream()
                 .filter(entry -> "CURRENTLY_READING".equals(entry.getNewStatus())
                         && ("COMPLETED".equals(entry.getPreviousStatus())
