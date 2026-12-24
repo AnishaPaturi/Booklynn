@@ -194,3 +194,8 @@ web.Blob _playableBlob(web.Blob blob, String? filename) {
   // A Blob slice changes the declared type without reading the track into Dart.
   return type == blob.type ? blob : blob.slice(0, blob.size, type);
 }
+
+Future<void> deleteBrowserAudioPrefix(String prefix) => _write((store) {
+  if (prefix.isEmpty) throw ArgumentError('Empty audio prefix');
+  store.delete(web.IDBKeyRange.bound(prefix.toJS, (prefix + '\uFFFF').toJS));
+});
