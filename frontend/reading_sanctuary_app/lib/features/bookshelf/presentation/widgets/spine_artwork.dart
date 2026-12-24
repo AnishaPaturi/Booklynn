@@ -328,7 +328,7 @@ class _SpineDialogState extends State<_SpineDialog> {
   Widget build(BuildContext context) {
     final validIsbn = _validIsbn;
     return AlertDialog(
-      title: const Text('Spine Extraction & Artwork'),
+      title: const Text('Spine Studio'),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -342,29 +342,31 @@ class _SpineDialogState extends State<_SpineDialog> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Use 4-corner perspective warp on a spine photo, check the shared ISBN catalogue, or generate a designed fallback.',
+                'Photograph or upload your book spine, adjust its corners, then preview it on your bookshelf.',
                 style: TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 6, children: [
-                OutlinedButton(
+                FilledButton.tonalIcon(
                     onPressed: _busy ? null : _pick,
-                    child: const Text('Upload & 4-Corner Crop')),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Upload photo')),
                 if (!kIsWeb &&
                     (defaultTargetPlatform == TargetPlatform.android ||
                         defaultTargetPlatform == TargetPlatform.iOS))
-                  OutlinedButton(
+                  FilledButton.icon(
                       onPressed: _busy ? null : _takePhoto,
-                      child: const Text('Take photo (Stage B)')),
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: const Text('Scan spine')),
                 OutlinedButton(
                     onPressed: _busy ? null : _search,
-                    child: const Text('Find online (Stage A)')),
+                    child: const Text('Find spine online')),
                 OutlinedButton(
                     onPressed: _busy ? null : _searchWeb,
                     child: const Text('Google Images')),
                 OutlinedButton(
                     onPressed: _busy ? null : _generateDesignedFallback,
-                    child: const Text('Designed spine (Stage D)')),
+                    child: const Text('Generate spine')),
               ]),
               if (_busy) ...[
                 const SizedBox(height: 10),
@@ -464,7 +466,7 @@ class _SpineDialogState extends State<_SpineDialog> {
       ),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(context), child: const Text('Skip')),
+            onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
           onPressed: _busy ||
                   _art == null ||
@@ -481,7 +483,7 @@ class _SpineDialogState extends State<_SpineDialog> {
                       sourceLabel: _sourceLabel,
                     ),
                   ),
-          child: const Text('Use this spine'),
+          child: const Text('Save spine'),
         ),
       ],
     );
