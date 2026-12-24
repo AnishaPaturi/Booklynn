@@ -321,7 +321,7 @@ final audiobookPlaybackServiceProvider =
       if (book == null || tracks.isEmpty ||
           tracks.any((track) => track.durationMs <= 0)) return result;
       final canonical = await CanonicalSyncService(
-          apiClient: client.boundToCurrentSession()).load(book.id);
+          apiClient: client.boundToCurrentSession()).load(book.id, localFirst: true);
       if (disposed || client.tokenProvider() != token ||
           (await AccountPreferences.getInstance()).accountId != accountId) return null;
       final baseline = result ?? progress;
