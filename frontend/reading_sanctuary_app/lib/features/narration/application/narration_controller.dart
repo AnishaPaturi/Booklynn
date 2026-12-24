@@ -388,6 +388,7 @@ class NarrationController extends StateNotifier<NarrationState> {
   String? _restoredCfi;
   int? _restoredChapterIndex;
   String? _canonicalResumeChapter;
+  double? _canonicalResumeFraction;
   int? _restoredOffset;
   String? _restoredSegmentId;
   bool _disposed = false;
@@ -451,6 +452,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     _restoredCfi = initialCfi;
     _restoredChapterIndex = initialChapterIndex;
     _canonicalResumeChapter = null;
+    _canonicalResumeFraction = null;
     _restoredOffset = initialOffset;
     state = state.copyWith(
       title: title,
@@ -682,6 +684,7 @@ class NarrationController extends StateNotifier<NarrationState> {
           canonical.lastActiveMode == SyncReadingMode.audiobook) {
         _canonicalResumeChapter = ChapterIdentity.key(canonical.chapterId ?? '') ??
             ChapterIdentity.key(canonical.textAnchor ?? '');
+        _canonicalResumeFraction = canonical.chapterFraction;
         // Cross-edition locators are not interchangeable.
         return;
       }
@@ -3178,13 +3181,31 @@ class NarrationController extends StateNotifier<NarrationState> {
           resumeChapter, state.chapters.map((chapter) => chapter.title));
       if (match != null) {
         final chapter = state.chapters[match].chapterIndex;
-        final target = units.indexWhere((unit) => unit.chapterIndex == chapter);
+        var target = units.indexWhere((unit) => unit.chapterIndex == chapter);
+        final fraction = _canonicalResumeFraction;
+        if (target >= 0 && fraction != null) {
+          final chapterUnits = units.where((unit) => unit.chapterIndex == chapter);
+          final length = chapterUnits.fold<int>(0, (sum, unit) => sum + unit.speechText.length);
+          var remaining = ChapterIdentity.project(fraction, 0, length);
+          if (remaining != null) {
+            for (var i = target; i < units.length && units[i].chapterIndex == chapter; i++) {
+              final size = units[i].speechText.length;
+              if (remaining! < size) {
+                target = i;
+                break;
+              }
+              remaining = remaining - size;
+            }
+          }
+        }
         final saved = units.indexWhere((unit) => unit.segmentId == _restoredSegmentId);
         final currentChapter = saved >= 0
             ? units[saved].chapterIndex : _restoredChapterIndex;
-        if (target >= 0 && currentChapter != null && chapter > currentChapter) {
+        if (target >= 0 && currentChapter != null &&
+            (chapter > currentChapter || (chapter == currentChapter && saved >= 0 && target > saved))) {
           _utteranceBaseOffset = 0;
           _canonicalResumeChapter = null;
+          _canonicalResumeFraction = null;
           return target;
         }
       }
@@ -3273,6 +3294,21 @@ class NarrationController extends StateNotifier<NarrationState> {
     return _resolveStartIndex(units);
   }
 
+  double? _currentChapterFraction() {
+    final current = state.currentUnit;
+    if (current == null) return null;
+    var total = 0;
+    var before = 0;
+    for (var i = 0; i < state.units.length; i++) {
+      final unit = state.units[i];
+      if (unit.chapterIndex != current.chapterIndex) continue;
+      total += unit.speechText.length;
+      if (i < state.currentIndex) before += unit.speechText.length;
+    }
+    final offset = state.wordStart.clamp(0, current.speechText.length).toInt();
+    return ChapterIdentity.fraction(before + offset, 0, total);
+  }
+
   Future<void> _savePosition({bool immediateCloudSync = false}) async {
     final unit = state.currentUnit;
     if (unit == null) return;
@@ -3323,6 +3359,7 @@ class NarrationController extends StateNotifier<NarrationState> {
                   .firstOrNull ??
               unit.chapterId,
           chapterIndex: unit.chapterIndex,
+          chapterFraction: _currentChapterFraction(),
           sentenceId: unit.segmentId,
           wordOffset: offset,
           textAnchor:
