@@ -110,7 +110,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<bool> _performRestoreSession() async {
     try {
+      final storageClock = Stopwatch()..start();
       final session = await _sessionStorage.loadSession();
+      debugPrint('Booklynn perf session_storage_ms=${storageClock.elapsedMilliseconds}');
 
       if (!mounted) return false;
 
@@ -124,7 +126,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
         );
 
         // Validate the stored token before mounting protected routes.
-        await refreshUserProfile();
+        final validationClock = Stopwatch()..start();
+        try {
+          await refreshUserProfile();
+        } finally {
+          debugPrint('Booklynn perf session_validation_ms=${validationClock.elapsedMilliseconds}');
+        }
         if (!mounted) return false;
         _sessionRestoredNotifier?.state = true;
         return state.isAuthenticated;
