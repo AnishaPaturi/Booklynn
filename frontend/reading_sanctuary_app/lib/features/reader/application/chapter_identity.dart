@@ -42,6 +42,20 @@ class ChapterIdentity {
     return number != null && number > 0 ? 'chapter:$number' : null;
   }
 
+  /// Edition-local fraction within a verified chapter interval.
+  static double? fraction(int position, int start, int endExclusive) {
+    if (start < 0 || endExclusive <= start ||
+        position < start || position >= endExclusive) return null;
+    return (position - start) / (endExclusive - start);
+  }
+
+  /// Approximate target within an independently matched chapter.
+  static int? project(double fraction, int start, int endExclusive) {
+    if (!fraction.isFinite || fraction < 0 || fraction >= 1 ||
+        start < 0 || endExclusive <= start) return null;
+    return start + (fraction * (endExclusive - start)).floor();
+  }
+
   static int? uniqueMatch(String source, Iterable<String> targets) {
     final identity = key(source);
     if (identity == null) return null;
