@@ -80,11 +80,17 @@ public class CanonicalSyncController {
             @PathVariable UUID bookId,
             @RequestBody CanonicalPositionRequest req) {
         UUID userId = UUID.fromString(jwt.getSubject());
+        // Serialize updates for this user/book, including the first insert.
+        db.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                userId.toString() + ":" + bookId.toString());
         var existingRows = db.queryForList(
                 "SELECT overall_percentage, furthest_percentage, version FROM canonical_reading_positions WHERE user_id = ? AND book_id = ?",
                 userId, bookId);
 
         BigDecimal incomingPct = req.overallPercentage() != null ? req.overallPercentage() : BigDecimal.ZERO;
+        if (incomingPct.signum() < 0 || incomingPct.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid progress percentage");
+        }
         BigDecimal furthest = incomingPct;
         long nextVersion = 1L;
         if (!existingRows.isEmpty()) {
@@ -92,6 +98,12 @@ public class CanonicalSyncController {
             long curVer = ((Number) existing.get("version")).longValue();
             if (req.expectedVersion() != null && req.expectedVersion() < curVer) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Stale canonical position version");
+            }
+            BigDecimal previous = (BigDecimal) existing.get("overall_percentage");
+            if (req.overallPercentage() == null ||
+                    (previous != null && incomingPct.compareTo(previous) < 0
+                    && !Boolean.TRUE.equals(req.intentionalBackward()))) {
+                return getPosition(jwt, bookId);
             }
             BigDecimal prevFurthest = (BigDecimal) existing.get("furthest_percentage");
             if (prevFurthest != null && prevFurthest.compareTo(furthest) > 0) {
