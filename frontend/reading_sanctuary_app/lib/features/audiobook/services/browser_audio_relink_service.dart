@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import '../../../core/account_preferences.dart';
+import '../../../shared/models/book.dart';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'browser_audiobook_files.dart';
@@ -36,4 +39,30 @@ Future<bool> linkVerifiedBrowserAudio({
   if (digest.toString() != hash) return false;
   await saveBrowserAudio({browserLinkedAudioPath(accountId, fileId): file});
   return true;
+}
+
+enum BrowserAudioLinkResult { linked, cancelled, incompatible, verificationUnavailable }
+
+Future<BrowserAudioLinkResult> pickAndLinkBrowserAudio(BookFile edition) async {
+  if (!kIsWeb || !AccountPreferences.isScoped || !edition.format.isAudio) {
+    throw StateError('Browser audio linking is unavailable.');
+  }
+  final account = (await AccountPreferences.getInstance()).accountId;
+  final hash = edition.verifiedSha256;
+  if (hash == null) return BrowserAudioLinkResult.verificationUnavailable;
+  final files = await pickBrowserAudio(
+    directory: false, accept: '.${edition.format.extensionName}',
+  );
+  if (files == null || files.isEmpty) return BrowserAudioLinkResult.cancelled;
+  if (files.length != 1) return BrowserAudioLinkResult.incompatible;
+  if (!AccountPreferences.isScoped ||
+      (await AccountPreferences.getInstance()).accountId != account) {
+    throw StateError('Account changed during selection.');
+  }
+  final linked = await linkVerifiedBrowserAudio(
+    accountId: account, fileId: edition.id, file: files.single,
+    expectedSha256: hash,
+    expectedSize: edition.fileSize > 0 ? edition.fileSize : null,
+  );
+  return linked ? BrowserAudioLinkResult.linked : BrowserAudioLinkResult.incompatible;
 }
