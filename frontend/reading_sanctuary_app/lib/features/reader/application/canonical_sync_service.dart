@@ -201,6 +201,49 @@ class CanonicalSyncService {
 
   CanonicalSyncService({this.apiClient});
 
+  /// Fetch persisted alignment evidence without blocking local reader startup.
+  Future<List<Map<String, dynamic>>> loadAlignments(String bookId) async {
+    final client = apiClient;
+    final owner = (await AccountPreferences.getInstance()).accountId;
+    if (client == null || owner == null || bookId.startsWith('local')) return [];
+    final response = await client.get('/sync/canonical/$bookId/alignment')
+        .timeout(const Duration(seconds: 2));
+    if ((await AccountPreferences.getInstance()).accountId != owner) return [];
+    if (response is! List) throw StateError('Invalid alignment response');
+    return response.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+  }
+
+  /// Store explicit alignment evidence; never infer confidence from a chapter number.
+  Future<void> saveAlignment(String bookId, {
+    required SyncReadingMode source,
+    required SyncReadingMode target,
+    required String status,
+    required double confidence,
+    required List<Map<String, dynamic>> anchors,
+    int manualOffsetMs = 0,
+  }) async {
+    final client = apiClient;
+    final owner = (await AccountPreferences.getInstance()).accountId;
+    if (client == null || owner == null || bookId.startsWith('local')) {
+      throw StateError('Alignment storage unavailable');
+    }
+    if (source == target || !confidence.isFinite || confidence < 0 || confidence > 1) {
+      throw ArgumentError('Invalid alignment metadata');
+    }
+    final response = await client.put('/sync/canonical/$bookId/alignment', body: {
+      'sourceFormat': source.wireName,
+      'targetFormat': target.wireName,
+      'status': status,
+      'confidence': confidence,
+      'anchorsJson': jsonEncode(anchors),
+      'manualOffsetMs': manualOffsetMs,
+    }).timeout(const Duration(seconds: 10));
+    if ((await AccountPreferences.getInstance()).accountId != owner ||
+        response is! Map || response['saved'] != true) {
+      throw StateError('Alignment acknowledgement unavailable');
+    }
+  }
+
   String _outboxKey(String bookId) => 'booklynn_canonical_outbox_v1:$bookId';
 
   Future<void> flushPending(String bookId, {int attempt = 0}) async {
