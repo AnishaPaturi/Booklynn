@@ -270,6 +270,11 @@ final audiobookPlaybackServiceProvider =
                     chapterIndex: chapter == null ? 0 : chapters.indexOf(chapter),
                     chapterId: chapter == null ? null : ChapterIdentity.key(chapter.title),
                     chapterFraction: chapter == null || chapter.trackId != track.id ||
+                            ChapterIdentity.uniqueMatch(chapter.title,
+                                chapters.map((item) => item.title)) == null ||
+                            chapters.any((other) => other != chapter &&
+                                other.trackId == chapter.trackId &&
+                                other.start < chapter.end && other.end > chapter.start) ||
                             chapter.end.inMilliseconds > track.durationMs
                         ? null
                         : ChapterIdentity.fraction(progress.positionMs,
@@ -350,6 +355,10 @@ final audiobookPlaybackServiceProvider =
             chapter.start.inMilliseconds >= tracks[trackIndex].durationMs) return result;
         final start = chapter.start.inMilliseconds;
         final end = chapter.end.inMilliseconds;
+        if (end <= start || end > tracks[trackIndex].durationMs ||
+            chapters.any((other) => other != chapter &&
+                other.trackId == chapter.trackId &&
+                other.start < chapter.end && other.end > chapter.start)) return result;
         final fraction = canonical.chapterFraction;
         final target = fraction != null && end <= tracks[trackIndex].durationMs
             ? ChapterIdentity.project(fraction, start, end) ?? start
