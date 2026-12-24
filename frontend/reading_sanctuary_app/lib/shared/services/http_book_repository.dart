@@ -889,10 +889,15 @@ class HttpBookRepository implements BookRepository {
           .toList();
     }
 
-    final readingFuture = _apiClient
-        .get('/books/$bookId/reading', timeout: const Duration(seconds: 10))
-        .then<dynamic>((v) => v)
-        .catchError((_) => null);
+    // Newer library responses can embed the complete reading DTO.
+    // Older servers continue to use the individual reading endpoint.
+    final embeddedReading = item['reading'];
+    final readingFuture = embeddedReading is Map<String, dynamic>
+        ? Future<dynamic>.value(embeddedReading)
+        : _apiClient
+            .get('/books/$bookId/reading', timeout: const Duration(seconds: 10))
+            .then<dynamic>((v) => v)
+            .catchError((_) => null);
 
     final filesFuture = (item['files'] is! List && bookId.isNotEmpty)
         ? _apiClient
