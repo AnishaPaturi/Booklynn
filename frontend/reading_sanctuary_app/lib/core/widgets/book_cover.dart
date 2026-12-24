@@ -399,10 +399,11 @@ class AuthenticatedCoverImage extends ConsumerStatefulWidget {
 
 class AuthenticatedCoverImageState
     extends ConsumerState<AuthenticatedCoverImage> {
+  static final _pending = <(String, String?), Future<http.Response>>{};
+  int _requestGeneration = 0;
   Uint8List? _bytes;
   bool _isLoading = false;
   bool _hasError = false;
-  String? _loadedUrl;
 
   @override
   void initState() {
@@ -420,10 +421,12 @@ class AuthenticatedCoverImageState
 
   Future<void> _loadImage() async {
     final targetUrl = widget.url;
-    _loadedUrl = targetUrl;
-
-    // Check memory cache first
-    final cached = CoverImageCache.get(targetUrl);
+    final generation = ++_requestGeneration;
+    final token = ref.read(authTokenProvider);
+    final protected = isBooklynnCover(targetUrl);
+    final key = (targetUrl, protected ? token : null);
+    // Protected covers are not stored in the shared URL-only byte cache.
+    final cached = protected ? null : CoverImageCache.get(targetUrl);
     if (cached != null) {
       if (mounted) {
         setState(() {
@@ -444,21 +447,27 @@ class AuthenticatedCoverImageState
     }
 
     try {
-      final token = ref.read(authTokenProvider) ??
-          ref.read(authNotifierProvider).user?.token;
       final headers = <String, String>{
         'Accept': 'image/*',
         if (isBooklynnCover(targetUrl) && token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
 
-      final response = await http.get(Uri.parse(targetUrl), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      if (_loadedUrl != targetUrl || !mounted) return;
+      final request = _pending.putIfAbsent(key, () async {
+        try {
+          return await http.get(Uri.parse(targetUrl), headers: headers)
+              .timeout(const Duration(seconds: 15));
+        } finally {
+          _pending.remove(key);
+        }
+      });
+      final response = await request;
+      if (!mounted || generation != _requestGeneration ||
+          (protected && ref.read(authTokenProvider) != token)) return;
 
       if (response.statusCode >= 200 &&
           response.statusCode < 300 &&
           response.bodyBytes.isNotEmpty) {
-        CoverImageCache.set(targetUrl, response.bodyBytes);
+        if (!protected) CoverImageCache.set(targetUrl, response.bodyBytes);
         setState(() {
           _bytes = response.bodyBytes;
           _isLoading = false;
@@ -471,7 +480,7 @@ class AuthenticatedCoverImageState
         });
       }
     } catch (_) {
-      if (_loadedUrl == targetUrl && mounted) {
+      if (mounted && generation == _requestGeneration) {
         setState(() {
           _isLoading = false;
           _hasError = true;
@@ -483,10 +492,7 @@ class AuthenticatedCoverImageState
   @override
   Widget build(BuildContext context) {
     ref.listen<String?>(authTokenProvider, (previous, next) {
-      if (previous != next &&
-          next != null &&
-          next.isNotEmpty &&
-          (_hasError || _bytes == null)) {
+      if (previous != next && isBooklynnCover(widget.url)) {
         _loadImage();
       }
     });
