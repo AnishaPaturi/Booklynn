@@ -201,16 +201,35 @@ class CanonicalSyncService {
 
   CanonicalSyncService({this.apiClient});
 
-  /// Fetch persisted alignment evidence without blocking local reader startup.
+  String _alignmentCacheKey(String bookId) => 'booklynn_alignment_v1:$bookId';
+
+  /// Return cached evidence offline; refresh only within the original account.
   Future<List<Map<String, dynamic>>> loadAlignments(String bookId) async {
     final client = apiClient;
-    final owner = (await AccountPreferences.getInstance()).accountId;
-    if (client == null || owner == null || bookId.startsWith('local')) return [];
-    final response = await client.get('/sync/canonical/$bookId/alignment')
-        .timeout(const Duration(seconds: 2));
-    if ((await AccountPreferences.getInstance()).accountId != owner) return [];
-    if (response is! List) throw StateError('Invalid alignment response');
-    return response.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+    final prefs = await AccountPreferences.getInstance();
+    final owner = prefs.accountId;
+    if (owner == null || bookId.startsWith('local')) return [];
+    List<Map<String, dynamic>> decode(Object? value) {
+      if (value is! List) throw StateError('Invalid alignment response');
+      return value.map((row) => Map<String, dynamic>.from(row as Map)).toList();
+    }
+    var cached = <Map<String, dynamic>>[];
+    try {
+      final raw = prefs.getString(_alignmentCacheKey(bookId));
+      if (raw != null) cached = decode(jsonDecode(raw));
+    } catch (_) {}
+    if (client == null) return cached;
+    try {
+      final response = await client.get('/sync/canonical/$bookId/alignment')
+          .timeout(const Duration(seconds: 2));
+      if ((await AccountPreferences.getInstance()).accountId != owner) return [];
+      final rows = decode(response);
+      await prefs.setString(_alignmentCacheKey(bookId), jsonEncode(rows));
+      return rows;
+    } catch (_) {
+      if ((await AccountPreferences.getInstance()).accountId != owner) return [];
+      return cached;
+    }
   }
 
   /// Store explicit alignment evidence; never infer confidence from a chapter number.
