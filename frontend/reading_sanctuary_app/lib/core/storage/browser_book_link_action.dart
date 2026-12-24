@@ -13,6 +13,7 @@ Future<LocalBookLinkResult?> linkBrowserDocument(BookFile file) async {
     throw StateError('Browser document linking is unavailable.');
   }
   final account = (await AccountPreferences.getInstance()).accountId;
+  if (account == null || account.isEmpty) throw StateError('Account unavailable.');
   final store = createBrowserBookStore();
   if (store == null || file.id.trim().isEmpty) {
     throw StateError('Local storage or file identity is unavailable.');
