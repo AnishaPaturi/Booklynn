@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../../core/network/api_config.dart';
+import '../../../../core/storage/local_book_store.dart';
+import '../../../../core/storage/local_book_store_factory.dart';
 import '../../../../core/account_preferences.dart';
 import '../../../offline/services/download_manager.dart';
 
@@ -85,6 +87,22 @@ class ReaderFileService {
       throw ArgumentError(
         'Both bookId and fileId are required to open a document.',
       );
+    }
+
+    // Browser-local editions use the canonical file ID, scoped to the account.
+    if (kIsWeb && AccountPreferences.isScoped) {
+      final account = (await AccountPreferences.getInstance()).accountId;
+      final store = createBrowserBookStore();
+      if (store != null) {
+        final key = LocalBookKey(accountId: account, editionId: fileId);
+        if (await store.availability(key) == LocalBookAvailability.available) {
+          final bytes = BytesBuilder(copy: false);
+          await for (final chunk in store.read(key)) {
+            bytes.add(chunk);
+          }
+          return bytes.takeBytes();
+        }
+      }
     }
 
     // 1. Check offline storage first.
