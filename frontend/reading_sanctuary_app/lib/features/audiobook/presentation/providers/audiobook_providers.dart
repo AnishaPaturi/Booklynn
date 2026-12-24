@@ -10,6 +10,8 @@ import '../../../../core/network/network_providers.dart';
 import '../../../../core/account_preferences.dart';
 import '../../services/audiobook_metadata_sync_service.dart';
 import 'audiobook_library_provider.dart';
+import '../../../../shared/services/providers.dart';
+import '../../../reader/application/canonical_sync_service.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/datasources/audiobook_local_datasource.dart';
@@ -235,6 +237,8 @@ final audiobookPlaybackServiceProvider =
   final client = ref.watch(apiClientProvider);
   var disposed = false;
   ref.onDispose(() => disposed = true);
+  final db = ref.watch(audiobookLocalDatasourceProvider);
+  final chapterService = ref.watch(audiobookChapterServiceProvider);
   final service = AudiobookPlaybackService(
     localDatasource: ref.watch(audiobookLocalDatasourceProvider),
     chapterService: ref.watch(audiobookChapterServiceProvider),
@@ -248,6 +252,42 @@ final audiobookPlaybackServiceProvider =
               defaultTargetPlatform != TargetPlatform.android)) return null;
       if (disposed || accountId == null) return null;
       if (upload) {
+        final owner = await AccountPreferences.getInstance();
+        if (disposed || owner.accountId != accountId) return null;
+        final audio = db.getAudiobook(progress.audiobookId);
+        final library = ref.read(booksProvider).valueOrNull;
+        final book = audio == null || library == null
+            ? null : resolveAudiobookLibraryBook(library, audio);
+        if (book != null && tracks.isNotEmpty &&
+            tracks.every((track) => track.durationMs > 0) &&
+            progress.trackIndex >= 0 && progress.trackIndex < tracks.length) {
+          final total = tracks.fold<int>(0, (sum, track) => sum + track.durationMs);
+          final track = tracks[progress.trackIndex];
+          final elapsed = tracks.take(progress.trackIndex)
+              .fold<int>(0, (sum, track) => sum + track.durationMs) +
+              progress.positionMs.clamp(0, track.durationMs).toInt();
+          final chapters = await chapterService.getChaptersForBook(progress.audiobookId, tracks);
+          final chapter = chapterService.findCurrentChapter(
+            chapters: chapters, currentTrackId: track.id,
+            position: Duration(milliseconds: progress.positionMs));
+          if (!disposed && (await AccountPreferences.getInstance()).accountId == accountId) {
+            try {
+              await CanonicalSyncService(apiClient: client.boundToCurrentSession())
+                  .updatePosition(CanonicalReadingPosition(
+                    bookId: book.id,
+                    chapterIndex: chapter == null ? 0 : chapters.indexOf(chapter),
+                    audioTimestampMs: elapsed,
+                    overallPercentage: progress.completed ? 100.0 : elapsed * 100.0 / total,
+                    lastActiveMode: SyncReadingMode.audiobook,
+                    alignmentConfidence: 0.0,
+                    compatibilityStatus: 'UNALIGNED',
+                  ));
+            } catch (_) {
+              // Keep standalone progress synchronization available.
+            }
+          }
+        }
+        if (disposed) return null;
         final queue = await ref.read(audioOutboxProvider.future);
         if (!disposed && queue?.owner.accountId == accountId)
           await queue?.mark(progress.audiobookId, 'progress');
