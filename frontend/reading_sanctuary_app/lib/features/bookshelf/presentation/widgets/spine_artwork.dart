@@ -70,7 +70,12 @@ final backCoverArtworkProvider =
 
 Future<bool> showSpineArtworkDialog(
     BuildContext context, WidgetRef ref, Book book) async {
-  final existing = await ref.read(spineArtworkProvider(book.id).future);
+  Uint8List? existing;
+  try {
+    existing = await ref.read(spineArtworkProvider(book.id).future);
+  } catch (_) {
+    // A missing remote image must not prevent local artwork editing.
+  }
   if (!context.mounted) return false;
   final result = await showDialog<_SpineSelectionResult>(
     context: context,
@@ -91,6 +96,9 @@ Future<bool> showSpineArtworkDialog(
   if (context.mounted) {
     ref.invalidate(spineArtworkProvider(book.id));
     ref.invalidate(spineSourceProvider(book.id));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('Spine saved to your bookshelf')),
+    );
   }
 
   if (!context.mounted) return true;
