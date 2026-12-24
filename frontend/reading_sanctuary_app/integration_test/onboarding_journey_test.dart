@@ -22,92 +22,108 @@ void main() {
   GoogleFonts.config.allowRuntimeFetching = false;
 
   testWidgets(
-      'new reader walks Splash -> Landing -> Onboarding -> SignUp -> Home and signs back in',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    'new reader walks Splash -> Landing -> Onboarding -> SignUp -> Home and signs back in',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
 
-    final backend = _EntryFlowBackend();
-    await http.runWithClient(() async {
-      await getAuthSessionStorage().clearSession();
-      var container = ProviderContainer();
+      final backend = _EntryFlowBackend();
+      await http.runWithClient(() async {
+        await getAuthSessionStorage().clearSession();
+        var container = ProviderContainer();
 
-      Future<void> mount() async {
-        await tester.pumpWidget(UncontrolledProviderScope(
-          container: container,
-          child: const ReadingSanctuaryApp(),
-        ));
-        await tester.pump();
-      }
+        Future<void> mount() async {
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const ReadingSanctuaryApp(),
+            ),
+          );
+          await tester.pump();
+        }
 
-      Future<void> press(String text) async {
-        final control = find.text(text).first;
-        await tester.ensureVisible(control);
-        await tester.tap(control);
-        await tester.pumpAndSettle();
-      }
-
-      Future<void> enter(String label, String value) async {
-        final field = find.widgetWithText(TextField, label).first;
-        await tester.ensureVisible(field);
-        await tester.enterText(field, value);
-        await tester.pumpAndSettle();
-      }
-
-      Future<void> waitForPath(bool Function(String) isExpected) async {
-        final router = container.read(routerProvider);
-        for (var attempt = 0; attempt < 120; attempt++) {
-          if (isExpected(router.routeInformationProvider.value.uri.path)) {
-            return;
+        Future<void> waitForControl(Finder control, String description) async {
+          for (var attempt = 0; attempt < 120; attempt++) {
+            await tester.pump(const Duration(milliseconds: 150));
+            if (control.evaluate().isNotEmpty) {
+              return;
+            }
           }
-          await tester.pump(const Duration(milliseconds: 150));
+          fail('Control did not render: $description');
         }
-        fail(
-            'Unexpected route: ${router.routeInformationProvider.value.uri.path}');
-      }
 
-      try {
-        await mount();
-        await waitForPath((path) => path == '/landing');
-        await press('Get Started');
-        await waitForPath((path) => path == '/onboarding');
-
-        await press('Begin Sanctuary Setup');
-        for (var i = 0; i < 12; i++) {
-          await press('Continue');
+        Future<void> press(String text) async {
+          final control = find.text(text).first;
+          await waitForControl(control, 'Button: $text');
+          await tester.ensureVisible(control);
+          await tester.tap(control);
+          await tester.pumpAndSettle();
         }
-        await press('Create Account');
-        await waitForPath((path) => path == '/signup');
 
-        await enter('Username', 'Avery');
-        await enter('Email Address', _email);
-        await enter('Password', _password);
-        await enter('Confirm Password', _password);
-        await press('Sign Up');
-        await waitForPath((path) => path == '/home');
+        Future<void> enter(String label, String value) async {
+          final field = find.widgetWithText(TextField, label).first;
+          await waitForControl(field, 'Input: $label');
+          await tester.ensureVisible(field);
+          await tester.enterText(field, value);
+          await tester.pumpAndSettle();
+        }
 
-        await container.read(authNotifierProvider.notifier).logout();
-        await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
-        container = ProviderContainer();
-        await mount();
+        Future<void> waitForPath(bool Function(String) isExpected) async {
+          final router = container.read(routerProvider);
+          for (var attempt = 0; attempt < 120; attempt++) {
+            if (isExpected(router.routeInformationProvider.value.uri.path)) {
+              return;
+            }
+            await tester.pump(const Duration(milliseconds: 150));
+          }
+          fail(
+            'Unexpected route: ${router.routeInformationProvider.value.uri.path}',
+          );
+        }
 
-        await waitForPath((path) => path == '/landing');
-        await press('Log In');
-        await waitForPath((path) => path == '/login');
-        await enter('Email or Username', _email);
-        await enter('Password', _password);
-        await press('Login');
-        await waitForPath((path) => path == '/home');
+        try {
+          await mount();
+          await waitForPath((path) => path == '/landing');
+          await press('Get Started');
+          await waitForPath((path) => path == '/onboarding');
 
-        expect(backend.registrationCount, 1);
-        expect(backend.loginCount, 2);
-      } finally {
-        await container.read(authNotifierProvider.notifier).logout();
-        await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
-      }
-    }, () => MockClient(backend.respond));
-  });
+          await press('Begin Sanctuary Setup');
+          for (var i = 0; i < 12; i++) {
+            await press('Continue');
+          }
+          await press('Create Account');
+          await waitForPath((path) => path == '/signup');
+
+          await enter('Username', 'Avery');
+          await enter('Email Address', _email);
+          await enter('Password', _password);
+          await enter('Confirm Password', _password);
+          await press('Sign Up');
+          await waitForPath((path) => path == '/home');
+
+          await container.read(authNotifierProvider.notifier).logout();
+          await tester.pumpWidget(const SizedBox.shrink());
+          container.dispose();
+          container = ProviderContainer();
+          await mount();
+
+          await waitForPath((path) => path == '/landing');
+          await press('Log In');
+          await waitForPath((path) => path == '/login');
+          await enter('Email or Username', _email);
+          await enter('Password', _password);
+          await press('Login');
+          await waitForPath((path) => path == '/home');
+
+          expect(backend.registrationCount, 1);
+          expect(backend.loginCount, 2);
+        } finally {
+          await container.read(authNotifierProvider.notifier).logout();
+          await tester.pumpWidget(const SizedBox.shrink());
+          container.dispose();
+        }
+      }, () => MockClient(backend.respond));
+    },
+  );
 }
 
 class _EntryFlowBackend {
@@ -126,10 +142,10 @@ class _EntryFlowBackend {
     Map<String, dynamic> body() =>
         jsonDecode(request.body) as Map<String, dynamic>;
     http.Response reply(Object data, [int status = 200]) => http.Response(
-          jsonEncode(data),
-          status,
-          headers: {'content-type': 'application/json'},
-        );
+      jsonEncode(data),
+      status,
+      headers: {'content-type': 'application/json'},
+    );
     if (method == 'POST' && path == '/api/v1/users/register') {
       expect(body()['email'], _email);
       registrationCount++;
@@ -149,8 +165,10 @@ class _EntryFlowBackend {
     if (path == '/api/v1/bookshelves') return reply([]);
     if (path == '/api/v1/analytics/goals') return reply([]);
     if (path.endsWith('/sync/devices') && method == 'POST') {
-      return reply(
-          {'id': '175aede7-27d0-4298-8cca-41c15debd682', ...body()}, 201);
+      return reply({
+        'id': '175aede7-27d0-4298-8cca-41c15debd682',
+        ...body(),
+      }, 201);
     }
     if (path.endsWith('/sync/pull')) {
       return reply({'changes': [], 'nextCursor': 0, 'hasMore': false});
