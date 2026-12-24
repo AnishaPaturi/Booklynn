@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,22 @@ import '../../../../core/widgets/clay_components.dart';
 import '../../../../shared/models/book.dart';
 import '../../application/cover_palette_service.dart';
 import 'spine_artwork.dart';
+
+final spineAspectRatioProvider = FutureProvider.autoDispose.family<double?, String>((ref, id) async {
+  final bytes = await ref.watch(spineArtworkProvider(id).future);
+  if (bytes == null || bytes.isEmpty) return null;
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    try {
+      return descriptor.width / descriptor.height;
+    } finally {
+      descriptor.dispose();
+    }
+  } finally {
+    buffer.dispose();
+  }
+});
 
 class BookshelfBookSpine extends ConsumerWidget {
   final Book book;
