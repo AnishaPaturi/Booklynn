@@ -381,7 +381,7 @@ class CanonicalSyncService {
             next.bookId, jsonDecode(raw) as Map<String, dynamic>);
     } catch (_) {}
     if (prior != null && !intentionalBackward &&
-        next.overallPercentage < prior.overallPercentage) {
+        compareProgress(next, prior) < 0) {
       return prior;
     }
     final reading = next.lastActiveMode == SyncReadingMode.pdf ||
@@ -442,6 +442,25 @@ class CanonicalSyncService {
       }
     }
     return updated;
+  }
+
+  /// Compare chapter coordinates only when both positions are explicitly aligned.
+  static int compareProgress(CanonicalReadingPosition next, CanonicalReadingPosition prior) {
+    if (next.compatibilityStatus == 'ALIGNED' &&
+        prior.compatibilityStatus == 'ALIGNED' &&
+        next.alignmentConfidence >= 0.9 && prior.alignmentConfidence >= 0.9) {
+      final pattern = RegExp(r'^chapter:([1-9][0-9]*)$');
+      final a = int.tryParse(pattern.firstMatch(next.chapterId ?? '')?.group(1) ?? '');
+      final b = int.tryParse(pattern.firstMatch(prior.chapterId ?? '')?.group(1) ?? '');
+      if (a != null && b != null) {
+        if (a != b) return a.compareTo(b);
+        final x = next.chapterFraction;
+        final y = prior.chapterFraction;
+        if (x != null && y != null && x.isFinite && y.isFinite &&
+            x >= 0 && x < 1 && y >= 0 && y < 1) return x.compareTo(y);
+      }
+    }
+    return next.overallPercentage.compareTo(prior.overallPercentage);
   }
 
   /// Maps canonical progress onto an audio timestamp or page number when switching modes.
