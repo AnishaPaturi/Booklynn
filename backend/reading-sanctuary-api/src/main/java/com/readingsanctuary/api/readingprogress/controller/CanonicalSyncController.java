@@ -85,7 +85,7 @@ public class CanonicalSyncController {
         db.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 userId.toString() + ":" + bookId.toString());
         var existingRows = db.queryForList(
-                "SELECT overall_percentage, furthest_percentage, version, audio_timestamp_ms, chapter_index FROM canonical_reading_positions WHERE user_id = ? AND book_id = ?",
+                "SELECT overall_percentage, furthest_percentage, version, audio_timestamp_ms, chapter_index, chapter_id, chapter_fraction, alignment_confidence, compatibility_status FROM canonical_reading_positions WHERE user_id = ? AND book_id = ?",
                 userId, bookId);
 
         BigDecimal incomingPct = req.overallPercentage() != null ? req.overallPercentage() : BigDecimal.ZERO;
@@ -106,7 +106,7 @@ public class CanonicalSyncController {
             }
             BigDecimal previous = (BigDecimal) existing.get("overall_percentage");
             if (req.overallPercentage() == null ||
-                    (previous != null && incomingPct.compareTo(previous) < 0
+                    (previous != null && compareProgress(req, existing, incomingPct, previous) < 0
                     && !Boolean.TRUE.equals(req.intentionalBackward()))) {
                 return getPosition(jwt, bookId);
             }
@@ -190,6 +190,29 @@ public class CanonicalSyncController {
                 req.pdfPage(), req.epubCfi(), audioMs, incomingPct, furthest, mode, conf, compat, nextVersion);
 
         return getPosition(jwt, bookId);
+    }
+
+    private static int compareProgress(CanonicalPositionRequest req, Map<String, Object> existing,
+            BigDecimal incoming, BigDecimal previous) {
+        BigDecimal threshold = new BigDecimal("0.9");
+        if ("ALIGNED".equals(req.compatibilityStatus()) &&
+                "ALIGNED".equals(existing.get("compatibility_status")) &&
+                req.alignmentConfidence() != null && req.alignmentConfidence().compareTo(threshold) >= 0 &&
+                existing.get("alignment_confidence") instanceof BigDecimal confidence &&
+                confidence.compareTo(threshold) >= 0) {
+            String a = req.chapterId();
+            Object b = existing.get("chapter_id");
+            if (a != null && b instanceof String priorId &&
+                    a.matches("chapter:[1-9][0-9]*") && priorId.matches("chapter:[1-9][0-9]*")) {
+                int order = new java.math.BigInteger(a.substring(8))
+                        .compareTo(new java.math.BigInteger(priorId.substring(8)));
+                if (order != 0) return order;
+                if (req.chapterFraction() != null && existing.get("chapter_fraction") instanceof BigDecimal fraction) {
+                    return req.chapterFraction().compareTo(fraction);
+                }
+            }
+        }
+        return incoming.compareTo(previous);
     }
 
     @GetMapping("/{bookId}/alignment")
