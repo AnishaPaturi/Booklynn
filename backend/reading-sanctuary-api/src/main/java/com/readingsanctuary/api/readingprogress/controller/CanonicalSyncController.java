@@ -84,7 +84,7 @@ public class CanonicalSyncController {
         db.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 userId.toString() + ":" + bookId.toString());
         var existingRows = db.queryForList(
-                "SELECT overall_percentage, furthest_percentage, version FROM canonical_reading_positions WHERE user_id = ? AND book_id = ?",
+                "SELECT overall_percentage, furthest_percentage, version, audio_timestamp_ms, chapter_index FROM canonical_reading_positions WHERE user_id = ? AND book_id = ?",
                 userId, bookId);
 
         BigDecimal incomingPct = req.overallPercentage() != null ? req.overallPercentage() : BigDecimal.ZERO;
@@ -113,9 +113,13 @@ public class CanonicalSyncController {
         }
 
         String mode = req.lastActiveMode() != null ? req.lastActiveMode().toUpperCase(Locale.ROOT) : "EPUB";
-        int chapterIdx = req.chapterIndex() != null ? req.chapterIndex() : 0;
+        int chapterIdx = req.chapterIndex() != null ? req.chapterIndex() :
+                existingRows.isEmpty() || existingRows.getFirst().get("chapter_index") == null
+                        ? 0 : ((Number) existingRows.getFirst().get("chapter_index")).intValue();
         int wordOffset = req.wordOffset() != null ? req.wordOffset() : 0;
-        long audioMs = req.audioTimestampMs() != null ? req.audioTimestampMs() : 0L;
+        long audioMs = req.audioTimestampMs() != null ? req.audioTimestampMs() :
+                existingRows.isEmpty() || existingRows.getFirst().get("audio_timestamp_ms") == null
+                        ? 0L : ((Number) existingRows.getFirst().get("audio_timestamp_ms")).longValue();
         BigDecimal conf = req.alignmentConfidence() != null ? req.alignmentConfidence() : BigDecimal.ONE;
         String compat = req.compatibilityStatus() != null ? req.compatibilityStatus() : "ALIGNED";
         String coordsJson = req.pdfCoordsJson() != null ? req.pdfCoordsJson() : "{}";
@@ -163,6 +167,7 @@ public class CanonicalSyncController {
                 alignment_confidence, compatibility_status, version, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT (user_id, book_id) DO UPDATE SET
+                chapter_id = EXCLUDED.chapter_id,
                 chapter_index = EXCLUDED.chapter_index,
                 text_anchor = EXCLUDED.text_anchor,
                 pdf_page = EXCLUDED.pdf_page,
@@ -173,6 +178,7 @@ public class CanonicalSyncController {
                 last_active_mode = EXCLUDED.last_active_mode,
                 version = EXCLUDED.version,
                 updated_at = CURRENT_TIMESTAMP
+            WHERE canonical_reading_positions.version < EXCLUDED.version
             """, userId, bookId, req.editionId(), req.chapterId(), chapterIdx, req.textAnchor(),
                 req.pdfPage(), req.epubCfi(), audioMs, incomingPct, furthest, mode, conf, compat, nextVersion);
 
