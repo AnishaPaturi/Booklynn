@@ -41,7 +41,8 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
     var disposed = false;
     ref.onDispose(() => disposed = true);
     final cached = await repo.getCachedBooks();
-    if (disposed || cached.isEmpty) return disposed ? cached : repo.getBooks();
+    if (disposed) return cached;
+    if (cached.isEmpty) return repo.getBooks();
     // Let Riverpod publish the cached result before refreshing the library.
     Future<void>.delayed(Duration.zero, () async {
       if (disposed) return;
