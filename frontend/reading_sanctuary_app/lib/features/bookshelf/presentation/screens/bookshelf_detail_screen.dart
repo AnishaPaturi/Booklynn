@@ -275,6 +275,38 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
     _pushDraft(cfg.copyWith(manualPlacements: reindexed));
   }
 
+  Future<void> _moveBookDirectly(
+    BookshelfModel shelf,
+    ShelfArrangementConfig config,
+    List<Book> orderedBooks,
+    int from,
+    int to,
+  ) async {
+    if (_savingArrangement || from < 0 || from >= orderedBooks.length ||
+        orderedBooks.isEmpty) return;
+    final target = to.clamp(0, orderedBooks.length - 1).toInt();
+    if (target == from) return;
+    final reordered = List<Book>.from(orderedBooks);
+    reordered.insert(target, reordered.removeAt(from));
+    final orientations = {
+      for (final placement in config.manualPlacements)
+        placement.bookId: placement.orientation,
+    };
+    await _saveConfig(shelf, config.copyWith(
+      arrangementMode: BookArrangementMode.manual,
+      manualPlacements: [
+        for (var i = 0; i < reordered.length; i++)
+          BookPlacementSpec(
+            bookId: reordered[i].id,
+            compartmentIndex: i ~/ ShelfSlots.perTier,
+            orderIndex: i,
+            orientation: orientations[reordered[i].id] ??
+                BookDisplayOrientation.upright,
+          ),
+      ],
+    ));
+  }
+
   void _cycleBookOrientationInDraft(String bookId) {
     final cfg = _draftConfig;
     if (cfg == null) return;
@@ -558,10 +590,15 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                 layoutStyle: layoutStyle,
                 books: orderedBooks,
                 figures: shelfFigurines,
-                onMove: _arrangeMode && _searchQuery.isEmpty
+                onMove: _searchQuery.isEmpty && !_savingArrangement &&
+                        (_arrangeMode || layoutStyle == BookshelfLayoutStyle.shelf)
                     ? (from, to) {
-                        if (from >= orderedBooks.length) return;
-                        _moveBookInDraft(orderedBooks[from].id, to - from);
+                        if (from < 0 || from >= orderedBooks.length) return;
+                        if (_arrangeMode) {
+                          _moveBookInDraft(orderedBooks[from].id, to - from);
+                        } else {
+                          _moveBookDirectly(shelf, config, orderedBooks, from, to);
+                        }
                       }
                     : null,
                 theme: theme,
