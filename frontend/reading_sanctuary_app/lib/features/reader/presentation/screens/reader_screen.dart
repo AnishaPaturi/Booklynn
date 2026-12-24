@@ -272,6 +272,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   List<ReaderChapter> _chapters = const [];
   bool _canonicalPdfRestoreAttempted = false;
   bool _canonicalEpubRestoreAttempted = false;
+  DateTime? _explicitNavigationUntil;
+
+  void _markExplicitNavigation() {
+    _explicitNavigationUntil = DateTime.now().add(const Duration(seconds: 3));
+  }
+
+  bool _consumeExplicitNavigation() {
+    final until = _explicitNavigationUntil;
+    _explicitNavigationUntil = null;
+    return until != null && DateTime.now().isBefore(until);
+  }
 
   Future<void> _restoreCanonicalEpubChapter() async {
     if (!mounted || _canonicalEpubRestoreAttempted || _chapters.isEmpty) return;
@@ -1154,6 +1165,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   void _onPositionChanged(ReaderPosition position) {
+    final explicitNavigation = _consumeExplicitNavigation();
     _latestReaderPosition = position;
     if (position.locationType == 'EPUB_CFI') {
       unawaited(_restoreCanonicalEpubChapter());
@@ -1196,6 +1208,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         ref
             .read(readingProgressNotifierProvider(params).notifier)
             .updateEpubPosition(
+              intentionalBackward: explicitNavigation,
               chapterHref: position.chapterHref,
               chapterAnchor: _epubChapterTitle(position.chapterHref),
               chapterFraction: _epubChapterTitle(position.chapterHref) == null
@@ -1224,6 +1237,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           ref
               .read(readingProgressNotifierProvider(params).notifier)
               .updatePdfPage(
+                intentionalBackward: explicitNavigation,
                 page: position.pageNumber!,
                 totalPages: position.totalPages!,
                 chapterIndex: _pdfChapterAt(position.pageNumber!)?.$1,
@@ -2280,9 +2294,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 onSelectChapter: (chapter) {
                   if (chapter.pageNumber != null &&
                       _pdfKey.currentState != null) {
+                    _markExplicitNavigation();
                     _pdfKey.currentState!.goToPage(chapter.pageNumber!);
                   } else if (chapter.href != null &&
                       _epubKey.currentState != null) {
+                    _markExplicitNavigation();
                     _epubKey.currentState!.toCfi(chapter.href!);
                   } else if (chapter.href != null) {
                     _docxKey.currentState?.goToChapter(chapter.href!);
@@ -2290,11 +2306,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 },
                 onSelectBookmark: (b) {
                   if (b.pageNumber != null && _pdfKey.currentState != null) {
+                    _markExplicitNavigation();
                     _pdfKey.currentState!.goToPage(b.pageNumber!);
                   } else if ((b.locationType == 'EPUB_CFI' ||
                           b.locationValue.contains('epubcfi') ||
                           b.locationValue.contains('/6/')) &&
                       _epubKey.currentState != null) {
+                    _markExplicitNavigation();
                     _epubKey.currentState!.toCfi(b.locationValue);
                   }
                 },
@@ -2329,12 +2347,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                       Navigator.of(context).pop();
                       if (b.pageNumber != null &&
                           _pdfKey.currentState != null) {
-                        _pdfKey.currentState!.goToPage(b.pageNumber!);
+                        _markExplicitNavigation();
+                    _pdfKey.currentState!.goToPage(b.pageNumber!);
                       } else if ((b.locationType == 'EPUB_CFI' ||
                               b.locationValue.contains('epubcfi') ||
                               b.locationValue.contains('/6/')) &&
                           _epubKey.currentState != null) {
-                        _epubKey.currentState!.toCfi(b.locationValue);
+                        _markExplicitNavigation();
+                    _epubKey.currentState!.toCfi(b.locationValue);
                       }
                     },
                   ),
