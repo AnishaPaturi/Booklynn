@@ -376,6 +376,14 @@ public class BookCoverService {
      * Runs safely in the background when the application finishes booting.
      */
     @EventListener(ApplicationReadyEvent.class)
+    public void scheduleCoverBackfill() {
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            backfillMissingCoversOnStartup();
+            backfillHistoricalImportedCoversOnStartup();
+        }, java.util.concurrent.CompletableFuture.delayedExecutor(
+                15, java.util.concurrent.TimeUnit.SECONDS));
+    }
+
     public void backfillMissingCoversOnStartup() {
         try {
             List<Book> booksWithoutCover = bookRepository.findAllByCoverStorageKeyIsNull();
@@ -401,7 +409,6 @@ public class BookCoverService {
         }
     }
 
-    @EventListener(ApplicationReadyEvent.class)
     public void backfillHistoricalImportedCoversOnStartup() {
         try {
             List<Book> imported = bookRepository.findAllByHistoricalImportKeyIsNotNull();
