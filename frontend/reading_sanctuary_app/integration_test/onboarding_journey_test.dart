@@ -71,8 +71,9 @@ void main() {
         await press('Get Started');
         await waitForPath((path) => path == '/onboarding');
 
-        for (var i = 0; i < 4; i++) {
-          await press('Next');
+        await press('Begin Sanctuary Setup');
+        for (var i = 0; i < 12; i++) {
+          await press('Continue');
         }
         await press('Create Account');
         await waitForPath((path) => path == '/signup');
@@ -143,6 +144,7 @@ class _EntryFlowBackend {
       return reply({'detail': 'Unauthorized test session'}, 401);
     }
     if (path == '/api/v1/users/me') return reply(session);
+    if (path == '/api/v1/books/library') return reply([]);
     if (path == '/api/v1/books') return reply([]);
     if (path == '/api/v1/bookshelves') return reply([]);
     if (path == '/api/v1/analytics/goals') return reply([]);
