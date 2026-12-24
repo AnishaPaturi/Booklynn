@@ -433,6 +433,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               try {
                 if (!AccountPreferences.isScoped) throw StateError('Sign in required.');
                 final account = (await AccountPreferences.getInstance()).accountId;
+                if (account == null || account.isEmpty) throw StateError('Account unavailable.');
                 if (file.format.isAudio) {
                   await deleteBrowserAudio([browserLinkedAudioPath(account, file.id)]);
                 } else {
@@ -460,6 +461,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
               try {
                 if (!AccountPreferences.isScoped) return false;
                 final account = (await AccountPreferences.getInstance()).accountId;
+                if (account == null || account.isEmpty) throw StateError('Account unavailable.');
                 if (file.format.isAudio) {
                   final url = await openBrowserAudio(
                     browserLinkedAudioPath(account, file.id), filename: file.fileName);
