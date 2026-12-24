@@ -3299,6 +3299,11 @@ class NarrationController extends StateNotifier<NarrationState> {
   double? _currentChapterFraction() {
     final current = state.currentUnit;
     if (current == null) return null;
+    final matches = state.chapters.where(
+        (chapter) => chapter.chapterIndex == current.chapterIndex).toList();
+    if (matches.length != 1 ||
+        ChapterIdentity.uniqueMatch(matches.single.title,
+            state.chapters.map((chapter) => chapter.title)) == null) return null;
     var total = 0;
     var before = 0;
     for (var i = 0; i < state.units.length; i++) {
@@ -3374,6 +3379,8 @@ class NarrationController extends StateNotifier<NarrationState> {
           multivoiceSegmentId:
               state.mode == NarrationMode.aiMultiVoice ? unit.segmentId : null,
           overallPercentage: state.progressPercentage,
+          alignmentConfidence: 0.0,
+          compatibilityStatus: 'UNALIGNED',
           lastActiveMode: state.mode == NarrationMode.aiMultiVoice
               ? SyncReadingMode.aiMultiVoice
               : SyncReadingMode.tts,
