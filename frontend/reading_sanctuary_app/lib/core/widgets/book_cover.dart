@@ -21,7 +21,14 @@ class CoverImageCache {
   static final List<String> _order = [];
   static const int _maxSize = 120;
 
-  static Uint8List? get(String url) => _cache[url];
+  static Uint8List? get(String url) {
+    final bytes = _cache[url];
+    if (bytes != null) {
+      _order.remove(url);
+      _order.add(url);
+    }
+    return bytes;
+  }
 
   static void set(String url, Uint8List bytes) {
     if (_cache.containsKey(url)) {
@@ -444,7 +451,8 @@ class AuthenticatedCoverImageState
         if (isBooklynnCover(targetUrl) && token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
 
-      final response = await http.get(Uri.parse(targetUrl), headers: headers);
+      final response = await http.get(Uri.parse(targetUrl), headers: headers)
+          .timeout(const Duration(seconds: 15));
       if (_loadedUrl != targetUrl || !mounted) return;
 
       if (response.statusCode >= 200 &&
@@ -484,11 +492,18 @@ class AuthenticatedCoverImageState
     });
 
     if (_bytes != null) {
-      return Image.memory(
-        _bytes!,
-        fit: widget.fit,
-        errorBuilder: (_, __, ___) => widget.fallbackBuilder(context),
-      );
+      return LayoutBuilder(builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+        return Image.memory(
+          _bytes!,
+          cacheWidth: width.isFinite && width > 0
+              ? (width * pixelRatio).ceil().clamp(1, 4096).toInt()
+              : null,
+          fit: widget.fit,
+          errorBuilder: (_, __, ___) => widget.fallbackBuilder(context),
+        );
+      });
     }
     if (_hasError) {
       return widget.fallbackBuilder(context);
