@@ -204,6 +204,15 @@ bool matchesAudiobookEdition(Book book, Audiobook audio) {
       bookIdentity == bookEditionIdentity(parts.first, audio.author);
 }
 
+/// Resolves a unique existing library identity without guessing among editions.
+Book? resolveAudiobookLibraryBook(Iterable<Book> library, Audiobook audio) {
+  final matches = library.where((book) => matchesAudiobookEdition(book, audio));
+  final iterator = matches.iterator;
+  if (!iterator.moveNext()) return null;
+  final match = iterator.current;
+  return iterator.moveNext() ? null : match;
+}
+
 final visibleLocalAudiobooksProvider = Provider<List<Audiobook>>((ref) {
   return ref
       .watch(audiobookLibraryProvider)
@@ -218,10 +227,7 @@ final standaloneLibraryAudiobooksProvider =
   final library = ref.watch(booksProvider).valueOrNull ?? const <Book>[];
   return {
     for (final audio in ref.watch(visibleLocalAudiobooksProvider))
-      if (library
-              .where((book) => matchesAudiobookEdition(book, audio))
-              .length !=
-          1)
+      if (resolveAudiobookLibraryBook(library, audio) == null)
         'local-audio:${audio.id}': audio,
   };
 });
