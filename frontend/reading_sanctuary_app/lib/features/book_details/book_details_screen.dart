@@ -1,5 +1,8 @@
 import '../book_discovery/services/local_device_books_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import '../../core/storage/browser_book_link_action.dart';
+import '../../core/storage/local_book_linker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -356,7 +359,36 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
 
             final selectedDocument = format >= 0 ? formats[format].$4 : null;
 
-            final readActionBtn = Container(
+            final webDocument = kIsWeb && selectedDocument != null
+                ? attachments.where((f) => f.format == selectedDocument).firstOrNull
+                : null;
+
+            Future<void> linkSelectedDocument() async {
+              if (webDocument == null) return;
+              try {
+                final result = await linkBrowserDocument(webDocument);
+                if (!context.mounted || result == null) return;
+                final message = switch (result) {
+                  LocalBookLinkResult.linked => 'Local file linked. You can now read this edition.',
+                  LocalBookLinkResult.incompatible => 'This file does not match the saved edition.',
+                  LocalBookLinkResult.verificationUnavailable => 'This edition has no verified fingerprint.',
+                };
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(message)),
+                );
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Could not link the local file.')),
+                  );
+                }
+              }
+            }
+
+            final readActionBtn = Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+              Container(
               height: 44,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(999),
@@ -447,6 +479,14 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                   shape: const StadiumBorder(),
                 ),
               ),
+              ),
+              if (webDocument != null)
+                TextButton.icon(
+                  onPressed: linkSelectedDocument,
+                  icon: const Icon(Icons.link),
+                  label: const Text('Link local file'),
+                ),
+              ],
             );
 
             final ttsActionBtn = _ClayWhiteActionPill(
