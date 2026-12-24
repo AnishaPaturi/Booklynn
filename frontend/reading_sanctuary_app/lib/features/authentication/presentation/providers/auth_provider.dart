@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -121,11 +122,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
           isLoading: false,
         );
 
-        // Validate session token before protected routes mount and start API requests.
-        await refreshUserProfile();
-        if (!mounted) return false;
-
+        // Restore the account-scoped local session immediately. Remote APIs
+        // still enforce token validity; a rejected token expires this session.
         _sessionRestoredNotifier?.state = true;
+        unawaited(refreshUserProfile());
         return state.isAuthenticated;
       }
     } catch (_) {
