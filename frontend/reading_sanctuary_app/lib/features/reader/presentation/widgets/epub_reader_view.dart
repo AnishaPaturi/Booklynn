@@ -457,7 +457,17 @@ class EpubReaderViewState extends State<EpubReaderView> {
       const index = locations.locationFromCfi(cfi);
       if (index < 0 || index >= count) return null;
       const end = loc.atEnd === true && loc.end.index === rendition.book.spine.last().index;
-      return [index, count, end, loc.start.index, encodeURIComponent(loc.start.href || '')].join('|');
+      // Locate the contiguous generated text locations in this spine item.
+      let fraction = '';
+      try {
+        const spine = loc.start.index;
+        const component = cfi => new ePub.CFI(cfi).spinePos;
+        let lo = index, hi = index + 1;
+        while (lo > 0 && component(locations.cfiFromLocation(lo - 1)) === spine) lo--;
+        while (hi < count && component(locations.cfiFromLocation(hi)) === spine) hi++;
+        if (component(cfi) === spine && hi > lo) fraction = (index - lo) / (hi - lo);
+      } catch (_) {}
+      return [index, count, end, loc.start.index, encodeURIComponent(loc.start.href || ''), fraction].join('|');
     };
     window.booklynnTextAnchor = function (cfi) {
       const range = rendition.getRange(cfi);
@@ -642,6 +652,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     final revision = ++_positionRevision;
     int? ordinal, count, spine;
     String? chapterHref;
+    double? chapterFraction;
     var atEnd = false;
     try {
       final raw = await _controller.webViewController?.callAsync(
@@ -649,14 +660,15 @@ class EpubReaderViewState extends State<EpubReaderView> {
           [location.startCfi]).timeout(const Duration(milliseconds: 500));
       if (raw is String) {
         final values = raw.split('|');
-        if (values.length == 4 || values.length == 5) {
+        if (values.length >= 4 && values.length <= 6) {
           ordinal = int.tryParse(values[0]);
           count = int.tryParse(values[1]);
           atEnd = values[2] == 'true';
           spine = int.tryParse(values[3]);
-          if (values.length == 5 && values[4].isNotEmpty) {
+          if (values.length >= 5 && values[4].isNotEmpty) {
             chapterHref = Uri.decodeComponent(values[4]);
           }
+          if (values.length == 6) chapterFraction = double.tryParse(values[5]);
         }
       }
     } catch (_) {}
@@ -680,6 +692,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
       locationValue: location.startCfi,
       spineIndex: spine,
       chapterHref: chapterHref,
+      chapterFraction: chapterFraction,
       pageNumber: atEnd ? count : (ordinal == null ? null : ordinal + 1),
       totalPages: count,
       pageLabel: location.printedPage != null && location.printedPage != 'NaN'
