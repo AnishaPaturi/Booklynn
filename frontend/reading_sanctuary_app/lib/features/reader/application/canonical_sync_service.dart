@@ -199,7 +199,7 @@ class CanonicalSyncService {
 
   String _cacheKey(String bookId) => 'booklynn_canonical_pos_v1:$bookId';
 
-  Future<CanonicalReadingPosition> load(String bookId) async {
+  Future<CanonicalReadingPosition> load(String bookId, {bool localFirst = false}) async {
     final prefs = await AccountPreferences.getInstance();
     CanonicalReadingPosition local = CanonicalReadingPosition(bookId: bookId);
     final raw = prefs.getString(_cacheKey(bookId));
@@ -210,12 +210,18 @@ class CanonicalSyncService {
       } catch (_) {}
     }
 
+    if (localFirst && raw != null) return local;
     final client = apiClient;
     if (client != null && !bookId.startsWith('local')) {
       try {
-        final remote = await client.get('/sync/canonical/$bookId');
+        final remote = await client.get('/sync/canonical/$bookId')
+            .timeout(const Duration(seconds: 2));
         if (remote is Map<String, dynamic> && remote['exists'] == true) {
           final parsed = CanonicalReadingPosition.fromJson(bookId, remote);
+          // Do not replace a position saved while the request was in flight.
+          if (prefs.getString(_cacheKey(bookId)) != raw) {
+            return load(bookId, localFirst: true);
+          }
           if (parsed.version >= local.version &&
               parsed.overallPercentage >= local.overallPercentage) {
             await prefs.setString(
