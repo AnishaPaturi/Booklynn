@@ -81,6 +81,7 @@ public class CanonicalSyncController {
             @PathVariable UUID bookId,
             @RequestBody CanonicalPositionRequest req) {
         UUID userId = UUID.fromString(jwt.getSubject());
+        requireBookOwner(jwt, bookId);
         // Serialize updates for this user/book, including the first insert.
         db.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 userId.toString() + ":" + bookId.toString());
@@ -215,8 +216,20 @@ public class CanonicalSyncController {
         return incoming.compareTo(previous);
     }
 
+    private void requireBookOwner(Jwt jwt, UUID bookId) {
+        if (jwt == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        UUID userId = UUID.fromString(jwt.getSubject());
+        Boolean owned = db.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM books WHERE id = ? AND created_by = ?)",
+                Boolean.class, bookId, userId);
+        if (!Boolean.TRUE.equals(owned)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found");
+        }
+    }
+
     @GetMapping("/{bookId}/alignment")
-    public List<Map<String, Object>> getAlignments(@PathVariable UUID bookId) {
+    public List<Map<String, Object>> getAlignments(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId) {
+        requireBookOwner(jwt, bookId);
         return db.queryForList("""
             SELECT source_format, target_format, alignment_status, confidence, anchors_json::text as anchors_json, manual_offset_ms, updated_at
               FROM edition_alignment_maps
@@ -227,7 +240,8 @@ public class CanonicalSyncController {
     public record AlignmentRequest(String sourceFormat, String targetFormat, String status, BigDecimal confidence, String anchorsJson, Long manualOffsetMs) {}
 
     @PutMapping("/{bookId}/alignment")
-    public Map<String, Object> saveAlignment(@PathVariable UUID bookId, @RequestBody AlignmentRequest req) {
+    public Map<String, Object> saveAlignment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId, @RequestBody AlignmentRequest req) {
+        requireBookOwner(jwt, bookId);
         db.update("""
             INSERT INTO edition_alignment_maps (book_id, source_format, target_format, alignment_status, confidence, anchors_json, manual_offset_ms, updated_at)
             VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, CURRENT_TIMESTAMP)
