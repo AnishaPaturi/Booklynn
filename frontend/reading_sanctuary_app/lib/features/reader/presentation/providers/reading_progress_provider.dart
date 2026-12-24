@@ -194,6 +194,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
   }
 
   void updatePdfPage({
+    bool intentionalBackward = false,
     required int page,
     required int totalPages,
     double scrollOffset = 0.0,
@@ -223,11 +224,12 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
       format: 'PDF',
     );
 
-    _saveLocally();
+    _saveLocally(intentionalBackward: intentionalBackward);
     scheduleSave();
   }
 
   void updateEpubPosition({
+    bool intentionalBackward = false,
     double? chapterFraction,
     required String? chapterHref,
     required String? cfi,
@@ -252,7 +254,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
       format: 'EPUB',
     );
 
-    _saveLocally();
+    _saveLocally(intentionalBackward: intentionalBackward);
     scheduleSave();
   }
 
@@ -277,7 +279,7 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
     scheduleSave();
   }
 
-  void _saveLocally() {
+  void _saveLocally({bool intentionalBackward = false}) {
     if (!_canUpdateState || state.isRestoring) return;
 
     final snapshot = state.toReadingProgress();
@@ -318,6 +320,8 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
             overallPercentage: state.progressPercentage,
             lastActiveMode: mode,
           ),
+          intentionalBackward: intentionalBackward,
+          immediateCloudSync: intentionalBackward,
         ),
       );
     }
