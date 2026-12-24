@@ -303,7 +303,7 @@ class _SpineDialogState extends State<_SpineDialog> {
             if (!mounted) return;
             final crop = await showDialog<Uint8List>(
               context: context,
-              builder: (_) => SpineCropDialog(image: frame.image, autoDetect: true),
+              builder: (_) => SpineCropDialog(image: frame.image, autoDetect: false),
             );
             if (mounted && crop != null) {
               setState(() {
@@ -316,7 +316,7 @@ class _SpineDialogState extends State<_SpineDialog> {
                 _sourceLabel = sourceLabel;
                 _notice = editionVerified
                     ? 'ISBN metadata matches. Check the crop before applying.'
-                    : 'Private spine crop ready to apply ($sourceLabel).';
+                    : 'Spine preview ready. Tap Save spine to update your bookshelf.';
               });
             }
           } finally {
@@ -495,8 +495,7 @@ class _SpineDialogState extends State<_SpineDialog> {
             onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
           onPressed: _busy ||
-                  _art == null ||
-                  (!_isDesignedFallback && !_confirmedArtwork)
+                  _art == null
               ? null
               : () => Navigator.pop(
                     context,
