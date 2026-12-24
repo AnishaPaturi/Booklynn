@@ -287,7 +287,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       if (!mounted || ref.read(authNotifierProvider).user?.id != owner ||
           !identical(initial, _latestReaderPosition)) return;
       if (canonical.lastActiveMode == SyncReadingMode.epub ||
-          canonical.textAnchor == null) return;
+          (ChapterIdentity.key(canonical.chapterId ?? '') ?? canonical.textAnchor) == null) return;
       final entries = <ReaderChapter>[];
       void collect(List<ReaderChapter> nodes) {
         for (final node in nodes) {
@@ -297,7 +297,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       }
       collect(_chapters);
       final titles = entries.map((chapter) => chapter.title);
-      final target = ChapterIdentity.uniqueMatch(canonical.textAnchor!, titles);
+      final target = ChapterIdentity.uniqueMatch((ChapterIdentity.key(canonical.chapterId ?? '') ?? canonical.textAnchor)!, titles);
       final currentTitle = _epubChapterTitle(initial.chapterHref);
       if (target == null || currentTitle == null) return;
       final current = ChapterIdentity.uniqueMatch(currentTitle, titles);
@@ -320,7 +320,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     if (!mounted || ref.read(authNotifierProvider).user?.id != owner ||
         !identical(initial, _latestReaderPosition)) return;
     if (canonical.lastActiveMode == SyncReadingMode.pdf ||
-        canonical.textAnchor == null) return;
+        (ChapterIdentity.key(canonical.chapterId ?? '') ?? canonical.textAnchor) == null) return;
     final entries = <ReaderChapter>[];
     void collect(List<ReaderChapter> nodes) {
       for (final node in nodes) {
@@ -330,7 +330,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     collect(_chapters);
     final match = ChapterIdentity.uniqueMatch(
-      canonical.textAnchor!, entries.map((chapter) => chapter.title));
+      (ChapterIdentity.key(canonical.chapterId ?? '') ?? canonical.textAnchor)!, entries.map((chapter) => chapter.title));
     if (match == null) return;
     final page = entries[match].pageNumber!;
     final current = _latestReaderPosition?.pageNumber ?? _pdfCurrentPage;
