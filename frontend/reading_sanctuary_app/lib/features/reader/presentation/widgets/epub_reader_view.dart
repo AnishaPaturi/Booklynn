@@ -495,10 +495,18 @@ class EpubReaderViewState extends State<EpubReaderView> {
       try {
         const spine = loc.start.index;
         const component = cfi => new ePub.CFI(cfi).spinePos;
-        let lo = index, hi = index + 1;
-        while (lo > 0 && component(locations.cfiFromLocation(lo - 1)) === spine) lo--;
-        while (hi < count && component(locations.cfiFromLocation(hi)) === spine) hi++;
-        if (component(cfi) === spine && hi > lo) fraction = (index - lo) / (hi - lo);
+        const boundary = target => {
+          let lo = 0, hi = count;
+          while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            if (component(locations.cfiFromLocation(mid)) < target) lo = mid + 1;
+            else hi = mid;
+          }
+          return lo;
+        };
+        const lo = boundary(spine), hi = boundary(spine + 1);
+        if (component(cfi) === spine && index >= lo && index < hi)
+          fraction = (index - lo) / (hi - lo);
       } catch (_) {}
       return [index, count, end, loc.start.index, encodeURIComponent(loc.start.href || ''), fraction].join('|');
     };
