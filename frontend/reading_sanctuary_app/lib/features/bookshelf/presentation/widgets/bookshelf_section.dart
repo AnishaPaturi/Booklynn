@@ -416,7 +416,7 @@ class BookshelfSection extends ConsumerWidget {
         onAcceptWithDetails: (details) =>
             _openFigurineDrop(context, details.data, gapIndex),
         builder: (context, candidates, rejected) => SizedBox(
-          width: candidates.isEmpty ? 12 : 28,
+          width: candidates.isEmpty ? 18 : 28,
           height: bookHeight,
           child: candidates.isEmpty
               ? null
@@ -601,6 +601,22 @@ class BookshelfSection extends ConsumerWidget {
           },
         );
       }
+
+      final figureDropChild = bookTile;
+      bookTile = DragTarget<FigurineSpec>(
+        onWillAcceptWithDetails: (details) => _canAcceptFigurine(details.data),
+        onAcceptWithDetails: (details) =>
+            _openFigurineDrop(context, details.data, index + 1),
+        builder: (context, candidates, _) => DecoratedBox(
+          decoration: BoxDecoration(
+            border: candidates.isNotEmpty
+                ? Border.all(color: ClayColors.royalLilac, width: 2)
+                : null,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: figureDropChild,
+        ),
+      );
 
       final innerBookTile = bookTile;
       bookTile = DragTarget<ShelfDecorDragPayload>(
