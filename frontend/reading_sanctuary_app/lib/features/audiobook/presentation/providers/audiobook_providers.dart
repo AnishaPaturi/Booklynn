@@ -17,6 +17,8 @@ import 'package:reading_sanctuary_app/features/authentication/presentation/provi
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/datasources/audiobook_local_datasource.dart';
 import '../../data/models/audiobook_bookmark.dart';
+import '../../data/models/audio_track.dart';
+import '../../data/models/playback_progress.dart';
 import '../../data/models/listening_event.dart';
 import '../../services/audiobook_metadata_service.dart';
 import '../../services/audiobook_artwork_service.dart';
