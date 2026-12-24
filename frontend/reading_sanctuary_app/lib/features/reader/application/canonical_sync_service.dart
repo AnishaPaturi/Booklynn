@@ -29,6 +29,7 @@ class CanonicalReadingPosition {
   final String? readingSessionId;
   final String? chapterId;
   final int chapterIndex;
+  final double? chapterFraction;
   final String? paragraphId;
   final String? sentenceId;
   final int wordOffset;
@@ -52,6 +53,7 @@ class CanonicalReadingPosition {
     this.readingSessionId,
     this.chapterId,
     this.chapterIndex = 0,
+    this.chapterFraction,
     this.paragraphId,
     this.sentenceId,
     this.wordOffset = 0,
@@ -73,6 +75,7 @@ class CanonicalReadingPosition {
   CanonicalReadingPosition copyWith({
     String? chapterId,
     int? chapterIndex,
+    double? chapterFraction,
     String? paragraphId,
     String? sentenceId,
     int? wordOffset,
@@ -95,6 +98,7 @@ class CanonicalReadingPosition {
         readingSessionId: readingSessionId,
         chapterId: chapterId ?? this.chapterId,
         chapterIndex: chapterIndex ?? this.chapterIndex,
+        chapterFraction: chapterFraction ?? this.chapterFraction,
         paragraphId: paragraphId ?? this.paragraphId,
         sentenceId: sentenceId ?? this.sentenceId,
         wordOffset: wordOffset ?? this.wordOffset,
@@ -123,8 +127,11 @@ class CanonicalReadingPosition {
         ((j['furthest_percentage'] ?? j['furthestPercentage']) as num?)
                 ?.toDouble() ??
             overall;
+    final fraction = j['chapter_fraction'] ?? j['chapterFraction'];
     return CanonicalReadingPosition(
       bookId: bookId,
+      chapterFraction: fraction is num && fraction.isFinite &&
+              fraction >= 0 && fraction < 1 ? fraction.toDouble() : null,
       editionId: (j['edition_id'] ?? j['editionId'])?.toString(),
       chapterId: (j['chapter_id'] ?? j['chapterId'])?.toString(),
       chapterIndex:
@@ -161,6 +168,8 @@ class CanonicalReadingPosition {
         'editionId': editionId,
         'chapterId': chapterId,
         'chapterIndex': chapterIndex,
+        'chapterFraction': chapterFraction != null && chapterFraction!.isFinite &&
+                chapterFraction! >= 0 && chapterFraction! < 1 ? chapterFraction : null,
         'paragraphId': paragraphId,
         'sentenceId': sentenceId,
         'wordOffset': wordOffset,
