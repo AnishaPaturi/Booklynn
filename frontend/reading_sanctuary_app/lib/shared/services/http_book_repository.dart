@@ -82,8 +82,20 @@ class HttpBookRepository implements BookRepository {
     );
   }
 
+  Future<List<Book>>? _libraryRequest;
+
   @override
-  Future<List<Book>> getBooks() async {
+  Future<List<Book>> getBooks() {
+    final running = _libraryRequest;
+    if (running != null) return running;
+    final request = _fetchBooks().whenComplete(() {
+      _libraryRequest = null;
+    });
+    _libraryRequest = request;
+    return request;
+  }
+
+  Future<List<Book>> _fetchBooks() async {
     await _localDeviceBooksService.purgeExpiredTrash(DateTime.now());
     final cachedBooks = await _loadFromCache();
     final localBooks = await _localDeviceBooksService.getLocalBooks();
@@ -882,7 +894,7 @@ class HttpBookRepository implements BookRepository {
         .then<dynamic>((v) => v)
         .catchError((_) => null);
 
-    final filesFuture = (files.isEmpty && bookId.isNotEmpty)
+    final filesFuture = (item['files'] is! List && bookId.isNotEmpty)
         ? _apiClient
             .get('/books/$bookId/files', timeout: const Duration(seconds: 15))
             .then<dynamic>((v) => v)
