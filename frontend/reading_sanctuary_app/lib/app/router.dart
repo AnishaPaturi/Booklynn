@@ -201,7 +201,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           builder: (context, ref, _) {
             final isRestored = ref.watch(authSessionRestoredProvider);
             final isAuthenticated =
-                ref.watch(authNotifierProvider).isAuthenticated;
+                ref.watch(authNotifierProvider.select((auth) => auth.isAuthenticated));
             if (_isProtectedPath(state.uri.path) &&
                 (!isRestored || !isAuthenticated)) {
               if (state.uri.path.startsWith('/reader/')) return child;
@@ -222,7 +222,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   builder: (context, ref, _) {
                     final isRestored = ref.watch(authSessionRestoredProvider);
                     final isAuthenticated =
-                        ref.watch(authNotifierProvider).isAuthenticated;
+                        ref.watch(authNotifierProvider.select((auth) => auth.isAuthenticated));
                     if (!isRestored || !isAuthenticated) {
                       return const Scaffold(
                         body: Center(child: CircularProgressIndicator()),
@@ -302,7 +302,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 builder: (context, ref, _) {
                   final isRestored = ref.watch(authSessionRestoredProvider);
                   final isAuthenticated =
-                      ref.watch(authNotifierProvider).isAuthenticated;
+                      ref.watch(authNotifierProvider.select((auth) => auth.isAuthenticated));
                   if (!isRestored || !isAuthenticated) {
                     return const Scaffold(
                       body: Center(child: CircularProgressIndicator()),
