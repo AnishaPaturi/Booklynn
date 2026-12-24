@@ -128,13 +128,23 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
   Future<void> setProgress(String id, double progress) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateProgress(id, progress);
-    state = AsyncData(await repo.getBooks());
+    final books = repo is HttpBookRepository
+        ? await repo.getCachedBooks()
+        : await repo.getBooks();
+    if (identical(ref.read(bookRepositoryProvider), repo)) {
+      state = AsyncData(books);
+    }
   }
 
   Future<void> setPage(String id, int page) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.setPage(id, page);
-    state = AsyncData(await repo.getBooks());
+    final books = repo is HttpBookRepository
+        ? await repo.getCachedBooks()
+        : await repo.getBooks();
+    if (identical(ref.read(bookRepositoryProvider), repo)) {
+      state = AsyncData(books);
+    }
   }
 
   Future<void> updateBookDetails(Book book) async {
