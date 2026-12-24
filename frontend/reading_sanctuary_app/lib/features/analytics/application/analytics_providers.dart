@@ -192,13 +192,16 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
 
   try {
     goals = await repo.getGoals(activeOnly: true);
-    for (final goal in goals) {
-      if (stale) break;
-      if (goal.active && goal.periodType == GoalPeriod.DAILY) {
+    final dailyGoals = goals
+        .where((goal) => goal.active && goal.periodType == GoalPeriod.DAILY)
+        .toList();
+    for (var offset = 0; offset < dailyGoals.length && !stale; offset += 4) {
+      await Future.wait(dailyGoals.skip(offset).take(4).map((goal) async {
         try {
-          progress[goal.id] = await repo.getGoalProgress(goal.id);
+          final value = await repo.getGoalProgress(goal.id);
+          if (!stale) progress[goal.id] = value;
         } catch (_) {}
-      }
+      }));
     }
   } catch (_) {}
 
