@@ -2,6 +2,8 @@ import '../../../../core/network/network_providers.dart';
 import '../../../reading_activity/activity_store.dart';
 import '../../../text_to_speech/data/services/reading_assistant_client.dart';
 import 'dart:async';
+import '../../application/canonical_sync_service.dart';
+import '../../application/chapter_identity.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -268,6 +270,39 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   double? _pendingBookProgress;
   ReaderTextSelectionState? _activeSelection;
   List<ReaderChapter> _chapters = const [];
+  bool _canonicalPdfRestoreAttempted = false;
+
+  Future<void> _restoreCanonicalPdfChapter() async {
+    if (!mounted || _canonicalPdfRestoreAttempted || _chapters.isEmpty) return;
+    _canonicalPdfRestoreAttempted = true;
+    final initial = _latestReaderPosition;
+    final owner = ref.read(authNotifierProvider).user?.id;
+    if (owner == null) return;
+    final canonical = await CanonicalSyncService(
+      apiClient: ref.read(apiClientProvider).boundToCurrentSession(),
+    ).load(widget.bookId);
+    if (!mounted || ref.read(authNotifierProvider).user?.id != owner ||
+        !identical(initial, _latestReaderPosition)) return;
+    if (canonical.lastActiveMode == SyncReadingMode.pdf ||
+        canonical.textAnchor == null) return;
+    final entries = <ReaderChapter>[];
+    void collect(List<ReaderChapter> nodes) {
+      for (final node in nodes) {
+        if (node.pageNumber != null && node.pageNumber! > 0) entries.add(node);
+        collect(node.subchapters);
+      }
+    }
+    collect(_chapters);
+    final match = ChapterIdentity.uniqueMatch(
+      canonical.textAnchor!, entries.map((chapter) => chapter.title));
+    if (match == null) return;
+    final page = entries[match].pageNumber!;
+    final current = _latestReaderPosition?.pageNumber ?? _pdfCurrentPage;
+    if (current == null || page <= current) return;
+    final total = _latestReaderPosition?.totalPages ?? _pdfPageTotal;
+    if (total != null && page > total) return;
+    _pdfKey.currentState?.goToPage(page);
+  }
 
   String? _epubChapterTitle(String? href) {
     if (href == null || href.isEmpty) return null;
@@ -2744,7 +2779,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           annotations: annotations,
           onPositionChanged: _onPositionChanged,
           onChaptersLoaded: (chapters) {
-            if (mounted) setState(() => _chapters = chapters);
+            if (mounted) {
+              setState(() => _chapters = chapters);
+              unawaited(_restoreCanonicalPdfChapter());
+            }
           },
           onAnnotationTap: (a) {
             _pdfKey.currentState?.jumpToAnnotation(a);
