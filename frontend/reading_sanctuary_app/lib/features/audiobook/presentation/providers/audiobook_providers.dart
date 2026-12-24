@@ -277,6 +277,12 @@ final audiobookPlaybackServiceProvider =
                   .updatePosition(CanonicalReadingPosition(
                     bookId: book.id,
                     chapterIndex: chapter == null ? 0 : chapters.indexOf(chapter),
+                    chapterId: chapter == null ? null : ChapterIdentity.key(chapter.title),
+                    chapterFraction: chapter == null || chapter.trackId != track.id ||
+                            chapter.end.inMilliseconds > track.durationMs
+                        ? null
+                        : ChapterIdentity.fraction(progress.positionMs,
+                            chapter.start.inMilliseconds, chapter.end.inMilliseconds),
                     textAnchor: chapter?.title,
                     audioTimestampMs: elapsed,
                     overallPercentage: progress.completed ? 100.0 : elapsed * 100.0 / total,
@@ -333,13 +339,19 @@ final audiobookPlaybackServiceProvider =
         final trackIndex = tracks.indexWhere((track) => track.id == chapter.trackId);
         if (trackIndex < 0 || chapter.start.inMilliseconds < 0 ||
             chapter.start.inMilliseconds >= tracks[trackIndex].durationMs) return result;
-        // A chapter start is a coarse target; never rewind existing progress.
+        final start = chapter.start.inMilliseconds;
+        final end = chapter.end.inMilliseconds;
+        final fraction = canonical.chapterFraction;
+        final target = fraction != null && end <= tracks[trackIndex].durationMs
+            ? ChapterIdentity.project(fraction, start, end) ?? start
+            : start;
+        // A proportional target is approximate; never rewind existing progress.
         if (trackIndex < baseline.trackIndex ||
             (trackIndex == baseline.trackIndex &&
-                chapter.start.inMilliseconds <= baseline.positionMs)) return result;
+                target <= baseline.positionMs)) return result;
         return baseline.copyWith(
           trackIndex: trackIndex, currentTrackId: tracks[trackIndex].id,
-          positionMs: chapter.start.inMilliseconds,
+          positionMs: target,
         );
       }
       if (canonical.audioTimestampMs <= 0) return result;
