@@ -305,7 +305,36 @@ final audiobookPlaybackServiceProvider =
         tracks,
         upload: upload,
       );
-      return disposed ? null : result;
+      if (disposed || client.tokenProvider() != token) return null;
+      final audio = db.getAudiobook(progress.audiobookId);
+      final library = ref.read(booksProvider).valueOrNull;
+      final book = audio == null || library == null
+          ? null : resolveAudiobookLibraryBook(library, audio);
+      if (book == null || tracks.isEmpty ||
+          tracks.any((track) => track.durationMs <= 0)) return result;
+      final canonical = await CanonicalSyncService(
+          apiClient: client.boundToCurrentSession()).load(book.id);
+      if (disposed || client.tokenProvider() != token ||
+          (await AccountPreferences.getInstance()).accountId != accountId) return null;
+      // Do not guess a cross-edition chapter from an unaligned percentage.
+      if (canonical.lastActiveMode != SyncReadingMode.audiobook ||
+          canonical.audioTimestampMs <= 0) return result;
+      final baseline = result ?? progress;
+      if (baseline.trackIndex < 0 || baseline.trackIndex >= tracks.length) return result;
+      final elapsed = tracks.take(baseline.trackIndex)
+          .fold<int>(0, (sum, track) => sum + track.durationMs) + baseline.positionMs;
+      if (canonical.audioTimestampMs <= elapsed) return result;
+      var remaining = canonical.audioTimestampMs;
+      for (var i = 0; i < tracks.length; i++) {
+        if (remaining < tracks[i].durationMs || i == tracks.length - 1) {
+          return baseline.copyWith(
+            trackIndex: i, currentTrackId: tracks[i].id,
+            positionMs: remaining.clamp(0, tracks[i].durationMs).toInt(),
+          );
+        }
+        remaining -= tracks[i].durationMs;
+      }
+      return result;
     },
   );
   ref.onDispose(service.dispose);
