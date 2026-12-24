@@ -1061,6 +1061,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             .read(readingProgressNotifierProvider(params).notifier)
             .updateEpubPosition(
               chapterHref: null,
+              // Spine position is edition-local, not a matched chapter.
+              chapterIndex: position.spineIndex,
               cfi: position.locationValue,
               progressPercentage: position.progressPercentage,
               pageNumber: position.pageNumber,
