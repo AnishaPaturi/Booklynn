@@ -2443,6 +2443,8 @@ class NarrationController extends StateNotifier<NarrationState> {
   Future<void> seekToUnit(int index, {bool autoPlay = true}) async {
     if (index < 0 || index >= state.units.length) return;
     if (state.isBusy) return;
+    final backward = index < state.currentIndex ||
+        (index == state.currentIndex && state.wordStart > 0);
     _utteranceBaseOffset = 0;
     _resumeAudio = null;
     if (state.playing && !autoPlay) await pause();
@@ -2472,7 +2474,7 @@ class NarrationController extends StateNotifier<NarrationState> {
         clearSpokenWord: true,
       );
     }
-    await _savePosition(immediateCloudSync: true);
+    await _savePosition(immediateCloudSync: true, intentionalBackward: backward);
     final unit = state.currentUnit;
     if (unit != null && state.followEnabled) {
       _publishedHighlightForUnit(unit, 0, 0);
@@ -3309,7 +3311,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     return ChapterIdentity.fraction(before + offset, 0, total);
   }
 
-  Future<void> _savePosition({bool immediateCloudSync = false}) async {
+  Future<void> _savePosition({bool immediateCloudSync = false, bool intentionalBackward = false}) async {
     final unit = state.currentUnit;
     if (unit == null) return;
     final generation = ++_saveGeneration;
@@ -3377,6 +3379,7 @@ class NarrationController extends StateNotifier<NarrationState> {
               : SyncReadingMode.tts,
         ),
         immediateCloudSync: immediateCloudSync,
+        intentionalBackward: intentionalBackward,
       );
     } catch (_) {}
     try {
