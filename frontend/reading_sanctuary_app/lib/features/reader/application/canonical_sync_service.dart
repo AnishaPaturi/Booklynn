@@ -282,7 +282,12 @@ class CanonicalSyncService {
       unawaited(flushPending(bookId));
       if (raw != null) return local;
     }
-    if (localFirst && raw != null) return local;
+    if (localFirst && raw != null) {
+      if (apiClient != null && !bookId.startsWith('local')) {
+        unawaited(load(bookId).then<void>((_) {}, onError: (Object _) {}));
+      }
+      return local;
+    }
     final client = apiClient;
     if (client != null && !bookId.startsWith('local')) {
       try {
@@ -290,9 +295,14 @@ class CanonicalSyncService {
             .timeout(const Duration(seconds: 2));
         if (remote is Map<String, dynamic> && remote['exists'] == true) {
           final parsed = CanonicalReadingPosition.fromJson(bookId, remote);
+          if ((await AccountPreferences.getInstance()).accountId != prefs.accountId) return local;
+          final queued = prefs.getString(_outboxKey(bookId));
+          if (queued != null && queued.isNotEmpty) return local;
           // Do not replace a position saved while the request was in flight.
           if (prefs.getString(_cacheKey(bookId)) != raw) {
-            return load(bookId, localFirst: true);
+            final latest = prefs.getString(_cacheKey(bookId));
+            return latest == null ? local : CanonicalReadingPosition.fromJson(
+                bookId, jsonDecode(latest) as Map<String, dynamic>);
           }
           if (parsed.version > local.version ||
               (parsed.version == local.version &&
@@ -374,7 +384,7 @@ class CanonicalSyncService {
       if (immediateCloudSync) {
         _debounceTimers.remove(key)?.cancel();
         _pendingPushes.remove(key);
-        await push();
+        unawaited(push());
       } else {
         _pendingPushes[key] = push;
         _debounceTimers.putIfAbsent(key, () =>
