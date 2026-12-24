@@ -48,6 +48,7 @@ Future<BrowserAudioLinkResult> pickAndLinkBrowserAudio(BookFile edition) async {
     throw StateError('Browser audio linking is unavailable.');
   }
   final account = (await AccountPreferences.getInstance()).accountId;
+  if (account == null || account.isEmpty) throw StateError('Account unavailable.');
   final hash = edition.verifiedSha256;
   if (hash == null) return BrowserAudioLinkResult.verificationUnavailable;
   final files = await pickBrowserAudio(
