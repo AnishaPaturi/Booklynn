@@ -223,6 +223,14 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
   bool _saving = false;
   String? _error;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_saving) _detect();
+    });
+  }
+
   Future<void> _detect() async {
     setState(() => _saving = true);
     try {
@@ -266,7 +274,7 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
         (next[idx].dx + dx).clamp(0.0, 1.0),
         (next[idx].dy + dy).clamp(0.0, 1.0),
       );
-      _corners = next;
+      if (isConvexSpine(next)) _corners = next;
     });
   }
 
@@ -596,16 +604,16 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
                             ),
                             for (var i = 0; i < 4; i++)
                               Positioned(
-                                left: quadPx[i].dx - 16,
-                                top: quadPx[i].dy - 16,
+                                left: quadPx[i].dx - 14,
+                                top: quadPx[i].dy - 14,
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onPanUpdate: _saving
                                       ? null
                                       : (e) => _dragCorner(i, e.delta, frame),
                                   child: SizedBox(
-                                    width: 32,
-                                    height: 32,
+                                    width: 28,
+                                    height: 28,
                                     child: Center(
                                       child: Container(
                                         width: 15,
@@ -694,10 +702,10 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Detect spine edges',
+          TextButton.icon(
             onPressed: _saving ? null : _detect,
             icon: const Icon(Icons.auto_fix_high),
+            label: const Text('Auto detect'),
           ),
           IconButton(
             tooltip: 'Rotate photo',
@@ -720,7 +728,7 @@ class _SpineCropDialogState extends State<SpineCropDialog> {
               onPressed: _saving ? null : () => Navigator.pop(context),
               child: const Text('Cancel')),
           FilledButton(
-              onPressed: _saving ? null : _save, child: const Text('Crop')),
+              onPressed: _saving ? null : _save, child: const Text('Preview spine')),
         ],
       );
 }
