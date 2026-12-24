@@ -8,6 +8,31 @@ import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/shared/services/providers.dart';
 
 void main() {
+  CanonicalReadingPosition position(int chapter, double fraction, double percentage,
+      {String status = 'ALIGNED', double confidence = 0.95}) =>
+      CanonicalReadingPosition(bookId: 'book-1', chapterId: 'chapter:$chapter',
+          chapterFraction: fraction, overallPercentage: percentage,
+          compatibilityStatus: status, alignmentConfidence: confidence);
+
+  test('aligned chapter order overrides edition percentage', () {
+    expect(CanonicalSyncService.compareProgress(
+        position(39, 0.5, 40), position(30, 0.9, 70)), greaterThan(0));
+    expect(CanonicalSyncService.compareProgress(
+        position(30, 0.9, 70), position(39, 0.5, 40)), lessThan(0));
+  });
+
+  test('aligned within-chapter progress overrides edition percentage', () {
+    expect(CanonicalSyncService.compareProgress(
+        position(39, 0.5, 40), position(39, 0.2, 70)), greaterThan(0));
+  });
+
+  test('unaligned or low confidence positions fall back to percentage', () {
+    expect(CanonicalSyncService.compareProgress(
+        position(39, 0.5, 40, status: 'UNALIGNED'), position(30, 0.9, 70)), lessThan(0));
+    expect(CanonicalSyncService.compareProgress(
+        position(39, 0.5, 40, confidence: 0.5), position(30, 0.9, 70)), lessThan(0));
+  });
+
   test('CanonicalSyncService maps percentages symmetrically across pages and audio', () {
     expect(CanonicalSyncService.mapPercentageToPage(50.0, 400), 200);
     expect(CanonicalSyncService.mapPercentageToAudioMs(50.0, 1200000), 600000);
