@@ -73,6 +73,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   final StateController<bool>? _sessionExpiredNotifier;
   GoogleSignIn? _resolvedGoogleSignIn;
   Future<bool>? _restoreFuture;
+  Future<void>? _profileRefresh;
+  String? _profileRefreshToken;
 
   AuthNotifier({
     required AuthApiService apiService,
@@ -191,8 +193,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Refreshes user profile directly from database (/api/v1/users/me).
   Future<void> refreshUserProfile() async {
     final token = _tokenNotifier.state;
-
     if (token == null || token.isEmpty) return;
+    final running = _profileRefresh;
+    if (running != null && _profileRefreshToken == token) return running;
+    _profileRefreshToken = token;
+    final request = _refreshUserProfile(token);
+    _profileRefresh = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_profileRefresh, request)) {
+        _profileRefresh = null;
+        _profileRefreshToken = null;
+      }
+    }
+  }
+
+  Future<void> _refreshUserProfile(String token) async {
 
     try {
       final fetched = await _apiService.fetchUserProfile();
