@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'edition_chapter_alignment.dart';
 
 import '../../../core/account_preferences.dart';
 import '../../../core/network/api_client.dart';
@@ -230,6 +231,21 @@ class CanonicalSyncService {
       if ((await AccountPreferences.getInstance()).accountId != owner) return [];
       return cached;
     }
+  }
+
+  /// Generate and persist candidates only for explicitly paired editions.
+  /// Matching chapter labels alone never establishes verified compatibility.
+  Future<bool> saveChapterCandidates(String bookId, {
+    required SyncReadingMode source,
+    required SyncReadingMode target,
+    required List<EditionChapterRange> sourceRanges,
+    required List<EditionChapterRange> targetRanges,
+  }) async {
+    final anchors = EditionChapterAlignment.candidates(sourceRanges, targetRanges);
+    if (anchors.isEmpty) return false;
+    await saveAlignment(bookId, source: source, target: target,
+        status: 'UNALIGNED', confidence: 0.0, anchors: anchors);
+    return true;
   }
 
   /// Store explicit alignment evidence; never infer confidence from a chapter number.
