@@ -677,7 +677,7 @@ class NarrationController extends StateNotifier<NarrationState> {
     try {
       final canonical =
           await CanonicalSyncService(apiClient: _ref.read(apiClientProvider))
-              .load(scope.bookId);
+              .load(scope.bookId, localFirst: true);
       if (!mounted) return;
       if (canonical.lastActiveMode == SyncReadingMode.pdf ||
           canonical.lastActiveMode == SyncReadingMode.epub ||
