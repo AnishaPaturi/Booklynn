@@ -6,6 +6,7 @@ class ReaderPosition {
   final String? pageLabel;
   final String? textAnchor;
   final int? spineIndex;
+  final String? chapterHref;
   final double progressPercentage;
 
   const ReaderPosition({
@@ -16,6 +17,7 @@ class ReaderPosition {
     this.pageLabel,
     this.textAnchor,
     this.spineIndex,
+    this.chapterHref,
     required this.progressPercentage,
   });
 
@@ -28,6 +30,7 @@ class ReaderPosition {
       pageLabel: json['pageLabel'] as String?,
       textAnchor: json['textAnchor'] as String?,
       spineIndex: json['spineIndex'] as int?,
+      chapterHref: json['chapterHref'] as String?,
       progressPercentage: (json['progressPercentage'] as num).toDouble(),
     );
   }
@@ -40,6 +43,7 @@ class ReaderPosition {
       'totalPages': totalPages,
       if (pageLabel != null) 'pageLabel': pageLabel,
       if (textAnchor != null) 'textAnchor': textAnchor,
+      if (chapterHref != null) 'chapterHref': chapterHref,
       if (spineIndex != null) 'spineIndex': spineIndex,
       'progressPercentage': progressPercentage,
     };
@@ -53,6 +57,7 @@ class ReaderPosition {
     String? pageLabel,
     String? textAnchor,
     int? spineIndex,
+    String? chapterHref,
     double? progressPercentage,
   }) {
     return ReaderPosition(
@@ -63,6 +68,7 @@ class ReaderPosition {
       pageLabel: pageLabel ?? this.pageLabel,
       textAnchor: textAnchor ?? this.textAnchor,
       spineIndex: spineIndex ?? this.spineIndex,
+      chapterHref: chapterHref ?? this.chapterHref,
       progressPercentage: progressPercentage ?? this.progressPercentage,
     );
   }
