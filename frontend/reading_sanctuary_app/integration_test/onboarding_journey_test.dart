@@ -52,18 +52,18 @@ void main() {
         }
 
         Future<void> press(String text) async {
-          final control = find.text(text).first;
+          final control = find.text(text);
           await waitForControl(control, 'Button: $text');
-          await tester.ensureVisible(control);
-          await tester.tap(control);
+          await tester.ensureVisible(control.first);
+          await tester.tap(control.first);
           await tester.pumpAndSettle();
         }
 
         Future<void> enter(String label, String value) async {
-          final field = find.widgetWithText(TextField, label).first;
+          final field = find.widgetWithText(TextField, label);
           await waitForControl(field, 'Input: $label');
-          await tester.ensureVisible(field);
-          await tester.enterText(field, value);
+          await tester.ensureVisible(field.first);
+          await tester.enterText(field.first, value);
           await tester.pumpAndSettle();
         }
 
@@ -142,10 +142,10 @@ class _EntryFlowBackend {
     Map<String, dynamic> body() =>
         jsonDecode(request.body) as Map<String, dynamic>;
     http.Response reply(Object data, [int status = 200]) => http.Response(
-      jsonEncode(data),
-      status,
-      headers: {'content-type': 'application/json'},
-    );
+          jsonEncode(data),
+          status,
+          headers: {'content-type': 'application/json'},
+        );
     if (method == 'POST' && path == '/api/v1/users/register') {
       expect(body()['email'], _email);
       registrationCount++;
