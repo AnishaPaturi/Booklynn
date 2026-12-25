@@ -86,10 +86,23 @@ void main() {
           await press('Get Started');
           await waitForPath((path) => path == '/onboarding');
 
+          expect(find.textContaining('STEP 1 OF 24'), findsOneWidget);
           await press('Begin Sanctuary Setup');
-          for (var i = 0; i < 12; i++) {
+
+          for (var step = 2; step < 24; step++) {
+            await waitForControl(
+              find.textContaining('STEP $step OF 24'),
+              'Onboarding step $step',
+            );
+            expect(find.textContaining('STEP $step OF 24'), findsOneWidget);
             await press('Continue');
           }
+
+          await waitForControl(
+            find.textContaining('STEP 24 OF 24'),
+            'Final onboarding step',
+          );
+          expect(find.textContaining('STEP 24 OF 24'), findsOneWidget);
           await press('Create Account');
           await waitForPath((path) => path == '/signup');
 
