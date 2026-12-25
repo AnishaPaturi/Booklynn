@@ -17,6 +17,9 @@ public interface BookFileRepository extends JpaRepository<BookFile, UUID> {
 
     List<BookFile> findAllByBook_Id(UUID bookId);
 
+    @Query("SELECT f FROM BookFile f JOIN FETCH f.book b WHERE b.createdBy.id = :userId")
+    List<BookFile> findAllForLibrary(@Param("userId") UUID userId);
+
     Optional<BookFile> findByIdAndBook_Id(UUID fileId, UUID bookId);
 
     boolean existsByBook_CreatedBy_IdAndChecksum(UUID userId, String checksum);

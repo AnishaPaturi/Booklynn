@@ -77,7 +77,11 @@ void main() {
     await tester.tap(find.text('Open crop'));
     await tester.pumpAndSettle();
     expect(find.text('Crop spine photo'), findsOneWidget);
-    await tester.tap(find.byTooltip('Rotate photo'));
+    final rotate = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Rotate photo');
+    expect(tester.widget<IconButton>(rotate).onPressed, isNotNull,
+        reason: 'Rotation must be enabled');
+    await tester.tap(rotate);
     await tester.pumpAndSettle();
     expect(tester.widget<RotatedBox>(find.byType(RotatedBox)).quarterTurns, 1);
     expect(tester.takeException(), isNull);

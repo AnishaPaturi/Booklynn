@@ -92,10 +92,38 @@ class HttpBookRepository implements BookRepository {
     }
 
     try {
-      final response = await _apiClient.get(
-        '/books',
-        timeout: const Duration(seconds: 20),
-      );
+      dynamic response;
+
+      try {
+        final bulk = await _apiClient.get(
+          '/books/library',
+          timeout: const Duration(seconds: 20),
+        );
+
+        if (bulk is! List ||
+            !bulk.every((entry) =>
+                entry is Map<String, dynamic> &&
+                entry['book'] is Map<String, dynamic> &&
+                entry['reading'] is Map<String, dynamic> &&
+                entry['files'] is List)) {
+          throw const FormatException('Invalid bulk library response');
+        }
+
+        response = bulk.map((entry) {
+          final row = entry as Map<String, dynamic>;
+          return <String, dynamic>{
+            ...row['book'] as Map<String, dynamic>,
+            'bulkReading': row['reading'],
+            'files': row['files'],
+            'bulkMetadataComplete': true,
+          };
+        }).toList();
+      } catch (_) {
+        response = await _apiClient.get(
+          '/books',
+          timeout: const Duration(seconds: 20),
+        );
+      }
       if (response is List) {
         final rawItems = response.whereType<Map<String, dynamic>>().toList();
         final serverBooks = <Book>[];
@@ -177,7 +205,8 @@ class HttpBookRepository implements BookRepository {
               }
               continue;
             }
-            if (!metadataOnlyImports && _retired(remote.status) &&
+            if (!metadataOnlyImports &&
+                _retired(remote.status) &&
                 remote.files.isEmpty &&
                 local.files.every((file) => links.containsKey(file.id)) &&
                 !(local.files.isEmpty && local.status == remote.status)) {
@@ -237,8 +266,8 @@ class HttpBookRepository implements BookRepository {
         ...primary,
         for (final local in localBooks)
           if (!remoteIds.contains(cloudLinks[local.id]) &&
-              !local.files.any((file) =>
-                  remoteIds.contains(cloudLinks[file.id])))
+              !local.files
+                  .any((file) => remoteIds.contains(cloudLinks[file.id])))
             local,
       ]);
     }
@@ -463,7 +492,9 @@ class HttpBookRepository implements BookRepository {
             };
             final fingerprint = book.files
                 .map((file) => file.storageKey ?? '')
-                .where((key) => key.length == 71 && key.startsWith('sha256:') &&
+                .where((key) =>
+                    key.length == 71 &&
+                    key.startsWith('sha256:') &&
                     !RegExp('[^a-fA-F0-9]').hasMatch(key.substring(7)))
                 .firstOrNull;
             final response = fingerprint == null
@@ -492,18 +523,21 @@ class HttpBookRepository implements BookRepository {
           if (targetId != null && book.status != ReadingStatus.deleted) {
             for (final file in book.files) {
               final key = file.storageKey ?? '';
-              if (key.length != 71 || !key.startsWith('sha256:') ||
+              if (key.length != 71 ||
+                  !key.startsWith('sha256:') ||
                   RegExp('[^a-fA-F0-9]').hasMatch(key.substring(7))) continue;
               if (_apiClient.tokenProvider() != token)
                 return 'Sync stopped because the account changed.';
               try {
-                final response = await client.post('/books/local-fingerprints', body: {
+                final response =
+                    await client.post('/books/local-fingerprints', body: {
                   'sha256': key.substring(7).toLowerCase(),
                   'existingBookId': targetId,
                 });
                 if (_apiClient.tokenProvider() != token)
                   return 'Sync stopped because the account changed.';
-                if (response is! Map || response['id']?.toString() != targetId) {
+                if (response is! Map ||
+                    response['id']?.toString() != targetId) {
                   failure ??= 'Could not link local attachment.';
                 }
               } catch (_) {
@@ -878,11 +912,13 @@ class HttpBookRepository implements BookRepository {
 
   Future<Book> _hydrateServerBook(Map<String, dynamic> item) async {
     final bookId = item['id']?.toString() ?? '';
-    ReadingStatus status = ReadingStatus.wantToRead;
+    ReadingStatus status = _mapReadingStatus(
+      item['readingStatus']?.toString() ?? 'TO_READ',
+    );
     double progress = 0.0;
     int totalPages =
         int.tryParse((item['totalPages'] ?? item['pages']).toString()) ?? 0;
-    int currentPage = 0;
+    int currentPage = int.tryParse(item['currentPage'].toString()) ?? 0;
     DateTime? dnfDate;
     String? dnfReason;
     String? dnfNotes;
@@ -899,12 +935,18 @@ class HttpBookRepository implements BookRepository {
           .toList();
     }
 
-    final readingFuture = _apiClient
-        .get('/books/$bookId/reading', timeout: const Duration(seconds: 10))
-        .then<dynamic>((v) => v)
-        .catchError((_) => null);
+    final bulkMetadataComplete = item['bulkMetadataComplete'] == true;
 
-    final filesFuture = (files.isEmpty && bookId.isNotEmpty)
+    final readingFuture = bulkMetadataComplete
+        ? Future<dynamic>.value(item['bulkReading'])
+        : _apiClient
+            .get('/books/$bookId/reading', timeout: const Duration(seconds: 10))
+            .then<dynamic>((v) => v)
+            .catchError((_) => null);
+
+    final filesFuture = (!bulkMetadataComplete &&
+            files.isEmpty &&
+            bookId.isNotEmpty)
         ? _apiClient
             .get('/books/$bookId/files', timeout: const Duration(seconds: 15))
             .then<dynamic>((v) => v)
@@ -973,7 +1015,9 @@ class HttpBookRepository implements BookRepository {
       status: status,
       progress: progress > 0
           ? progress
-          : (currentPage > 0 ? (currentPage / totalPages) : 0.0),
+          : (currentPage > 0 && totalPages > 0
+              ? (currentPage / totalPages).clamp(0.0, 1.0).toDouble()
+              : 0.0),
       pages: totalPages,
       formats: {
         for (final file in files)
@@ -1542,7 +1586,8 @@ class HttpBookRepository implements BookRepository {
     if (id == null || id.isEmpty) {
       throw const ServerException('Booklynn did not confirm the saved book.');
     }
-    if (!metadataOnlyImports && book.coverImageUrl != null &&
+    if (!metadataOnlyImports &&
+        book.coverImageUrl != null &&
         _apiClient.tokenProvider() == token) {
       final transport = http.Client();
       try {
@@ -1659,7 +1704,7 @@ class HttpBookRepository implements BookRepository {
             int totalPages = int.tryParse(
                     (item['totalPages'] ?? item['pages']).toString()) ??
                 0;
-            int currentPage = 0;
+            int currentPage = int.tryParse(item['currentPage'].toString()) ?? 0;
             DateTime? dnfDate;
             String? dnfReason;
             String? dnfNotes;
@@ -1740,7 +1785,9 @@ class HttpBookRepository implements BookRepository {
               deletedAt: deletedAt,
               progress: progress > 0
                   ? progress
-                  : (currentPage > 0 ? (currentPage / totalPages) : 0.0),
+                  : (currentPage > 0 && totalPages > 0
+                      ? (currentPage / totalPages).clamp(0.0, 1.0).toDouble()
+                      : 0.0),
               pages: totalPages,
               formats: const [BookFormat.ebook, BookFormat.audiobook],
               files: files,
