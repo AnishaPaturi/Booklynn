@@ -11,7 +11,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../features/authentication/presentation/providers/auth_provider.dart';
 import '../../features/reader/presentation/providers/reader_provider.dart';
 import '../network/api_config.dart';
 import '../../shared/models/book.dart';
