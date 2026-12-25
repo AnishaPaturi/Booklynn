@@ -184,7 +184,8 @@ class HttpReaderRepository implements ReaderRepository {
           0;
     } catch (_) {}
 
-    if (bookId.startsWith('local_')) {
+    if (bookId.startsWith('local_') || fileId.startsWith('/') ||
+        fileId.startsWith('content://')) {
       return _mergeIosWidgetPosition(fileId, localPosition, localUpdatedAtMs);
     }
 
@@ -193,7 +194,7 @@ class HttpReaderRepository implements ReaderRepository {
       final progressRes = await http.get(
         Uri.parse('$baseUrl/reading-progress/$fileId'),
         headers: _headers(),
-      );
+      ).timeout(const Duration(seconds: 3));
       if (progressRes.statusCode == 200 && progressRes.body.isNotEmpty) {
         final data = jsonDecode(progressRes.body) as Map<String, dynamic>;
         final remoteTime = DateTime.tryParse(

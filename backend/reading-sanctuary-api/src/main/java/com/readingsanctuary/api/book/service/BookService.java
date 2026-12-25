@@ -221,7 +221,7 @@ public class BookService {
         PageRequest pageable = PageRequest.of(
                 safePage,
                 safeSize,
-                Sort.by(Sort.Direction.DESC, "createdAt")
+                Sort.by(Sort.Direction.DESC, "createdAt", "id")
         );
         return bookRepository
                 .findAllByCreatedBy_IdAndReadingStatusNot(userId, ReadingStatus.DELETED, pageable)

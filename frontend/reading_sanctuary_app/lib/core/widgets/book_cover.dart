@@ -9,7 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
-import '../../features/authentication/presentation/providers/auth_provider.dart';
+import 'package:crypto/crypto.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../features/reader/presentation/providers/reader_provider.dart';
 import '../network/api_config.dart';
 import '../../shared/models/book.dart';
@@ -21,7 +22,14 @@ class CoverImageCache {
   static final List<String> _order = [];
   static const int _maxSize = 120;
 
-  static Uint8List? get(String url) => _cache[url];
+  static Uint8List? get(String url) {
+    final bytes = _cache[url];
+    if (bytes != null) {
+      _order.remove(url);
+      _order.add(url);
+    }
+    return bytes;
+  }
 
   static void set(String url, Uint8List bytes) {
     if (_cache.containsKey(url)) {
@@ -46,6 +54,46 @@ class CoverImageCache {
   static void clear() {
     _cache.clear();
     _order.clear();
+  }
+}
+
+/// Small persistent cache for explicitly public, non-expiring image URLs.
+class PublicCoverDiskCache {
+  static const _prefix = 'public_cover_v1_';
+  static const _maxEntries = 40;
+  static const _maxBytes = 128 * 1024;
+  static String _key(String url) => '$_prefix${sha256.convert(utf8.encode(url))}';
+
+  static Future<Uint8List?> read(String url) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key(url));
+      if (raw == null) return null;
+      final separator = raw.indexOf(':');
+      if (separator < 0) return null;
+      final saved = int.tryParse(raw.substring(0, separator));
+      if (saved == null || DateTime.now().millisecondsSinceEpoch - saved >
+          const Duration(days: 1).inMilliseconds) return null;
+      return base64Decode(raw.substring(separator + 1));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> write(String url, Uint8List bytes) async {
+    if (bytes.length > _maxBytes) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _key(url);
+      final keys = prefs.getKeys().where((k) => k.startsWith(_prefix) && k != key).toList();
+      keys.sort((a, b) => (prefs.getString(a) ?? '').compareTo(prefs.getString(b) ?? ''));
+      while (keys.length >= _maxEntries) {
+        await prefs.remove(keys.removeAt(0));
+      }
+      await prefs.setString(key, '${DateTime.now().millisecondsSinceEpoch}:${base64Encode(bytes)}');
+    } catch (_) {
+      // Storage quota or platform errors must not prevent cover rendering.
+    }
   }
 }
 
@@ -392,10 +440,35 @@ class AuthenticatedCoverImage extends ConsumerStatefulWidget {
 
 class AuthenticatedCoverImageState
     extends ConsumerState<AuthenticatedCoverImage> {
+  static final _protectedCache = <String, Uint8List>{};
+  static String? _cacheSession;
+  static const _protectedByteLimit = 16 * 1024 * 1024;
+  static int _protectedBytes = 0;
+
+  static void _selectCacheSession(String? token) {
+    if (_cacheSession == token) return;
+    _protectedCache.clear();
+    _protectedBytes = 0;
+    _cacheSession = token;
+  }
+
+  static void _cacheProtected(String url, Uint8List bytes) {
+    if (bytes.length > _protectedByteLimit) return;
+    _protectedBytes -= _protectedCache.remove(url)?.length ?? 0;
+    while (_protectedCache.isNotEmpty &&
+        (_protectedBytes + bytes.length > _protectedByteLimit ||
+            _protectedCache.length >= 120)) {
+      _protectedBytes -= _protectedCache.remove(_protectedCache.keys.first)!.length;
+    }
+    _protectedCache[url] = bytes;
+    _protectedBytes += bytes.length;
+  }
+
+  static final _pending = <(String, String?), Future<http.Response>>{};
+  int _requestGeneration = 0;
   Uint8List? _bytes;
   bool _isLoading = false;
   bool _hasError = false;
-  String? _loadedUrl;
 
   @override
   void initState() {
@@ -413,10 +486,14 @@ class AuthenticatedCoverImageState
 
   Future<void> _loadImage() async {
     final targetUrl = widget.url;
-    _loadedUrl = targetUrl;
-
-    // Check memory cache first
-    final cached = CoverImageCache.get(targetUrl);
+    final generation = ++_requestGeneration;
+    final token = ref.read(authTokenProvider);
+    final protected = isBooklynnCover(targetUrl);
+    final key = (targetUrl, protected ? token : null);
+    _selectCacheSession(token);
+    final cached = protected
+        ? (token == null || token.isEmpty ? null : _protectedCache[targetUrl])
+        : CoverImageCache.get(targetUrl);
     if (cached != null) {
       if (mounted) {
         setState(() {
@@ -437,20 +514,51 @@ class AuthenticatedCoverImageState
     }
 
     try {
-      final token = ref.read(authTokenProvider) ??
-          ref.read(authNotifierProvider).user?.token;
+      final uri = Uri.parse(targetUrl);
+      final diskEligible = !protected && uri.scheme == 'https' &&
+          !uri.hasQuery && uri.userInfo.isEmpty;
+      if (diskEligible) {
+        final disk = await PublicCoverDiskCache.read(targetUrl);
+        if (!mounted || generation != _requestGeneration) return;
+        if (disk != null) {
+          CoverImageCache.set(targetUrl, disk);
+          setState(() { _bytes = disk; _isLoading = false; _hasError = false; });
+          return;
+        }
+      }
       final headers = <String, String>{
         'Accept': 'image/*',
         if (isBooklynnCover(targetUrl) && token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       };
 
-      final response = await http.get(Uri.parse(targetUrl), headers: headers);
-      if (_loadedUrl != targetUrl || !mounted) return;
+      final request = _pending.putIfAbsent(key, () async {
+        try {
+          return await http.get(Uri.parse(targetUrl), headers: headers)
+              .timeout(const Duration(seconds: 15));
+        } finally {
+          _pending.remove(key);
+        }
+      });
+      final response = await request;
+      if (!mounted || generation != _requestGeneration ||
+          (protected && ref.read(authTokenProvider) != token)) return;
 
       if (response.statusCode >= 200 &&
           response.statusCode < 300 &&
           response.bodyBytes.isNotEmpty) {
-        CoverImageCache.set(targetUrl, response.bodyBytes);
+        if (!protected) {
+          CoverImageCache.set(targetUrl, response.bodyBytes);
+          final policy = (response.headers['cache-control'] ?? '').toLowerCase();
+          if (diskEligible && policy.split(',').any((p) => p.trim() == 'public') &&
+              !policy.contains('no-store') && !policy.contains('no-cache') &&
+              !policy.contains('private') && !policy.contains('max-age') &&
+              !policy.contains('must-revalidate')) {
+            await PublicCoverDiskCache.write(targetUrl, response.bodyBytes);
+            if (!mounted || generation != _requestGeneration) return;
+          }
+        } else if (token != null && token.isNotEmpty && _cacheSession == token) {
+          _cacheProtected(targetUrl, response.bodyBytes);
+        }
         setState(() {
           _bytes = response.bodyBytes;
           _isLoading = false;
@@ -463,7 +571,7 @@ class AuthenticatedCoverImageState
         });
       }
     } catch (_) {
-      if (_loadedUrl == targetUrl && mounted) {
+      if (mounted && generation == _requestGeneration) {
         setState(() {
           _isLoading = false;
           _hasError = true;
@@ -475,20 +583,25 @@ class AuthenticatedCoverImageState
   @override
   Widget build(BuildContext context) {
     ref.listen<String?>(authTokenProvider, (previous, next) {
-      if (previous != next &&
-          next != null &&
-          next.isNotEmpty &&
-          (_hasError || _bytes == null)) {
+      if (previous != next) _selectCacheSession(next);
+      if (previous != next && isBooklynnCover(widget.url)) {
         _loadImage();
       }
     });
 
     if (_bytes != null) {
-      return Image.memory(
-        _bytes!,
-        fit: widget.fit,
-        errorBuilder: (_, __, ___) => widget.fallbackBuilder(context),
-      );
+      return LayoutBuilder(builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+        return Image.memory(
+          _bytes!,
+          cacheWidth: width.isFinite && width > 0
+              ? (width * pixelRatio).ceil().clamp(1, 4096).toInt()
+              : null,
+          fit: widget.fit,
+          errorBuilder: (_, __, ___) => widget.fallbackBuilder(context),
+        );
+      });
     }
     if (_hasError) {
       return widget.fallbackBuilder(context);

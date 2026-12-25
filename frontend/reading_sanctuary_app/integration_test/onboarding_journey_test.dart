@@ -40,9 +40,20 @@ void main() {
       }
 
       Future<void> press(String text) async {
-        final control = find.text(text).first;
-        await tester.ensureVisible(control);
-        await tester.tap(control);
+        final matches = find.text(text);
+        for (var attempt = 0; attempt < 120; attempt++) {
+          if (matches.evaluate().isNotEmpty) {
+            await tester.ensureVisible(matches.first);
+            await tester.pump(const Duration(milliseconds: 150));
+            if (matches.hitTestable().evaluate().isNotEmpty) break;
+          }
+          await tester.pump(const Duration(milliseconds: 150));
+        }
+        final visible = matches.hitTestable();
+        expect(visible, findsWidgets,
+            reason: 'Expected interactive control: $text on '
+                '${container.read(routerProvider).routeInformationProvider.value.uri.path}');
+        await tester.tap(visible.first);
         await tester.pumpAndSettle();
       }
 

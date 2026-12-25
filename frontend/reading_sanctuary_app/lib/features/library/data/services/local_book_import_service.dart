@@ -185,7 +185,7 @@ class LocalBookImportService implements BookUploadService {
           // A matching fingerprint is sufficient to repair a missing copy.
           // Keep the book identity and all reading metadata unchanged.
           if (!matching.id.startsWith('content://') &&
-              !await File(matching.id).exists()) {
+              !await File(await _books.resolveMediaPath(matching.id)).exists()) {
             final replacement = matching.copyWith(id: file.path);
             final repaired = book.copyWith(files: [
               for (final item in book.files)

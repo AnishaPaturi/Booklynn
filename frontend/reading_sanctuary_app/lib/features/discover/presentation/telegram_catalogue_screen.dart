@@ -11,6 +11,14 @@ class TelegramCatalogueScreen extends ConsumerStatefulWidget {
 
 class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScreen> {
   final _search = TextEditingController();
+  final _scroll = ScrollController();
+
+  void _prefetchNextPage() {
+    if (_scroll.hasClients && _scroll.position.extentAfter < 500 &&
+        !_loading && !_error && _more && _items.isNotEmpty) {
+      _load();
+    }
+  }
   final _items = <Map<String, dynamic>>[];
   String _query = '';
   bool _loading = false, _more = true, _error = false;
@@ -19,17 +27,20 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_prefetchNextPage);
     Future.microtask(() { if (mounted) _load(reset: true); });
   }
 
   @override
   void dispose() {
+    _scroll.dispose();
     _search.dispose();
     super.dispose();
   }
 
   Future<void> _load({bool reset = false}) async {
     if (!reset && (_loading || !_more)) return;
+    if (reset && _scroll.hasClients) _scroll.jumpTo(0);
     final generation = ++_generation;
     setState(() {
       if (reset) {
@@ -76,6 +87,7 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: Image.network(uri.toString(), width: width, height: height,
+        cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
         fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback),
     );
   }
@@ -141,6 +153,7 @@ class _TelegramCatalogueScreenState extends ConsumerState<TelegramCatalogueScree
       )),
       Expanded(child: RefreshIndicator(onRefresh: () => _load(reset: true),
         child: ListView.builder(
+          controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
           itemCount: _items.length + 1,
           itemBuilder: (context, index) {

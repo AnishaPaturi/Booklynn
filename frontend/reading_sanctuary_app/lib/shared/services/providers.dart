@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../core/account_preferences.dart';
-import '../../core/sync/providers/sync_providers.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
 import '../../features/reader/presentation/providers/reader_provider.dart'
     show authTokenProvider;
@@ -36,7 +35,40 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
 
 class BooksNotifier extends AsyncNotifier<List<Book>> {
   @override
-  Future<List<Book>> build() => ref.watch(bookRepositoryProvider).getBooks();
+  Future<List<Book>> build() async {
+    final repo = ref.watch(bookRepositoryProvider);
+    if (repo is! HttpBookRepository) return repo.getBooks();
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
+    final cacheClock = Stopwatch()..start();
+    final cached = await repo.getCachedBooks();
+    debugPrint('Booklynn perf library_cache_ms=${cacheClock.elapsedMilliseconds}');
+    if (disposed) return cached;
+    if (cached.isEmpty) {
+      final fetchClock = Stopwatch()..start();
+      try {
+        return await repo.getBooks();
+      } finally {
+        debugPrint('Booklynn perf library_cold_fetch_ms=${fetchClock.elapsedMilliseconds}');
+      }
+    }
+    // Let Riverpod publish the cached result before refreshing the library.
+    Future<void>.delayed(Duration.zero, () async {
+      if (disposed) return;
+      final refreshClock = Stopwatch()..start();
+      try {
+        final fresh = await repo.getBooks();
+        if (!disposed && identical(state.valueOrNull, cached)) {
+          state = AsyncData(fresh);
+        }
+      } catch (_) {
+        // Keep the usable cached library when refresh fails.
+      } finally {
+        debugPrint('Booklynn perf library_refresh_ms=${refreshClock.elapsedMilliseconds}');
+      }
+    });
+    return cached;
+  }
 
   /// Publish the already-persisted local file without blocking on the network.
   void publishLocalImport(Book book) {
@@ -55,8 +87,6 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       await moveToDeleted(id);
       return;
     }
-    final previous =
-        state.valueOrNull?.where((book) => book.id == id).firstOrNull;
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateStatus(
       id,
@@ -65,13 +95,6 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       dnfReason: dnfReason,
       dnfNotes: dnfNotes,
     );
-    if (previous != null &&
-        (status == ReadingStatus.completed || status == ReadingStatus.dnf)) {
-      final downloads = ref.read(downloadManagerProvider);
-      for (final file in previous.files) {
-        await downloads.deleteDownload(file.id);
-      }
-    }
     state = AsyncData(await repo.getBooks());
   }
 
@@ -118,13 +141,23 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
   Future<void> setProgress(String id, double progress) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateProgress(id, progress);
-    state = AsyncData(await repo.getBooks());
+    final books = repo is HttpBookRepository
+        ? await repo.getCachedBooks()
+        : await repo.getBooks();
+    if (identical(ref.read(bookRepositoryProvider), repo)) {
+      state = AsyncData(books);
+    }
   }
 
   Future<void> setPage(String id, int page) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.setPage(id, page);
-    state = AsyncData(await repo.getBooks());
+    final books = repo is HttpBookRepository
+        ? await repo.getCachedBooks()
+        : await repo.getBooks();
+    if (identical(ref.read(bookRepositoryProvider), repo)) {
+      state = AsyncData(books);
+    }
   }
 
   Future<void> updateBookDetails(Book book) async {

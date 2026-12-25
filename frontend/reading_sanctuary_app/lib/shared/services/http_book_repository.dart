@@ -72,8 +72,70 @@ class HttpBookRepository implements BookRepository {
         _localDeviceBooksService =
             localDeviceBooksService ?? LocalDeviceBooksService();
 
+  /// Read account-scoped metadata and local attachments without network I/O.
+  Future<List<Book>> getCachedBooks() async {
+    final cached = await _loadFromCache();
+    final local = await _localDeviceBooksService.getLocalBooks();
+    return _mergeWithLocalBooks(
+      cached.where((book) => book.status != ReadingStatus.deleted).toList(),
+      local,
+    );
+  }
+
+  Future<List<Book>>? _libraryRequest;
+
   @override
-  Future<List<Book>> getBooks() async {
+  Future<List<Book>> getBooks() {
+    final running = _libraryRequest;
+    if (running != null) return running;
+    final request = _fetchBooks().whenComplete(() {
+      _libraryRequest = null;
+    });
+    _libraryRequest = request;
+    return request;
+  }
+
+  bool _legacyLibraryEndpoint = false;
+
+  Future<dynamic> _loadLibraryResponse() async {
+    final session = _apiClient.tokenProvider();
+    if (!_legacyLibraryEndpoint) {
+      final byId = <String, Map<String, dynamic>>{};
+      try {
+        for (var page = 0; page < 10000; page++) {
+          if (_apiClient.tokenProvider() != session) {
+            throw StateError('Library session changed');
+          }
+          final result = await _apiClient.get('/books/library',
+              queryParameters: {'page': page, 'size': 50},
+              timeout: const Duration(seconds: 20));
+          if (result is! Map || result['content'] is! List ||
+              result['last'] is! bool) {
+            throw const FormatException('Invalid library page');
+          }
+          for (final item in result['content'] as List) {
+            if (item is! Map<String, dynamic> || item['id'] == null) {
+              throw const FormatException('Invalid library record');
+            }
+            byId[item['id'].toString()] = item;
+          }
+          if (_apiClient.tokenProvider() != session) {
+            throw StateError('Library session changed');
+          }
+          if (result['last'] == true) return byId.values.toList();
+        }
+        throw StateError('Library pagination limit exceeded');
+      } on NotFoundException {
+        _legacyLibraryEndpoint = true;
+      }
+    }
+    if (_apiClient.tokenProvider() != session) {
+      throw StateError('Library session changed');
+    }
+    return _apiClient.get('/books', timeout: const Duration(seconds: 20));
+  }
+
+  Future<List<Book>> _fetchBooks() async {
     await _localDeviceBooksService.purgeExpiredTrash(DateTime.now());
     final cachedBooks = await _loadFromCache();
     final localBooks = await _localDeviceBooksService.getLocalBooks();
@@ -92,10 +154,7 @@ class HttpBookRepository implements BookRepository {
     }
 
     try {
-      final response = await _apiClient.get(
-        '/books',
-        timeout: const Duration(seconds: 20),
-      );
+      final response = await _loadLibraryResponse();
       if (response is List) {
         final rawItems = response.whereType<Map<String, dynamic>>().toList();
         final serverBooks = <Book>[];
@@ -175,32 +234,6 @@ class HttpBookRepository implements BookRepository {
               } catch (_) {
                 // Keep the local copy when deletion cannot be confirmed.
               }
-              continue;
-            }
-            if (!metadataOnlyImports && _retired(remote.status) &&
-                remote.files.isEmpty &&
-                local.files.every((file) => links.containsKey(file.id)) &&
-                !(local.files.isEmpty && local.status == remote.status)) {
-              await _localDeviceBooksService.saveLocalBook(local.copyWith(
-                status: remote.status,
-                progress: remote.progress,
-                coverImageUrl:
-                    local.effectiveCoverUrl ?? remote.effectiveCoverUrl,
-                audioDurationSeconds: remote.audioDurationSeconds,
-                startDate: remote.startDate ?? local.startDate,
-                completionDate: remote.completionDate ?? local.completionDate,
-                dnfDate: remote.dnfDate,
-                dnfReason: remote.dnfReason,
-                dnfNotes: remote.dnfNotes,
-                clearDnf: remote.status != ReadingStatus.dnf,
-              ));
-              await _localDeviceBooksService.removeManagedFiles(local.id,
-                  detachReferences: true);
-              for (final file in local.files) {
-                links.remove(file.id);
-              }
-              links[local.id] = remoteId;
-              await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
               continue;
             }
             if (_shouldAdoptRemoteMetadata(local, remote)) {
@@ -580,12 +613,6 @@ class HttpBookRepository implements BookRepository {
                 if (book.dnfReason != null) 'dnfReason': book.dnfReason,
                 if (book.dnfNotes != null) 'dnfNotes': book.dnfNotes,
               });
-              if (book.id.startsWith('local_') && book.files.isNotEmpty) {
-                try {
-                  await _localDeviceBooksService.removeManagedFiles(book.id,
-                      detachReferences: true);
-                } catch (_) {}
-              }
             }
             if (_apiClient.tokenProvider() != token)
               return 'Sync stopped because the account changed.';
@@ -899,12 +926,17 @@ class HttpBookRepository implements BookRepository {
           .toList();
     }
 
-    final readingFuture = _apiClient
-        .get('/books/$bookId/reading', timeout: const Duration(seconds: 10))
-        .then<dynamic>((v) => v)
-        .catchError((_) => null);
+    // Newer library responses can embed the complete reading DTO.
+    // Older servers continue to use the individual reading endpoint.
+    final embeddedReading = item['reading'];
+    final readingFuture = embeddedReading is Map<String, dynamic>
+        ? Future<dynamic>.value(embeddedReading)
+        : _apiClient
+            .get('/books/$bookId/reading', timeout: const Duration(seconds: 10))
+            .then<dynamic>((v) => v)
+            .catchError((_) => null);
 
-    final filesFuture = (files.isEmpty && bookId.isNotEmpty)
+    final filesFuture = (item['files'] is! List && bookId.isNotEmpty)
         ? _apiClient
             .get('/books/$bookId/files', timeout: const Duration(seconds: 15))
             .then<dynamic>((v) => v)
@@ -1100,30 +1132,6 @@ class HttpBookRepository implements BookRepository {
               clearDnf: status != ReadingStatus.dnf,
             ),
           );
-          if (!metadataOnlyImports && _retired(status)) {
-            if (syncLocalImports) {
-              final prefs = await _accountStore;
-              final links = _cloudLinks(prefs);
-              final remoteId = links[id] ??
-                  lb.files
-                      .map((file) => links[file.id])
-                      .whereType<String>()
-                      .firstOrNull;
-              for (final file in lb.files) {
-                links.remove(file.id);
-              }
-              if (remoteId != null) links[id] = remoteId;
-              await prefs.setString(_cloudAttachmentKey, jsonEncode(links));
-              await prefs.setStringList(
-                  _retirementsKey,
-                  {
-                    ...?prefs.getStringList(_retirementsKey),
-                    id,
-                  }.toList());
-            }
-            await _localDeviceBooksService.removeManagedFiles(id,
-                detachReferences: true);
-          }
           await _patchRemoteReading(
               id,
               lb.copyWith(
@@ -1886,7 +1894,7 @@ class HttpBookRepository implements BookRepository {
     if (cloudMetadata) return _sessionBooks;
     try {
       final prefs =
-          await _accountStore.timeout(const Duration(milliseconds: 500));
+          await _accountStore;
       final jsonStr = prefs.getString(_storageKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final decoded = jsonDecode(jsonStr);
@@ -1914,7 +1922,7 @@ class HttpBookRepository implements BookRepository {
     }
     try {
       final prefs =
-          await _accountStore.timeout(const Duration(milliseconds: 100));
+          await _accountStore;
       final jsonList = books.map((b) => b.toJson()).toList();
       await prefs.setString(_storageKey, jsonEncode(jsonList));
     } catch (_) {}
