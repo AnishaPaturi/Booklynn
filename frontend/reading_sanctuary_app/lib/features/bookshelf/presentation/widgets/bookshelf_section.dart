@@ -470,16 +470,17 @@ class BookshelfSection extends ConsumerWidget {
       final factor = sizeSettings.factorFor(book.id);
       final isSelected = sizeSettings.selectedBookId == book.id;
 
-      // Hybrid mixes front-facing feature covers (every 4th item) with upright & leaning spines
+      // Hybrid uses the arrangement/default until this individual placement
+      // is tapped. Cover-only and spine-only modes ignore the override.
       final pose = poses[book.id];
-      final showAsSpine = isSpines ||
-          (isHybrid &&
-              (pose == null
-                  ? index % 4 != 0
-                  : pose != BookDisplayOrientation.coverFacing));
+      final hybridSpine = sizeSettings.hybridSpineFor(shelfId, book.id) ??
+          (pose == null
+              ? (offset + index) % 4 != 0
+              : pose != BookDisplayOrientation.coverFacing);
+      final showAsSpine = isSpines || (isHybrid && hybridSpine);
       final isLeaning = showAsSpine &&
           (pose == BookDisplayOrientation.leaning ||
-              (pose == null && isHybrid && index % 4 == 3));
+              (pose == null && isHybrid && (offset + index) % 4 == 3));
       final isStacked = showAsSpine && pose == BookDisplayOrientation.stacked;
 
       final currentH = bookHeight *
@@ -495,6 +496,9 @@ class BookshelfSection extends ConsumerWidget {
       void handleTap() {
         if (sizeSettings.isResizeModeActive) {
           ref.read(bookSizeProvider.notifier).selectBook(book.id);
+        } else if (isHybrid) {
+          ref.read(bookSizeProvider.notifier).toggleHybridPlacement(
+              shelfId, book.id, currentlySpine: showAsSpine);
         } else {
           onBookTap(book);
         }
@@ -538,6 +542,28 @@ class BookshelfSection extends ConsumerWidget {
               ),
       );
 
+      // In Hybrid, the book surface is reserved for flipping. Keep access to
+      // its existing preview via a separate, labelled action on the cover.
+      if (isHybrid && !showAsSpine && !sizeSettings.isResizeModeActive) {
+        baseTile = Stack(
+          children: [
+            baseTile,
+            Positioned(
+              top: 0,
+              left: 0,
+              child: IconButton(
+                tooltip: 'Open book details',
+                onPressed: () => onBookTap(book),
+                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                icon: const Icon(Icons.open_in_new_rounded, size: 17),
+              ),
+            ),
+          ],
+        );
+      }
       if (isStacked) {
         baseTile = RotatedBox(quarterTurns: 3, child: baseTile);
       }

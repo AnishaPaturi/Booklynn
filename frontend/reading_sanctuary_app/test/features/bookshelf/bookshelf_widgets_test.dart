@@ -17,6 +17,7 @@ import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bo
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_section.dart';
 import 'package:reading_sanctuary_app/shared/models/book.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/bookshelf_book_spine.dart';
+import 'package:reading_sanctuary_app/features/bookshelf/presentation/providers/book_size_provider.dart';
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/spine_artwork.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -175,6 +176,89 @@ void main() {
         tester.getRect(spines.last).bottom);
     await tester.tap(spines.last);
     expect(tapped?.id, sampleBook2.id);
+  });
+
+  testWidgets('Hybrid toggles only the tapped placement and preserves preview',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(
+        {'sanctuary_bookshelf_view_mode': 'hybrid'});
+    final opened = <String>[];
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        spineArtworkProvider.overrideWith((ref, id) async => null),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: BookshelfSection(
+              shelfId: 'system:all',
+              title: 'All Books',
+              books: [sampleBook1, sampleBook2],
+              onBookTap: (book) => opened.add(book.id),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    Finder cover(String id) => find.byWidgetPredicate(
+        (w) => w is BookshelfBookItem && w.book.id == id);
+    Finder spine(String id) => find.byWidgetPredicate(
+        (w) => w is BookshelfBookSpine && w.book.id == id);
+    final container = ProviderScope.containerOf(
+        tester.element(find.byType(BookshelfSection)));
+    expect(cover(sampleBook1.id), findsOneWidget);
+    expect(spine(sampleBook2.id), findsOneWidget);
+
+    await tester.tap(spine(sampleBook2.id));
+    await tester.pumpAndSettle();
+    expect(cover(sampleBook2.id), findsOneWidget);
+    expect(cover(sampleBook1.id), findsOneWidget);
+    expect(opened, isEmpty);
+
+    await tester.tap(cover(sampleBook2.id));
+    await tester.pumpAndSettle();
+    expect(spine(sampleBook2.id), findsOneWidget);
+    expect(cover(sampleBook1.id), findsOneWidget);
+    expect(opened, isEmpty);
+
+    await tester.tap(cover(sampleBook1.id));
+    await tester.pumpAndSettle();
+    expect(spine(sampleBook1.id), findsOneWidget);
+    expect(spine(sampleBook2.id), findsOneWidget);
+    expect(opened, isEmpty);
+
+    await tester.tap(spine(sampleBook1.id));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open book details'));
+    expect(opened, [sampleBook1.id]);
+
+    final notifier = container.read(bookSizeProvider.notifier);
+    notifier.setViewMode('covers');
+    await tester.pumpAndSettle();
+    await tester.tap(cover(sampleBook2.id));
+    expect(opened, [sampleBook1.id, sampleBook2.id]);
+    expect(find.byType(BookshelfBookItem), findsNWidgets(2));
+
+    notifier.setViewMode('spines');
+    await tester.pumpAndSettle();
+    await tester.tap(spine(sampleBook1.id));
+    expect(opened.last, sampleBook1.id);
+    expect(find.byType(BookshelfBookSpine), findsNWidgets(2));
+
+    notifier.setViewMode('hybrid');
+    await tester.pumpAndSettle();
+    expect(cover(sampleBook1.id), findsOneWidget);
+    expect(spine(sampleBook2.id), findsOneWidget);
+    expect(container.read(bookSizeProvider).hybridSpineFor(
+        'system:other', sampleBook1.id), isNull);
+    final prefs = await SharedPreferences.getInstance();
+    final saved = jsonDecode(
+        prefs.getString('sanctuary_bookshelf_hybrid_placements_v1')!) as Map;
+    expect(saved[BookSizeSettings.hybridPlacementKey(
+        'system:all', sampleBook1.id)], isFalse);
+    expect(saved[BookSizeSettings.hybridPlacementKey(
+        'system:all', sampleBook2.id)], isTrue);
   });
 
   testWidgets('figures snap to either side of books on the same board',
