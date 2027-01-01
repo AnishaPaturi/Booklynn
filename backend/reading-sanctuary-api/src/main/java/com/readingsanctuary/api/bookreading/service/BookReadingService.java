@@ -24,6 +24,33 @@ import com.readingsanctuary.api.sync.service.SyncChangePublisher;
 @Service
 public class BookReadingService {
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate historyDb;
+
+    // The historical import is optional. Retain month precision and repeated
+    // occurrences within the same month without fabricating calendar days.
+    private java.util.Map<UUID, List<String>> historicalMonths(UUID userId) {
+        var result = new java.util.HashMap<UUID, List<String>>();
+        if (historyDb == null || !Boolean.TRUE.equals(historyDb.queryForObject(
+                "select to_regclass('historical_reading_events') is not null", Boolean.class))) {
+            return result;
+        }
+        historyDb.query("""
+                select h.book_id, h.completed_year, h.completed_month
+                from historical_reading_events h
+                join books b on b.id=h.book_id and b.created_by=h.user_id
+                where h.user_id=? and b.deleted_at is null
+                  and h.reading_status='COMPLETED' and h.completed_month between 1 and 12
+                  and h.completed_year between 1 and 9999
+                order by h.book_id, h.completed_year, h.completed_month, h.occurrence_number
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                    var month = java.time.YearMonth.of(row.getInt(2), row.getInt(3));
+                    result.computeIfAbsent(row.getObject(1, UUID.class),
+                            ignored -> new java.util.ArrayList<>()).add(month.toString());
+                }, userId);
+        return result;
+    }
+
     private final BookRepository bookRepository;
     private final BookReadingHistoryRepository historyRepository;
     private final SyncChangePublisher changePublisher;
@@ -245,6 +272,7 @@ public class BookReadingService {
     public java.util.Map<UUID, ReadingResponse> getLibraryReading(
             UUID userId, List<Book> books) {
 
+        var imported = historicalMonths(userId);
         var histories = historyRepository.findAllForLibrary(userId)
                 .stream()
                 .collect(java.util.stream.Collectors.groupingBy(
@@ -260,7 +288,7 @@ public class BookReadingService {
 
             result.put(book.getId(), toResponse(
                     book,
-                    histories.getOrDefault(book.getId(), List.of())));
+                    histories.getOrDefault(book.getId(), List.of()), imported.getOrDefault(book.getId(), List.of())));
         }
 
         return result;
@@ -269,18 +297,19 @@ public class BookReadingService {
     @Transactional(readOnly = true)
     public java.util.Map<UUID, ReadingResponse> getReadingForBooks(UUID userId, java.util.Collection<UUID> bookIds) {
         if (bookIds.isEmpty()) return java.util.Map.of();
+        var imported = historicalMonths(userId);
         var timelines = historyRepository.findForLibraryBooks(userId, bookIds).stream()
                 .collect(java.util.stream.Collectors.groupingBy(h -> h.getBook().getId()));
         return bookRepository.findAllByCreatedBy_IdAndIdIn(userId, bookIds).stream()
                 .collect(java.util.stream.Collectors.toMap(Book::getId,
-                        book -> toResponse(book, timelines.getOrDefault(book.getId(), List.of()))));
+                        book -> toResponse(book, timelines.getOrDefault(book.getId(), List.of()), imported.getOrDefault(book.getId(), List.of()))));
     }
 
     private ReadingResponse toResponse(Book book) {
-        return toResponse(book, historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId()));
+        return toResponse(book, historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId()), List.of());
     }
 
-    private ReadingResponse toResponse(Book book, List<BookReadingHistory> timeline) {
+    private ReadingResponse toResponse(Book book, List<BookReadingHistory> timeline, List<String> imported) {
         Double percentage = book.getReadingStatus() == ReadingStatus.COMPLETED
                 ? Double.valueOf(100.0) : book.getReadingProgressPercentage();
         if (percentage == null && book.getTotalPages() != null && book.getTotalPages() > 0) {
@@ -317,7 +346,8 @@ public class BookReadingService {
                         .filter(time -> !rereadStarts.isEmpty()
                                 && !time.isBefore(rereadStarts.get(0)))
                         .sorted()
-                        .toList()
+                        .toList(),
+                imported
         );
     }
 }

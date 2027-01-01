@@ -376,7 +376,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       final (saved, meta) = await (
         _positionService.getPosition(bookId: track.bookId, fileId: track.fileId),
         isLocal
-            ? AudiobookMetadataService().readMetadata(localPath!)
+            ? AudiobookMetadataService().readMetadata(localPath)
                 .then<AudioMetadataResult?>((value) => value, onError: (Object _) => null)
                 .timeout(const Duration(seconds: 8), onTimeout: () => null)
             : Future.value(null),

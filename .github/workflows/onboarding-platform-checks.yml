@@ -72,7 +72,8 @@ jobs:
           arch: x86_64
           target: google_apis
           working-directory: frontend/reading_sanctuary_app
-          script: flutter test integration_test/onboarding_journey_test.dart -d "$ANDROID_SERIAL"
+          # Connect to the emulator VM service directly. DDS startup can fail before the first test.
+          script: flutter test --no-dds integration_test/onboarding_journey_test.dart -d "$ANDROID_SERIAL"
 
       - name: Run the iOS journey
         if: matrix.platform == 'iOS'

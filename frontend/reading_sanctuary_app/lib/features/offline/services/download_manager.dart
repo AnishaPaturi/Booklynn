@@ -58,8 +58,9 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _initialize() async {
     await localDb.init();
 
+    AccountPreferences? prefs;
     try {
-      final prefs = await AccountPreferences.getInstance();
+      prefs = await AccountPreferences.getInstance();
       _preferredStorageRoot = prefs.getString(_storageRootPrefKey);
     } catch (_) {}
 
@@ -68,8 +69,7 @@ class DownloadManager extends ChangeNotifier {
 
     // A missing path may be a relocated iOS container or an unavailable disk.
     // Never delete the download record just because a startup stat failed.
-    if (!kIsWeb) {
-      final prefs = await AccountPreferences.getInstance();
+    if (!kIsWeb && prefs != null) {
       for (final entry in _tasks.entries.toList()) {
         if (!entry.value.isCompleted) continue;
         try {

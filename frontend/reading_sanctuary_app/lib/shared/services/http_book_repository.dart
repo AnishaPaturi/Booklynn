@@ -136,11 +136,15 @@ class HttpBookRepository implements BookRepository {
               result['last'] is! bool) {
             throw const FormatException('Invalid library page');
           }
+          final previousCount = byId.length;
           for (final item in result['content'] as List) {
             final row = _flattenLibraryEntry(item);
             byId[row['id'].toString()] = row;
           }
           if (result['last'] == true) return byId.values.toList();
+          if (previousCount == byId.length) {
+            throw const FormatException('Library pagination did not advance');
+          }
           checkSession();
           result = await _apiClient.get('/books/library',
               queryParameters: {'page': page + 1, 'size': 50},
@@ -193,6 +197,7 @@ class HttpBookRepository implements BookRepository {
             return previous == null ? book : book.copyWith(
                 files: previous.files,
                 formats: previous.formats,
+                historicalCompletionMonths: previous.historicalCompletionMonths,
                 rereadSessions: previous.rereadSessions,
                 rereadCompletions: previous.rereadCompletions,
                 progress: previous.lastOpenedAt != null &&
@@ -1101,6 +1106,8 @@ class HttpBookRepository implements BookRepository {
       purchaseDate: item['purchaseDate'] != null
           ? DateTime.tryParse(item['purchaseDate'].toString())
           : null,
+      historicalCompletionMonths: parseHistoricalMonths(
+          readingRes is Map ? readingRes['historicalCompletionMonths'] : null),
       rereadCompletions:
           readingRes is Map && readingRes['rereadCompletions'] is List
               ? (readingRes['rereadCompletions'] as List)

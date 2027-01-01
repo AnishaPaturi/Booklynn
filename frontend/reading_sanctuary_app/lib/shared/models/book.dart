@@ -203,6 +203,7 @@ List<Book> groupBookEditions(List<Book> books) {
       rereadSessions:
           ({...primary.rereadSessions, ...secondary.rereadSessions}.toList()
             ..sort()),
+      historicalCompletionMonths: primary.historicalCompletionMonths.isNotEmpty ? primary.historicalCompletionMonths : secondary.historicalCompletionMonths,
       rereadCompletions: ({
         ...primary.rereadCompletions,
         ...secondary.rereadCompletions
@@ -300,6 +301,10 @@ class BookFile {
   }
 }
 
+List<String> parseHistoricalMonths(Object? raw) => raw is List
+    ? raw.whereType<String>().where((s) => RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(s)).toList()
+    : const [];
+
 class Book {
   const Book({
     required this.id,
@@ -340,6 +345,7 @@ class Book {
     this.completionDate,
     this.audioDurationSeconds,
     this.rereadSessions = const [],
+    this.historicalCompletionMonths = const [],
     this.rereadCompletions = const [],
     this.publisher,
     this.isbn,
@@ -389,6 +395,7 @@ class Book {
   final DateTime? completionDate;
   final int? audioDurationSeconds;
   final List<DateTime> rereadSessions;
+  final List<String> historicalCompletionMonths;
   final List<DateTime> rereadCompletions;
   final String? publisher;
   final String? isbn;
@@ -488,6 +495,7 @@ class Book {
         if (rereadSessions.isNotEmpty)
           'rereadSessions':
               rereadSessions.map((d) => d.toUtc().toIso8601String()).toList(),
+        if (historicalCompletionMonths.isNotEmpty) 'historicalCompletionMonths': historicalCompletionMonths,
         if (rereadCompletions.isNotEmpty)
           'rereadCompletions': rereadCompletions
               .map((date) => date.toUtc().toIso8601String())
@@ -658,6 +666,7 @@ class Book {
       acquisitionMethod: json['acquisitionMethod']?.toString(),
       purchaseDate: parseDate(json['purchaseDate']),
       startDate: parseDate(json['startDate'] ?? json['startedAt']),
+      historicalCompletionMonths: parseHistoricalMonths(json['historicalCompletionMonths']),
       completionDate: parseDate(json['completionDate'] ?? json['completedAt']),
       rereadCompletions: (json['rereadCompletions'] as List? ?? const [])
           .map(parseDate)
@@ -719,6 +728,7 @@ class Book {
     DateTime? completionDate,
     int? audioDurationSeconds,
     List<DateTime>? rereadSessions,
+    List<String>? historicalCompletionMonths,
     List<DateTime>? rereadCompletions,
     String? publisher,
     String? isbn,
@@ -768,6 +778,7 @@ class Book {
         completionDate: completionDate ?? this.completionDate,
         audioDurationSeconds: audioDurationSeconds ?? this.audioDurationSeconds,
         rereadSessions: rereadSessions ?? this.rereadSessions,
+        historicalCompletionMonths: historicalCompletionMonths ?? this.historicalCompletionMonths,
         rereadCompletions: rereadCompletions ?? this.rereadCompletions,
         publisher: publisher ?? this.publisher,
         isbn: isbn ?? this.isbn,

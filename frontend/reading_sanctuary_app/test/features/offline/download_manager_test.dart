@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:reading_sanctuary_app/core/sync/services/local_storage_db.dart';
 import 'package:reading_sanctuary_app/features/offline/domain/models/download_task.dart';
@@ -26,6 +27,8 @@ class FakeHttpClient extends http.BaseClient {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   late Directory tempDir;
   late LocalStorageDb localDb;
 

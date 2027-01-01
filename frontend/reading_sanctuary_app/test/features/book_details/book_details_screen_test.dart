@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:reading_sanctuary_app/core/sync/providers/sync_providers.dart';
 import 'package:reading_sanctuary_app/core/sync/services/local_storage_db.dart';
@@ -64,6 +65,8 @@ class _TestBookRepository extends HttpBookRepository {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   late Directory tempDir;
 
   setUp(() async {

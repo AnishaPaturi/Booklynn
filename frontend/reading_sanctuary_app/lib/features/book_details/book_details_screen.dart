@@ -898,7 +898,7 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                       b.status ==
                                                               ReadingStatus
                                                                   .completed
-                                                          ? 'Finished: ${DateFormat.yMMMd().format(b.completionDate ?? b.lastOpenedAt ?? b.addedAt)}'
+                                                          ? (b.completionDate != null ? 'Finished: ${DateFormat.yMMMd().format(b.completionDate!)}' : b.historicalCompletionMonths.isNotEmpty ? 'Finished: ${b.historicalCompletionMonths.last}' : 'Completed')
                                                           : (b.startDate != null
                                                               ? 'Started: ${DateFormat.yMMMd().format(b.startDate!)}'
                                                               : 'Added: ${DateFormat.yMMMd().format(b.addedAt)}'),
@@ -1429,6 +1429,8 @@ class _BookDetailsScreenState extends ConsumerState<BookDetailsScreen> {
                                                   label: const Text(
                                                       'Remove book files'),
                                                 ),
+                                              for (final month in b.historicalCompletionMonths.reversed)
+                                                Text('Finished: ${DateFormat.yMMMM().format(DateTime.parse("${month}-01"))}'),
                                               if (b.rereadSessions
                                                   .isNotEmpty) ...[
                                                 const Divider(),

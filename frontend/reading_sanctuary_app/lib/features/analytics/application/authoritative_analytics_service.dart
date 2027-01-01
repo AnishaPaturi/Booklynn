@@ -112,6 +112,8 @@ abstract final class AuthoritativeAnalyticsService {
             final y = book.completionDate!.year;
             years.add(y);
             byYear[y] = (byYear[y] ?? 0) + 1;
+          } else if (book.historicalCompletionMonths.isNotEmpty) {
+            datedCompleted++;
           } else if (book.rereadCompletions.isNotEmpty) {
             datedCompleted++;
             final latest = book.rereadCompletions.last;
@@ -136,6 +138,14 @@ abstract final class AuthoritativeAnalyticsService {
           break;
       }
 
+      for (final month in book.historicalCompletionMonths) {
+        final y = int.parse(month.substring(0,4));
+        years.add(y);
+        byYear[y] = (byYear[y] ?? 0) + 1;
+      }
+      if (book.historicalCompletionMonths.isNotEmpty) {
+        rereadEvents += book.historicalCompletionMonths.length - 1;
+      }
       for (final rereadDate in book.rereadCompletions) {
         if (book.completionDate != null &&
             rereadDate.year == book.completionDate!.year &&
@@ -223,6 +233,11 @@ abstract final class AuthoritativeAnalyticsService {
     final seen = <String>{};
 
     for (final book in activeBooks) {
+      for (final month in book.historicalCompletionMonths) {
+        if (int.parse(month.substring(0,4)) == year) {
+          monthBuckets[int.parse(month.substring(5))]!.add(book.title);
+        }
+      }
       if (book.status == ReadingStatus.completed &&
           book.completionDate != null &&
           book.completionDate!.year == year) {

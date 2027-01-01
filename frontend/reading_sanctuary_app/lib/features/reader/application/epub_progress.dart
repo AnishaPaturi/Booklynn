@@ -9,7 +9,7 @@ double? epubWholeBookProgress({
   if (atEnd) return 100.0;
   final validLocations = ordinal != null && count != null &&
       count > 1 && ordinal >= 0 && ordinal < count;
-  final fraction = validLocations ? ordinal! / (count! - 1) : fallbackFraction;
+  final fraction = validLocations ? ordinal / (count - 1) : fallbackFraction;
   if (!fraction.isFinite || fraction < 0 || fraction > 1) return null;
   return (fraction * 100).clamp(0.0, 99.9).toDouble();
 }

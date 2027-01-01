@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:reading_sanctuary_app/features/analytics/application/authoritative_analytics_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -36,6 +37,8 @@ void main() {
           'status': 'COMPLETED',
           'currentPage': 0,
           'rereadSessions': [],
+          if (i == 0)
+            'historicalCompletionMonths': ['2024-11', '2025-03', '2025-03'],
           'rereadCompletions': [],
         },
         'files': [],
@@ -83,6 +86,11 @@ void main() {
     );
     final cached = await restarted.getCachedBooks();
     expect(cached.length, 263);
+    for (final library in [books, cached]) {
+      final report = AuthoritativeAnalyticsService.reconcileLibrary(library);
+      expect(report.completedByYear[2024], 1);
+      expect(report.completedByYear[2025], 2);
+    }
     expect(cached.every((book) => book.status == ReadingStatus.completed), isTrue);
   });
 }
