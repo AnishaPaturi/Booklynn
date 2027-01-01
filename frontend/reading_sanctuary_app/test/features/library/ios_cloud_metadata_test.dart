@@ -66,7 +66,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(
         prefs.getKeys().where((key) => key.contains('sanctuary_dynamic_books')),
-        isEmpty);
+        isNotEmpty);
   });
 
   test('iOS cloud library surfaces save failure without a local fallback',

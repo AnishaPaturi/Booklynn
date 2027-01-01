@@ -18,6 +18,10 @@ public interface BookReadingHistoryRepository
     @Query("SELECT h FROM BookReadingHistory h JOIN FETCH h.book b WHERE b.createdBy.id = :userId ORDER BY h.changedAt DESC")
     List<BookReadingHistory> findAllForLibrary(@Param("userId") UUID userId);
 
+    @Query("SELECT h FROM BookReadingHistory h JOIN FETCH h.book b WHERE b.createdBy.id = :userId AND b.id IN :bookIds ORDER BY h.changedAt DESC")
+    List<BookReadingHistory> findForLibraryBooks(@Param("userId") UUID userId,
+            @Param("bookIds") java.util.Collection<UUID> bookIds);
+
     @Query("SELECT h FROM BookReadingHistory h JOIN FETCH h.book b " +
            "WHERE b.createdBy.id = :userId " +
            "AND b.readingStatus <> :deletedStatus " +

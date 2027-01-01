@@ -21,7 +21,7 @@ import com.readingsanctuary.api.book.service.BookService;
 @RequestMapping("/api/v1/books")
 public class BookController {
 
-    @GetMapping("/library")
+    @GetMapping(value = "/library", params = "!page")
     public ResponseEntity<List<BookService.LibraryBookResponse>> getLibrary(
             @AuthenticationPrincipal Jwt jwt) {
 
@@ -69,6 +69,32 @@ public class BookController {
         UUID userId = UUID.fromString(jwt.getSubject());
 
         return ResponseEntity.ok(bookService.getAllBooksPaged(userId, page, size));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.readingsanctuary.api.bookreading.service.BookReadingService libraryReading;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.readingsanctuary.api.bookfile.service.BookFileService libraryFiles;
+
+    public record LibraryEntry(
+            @com.fasterxml.jackson.annotation.JsonUnwrapped BookResponse book,
+            com.readingsanctuary.api.bookreading.dto.ReadingResponse reading,
+            List<com.readingsanctuary.api.bookfile.dto.BookFileResponse> files) {}
+
+    @GetMapping(value = "/library", params = "page")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ResponseEntity<Page<LibraryEntry>> getLibrary(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size,
+            @AuthenticationPrincipal Jwt jwt) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        var books = bookService.getAllBooksPaged(userId, page, size);
+        var ids = books.getContent().stream().map(BookResponse::id).toList();
+        var reading = libraryReading.getReadingForBooks(userId, ids);
+        var files = libraryFiles.getFilesForBooks(userId, ids);
+        return ResponseEntity.ok(books.map(book -> new LibraryEntry(
+                book, reading.get(book.id()), files.getOrDefault(book.id(), List.of()))));
     }
 
     // Get Deleted books

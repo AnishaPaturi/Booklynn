@@ -184,9 +184,19 @@ class LocalBookImportService implements BookUploadService {
               (item) => item.storageKey == 'sha256:$hash').first;
           // A matching fingerprint is sufficient to repair a missing copy.
           // Keep the book identity and all reading metadata unchanged.
+          final resolved = await _books.resolveMediaPath(matching.id);
           if (!matching.id.startsWith('content://') &&
-              !await File(matching.id).exists()) {
-            final replacement = matching.copyWith(id: file.path);
+              !await File(resolved).exists()) {
+            // Restore a managed attachment at its original resolved location
+            // so saved audio timestamps and EPUB positions keep their file ID.
+            final root = Directory('${(await _directory()).path}/booklynn-books')
+                .absolute.path;
+            final target = File(resolved).absolute;
+            var replacement = matching.copyWith(id: file.path);
+            if (target.parent.path == root) {
+              await file.rename(target.path);
+              replacement = matching;
+            }
             final repaired = book.copyWith(files: [
               for (final item in book.files)
                 if (item.id == matching.id) replacement else item,

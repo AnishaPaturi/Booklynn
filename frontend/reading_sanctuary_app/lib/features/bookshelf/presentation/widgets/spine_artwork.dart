@@ -35,6 +35,7 @@ final spineArtworkProvider =
   if (value != null && value.isNotEmpty) {
     return base64Decode(value);
   }
+  if (prefs.getString(_sourceKey(id)) == 'designed_fallback') return null;
   if (R02SpineService.isSyncableBookId(id)) {
     final service = R02SpineService(apiClient: ref.read(apiClientProvider));
     final remote =
@@ -69,20 +70,35 @@ final backCoverArtworkProvider =
 
 Future<bool> showSpineArtworkDialog(
     BuildContext context, WidgetRef ref, Book book) async {
+  Uint8List? existing;
+  try {
+    existing = await ref.read(spineArtworkProvider(book.id).future);
+  } catch (_) {
+    // A missing remote image must not prevent local artwork editing.
+  }
+  if (!context.mounted) return false;
   final result = await showDialog<_SpineSelectionResult>(
     context: context,
     builder: (_) => _SpineDialog(
       book: book,
+      existingArtwork: existing,
       service: R02SpineService(apiClient: ref.read(apiClientProvider)),
     ),
   );
   if (result == null || !context.mounted) return false;
   final prefs = await AccountPreferences.getInstance();
-  await prefs.setString(_key(book.id), base64Encode(result.bytes));
+  if (result.bytes.isEmpty && result.isDesignedFallback) {
+    await prefs.setString(_key(book.id), '');
+  } else {
+    await prefs.setString(_key(book.id), base64Encode(result.bytes));
+  }
   await prefs.setString(_sourceKey(book.id), result.sourceKind);
   if (context.mounted) {
     ref.invalidate(spineArtworkProvider(book.id));
     ref.invalidate(spineSourceProvider(book.id));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('Spine saved to your bookshelf')),
+    );
   }
 
   if (!context.mounted) return true;
@@ -116,7 +132,8 @@ class _SpineSelectionResult {
 }
 
 class _SpineDialog extends StatefulWidget {
-  const _SpineDialog({required this.book, required this.service});
+  const _SpineDialog({required this.book, required this.service, this.existingArtwork});
+  final Uint8List? existingArtwork;
   final Book book;
   final R02SpineService service;
 
@@ -294,7 +311,7 @@ class _SpineDialogState extends State<_SpineDialog> {
             if (!mounted) return;
             final crop = await showDialog<Uint8List>(
               context: context,
-              builder: (_) => SpineCropDialog(image: frame.image),
+              builder: (_) => SpineCropDialog(image: frame.image, autoDetect: false),
             );
             if (mounted && crop != null) {
               setState(() {
@@ -307,7 +324,7 @@ class _SpineDialogState extends State<_SpineDialog> {
                 _sourceLabel = sourceLabel;
                 _notice = editionVerified
                     ? 'ISBN metadata matches. Check the crop before applying.'
-                    : 'Private spine crop ready to apply ($sourceLabel).';
+                    : 'Spine preview ready. Tap Save spine to update your bookshelf.';
               });
             }
           } finally {
@@ -328,7 +345,7 @@ class _SpineDialogState extends State<_SpineDialog> {
   Widget build(BuildContext context) {
     final validIsbn = _validIsbn;
     return AlertDialog(
-      title: const Text('Spine Extraction & Artwork'),
+      title: const Text('Spine Studio'),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -342,29 +359,40 @@ class _SpineDialogState extends State<_SpineDialog> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Use 4-corner perspective warp on a spine photo, check the shared ISBN catalogue, or generate a designed fallback.',
+                'Photograph or upload your book spine, adjust its corners, then preview it on your bookshelf.',
                 style: TextStyle(fontSize: 12.5),
               ),
+              if (widget.existingArtwork != null && _art == null) ...[
+                const SizedBox(height: 12),
+                const Text('Current spine'),
+                const SizedBox(height: 6),
+                Image.memory(widget.existingArtwork!, height: 140, fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Text('Current artwork unavailable')),
+                const SizedBox(height: 6),
+                const Text('Choose a new photo to replace this spine. Your current artwork stays until you save.'),
+              ],
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 6, children: [
-                OutlinedButton(
+                FilledButton.tonalIcon(
                     onPressed: _busy ? null : _pick,
-                    child: const Text('Upload & 4-Corner Crop')),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Upload photo')),
                 if (!kIsWeb &&
                     (defaultTargetPlatform == TargetPlatform.android ||
                         defaultTargetPlatform == TargetPlatform.iOS))
-                  OutlinedButton(
+                  FilledButton.icon(
                       onPressed: _busy ? null : _takePhoto,
-                      child: const Text('Take photo (Stage B)')),
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: const Text('Scan spine')),
                 OutlinedButton(
                     onPressed: _busy ? null : _search,
-                    child: const Text('Find online (Stage A)')),
+                    child: const Text('Find spine online')),
                 OutlinedButton(
                     onPressed: _busy ? null : _searchWeb,
                     child: const Text('Google Images')),
                 OutlinedButton(
                     onPressed: _busy ? null : _generateDesignedFallback,
-                    child: const Text('Designed spine (Stage D)')),
+                    child: const Text('Generate spine')),
               ]),
               if (_busy) ...[
                 const SizedBox(height: 10),
@@ -463,12 +491,19 @@ class _SpineDialogState extends State<_SpineDialog> {
         ),
       ),
       actions: [
+        if (widget.existingArtwork != null)
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context,
+              _SpineSelectionResult(bytes: Uint8List(0), stage: 'STAGE_D_DESIGNED',
+                sourceKind: 'designed_fallback', editionVerified: false,
+                isDesignedFallback: true, sourceLabel: 'Reset to generated spine')),
+            child: const Text('Reset spine'),
+          ),
         TextButton(
-            onPressed: () => Navigator.pop(context), child: const Text('Skip')),
+            onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
           onPressed: _busy ||
-                  _art == null ||
-                  (!_isDesignedFallback && !_confirmedArtwork)
+                  _art == null
               ? null
               : () => Navigator.pop(
                     context,
@@ -481,7 +516,7 @@ class _SpineDialogState extends State<_SpineDialog> {
                       sourceLabel: _sourceLabel,
                     ),
                   ),
-          child: const Text('Use this spine'),
+          child: const Text('Save spine'),
         ),
       ],
     );

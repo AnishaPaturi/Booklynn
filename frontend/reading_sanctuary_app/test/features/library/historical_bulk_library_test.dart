@@ -70,5 +70,19 @@ void main() {
     );
     expect(books.every((book) => book.files.isEmpty), isTrue);
     expect(requests, ['/api/v1/books/library']);
+
+    // A cold restart without a server connection must still show the titles.
+    final restarted = HttpBookRepository(
+      cloudMetadata: true,
+      localDeviceBooksService: LocalDeviceBooksService(),
+      apiClient: ApiClient(
+        baseUrl: 'https://example.test/api/v1',
+        tokenProvider: () => 'signed-in',
+        client: MockClient((_) async => throw StateError('offline')),
+      ),
+    );
+    final cached = await restarted.getCachedBooks();
+    expect(cached.length, 263);
+    expect(cached.every((book) => book.status == ReadingStatus.completed), isTrue);
   });
 }

@@ -995,7 +995,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   void _onPositionChanged(ReaderPosition position) {
+    if (!mounted || !position.progressPercentage.isFinite) return;
     _latestReaderPosition = position;
+    // Persist the CFI immediately, independently of the next widget frame.
+    ref.read(readerPositionServiceProvider).onPositionChanged(
+        bookId: widget.bookId, fileId: widget.fileId, position: position);
+    if (position.locationType == 'EPUB_CFI') {
+      _scheduleBookProgressUpdate(position.progressPercentage / 100.0);
+    }
     _scheduleNarrationFollowCheck(position);
     _trackVisibleLocation(position);
     _scheduleIosWidgetSync(position);
@@ -1004,19 +1011,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _historyDebounce =
         Timer(const Duration(milliseconds: 650), _saveHistoryPosition);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !identical(_latestReaderPosition, position)) return;
 
       ref.read(readerCurrentPositionProvider.notifier).state = position;
       ref.read(openDocumentsProvider.notifier).updateProgress(
             bookId: widget.bookId,
             fileId: widget.fileId,
             progressPercentage: position.progressPercentage,
-          );
-
-      ref.read(readerPositionServiceProvider).onPositionChanged(
-            bookId: widget.bookId,
-            fileId: widget.fileId,
-            position: position,
           );
 
       ref.read(activityTrackingServiceProvider).updateProgress(
@@ -1041,9 +1042,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               totalPages: position.totalPages,
             );
 
-        _scheduleBookProgressUpdate(
-          position.progressPercentage / 100.0,
-        );
       } else if (position.locationType == 'PDF_PAGE') {
         _pdfPageTotal = position.totalPages;
         _pdfCurrentPage = position.pageNumber;
@@ -2038,7 +2036,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         readingProgressNotifierProvider(progressParams).select((_) => null));
 
     final docAsync = ref.watch(readerDocumentProvider(_args));
-    final currentPosition = ref.watch(readerCurrentPositionProvider);
+    final currentPosition = ref.watch(readerCurrentPositionProvider) ??
+        docAsync.valueOrNull?.initialPosition;
     final savedSettings = ref.watch(bookReaderSettingsProvider(widget.bookId));
     final settings = _effectiveSettings(savedSettings);
     final bookmarksAsync = ref.watch(readerBookmarksProvider(widget.bookId));

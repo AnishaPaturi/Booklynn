@@ -231,7 +231,9 @@ class ReadingProgressNotifier extends StateNotifier<ReadingProgressState> {
       isLoading: false,
       chapterHref: chapterHref ?? state.chapterHref,
       epubCfi: cfi,
-      progressPercentage: progressPercentage ?? state.progressPercentage,
+      progressPercentage: progressPercentage != null && progressPercentage.isFinite
+          ? progressPercentage.clamp(0.0, 100.0).toDouble()
+          : state.progressPercentage,
       currentPage: pageNumber ?? state.currentPage,
       totalPages: totalPages ?? state.totalPages,
       format: 'EPUB',
@@ -437,10 +439,10 @@ class ReadingProgressParams {
           runtimeType == other.runtimeType &&
           bookId == other.bookId &&
           bookFileId == other.bookFileId &&
-          format == other.format;
+          format.trim().toUpperCase() == other.format.trim().toUpperCase();
 
   @override
-  int get hashCode => Object.hash(bookId, bookFileId, format);
+  int get hashCode => Object.hash(bookId, bookFileId, format.trim().toUpperCase());
 }
 
 final readingProgressNotifierProvider = StateNotifierProvider.autoDispose
@@ -453,6 +455,6 @@ final readingProgressNotifierProvider = StateNotifierProvider.autoDispose
     bookId: params.bookId,
     canonical: CanonicalSyncService(
         apiClient: ref.watch(apiClientProvider).boundToCurrentSession()),
-    format: params.format,
+    format: params.format.trim().toUpperCase(),
   );
 });

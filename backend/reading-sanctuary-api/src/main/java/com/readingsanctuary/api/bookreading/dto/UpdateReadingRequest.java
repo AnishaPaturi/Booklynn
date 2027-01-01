@@ -26,6 +26,15 @@ public record UpdateReadingRequest(
 
     String dnfReason,
 
-    String dnfNotes
+    String dnfNotes,
 
-) {}
+    Double progressPercentage
+
+) {
+    // Backwards-compatible constructor for existing internal callers.
+    public UpdateReadingRequest(ReadingStatus status, Integer currentPage, Integer totalPages,
+            LocalDate startedAt, LocalDate completedAt, OffsetDateTime dnfAt,
+            String dnfReason, String dnfNotes) {
+        this(status, currentPage, totalPages, startedAt, completedAt, dnfAt, dnfReason, dnfNotes, null);
+    }
+}

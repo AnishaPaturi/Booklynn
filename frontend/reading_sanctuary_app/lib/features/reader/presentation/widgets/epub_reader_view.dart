@@ -12,6 +12,7 @@ import 'epub_local_source_stub.dart'
 import '../../../../core/widgets/clay_components.dart';
 import '../../../annotations/domain/annotation_type.dart';
 import '../../../annotations/domain/book_annotation.dart';
+import '../../application/epub_progress.dart';
 import '../../data/models/reader_chapter.dart';
 import '../../data/models/reader_position.dart';
 import '../../data/models/reader_settings.dart';
@@ -75,6 +76,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
   double _lastProgress = 0.0;
   double? _pendingWidgetProgress;
+  double? _pendingSeekPercentage;
   String? _currentCfi;
   String? _layoutResumeCfi;
   CustomFontEntry? _customFont;
@@ -156,6 +158,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
       _positionRevision++;
       _controller = EpubController();
       _ignoreSavedPosition = fromBeginning;
+      if (fromBeginning) {
+        _currentCfi = null;
+        _lastProgress = 0;
+        _pendingSeekPercentage = null;
+      }
       _layoutResumeCfi = fromBeginning ? null : resumeCfi ?? _layoutResumeCfi;
       _loadFailed = false;
       _isEpubLoaded = false;
@@ -195,15 +202,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
   }
 
   Future<void> toProgressPercentage(double percentage) async {
-    if (!_isEpubLoaded || _isDisposed) {
-      debugPrint('EPUB seek ignored: reader not loaded.');
-      return;
-    }
-
-    if (!_locationsReady) {
-      debugPrint(
-        'EPUB seek ignored: location generation is not complete.',
-      );
+    if (_isDisposed || !percentage.isFinite) return;
+    if (!_isEpubLoaded || !_locationsReady) {
+      // A seek during indexing must be applied rather than silently dropped.
+      _pendingSeekPercentage = percentage.clamp(0.0, 100.0).toDouble();
       return;
     }
 
@@ -456,7 +458,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
       if (!count || loc?.start?.cfi !== cfi) return null;
       const index = locations.locationFromCfi(cfi);
       if (index < 0 || index >= count) return null;
-      const end = loc.atEnd === true && loc.end.index === rendition.book.spine.last().index;
+      const last = rendition.book.spine.last();
+      const end = loc?.atEnd === true && loc?.end?.index === last?.index;
       return [index, count, end, loc.start.index].join('|');
     };
     window.booklynnTextAnchor = function (cfi) {
@@ -637,7 +640,6 @@ class EpubReaderViewState extends State<EpubReaderView> {
     if (_isDisposed || _restoringWidgetPosition) return;
 
     if (_reflowing ||
-        !_locationsReady ||
         !location.startCfi.startsWith('epubcfi(')) return;
     final revision = ++_positionRevision;
     int? ordinal, count, spine;
@@ -660,16 +662,26 @@ class EpubReaderViewState extends State<EpubReaderView> {
         revision != _positionRevision ||
         _reflowing ||
         _restoringWidgetPosition) return;
-    final fraction = ordinal != null && count != null && count > 1
-        ? ordinal / (count - 1)
-        : location.progress;
-    if (!fraction.isFinite ||
-        fraction < 0 ||
-        fraction > 1 ||
-        (ordinal == null && fraction == 1 && !atEnd)) return;
+    final measured = epubWholeBookProgress(
+      fallbackFraction: location.progress,
+      ordinal: ordinal,
+      count: count,
+      atEnd: atEnd,
+    );
+    if (ordinal != null && count != null && count > 0) {
+      _locationsReady = true;
+    }
+    // Initial restore and relayout can emit a transient zero before opening
+    // the saved CFI. Never overwrite a non-zero saved position with that event.
+    if (!_ignoreSavedPosition && _currentCfi == null && _savedCfi != null &&
+        location.startCfi != _savedCfi && _lastProgress > 0 &&
+        (measured == null || measured == 0)) return;
+    if (!_locationsReady &&
+        (measured == null || measured == 0) && _currentCfi == null) return;
     _currentCfi = location.startCfi;
-    _lastProgress =
-        atEnd ? 100.0 : (fraction * 100).clamp(0.0, 99.4).toDouble();
+    if (measured != null && (_locationsReady || measured > 0)) {
+      _lastProgress = measured;
+    }
 
     final position = ReaderPosition(
       locationType: 'EPUB_CFI',
@@ -712,6 +724,12 @@ class EpubReaderViewState extends State<EpubReaderView> {
     _locationsReady = true;
 
     debugPrint('EPUB locations generated successfully.');
+    final pendingSeek = _pendingSeekPercentage;
+    if (pendingSeek != null && _isEpubLoaded) {
+      _pendingSeekPercentage = null;
+      await toProgressPercentage(pendingSeek);
+      return;
+    }
 
     final pendingWidgetProgress = _pendingWidgetProgress;
     if (pendingWidgetProgress != null && pendingWidgetProgress > 0) {
@@ -1056,6 +1074,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
               if (_isDisposed || attempt != _attempt || _loadFailed) return;
               _loadTimer?.cancel();
               if (!_isEpubLoaded) setState(() => _isEpubLoaded = true);
+              if (_locationsReady && _pendingSeekPercentage != null) {
+                final pending = _pendingSeekPercentage!;
+                _pendingSeekPercentage = null;
+                unawaited(toProgressPercentage(pending));
+              }
 
               debugPrint('EPUB successfully loaded.');
 

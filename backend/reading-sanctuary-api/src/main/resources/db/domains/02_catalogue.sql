@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS books (
     reading_status reading_status NOT NULL DEFAULT 'TO_READ'::reading_status,
     current_page integer NOT NULL DEFAULT 0,
     total_pages integer,
+    reading_progress_percentage double precision,
     started_at date,
     completed_at date,
     last_read_at timestamptz,

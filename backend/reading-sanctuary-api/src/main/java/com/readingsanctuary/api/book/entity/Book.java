@@ -91,6 +91,12 @@ public class Book {
     @Column(name = "total_pages")
     private Integer totalPages;
 
+    @Column(name = "reading_progress_percentage")
+    private Double readingProgressPercentage;
+
+    public Double getReadingProgressPercentage() { return readingProgressPercentage; }
+    public void setReadingProgressPercentage(Double value) { readingProgressPercentage = value; }
+
     @Column(name = "audio_duration_seconds")
     private Long audioDurationSeconds;
 

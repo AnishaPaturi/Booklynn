@@ -27,11 +27,14 @@ class ReadingSanctuaryApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final choice = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
-    final devicePrefs = ref.watch(devicePreferencesProvider);
-    ref.watch(accountPreferencesStateProvider);
+    final highContrast = ref.watch(
+      devicePreferencesProvider.select((prefs) => prefs.highContrast),
+    );
+    // Keep account preferences initialized without rebuilding the app on every change.
+    ref.listen(accountPreferencesStateProvider, (_, __) {});
     final baseTheme =
         choice == AppThemeChoice.dark ? AppTheme.dark() : AppTheme.parchment();
-    final effectiveTheme = devicePrefs.highContrast
+    final effectiveTheme = highContrast
         ? baseTheme.copyWith(
             colorScheme: baseTheme.colorScheme.copyWith(
               outline: choice == AppThemeChoice.dark

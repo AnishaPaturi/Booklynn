@@ -190,6 +190,17 @@ public class BookshelfFigurinesController {
         return Map.of("id", id, "version", nextVer, "saved", true);
     }
 
+    @Transactional
+    @DeleteMapping("/figurines/{id}")
+    public Map<String, Object> deleteFigurine(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        UUID userId = UUID.fromString(jwt.getSubject());
+        // Idempotent, scoped to the authenticated owner. Versions cascade
+        // from this one profile; identical collectibles remain untouched.
+        db.update("DELETE FROM figurine_profiles WHERE id = ? AND user_id = ?", id, userId);
+        return Map.of("deleted", true);
+    }
+
     public record SpineJobRequest(String stage, String status, boolean editionVerified, String sourceLabel, BigDecimal confidence, boolean isDesignedFallback, String diagnosticsJson) {}
 
     @PostMapping("/books/{bookId}/spine-job")

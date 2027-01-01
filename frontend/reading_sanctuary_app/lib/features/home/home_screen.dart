@@ -1,3 +1,4 @@
+import '../../core/widgets/library_loading_skeleton.dart';
 import '../audiobook/presentation/providers/audiobook_provider.dart';
 import '../audiobook/presentation/providers/audiobook_library_provider.dart';
 import 'package:flutter/material.dart';
@@ -140,9 +141,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         Expanded(
                           child: booksAsync.when(
-                            loading: () => const Center(
-                              child: CircularProgressIndicator(
-                                  color: ClayColors.primaryPurple),
+                            loading: () => const Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                                  child: HeroReadingBanner(),
+                                ),
+                                Expanded(child: LibraryLoadingSkeleton()),
+                              ],
                             ),
                             error: (e, _) => Center(
                               child: Text(
@@ -159,9 +166,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 onRefresh: () async {
                                   ref.invalidate(homeReadingProgressProvider);
                                   ref.invalidate(booksProvider);
-                                  await ref.read(booksProvider.future);
-                                  await ref
-                                      .read(homeReadingProgressProvider.future);
+                                  await Future.wait<void>([
+                                    ref.read(booksProvider.future).then<void>((_) {}),
+                                    ref.read(homeReadingProgressProvider.future).then<void>((_) {}),
+                                  ]);
                                 },
                                 child: SingleChildScrollView(
                                   controller: _mainScrollController,

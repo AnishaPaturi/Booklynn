@@ -78,7 +78,8 @@ class AccountPreferences {
       return '$support/${parts.skip(index).join('/')}';
     }
     if (index == document &&
-        (folder == 'audiobook-media' || folder == 'voice-recordings')) {
+        (folder == 'audiobook-media' || folder == 'voice-recordings' ||
+            folder == 'sanctuary_offline')) {
       return '$docs/${parts.skip(index).join('/')}';
     }
     return path;

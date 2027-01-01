@@ -416,7 +416,7 @@ class BookshelfSection extends ConsumerWidget {
         onAcceptWithDetails: (details) =>
             _openFigurineDrop(context, details.data, gapIndex),
         builder: (context, candidates, rejected) => SizedBox(
-          width: candidates.isEmpty ? 0 : 28,
+          width: candidates.isEmpty ? 6 : 28,
           height: bookHeight,
           child: candidates.isEmpty
               ? null
@@ -438,6 +438,7 @@ class BookshelfSection extends ConsumerWidget {
           onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
           child: Tooltip(
             message: '${fig.characterName} (hold to move)',
+            triggerMode: TooltipTriggerMode.manual,
             child: wrapWithShadow(
                 Padding(
                     padding: EdgeInsets.symmetric(
@@ -484,9 +485,12 @@ class BookshelfSection extends ConsumerWidget {
       final currentH = bookHeight *
           factor *
           (showAsSpine ? BookshelfBookSpine.heightFactorFor(book) : 1);
-      final currentW =
-          (showAsSpine ? BookshelfBookSpine.widthFor(book) : bookWidth) *
-              factor;
+      final artworkRatio = showAsSpine
+          ? ref.watch(spineAspectRatioProvider(book.id)).valueOrNull
+          : null;
+      final currentW = artworkRatio != null && artworkRatio.isFinite && artworkRatio > 0
+          ? (currentH * artworkRatio).clamp(12.0 * factor, 72.0 * factor).toDouble()
+          : (showAsSpine ? BookshelfBookSpine.widthFor(book) : bookWidth) * factor;
 
       void handleTap() {
         if (sizeSettings.isResizeModeActive) {

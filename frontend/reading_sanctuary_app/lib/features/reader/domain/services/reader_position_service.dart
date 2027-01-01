@@ -41,21 +41,28 @@ class ReaderPositionService {
     });
   }
 
-  Future<void> flushPending() async {
+  Future<void> _remoteWrites = Future<void>.value();
+
+  Future<void> flushPending() {
     _debounceTimer?.cancel();
-    if (_pendingPosition != null && _currentBookId != null && _currentFileId != null) {
+    final position = _pendingPosition;
+    final bookId = _currentBookId;
+    final fileId = _currentFileId;
+    if (position == null || bookId == null || fileId == null) {
+      return _remoteWrites;
+    }
+    // Clear before awaiting; a relocation during the network request remains
+    // pending, and queued snapshots reach the server in reading order.
+    _pendingPosition = null;
+    _remoteWrites = _remoteWrites.then((_) async {
       try {
         await repository.savePosition(
-          bookId: _currentBookId!,
-          fileId: _currentFileId!,
-          position: _pendingPosition!,
-        );
+          bookId: bookId, fileId: fileId, position: position);
       } catch (e) {
         debugPrint('Failed to save debounced position: $e');
-      } finally {
-        _pendingPosition = null;
       }
-    }
+    });
+    return _remoteWrites;
   }
 
   void dispose() {

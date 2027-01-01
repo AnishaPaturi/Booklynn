@@ -40,8 +40,7 @@ class LocalDeviceBooksService {
 
   Future<List<Book>> getLocalBooks() async {
     try {
-      final prefs =
-          await _accountStore.timeout(const Duration(milliseconds: 500));
+      final prefs = await _accountStore;
       final raw = prefs.getString(_storageKey);
       if (raw == null || raw.isEmpty) return <Book>[];
       final decoded = jsonDecode(raw);
@@ -153,6 +152,9 @@ class LocalDeviceBooksService {
     await _persistAll(all);
   }
 
+  Future<String> resolveMediaPath(String path) async =>
+      (await _accountStore).resolveMediaPath(path);
+
   Future<String> _managedRoot()async{
     final support=await getApplicationSupportDirectory();
     final owner=(await _accountStore).accountId??'signed-out';
@@ -178,7 +180,7 @@ class LocalDeviceBooksService {
     }
     final remaining = <BookFile>[];
     for (final attachment in book.files) {
-      final file = File(attachment.id);
+      final file = File(await resolveMediaPath(attachment.id));
       if (root == null ||
           !(attachment.storageKey?.startsWith('sha256:') ?? false) ||
           file.parent.absolute.path != root) {
@@ -260,10 +262,10 @@ class LocalDeviceBooksService {
       final managedRoot = await _managedRoot();
       for (final attachment in removed.files) {
         if (!(attachment.storageKey?.startsWith('sha256:') ?? false)) continue;
-        final file = File(attachment.id);
+        final file = File(await resolveMediaPath(attachment.id));
         if (file.parent.absolute.path == managedRoot &&
             !all.any(
-                (book) => book.files.any((item) => item.id == file.path)) &&
+                (book) => book.files.any((item) => item.id == attachment.id)) &&
             await file.exists()) {
           await file.delete();
         }

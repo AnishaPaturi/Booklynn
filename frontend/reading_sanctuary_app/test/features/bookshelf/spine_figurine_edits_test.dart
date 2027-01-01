@@ -10,6 +10,40 @@ import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/sp
 import 'package:reading_sanctuary_app/features/bookshelf/presentation/widgets/figurine_studio_modal.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('move one duplicate across shelves and delete only its placement', () async {
+    SharedPreferences.setMockInitialValues({});
+    final rows = [
+      {'id': 'one', 'shelf_id': 'system:all', 'character_name': 'Same'},
+      {'id': 'two', 'shelf_id': 'system:all', 'character_name': 'Same'},
+    ];
+    final api = ApiClient(
+      baseUrl: 'https://example.invalid',
+      tokenProvider: () => 'fixture',
+      client: MockClient((request) async {
+        if (request.method == 'DELETE') {
+          expect(request.url.path, endsWith('/figurines/one'));
+          rows.removeWhere((row) => row['id'] == 'one');
+          return http.Response('{"deleted":true}', 200);
+        }
+        return http.Response(jsonEncode(rows), 200);
+      }),
+    );
+    final store = ShelfFigurinesNotifier(apiClient: api, isAuthenticated: true);
+    addTearDown(store.dispose);
+    expect(await store.loadAll(), isTrue);
+    final moved = store.state['system:all']!.first.copyWith(
+      shelfId: 'system:completed', pendingSync: true);
+    store.upsertLocal(moved, previousId: 'one', sourceShelfId: 'system:all');
+    expect(await store.loadAll(), isTrue);
+    expect(store.state['system:all']!.map((f) => f.id), ['two']);
+    expect(store.state['system:completed']!.single.id, 'one');
+    await store.deletePlacement(moved);
+    expect(await store.loadAll(), isTrue);
+    expect(store.state.values.expand((list) => list).map((f) => f.id), ['two']);
+  });
+
   test('refresh retains offline drafts and replaces a local ID after retry',
       () async {
     SharedPreferences.setMockInitialValues({});

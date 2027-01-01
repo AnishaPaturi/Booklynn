@@ -35,6 +35,9 @@ class _TestBookRepository extends HttpBookRepository {
 
   @override
   Future<List<Book>> getBooks() async => List.unmodifiable(_books);
+
+  @override
+  Future<List<Book>> getCachedBooks() async => List.unmodifiable(_books);
   @override
   Future<void> updateStatus(String id, ReadingStatus status,
       {DateTime? dnfDate, String? dnfNotes, String? dnfReason}) async {}

@@ -2,6 +2,8 @@ import '../../../reading_activity/activity_store.dart';
 import '../../../reading_activity/audiobook_activity_sampler.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:io';
+import '../../../../core/account_preferences.dart';
+import '../../../../core/sync/providers/sync_providers.dart';
 import 'dart:convert';
 import '../../../home/presentation/providers/home_reading_progress_provider.dart';
 import '../../services/audiobook_metadata_service.dart';
@@ -324,15 +326,43 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
           currentChapterIndex: 0,
           isCompleted: false);
       final token = _ref.read(authTokenProvider);
-      final isLocal = !kIsWeb && track.bookId.startsWith('local_');
-      if (isLocal &&
-          !track.fileId.startsWith('content://') &&
-          !await File(track.fileId).exists()) {
-        throw const FileSystemException(
-            'The local audiobook file is missing. Import it again.');
+      final isLocalReference = !kIsWeb &&
+          (track.bookId.startsWith('local_') ||
+              track.fileId.startsWith('/') ||
+              track.fileId.startsWith('content://') ||
+              track.fileId.startsWith('ios-folder://'));
+      String? localPath;
+      if (!kIsWeb) {
+        final owner = _ref.read(authNotifierProvider).user?.id;
+        final prefs = await AccountPreferences.forAccount(owner);
+        if (isLocalReference) {
+          final reference = await prefs.resolveMediaPath(track.fileId);
+          if (reference.startsWith('content://') ||
+              reference.startsWith('ios-folder://') ||
+              await File(reference).exists()) {
+            localPath = reference;
+          }
+        } else {
+          try {
+            final downloads = _ref.read(downloadManagerProvider);
+            await downloads.init().timeout(const Duration(seconds: 2));
+            localPath = downloads.getLocalFilePath(track.fileId);
+          } catch (_) {
+            // A slow/offline download index must not block cloud playback.
+          }
+        }
+        if (!mounted ||
+            _ref.read(authNotifierProvider).user?.id != owner ||
+            state.currentTrack?.fileId != track.fileId ||
+            state.currentTrack?.bookId != track.bookId) return;
+        if (isLocalReference && localPath == null) {
+          throw const FileSystemException(
+              'The local audiobook file is missing. Relink the original file in Settings → Local Library Recovery.');
+        }
       }
+      final isLocal = localPath != null;
       final filePath = '/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
-      var audioUrl = isLocal ? track.fileId : '${ApiConfig.baseUrl}$filePath';
+      var audioUrl = localPath ?? '${ApiConfig.baseUrl}$filePath';
       final headers = <String, String>{
         if (!kIsWeb && !isLocal && token != null && token.isNotEmpty)
           'Authorization': 'Bearer $token',
@@ -342,13 +372,17 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         if (!mounted || state.currentTrack?.fileId != track.fileId ||
             state.currentTrack?.bookId != track.bookId) return;
       }
-      final saved = await _positionService.getPosition(
-          bookId: track.bookId, fileId: track.fileId);
+      // Position restoration and local metadata extraction are independent.
+      final (saved, meta) = await (
+        _positionService.getPosition(bookId: track.bookId, fileId: track.fileId),
+        isLocal
+            ? AudiobookMetadataService().readMetadata(localPath!)
+                .then<AudioMetadataResult?>((value) => value, onError: (Object _) => null)
+                .timeout(const Duration(seconds: 8), onTimeout: () => null)
+            : Future.value(null),
+      ).wait;
       final initialPosition = Duration(milliseconds: saved?.positionMs ?? 0);
       final speed = saved?.playbackSpeed ?? 1.0;
-      final meta = isLocal
-          ? await AudiobookMetadataService().readMetadata(track.fileId)
-          : null;
       final artwork = meta?.pictureBytes;
       final loaded = track.copyWith(
         fileName: meta?.album ?? meta?.title,
@@ -426,7 +460,9 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
         isLoading: false,
         isPlaying: false,
         status: AudioPlaybackStatus.error,
-        errorMessage: 'Failed to load audio. Please retry playback.',
+        errorMessage: e is FileSystemException
+            ? e.message
+            : 'Failed to load audio. Please retry playback.',
       );
     }
   }
