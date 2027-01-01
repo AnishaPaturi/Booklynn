@@ -21,6 +21,15 @@ import com.readingsanctuary.api.book.service.BookService;
 @RequestMapping("/api/v1/books")
 public class BookController {
 
+    @GetMapping("/library")
+    public ResponseEntity<List<BookService.LibraryBookResponse>> getLibrary(
+            @AuthenticationPrincipal Jwt jwt) {
+
+        UUID userId = UUID.fromString(jwt.getSubject());
+
+        return ResponseEntity.ok(bookService.getLibrary(userId));
+    }
+
     private final BookService bookService;
 
     public BookController(BookService bookService) {

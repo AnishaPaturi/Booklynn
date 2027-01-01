@@ -31,6 +31,44 @@ import com.readingsanctuary.api.user.repository.UserRepository;
 
 @Service
 public class BookService {
+
+    @Autowired
+    private com.readingsanctuary.api.bookreading.service.BookReadingService libraryReadingService;
+
+    public record LibraryBookResponse(
+            BookResponse book,
+            com.readingsanctuary.api.bookreading.dto.ReadingResponse reading,
+            List<com.readingsanctuary.api.bookfile.dto.BookFileResponse> files
+    ) {}
+
+    @Transactional(readOnly = true)
+    public List<LibraryBookResponse> getLibrary(UUID userId) {
+        var books = bookRepository.findAllByCreatedBy_IdAndReadingStatusNot(
+                userId, ReadingStatus.DELETED);
+
+        var reading = libraryReadingService.getLibraryReading(userId, books);
+
+        var files = bookFileRepository.findAllForLibrary(userId)
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        file -> file.getBook().getId()));
+
+        return books.stream().map(book -> new LibraryBookResponse(
+                mapToResponse(book),
+                reading.get(book.getId()),
+                files.getOrDefault(book.getId(), List.of())
+                        .stream()
+                        .map(file -> new com.readingsanctuary.api.bookfile.dto.BookFileResponse(
+                                file.getId(),
+                                file.getFileName(),
+                                file.getFileFormat(),
+                                file.getFileSizeBytes(),
+                                file.getChecksum(),
+                                file.getUploadedAt(),
+                                file.getDurationSeconds()))
+                        .toList()
+        )).toList();
+    }
     @Autowired
     private com.readingsanctuary.api.user.service.AccountStorageCleanup attachmentCleanup;
 

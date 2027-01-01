@@ -15,6 +15,9 @@ public interface BookReadingHistoryRepository
 
     List<BookReadingHistory> findAllByBook_IdOrderByChangedAtDesc(UUID bookId);
 
+    @Query("SELECT h FROM BookReadingHistory h JOIN FETCH h.book b WHERE b.createdBy.id = :userId ORDER BY h.changedAt DESC")
+    List<BookReadingHistory> findAllForLibrary(@Param("userId") UUID userId);
+
     @Query("SELECT h FROM BookReadingHistory h JOIN FETCH h.book b " +
            "WHERE b.createdBy.id = :userId " +
            "AND b.readingStatus <> :deletedStatus " +
