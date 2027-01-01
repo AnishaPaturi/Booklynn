@@ -9,6 +9,9 @@ import 'package:http/testing.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reading_sanctuary_app/app/app.dart';
 import 'package:reading_sanctuary_app/app/router.dart';
+import 'package:reading_sanctuary_app/core/network/api_client.dart';
+import 'package:reading_sanctuary_app/core/network/network_providers.dart';
+import 'package:reading_sanctuary_app/features/reader/presentation/providers/reader_provider.dart' show authTokenProvider;
 import 'package:reading_sanctuary_app/features/authentication/data/services/session_storage.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,7 +32,18 @@ void main() {
       final backend = _EntryFlowBackend();
       await http.runWithClient(() async {
         await getAuthSessionStorage().clearSession();
-        var container = ProviderContainer();
+        // UI callbacks can execute outside runWithClient's zone on a live binding.
+        ProviderContainer authenticatedApp() => ProviderContainer(overrides: [
+          apiClientProvider.overrideWith((ref) {
+            final token = ref.read(authTokenProvider.notifier);
+            return ApiClient(
+              client: MockClient(backend.respond),
+              tokenProvider: () => token.state,
+              baseUrl: 'https://booklynn.invalid/api/v1',
+            );
+          }),
+        ]);
+        var container = authenticatedApp();
 
         Future<void> mount() async {
           await tester.pumpWidget(
@@ -55,6 +69,10 @@ void main() {
           final control = find.text(text);
           await waitForControl(control, 'Button: $text');
           await tester.ensureVisible(control.first);
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump(const Duration(milliseconds: 350));
+          await Scrollable.ensureVisible(tester.element(control.first), alignment: .5);
+          await tester.pump();
           await tester.tap(control.first);
           await tester.pumpAndSettle();
         }
@@ -64,6 +82,7 @@ void main() {
           await waitForControl(field, 'Input: $label');
           await tester.ensureVisible(field.first);
           await tester.enterText(field.first, value);
+          expect(tester.widget<TextField>(field.first).controller?.text, value);
           await tester.pumpAndSettle();
         }
 
@@ -76,7 +95,9 @@ void main() {
             await tester.pump(const Duration(milliseconds: 150));
           }
           fail(
-            'Unexpected route: ${router.routeInformationProvider.value.uri.path}',
+            'Unexpected route: ${router.routeInformationProvider.value.uri.path} '
+            '(registrations=${backend.registrationCount}, logins=${backend.loginCount}, '
+            'authError=${container.read(authNotifierProvider).error})',
           );
         }
 
@@ -116,7 +137,7 @@ void main() {
           await container.read(authNotifierProvider.notifier).logout();
           await tester.pumpWidget(const SizedBox.shrink());
           container.dispose();
-          container = ProviderContainer();
+          container = authenticatedApp();
           await mount();
 
           await waitForPath((path) => path == '/landing');

@@ -34,7 +34,11 @@ class _TestBookRepository extends HttpBookRepository {
   }
 
   @override
-  Future<List<Book>> getBooks() async => List.unmodifiable(_books);
+  Future<List<Book>> getBooks({void Function(List<Book>)? onMetadata}) async {
+    final books = List<Book>.unmodifiable(_books);
+    onMetadata?.call(books);
+    return books;
+  }
 
   @override
   Future<List<Book>> getCachedBooks() async => List.unmodifiable(_books);

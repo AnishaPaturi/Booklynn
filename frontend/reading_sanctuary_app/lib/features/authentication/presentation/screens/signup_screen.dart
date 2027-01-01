@@ -537,14 +537,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                             visualDensity: VisualDensity.compact,
                           ),
                           const SizedBox(width: 6),
-                          Text(
+                          Flexible(child: Text(
                             'Male',
                             style: GoogleFonts.inter(
                               color: palette.ink,
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),
-                          ),
+                          )),
                         ],
                       ),
                     ),
@@ -569,14 +569,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                             visualDensity: VisualDensity.compact,
                           ),
                           const SizedBox(width: 6),
-                          Text(
+                          Flexible(child: Text(
                             'Female',
                             style: GoogleFonts.inter(
                               color: palette.ink,
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),
-                          ),
+                          )),
                         ],
                       ),
                     ),
