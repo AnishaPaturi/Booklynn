@@ -29,6 +29,17 @@ public class CanonicalSyncController {
         this.domainRouter = domainRouter;
     }
 
+    private UUID requireOwner(Jwt jwt, UUID bookId, boolean writing) {
+        UUID owner = UUID.fromString(jwt.getSubject());
+        String query = "SELECT id FROM books WHERE id=? AND created_by=? AND deleted_at IS NULL";
+        // Serialize position updates, including the first insert for a book.
+        if (db.queryForList(writing ? query + " FOR UPDATE" : query,
+                UUID.class, bookId, owner).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found");
+        }
+        return owner;
+    }
+
     public record CanonicalPositionRequest(
             String editionId,
             UUID readingSessionId,
@@ -55,7 +66,7 @@ public class CanonicalSyncController {
 
     @GetMapping("/{bookId}")
     public Map<String, Object> getPosition(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = requireOwner(jwt, bookId, false);
         var rows = db.queryForList("""
             SELECT id, user_id, book_id, edition_id, reading_session_id, chapter_id, chapter_index,
                    paragraph_id, sentence_id, word_offset, text_anchor, pdf_page, pdf_coords_json::text as pdf_coords_json,
@@ -79,7 +90,7 @@ public class CanonicalSyncController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID bookId,
             @RequestBody CanonicalPositionRequest req) {
-        UUID userId = UUID.fromString(jwt.getSubject());
+        UUID userId = requireOwner(jwt, bookId, true);
         var existingRows = db.queryForList(
                 "SELECT overall_percentage, furthest_percentage, version FROM canonical_reading_positions WHERE user_id = ? AND book_id = ?",
                 userId, bookId);
@@ -168,7 +179,8 @@ public class CanonicalSyncController {
     }
 
     @GetMapping("/{bookId}/alignment")
-    public List<Map<String, Object>> getAlignments(@PathVariable UUID bookId) {
+    public List<Map<String, Object>> getAlignments(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId) {
+        requireOwner(jwt, bookId, false);
         return db.queryForList("""
             SELECT source_format, target_format, alignment_status, confidence, anchors_json::text as anchors_json, manual_offset_ms, updated_at
               FROM edition_alignment_maps
@@ -179,7 +191,9 @@ public class CanonicalSyncController {
     public record AlignmentRequest(String sourceFormat, String targetFormat, String status, BigDecimal confidence, String anchorsJson, Long manualOffsetMs) {}
 
     @PutMapping("/{bookId}/alignment")
-    public Map<String, Object> saveAlignment(@PathVariable UUID bookId, @RequestBody AlignmentRequest req) {
+    @Transactional
+    public Map<String, Object> saveAlignment(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID bookId, @RequestBody AlignmentRequest req) {
+        requireOwner(jwt, bookId, true);
         db.update("""
             INSERT INTO edition_alignment_maps (book_id, source_format, target_format, alignment_status, confidence, anchors_json, manual_offset_ms, updated_at)
             VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, CURRENT_TIMESTAMP)

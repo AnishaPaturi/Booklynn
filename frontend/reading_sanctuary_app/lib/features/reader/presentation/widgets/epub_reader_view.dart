@@ -460,7 +460,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
       if (index < 0 || index >= count) return null;
       const last = rendition.book.spine.last();
       const end = loc?.atEnd === true && loc?.end?.index === last?.index;
-      return [index, count, end, loc.start.index].join('|');
+      return [index, count, end, loc.start.index, loc.start.href].join('|');
     };
     window.booklynnTextAnchor = function (cfi) {
       const range = rendition.getRange(cfi);
@@ -643,6 +643,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
         !location.startCfi.startsWith('epubcfi(')) return;
     final revision = ++_positionRevision;
     int? ordinal, count, spine;
+    String? href;
     var atEnd = false;
     try {
       final raw = await _controller.webViewController?.callAsync(
@@ -650,7 +651,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
           [location.startCfi]).timeout(const Duration(milliseconds: 500));
       if (raw is String) {
         final values = raw.split('|');
-        if (values.length == 4) {
+        if (values.length >= 4) {
+          if (values.length == 5) href = values[4];
           ordinal = int.tryParse(values[0]);
           count = int.tryParse(values[1]);
           atEnd = values[2] == 'true';
@@ -687,6 +689,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
       locationType: 'EPUB_CFI',
       locationValue: location.startCfi,
       spineIndex: spine,
+      sectionHref: href,
       pageNumber: atEnd ? count : (ordinal == null ? null : ordinal + 1),
       totalPages: count,
       pageLabel: location.printedPage != null && location.printedPage != 'NaN'

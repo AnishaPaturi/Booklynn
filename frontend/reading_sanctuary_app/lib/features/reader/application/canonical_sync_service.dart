@@ -185,7 +185,18 @@ class CanonicalSyncService {
   final ApiClient? apiClient;
   static final Map<(String?, String), Timer> _debounceTimers = {};
 
+  static final Map<(String?, String), Future<void> Function()> _pending = {};
+
+  static final Map<(String?, String), Future<void>> _writes = {};
+  static final Map<(String?, String), int> _acknowledged = {};
+
   CanonicalSyncService({this.apiClient});
+
+  String _encode(CanonicalReadingPosition position) => jsonEncode({
+        ...position.toPayload(),
+        'furthestPercentage': position.furthestPercentage,
+        'version': position.version,
+      });
 
   String _cacheKey(String bookId) => 'booklynn_canonical_pos_v1:$bookId';
 
@@ -206,9 +217,14 @@ class CanonicalSyncService {
         final remote = await client.get('/sync/canonical/$bookId');
         if (remote is Map<String, dynamic> && remote['exists'] == true) {
           final parsed = CanonicalReadingPosition.fromJson(bookId, remote);
-          if (parsed.version >= local.version) {
+          if (prefs.getString(_cacheKey(bookId)) != raw) {
+            final newer = prefs.getString(_cacheKey(bookId));
+            if (newer == null) return CanonicalReadingPosition(bookId: bookId);
+            return CanonicalReadingPosition.fromJson(bookId, jsonDecode(newer));
+          }
+          if (parsed.version > local.version || raw == null) {
             await prefs.setString(
-                _cacheKey(bookId), jsonEncode(parsed.toPayload()));
+                _cacheKey(bookId), _encode(parsed));
             return parsed;
           }
         }
@@ -251,35 +267,59 @@ class CanonicalSyncService {
         prior?.furthestPercentage ?? 0.0
       ].reduce((a, b) => a > b ? a : b),
     );
-    await prefs.setString(
-        _cacheKey(next.bookId),
-        jsonEncode({
-          ...updated.toPayload(),
-          'furthestPercentage': updated.furthestPercentage,
-          'version': updated.version
-        }));
+    final encoded = _encode(updated);
+    await prefs.setString(_cacheKey(next.bookId), encoded);
+    if (prefs.getString(_cacheKey(next.bookId)) != encoded) return updated;
 
     final client = apiClient;
     if (client != null && !next.bookId.startsWith('local')) {
-      Future<void> push() async {
+      Future<void> send() async {
         try {
           if ((await AccountPreferences.getInstance()).accountId !=
               prefs.accountId) return;
-          await client.put(
+          if (prefs.getString(_cacheKey(next.bookId)) != encoded) return;
+          final version = _acknowledged[key] ?? 0;
+          final expected = version > updated.version ? version : updated.version;
+          final result = await client.put(
             '/sync/canonical/${next.bookId}',
-            body: updated.toPayload(intentionalBackward: intentionalBackward),
+            body: {
+              ...updated.toPayload(intentionalBackward: intentionalBackward),
+              if (expected > 0) 'expectedVersion': expected,
+            },
           );
+          if (result is Map<String, dynamic> && result['exists'] == true) {
+            final ack = CanonicalReadingPosition.fromJson(next.bookId, result);
+            _acknowledged[key] = ack.version;
+            if (prefs.getString(_cacheKey(next.bookId)) != encoded) return;
+            if (ack.version > updated.version) {
+              await prefs.setString(_cacheKey(next.bookId), _encode(updated.copyWith(
+                version: ack.version,
+                furthestPercentage: ack.furthestPercentage > updated.furthestPercentage
+                    ? ack.furthestPercentage : updated.furthestPercentage,
+              )));
+            }
+          }
         } catch (_) {}
+      }
+
+      Future<void> push() async {
+        final previous = _writes[key] ?? Future<void>.value();
+        final write = previous.then((_) => send());
+        _writes[key] = write;
+        await write;
+        if (identical(_writes[key], write)) _writes.remove(key);
       }
 
       if (immediateCloudSync) {
         _debounceTimers.remove(key)?.cancel();
+        _pending.remove(key);
         await push();
       } else {
-        _debounceTimers.remove(key)?.cancel();
-        _debounceTimers[key] = Timer(const Duration(seconds: 4), () {
+        _pending[key] = push;
+        _debounceTimers[key] ??= Timer(const Duration(seconds: 4), () {
           _debounceTimers.remove(key);
-          unawaited(push());
+          final latest = _pending.remove(key);
+          if (latest != null) unawaited(latest());
         });
       }
     }
@@ -304,5 +344,7 @@ class CanonicalSyncService {
       t.cancel();
     }
     _debounceTimers.clear();
+    _pending.clear();
+    _acknowledged.clear();
   }
 }

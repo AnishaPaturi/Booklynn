@@ -4,6 +4,7 @@ class ReaderPosition {
   final int? pageNumber;
   final int? totalPages;
   final String? pageLabel;
+  final String? sectionHref;
   final String? textAnchor;
   final int? spineIndex;
   final double progressPercentage;
@@ -14,6 +15,7 @@ class ReaderPosition {
     this.pageNumber,
     this.totalPages,
     this.pageLabel,
+    this.sectionHref,
     this.textAnchor,
     this.spineIndex,
     required this.progressPercentage,

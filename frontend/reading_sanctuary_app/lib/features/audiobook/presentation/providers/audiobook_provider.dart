@@ -12,6 +12,7 @@ import '../../../../core/network/network_providers.dart';
 import '../../../../shared/services/providers.dart';
 import '../../../../shared/services/http_book_repository.dart';
 import 'dart:async';
+import '../../../reader/application/chapter_alignment.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/audio_chapter.dart';
@@ -125,6 +126,9 @@ class AudiobookState {
 }
 
 class AudiobookNotifier extends StateNotifier<AudiobookState> {
+  List<String?> _embeddedTitles = const [];
+  int? _reportedChapter;
+
   final _activitySampler = AudiobookActivitySampler();
   final AudioPlayerService _playerService;
   final AudioPositionService _positionService;
@@ -170,6 +174,15 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
           state.chapters.lastIndexWhere((item) => pos >= item.start);
       state = state.copyWith(
           position: pos, currentChapterIndex: chapter >= 0 ? chapter : null);
+      final track = state.currentTrack;
+      if (track != null && state.isPlaying && !state.isLoading &&
+          chapter >= 0 && chapter < _embeddedTitles.length && chapter != _reportedChapter) {
+        _reportedChapter = chapter;
+        final n = ChapterAlignment.number(_embeddedTitles[chapter]);
+        if (n != null && ChapterAlignment.match(_embeddedTitles, n) == chapter) {
+          unawaited(ChapterAlignment.record(track.bookId, 'audio', n));
+        }
+      }
       _checkSleepTimerEndOfChapter(pos);
       _maybeAutoSavePosition(pos);
       _ref.read(activityTrackingServiceProvider).updateProgress(
@@ -381,7 +394,17 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
                 .timeout(const Duration(seconds: 8), onTimeout: () => null)
             : Future.value(null),
       ).wait;
-      final initialPosition = Duration(milliseconds: saved?.positionMs ?? 0);
+      final titles = meta?.chapters.map((c) => c.title).toList() ?? const <String?>[];
+      final target = titles.isEmpty ? null :
+          await ChapterAlignment.target(track.bookId, 'audio');
+      final index = target == null ? null : ChapterAlignment.match(titles, target);
+      final ms = saved?.positionMs ?? 0;
+      final previous = meta?.chapters.lastIndexWhere((c) => c.startMs <= ms);
+      final initialPosition = Duration(milliseconds:
+          index == null || previous == index ? ms : meta!.chapters[index].startMs);
+      if (!mounted || state.currentTrack?.fileId != track.fileId) return;
+      _embeddedTitles = titles;
+      _reportedChapter = null;
       final speed = saved?.playbackSpeed ?? 1.0;
       final artwork = meta?.pictureBytes;
       final loaded = track.copyWith(

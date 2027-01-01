@@ -2,6 +2,7 @@ import '../../../../core/network/network_providers.dart';
 import '../../../reading_activity/activity_store.dart';
 import '../../../text_to_speech/data/services/reading_assistant_client.dart';
 import 'dart:async';
+import '../../application/chapter_alignment.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -994,9 +995,50 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     );
   }
 
+  bool _aligned = false;
+  int? _lastChapter;
+  List<ReaderChapter> _flatToc = const [];
+
+  Future<void> _alignChapter(ReaderPosition pos) async {
+    if (_flatToc.isEmpty || _aligned) return;
+    _aligned = true;
+    final epub = pos.locationType == 'EPUB_CFI';
+    final format = epub ? 'epub' : 'pdf';
+    final target = await ChapterAlignment.target(widget.bookId, format);
+    if (!mounted || target == null || !identical(pos, _latestReaderPosition)) return;
+    if (ChapterAlignment.current(_flatToc, pos) == target) return;
+    final index = ChapterAlignment.match(
+        _flatToc.map((c) => c.title).toList(), target);
+    if (index == null) return;
+    final chapter = _flatToc[index];
+    if (epub && chapter.href?.isNotEmpty == true) {
+      await _epubKey.currentState?.toCfi(chapter.href!);
+    } else if (!epub && (chapter.pageNumber ?? 0) > 0) {
+      _pdfKey.currentState?.goToPage(chapter.pageNumber!);
+    }
+  }
+
+  void _receiveToc(List<ReaderChapter> chapters) {
+    if (!mounted) return;
+    setState(() => _chapters = chapters);
+    _flatToc = ChapterAlignment.flatten(chapters).toList();
+    final pos = _latestReaderPosition;
+    if (pos != null) unawaited(_alignChapter(pos));
+  }
+
   void _onPositionChanged(ReaderPosition position) {
     if (!mounted || !position.progressPercentage.isFinite) return;
     _latestReaderPosition = position;
+    if (!_aligned) {
+      unawaited(_alignChapter(position));
+    } else {
+      final chapter = ChapterAlignment.current(_flatToc, position);
+      if (chapter != null && chapter != _lastChapter) {
+        _lastChapter = chapter;
+        unawaited(ChapterAlignment.record(widget.bookId,
+            position.locationType == 'EPUB_CFI' ? 'epub' : 'pdf', chapter));
+      }
+    }
     // Persist the CFI immediately, independently of the next widget frame.
     ref.read(readerPositionServiceProvider).onPositionChanged(
         bookId: widget.bookId, fileId: widget.fileId, position: position);
@@ -2695,9 +2737,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           settings: settings,
           annotations: annotations,
           onPositionChanged: _onPositionChanged,
-          onChaptersLoaded: (chapters) {
-            if (mounted) setState(() => _chapters = chapters);
-          },
+          onChaptersLoaded: _receiveToc,
           onAnnotationTap: (a) {
             _pdfKey.currentState?.jumpToAnnotation(a);
             _scaffoldKey.currentState?.openEndDrawer();
@@ -2724,9 +2764,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           onPositionChanged: _onPositionChanged,
           onPageTap: _toggleReaderFullScreen,
           onPageDoubleTap: _toggleEpubDayNight,
-          onChaptersLoaded: (chapters) {
-            if (mounted) setState(() => _chapters = chapters);
-          },
+          onChaptersLoaded: _receiveToc,
           onAnnotationTap: (_) => _scaffoldKey.currentState?.openEndDrawer(),
           onTextSelected: (text, start, end, [targetRect]) {
             _handleTextSelected(
