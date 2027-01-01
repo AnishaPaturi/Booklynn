@@ -72,8 +72,11 @@ jobs:
           arch: x86_64
           target: google_apis
           working-directory: frontend/reading_sanctuary_app
-          # Connect to the emulator VM service directly. DDS startup can fail before the first test.
-          script: flutter test --no-dds integration_test/onboarding_journey_test.dart -d "$ANDROID_SERIAL"
+          ram-size: 3072M
+          # Use GLES on the software GPU and retain native startup failures in CI.
+          script: |
+            adb -s "$ANDROID_SERIAL" logcat -c
+            flutter test --no-dds --no-enable-impeller integration_test/onboarding_journey_test.dart -d "$ANDROID_SERIAL" || { result=$?; adb -s "$ANDROID_SERIAL" logcat -b crash -d -t 100; adb -s "$ANDROID_SERIAL" logcat -d -t 100 AndroidRuntime:E flutter:E ActivityManager:W libc:F DEBUG:F '*:S'; exit "$result"; }
 
       - name: Run the iOS journey
         if: matrix.platform == 'iOS'
