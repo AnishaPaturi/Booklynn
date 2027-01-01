@@ -157,6 +157,7 @@ class BooklynnNotificationsController
     await _syncNativeSession();
     if (_disposed) return;
     await _refreshAndroidStatus();
+    if (_disposed) return;
     if (isAuthenticated) {
       await _initFcmAndRegisterDevice();
       await refresh(evaluate: true);
@@ -414,7 +415,7 @@ class BooklynnNotificationsController
   Future<void> refresh({bool evaluate = false}) async {
     if (_disposed) return;
     await _refreshAndroidStatus();
-    if (!isAuthenticated) return;
+    if (_disposed || !isAuthenticated) return;
     state = state.copyWith(syncing: true);
     try {
       final revision = _preferencesRevision;
@@ -429,9 +430,11 @@ class BooklynnNotificationsController
           final serverPrefs = NotificationPreferences.fromJson(prefsJson);
           state = state.copyWith(preferences: serverPrefs);
           await _persistCached();
+          if (_disposed) return;
           await _pushPrefsToNative(serverPrefs);
         }
       }
+      if (_disposed) return;
       final response = evaluate
           ? await _api.post('/notifications/evaluate')
           : await _api

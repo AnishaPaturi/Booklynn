@@ -194,6 +194,7 @@ class _EntryFlowBackend {
       return reply({'detail': 'Unauthorized test session'}, 401);
     }
     if (path == '/api/v1/users/me') return reply(session);
+    if (path == '/api/v1/reading-progress' && method == 'GET') return reply([]);
     if (path == '/api/v1/books/library') return reply([]);
     if (path == '/api/v1/books') return reply([]);
     if (path == '/api/v1/bookshelves') return reply([]);

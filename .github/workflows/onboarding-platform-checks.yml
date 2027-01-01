@@ -76,7 +76,7 @@ jobs:
           # Use GLES on the software GPU and retain native startup failures in CI.
           script: |
             adb -s "$ANDROID_SERIAL" logcat -c
-            flutter test --no-dds --no-enable-impeller integration_test/onboarding_journey_test.dart -d "$ANDROID_SERIAL" || { result=$?; adb -s "$ANDROID_SERIAL" logcat -b crash -d -t 100; adb -s "$ANDROID_SERIAL" logcat -d -t 100 AndroidRuntime:E flutter:E ActivityManager:W libc:F DEBUG:F '*:S'; exit "$result"; }
+            flutter test --no-enable-impeller integration_test/onboarding_journey_test.dart -d "$ANDROID_SERIAL" || { result=$?; adb -s "$ANDROID_SERIAL" logcat -b crash -d -t 100; adb -s "$ANDROID_SERIAL" logcat -d -t 100 AndroidRuntime:E flutter:E ActivityManager:W libc:F DEBUG:F '*:S'; exit "$result"; }
 
       - name: Run the iOS journey
         if: matrix.platform == 'iOS'
