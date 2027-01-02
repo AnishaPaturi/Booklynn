@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../core/account_preferences.dart';
 import '../../features/journal/application/completed_journal_records.dart';
-import '../../core/sync/providers/sync_providers.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
 import '../../features/reader/presentation/providers/reader_provider.dart'
     show authTokenProvider;
