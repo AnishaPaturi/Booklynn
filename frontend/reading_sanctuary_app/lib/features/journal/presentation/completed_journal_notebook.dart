@@ -174,6 +174,24 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     }
   }
 
+  Future<void> _placeDecorations() async {
+    if (_store == null || _saving) return;
+    final result = await Navigator.of(context).push<String>(MaterialPageRoute(
+      builder: (_) => _StickerEditor(initial: _edits['_placedStickers'] ?? '[]'),
+    ));
+    if (!mounted || result == null) return;
+    setState(() => _saving = true);
+    final next = {..._edits, '_placedStickers': result};
+    try {
+      if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
+      if (mounted) setState(() { _edits = next; _error = null; });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Sticker positions could not be saved.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _customize() async {
     if (_store == null || _saving) return;
     final next = Map<String,String>.from(_edits);
@@ -260,7 +278,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
       backgroundColor: paper,
       body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -285,8 +303,75 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         section('WHAT I LOVED', ''),
         section('WHO SHOULD READ THIS?', b.recommendation ?? ''),
         section('FINAL THOUGHT', ''),
+        if (readStickers(_edits['_placedStickers'] ?? '[]').isNotEmpty) _StickerCanvas(stickers: readStickers(_edits['_placedStickers'] ?? '[]')),
         if (decorations.isNotEmpty) Text(decorations, textAlign: TextAlign.center, style: TextStyle(color: accent, fontSize: 28)),
       ]))),
     );
   }
+}
+
+List<Map<String,dynamic>> readStickers(String raw) {
+  try {
+    return (jsonDecode(raw) as List).map((v) => Map<String,dynamic>.from(v as Map)).where((v) => v['symbol'] is String && v['x'] is num && v['y'] is num).take(40).toList();
+  } catch (_) { return []; }
+}
+
+class _StickerCanvas extends StatelessWidget {
+  const _StickerCanvas({required this.stickers, this.onMove, this.onRemove});
+  final List<Map<String,dynamic>> stickers;
+  final void Function(int, double, double)? onMove;
+  final void Function(int)? onRemove;
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 1.35,
+    child: LayoutBuilder(builder: (context, box) {
+      final w = (box.maxWidth - 64).clamp(1.0, double.infinity).toDouble();
+      final h = (box.maxHeight - 48).clamp(1.0, double.infinity).toDouble();
+      return Container(
+        decoration: BoxDecoration(color: const Color(0xfffaf4e8), border: Border.all(color: const Color(0xffc9b89f)), borderRadius: BorderRadius.circular(8)),
+        child: CustomPaint(painter: _PaperDots(), child: Stack(children: [
+          for (var i = 0; i < stickers.length; i++)
+            Positioned(
+              left: (stickers[i]['x'] as num).clamp(0,1) * w,
+              top: (stickers[i]['y'] as num).clamp(0,1) * h,
+              child: GestureDetector(
+                onPanUpdate: onMove == null ? null : (event) => onMove!(i, ((stickers[i]['x'] as num) + event.delta.dx/w).clamp(0,1).toDouble(), ((stickers[i]['y'] as num) + event.delta.dy/h).clamp(0,1).toDouble()),
+                onLongPress: onRemove == null ? null : () => onRemove!(i),
+                child: Container(width: 64, height: 48, alignment: Alignment.center,
+                  decoration: stickers[i]['symbol'] == 'tape' ? BoxDecoration(color: const Color(0xffd8c0e9), borderRadius: BorderRadius.circular(3)) : null,
+                  child: Text(stickers[i]['symbol'] == 'tape' ? '✦ ✦ ✦' : stickers[i]['symbol'] as String, style: TextStyle(fontSize: stickers[i]['symbol'] == 'tape' ? 15 : 32, color: const Color(0xff785783))),
+                ),
+              ),
+            ),
+        ])),
+      );
+    }),
+  );
+}
+
+class _StickerEditor extends StatefulWidget {
+  const _StickerEditor({required this.initial});
+  final String initial;
+  @override
+  State<_StickerEditor> createState() => _StickerEditorState();
+}
+class _StickerEditorState extends State<_StickerEditor> {
+  late final List<Map<String,dynamic>> stickers = readStickers(widget.initial);
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scrapbook decorations'), actions: [
+      TextButton(onPressed: () => Navigator.pop(context, jsonEncode(stickers)), child: const Text('Save')),
+    ]),
+    body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('Drag decorations to arrange them. Long press to remove.'),
+      const SizedBox(height: 12),
+      _StickerCanvas(stickers: stickers, onMove: (i,x,y) => setState(() { stickers[i]['x'] = x; stickers[i]['y'] = y; }), onRemove: (i) => setState(() => stickers.removeAt(i))),
+      const SizedBox(height: 16),
+      Wrap(spacing: 8, children: [
+        for (final symbol in ['♡','✦','❀','☾','☆','❧','tape'])
+          ActionChip(label: Text(symbol == 'tape' ? 'Washi tape' : symbol), onPressed: stickers.length >= 40 ? null : () => setState(() => stickers.add({'symbol':symbol,'x':.5,'y':.5}))),
+        ActionChip(label: const Text('Clear all'), onPressed: () => setState(stickers.clear)),
+      ]),
+    ])),
+  );
 }
