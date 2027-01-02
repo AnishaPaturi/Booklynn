@@ -27,7 +27,7 @@ class _CompletedJournalNotebookState extends State<CompletedJournalNotebook> {
   @override
   Widget build(BuildContext context) {
     final years = widget.records.map((r) => r.year).whereType<int>().toSet().toList()..sort((a,b) => b.compareTo(a));
-    final year = _year == -1 ? null : years.contains(_year) ? _year : (years.isEmpty ? null : years.first);
+    final year = _year == -1 && widget.records.any((r) => r.year == null) ? null : years.contains(_year) ? _year : (years.isEmpty ? null : years.first);
     final records = widget.records.where((r) => r.year == year).toList();
     final pages = (records.length / _pageSize).ceil() + (records.length % _pageSize == 0 ? 1 : 0);
     final page = _page.clamp(0, pages - 1).toInt();
@@ -50,13 +50,20 @@ class _CompletedJournalNotebookState extends State<CompletedJournalNotebook> {
       Expanded(child: Container(
         margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
         decoration: BoxDecoration(
-          color: const Color(0xfffaf4e8),
+          gradient: const LinearGradient(colors: [Color(0xffe2d5c0), Color(0xfffaf4e8), Color(0xfffaf4e8), Color(0xffefe4d2)], stops: [0, .045, .95, 1]),
+          border: Border.all(color: const Color(0xffc9b89f)),
           borderRadius: BorderRadius.circular(12),
           boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(2, 4))],
         ),
         child: CustomPaint(
           painter: _PaperDots(),
-          child: GridView.builder(
+          child: AnimatedSwitcher(
+            duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 320),
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(position: Tween<Offset>(begin: const Offset(.06, 0), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)), child: child),
+            ),
+            child: GridView.builder(
             key: ValueKey('$year:$page'),
             padding: const EdgeInsets.all(14),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: .56),
@@ -67,11 +74,12 @@ class _CompletedJournalNotebookState extends State<CompletedJournalNotebook> {
               return Column(children: [
                 Expanded(child: record == null
                   ? Container(decoration: BoxDecoration(border: Border.all(color: const Color(0xffbfb0a1))), alignment: Alignment.center, child: Text('${index+1}', style: const TextStyle(color: Color(0xff89796d))))
-                  : InkWell(onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _ReviewPage(record: record, entries: widget.entries, onEdit: () => widget.onEdit(record)))), child: BookCover(book: record.book, borderRadius: 2, elevation: 2, aspectRatio: null))),
+                  : InkWell(onTap: () => Navigator.of(context).push(PageRouteBuilder<void>(transitionDuration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 380), reverseTransitionDuration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 280), pageBuilder: (_, __, ___) => _ReviewPage(record: record, entries: widget.entries, onEdit: () => widget.onEdit(record)), transitionsBuilder: (_, animation, __, child) => FadeTransition(opacity: animation, child: ScaleTransition(scale: Tween<double>(begin: .96, end: 1).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)), child: child)))), child: Hero(tag: 'journal-cover:${record.id}', child: BookCover(book: record.book, borderRadius: 2, elevation: 2, aspectRatio: null)))),
                 const SizedBox(height: 5),
                 _Stars(rating: record?.rating),
               ]);
             },
+          ),
           ),
         ),
       )),
@@ -97,6 +105,7 @@ class _PaperDots extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()..color = const Color(0xffd9cebd);
+    canvas.drawLine(const Offset(7, 0), Offset(7, size.height), Paint()..color = const Color(0xffc6b69e)..strokeWidth = 1);
     for (double x=8; x<size.width; x+=12) {
       for (double y=8; y<size.height; y+=12) { canvas.drawCircle(Offset(x,y), .65, p); }
     }
@@ -260,7 +269,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         Text(b.author, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xff40352e), fontStyle: FontStyle.italic)),
         const SizedBox(height: 16),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: BookCover(book: b, borderRadius: 3)),
+          Expanded(child: Hero(tag: 'journal-cover:${widget.record.id}', child: BookCover(book: b, borderRadius: 3))),
           const SizedBox(width: 12),
           Expanded(child: section('ABOUT THE BOOK', [b.genre, if(b.pages>0) '${b.pages} pages', if(b.publicationDate!=null) 'Published ${b.publicationDate!.year}'].where((s)=>s.trim().isNotEmpty).join('\n'))),
         ]),
