@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../../../core/account_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../annotations/providers/annotation_providers.dart';
 import '../../annotations/domain/annotation_type.dart';
@@ -103,14 +105,69 @@ class _PaperDots extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _ReviewPage extends ConsumerWidget {
+class _ReviewPage extends ConsumerStatefulWidget {
   const _ReviewPage({required this.record, required this.entries, required this.onEdit});
   final CompletedJournalRecord record;
   final List<JournalEntry> entries;
   final VoidCallback onEdit;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final b = record.book;
+  ConsumerState<_ReviewPage> createState() => _ReviewPageState();
+}
+
+class _ReviewPageState extends ConsumerState<_ReviewPage> {
+  AccountPreferences? _store;
+  Map<String, String> _edits = {};
+  bool _saving = false;
+  String? _error;
+  String get _key => 'illustrated_journal_v1:${widget.record.id}';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final store = await AccountPreferences.getInstance();
+      final raw = store.getString(_key);
+      final edits = raw == null ? <String,String>{} : Map<String,String>.from(jsonDecode(raw) as Map);
+      if (mounted) setState(() { _store = store; _edits = edits; });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Saved review could not be loaded.');
+    }
+  }
+
+  Future<void> _edit(String title, String value) async {
+    if (_store == null || _saving) return;
+    var draft = value;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextFormField(initialValue: value, minLines: 3, maxLines: 8, onChanged: (v) => draft = v),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, draft), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() => _saving = true);
+    final next = {..._edits, title: result};
+    try {
+      if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
+      if (mounted) setState(() { _edits = next; _error = null; });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Review could not be saved. Please try again.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = widget.record.book;
     final quotes = <String>{};
     final annotationNotes = <String>{};
     var loading = false;
@@ -131,18 +188,20 @@ class _ReviewPage extends ConsumerWidget {
       if (item.source.trim().toLowerCase() == b.title.trim().toLowerCase() && item.text.trim().isNotEmpty) quotes.add(item.text.trim());
     }
     final accent = b.coverColors.isEmpty ? const Color(0xff785783) : Color.lerp(b.coverColors.first, Colors.black, .45)!;
-    final notes = entries.where((e) => e.bookId == b.id).map((e) => e.content).where((s) => s.trim().isNotEmpty).join('\n\n');
+    final notes = ref.watch(journalProvider).where((e) => e.bookId == b.id).map((e) => e.content).where((s) => s.trim().isNotEmpty).join('\n\n');
     Widget section(String title, String value) => Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(color: accent, padding: const EdgeInsets.all(6), child: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-        Container(constraints: const BoxConstraints(minHeight: 48), padding: const EdgeInsets.all(8), child: Text(value, style: const TextStyle(color: Color(0xff40352e), fontSize: 14))),
+        Container(color: accent, padding: const EdgeInsets.all(6), child: Row(children: [Expanded(child: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))), IconButton(tooltip: 'Edit $title', color: Colors.white, icon: const Icon(Icons.edit_outlined, size: 18), onPressed: _store == null || _saving ? null : () => _edit(title, _edits[title] ?? value))])),
+        Container(constraints: const BoxConstraints(minHeight: 48), padding: const EdgeInsets.all(8), child: Text(_edits[title] ?? value, style: const TextStyle(color: Color(0xff40352e), fontSize: 14))),
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Add personal note', onPressed: onEdit, icon: const Icon(Icons.edit_outlined))]),
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
       backgroundColor: const Color(0xfffaf4e8),
       body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+        if (_saving) const LinearProgressIndicator(),
         Text(b.title, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'serif', fontSize: 30, fontWeight: FontWeight.bold, color: accent)),
         Text(b.author, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xff40352e), fontStyle: FontStyle.italic)),
         const SizedBox(height: 16),
