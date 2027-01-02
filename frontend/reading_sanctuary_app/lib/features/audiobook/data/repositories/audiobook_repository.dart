@@ -63,7 +63,7 @@ class HttpAudiobookRepository implements AudiobookRepository {
       final res = await http.get(
         Uri.parse('$baseUrl/books/$bookId/files/$fileId/audio-position'),
         headers: _headers(),
-      );
+      ).timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         return AudioPosition.fromJson(data);
@@ -98,7 +98,7 @@ class HttpAudiobookRepository implements AudiobookRepository {
       Uri.parse('$baseUrl/books/$bookId/files/$fileId/audio-position'),
       headers: _headers(),
       body: jsonEncode(payload),
-    );
+    ).timeout(const Duration(seconds: 8));
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       return AudioPosition.fromJson(data);
@@ -119,7 +119,7 @@ class HttpAudiobookRepository implements AudiobookRepository {
     final res = await http.delete(
       Uri.parse('$baseUrl/books/$bookId/files/$fileId/audio-position'),
       headers: _headers(),
-    );
+    ).timeout(const Duration(seconds: 8));
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception(
           'Failed to reset audio position (HTTP ${res.statusCode})');
