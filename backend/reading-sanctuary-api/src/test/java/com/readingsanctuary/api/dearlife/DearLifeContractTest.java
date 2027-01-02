@@ -55,6 +55,47 @@ class DearLifeContractTest {
         }
     }
 
+    @Test void metadataCoverNeedsMetadataButNotReadingStatus() {
+        var row=session("metadata",1);
+        row.remove("ending");
+        row.put("rid",row.get("book_id"));
+        row.put("original_cover_reference_url","https://www.google.com/search?q=book+cover");
+        row.put("resolved_cover","https://covers.openlibrary.org/b/id/123-M.jpg");
+        var event=worker.build(row,Set.of("metadata"),connection);
+        assertThat(event.get("type")).isEqualTo("book.metadata.updated");
+        assertThat(event.get("recordId")).isEqualTo(row.get("book_id"));
+        assertThat(event.get("payload")).isEqualTo(Map.of("bookId",row.get("book_id"),
+            "title","Café","author","Test Author","cover","https://covers.openlibrary.org/b/id/123-M.jpg"));
+        assertThat(worker.build(row,Set.of("status"),connection)).isNull();
+        row.remove("resolved_cover");
+        assertThat(JSON.writeValueAsString(worker.build(row,Set.of("metadata"),connection)))
+            .doesNotContain("google.com","cover","status","note");
+        row.put("original_cover_reference_url","https://covers.openlibrary.org/b/id/456-M.jpg");
+        assertThat(JSON.writeValueAsString(worker.build(row,Set.of("metadata"),connection)))
+            .contains("https://covers.openlibrary.org/b/id/456-M.jpg");
+        row.put("removed",true);
+        assertThat(worker.build(row,Set.of("metadata"),connection)).isNull();
+    }
+
+    @Test void coverCatalogueRequiresMatchingTitleAndAuthor() throws Exception {
+        var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
+        var open=mapper.readTree("""
+            {"docs":[{"title":"Café","author_name":["Wrong Author"],"cover_i":44},
+                     {"title":"Different Book","author_name":["Test Author"],"cover_i":55},
+                     {"title":"Cafe","author_name":["Test Author"],"cover_i":66}]}
+            """);
+        assertThat(DearLifeCoverLookup.openLibraryCover(open,"Café","Test Author"))
+            .isEqualTo("https://covers.openlibrary.org/b/id/66-M.jpg");
+        assertThat(DearLifeCoverLookup.openLibraryCover(open,"Café","Unknown Author")).isNull();
+        var google=mapper.readTree("""
+            {"items":[{"id":"bad-volume","volumeInfo":{"title":"Café","authors":["Wrong Author"],"imageLinks":{"thumbnail":"https://example.com"}}},
+                      {"id":"good_volume","volumeInfo":{"title":"Cafe","authors":["Test Author"],"imageLinks":{"thumbnail":"https://books.google.com"}}}]}
+            """);
+        assertThat(DearLifeCoverLookup.googleVolume(google,"Café","Test Author")).isEqualTo("good_volume");
+        assertThat(DearLifeCoverLookup.googleVolume(google,"Café","Unknown Author")).isNull();
+        assertThat(DearLifeCoverLookup.thumbnail("not an image".getBytes(java.nio.charset.StandardCharsets.UTF_8))).isNull();
+    }
+
     // Output a signed fixture for the Dear, Life function test harness.
     public static void main(String[] args) throws Exception {
         new DearLifeContractTest().permissionProjection();

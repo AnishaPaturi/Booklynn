@@ -132,12 +132,14 @@ class DearLifeWorker {
         }
         var rows=db.queryForList("""
             select q.*,s.occurred source_time,s.book_id,s.ending,s.seconds,s.pages,s.extra,
-              b.cover_storage_key, b.original_cover_reference_url, b.isbn,
+              b.cover_storage_key, b.original_cover_reference_url, b.isbn, c.cover resolved_cover,
               coalesce(b.title,a.title) title,coalesce(a.author,
                (select min(au.name) from book_authors ba join authors au on au.id=ba.author_id where ba.book_id=b.id)) author
             from dear_life_outbox q
             left join dear_life_export s on s.account=q.account and s.kind=q.kind and s.rid=q.rid
             left join books b on b.id=s.book_id and b.created_by=q.account and q.kind<>'listening'
+            left join dear_life_cover_lookup c on c.book_id=b.id and c.title=b.title
+              and c.author=(select min(au.name) from book_authors ba join authors au on au.id=ba.author_id where ba.book_id=b.id)
             left join audiobooks a on a.id=s.book_id and a.user_id=q.account and q.kind='listening'
             where q.account=? and q.state='pending' and q.next_at<=now()
             order by q.next_at,q.created limit 25
@@ -266,6 +268,9 @@ class DearLifeWorker {
         }
         if (row.get("original_cover_reference_url") instanceof String url &&
                 url.matches("https://covers\\.openlibrary\\.org/b/(isbn|id)/[0-9X]{1,16}-[SML]\\.jpg")) return url;
+        if (row.get("resolved_cover") instanceof String resolved &&
+                (resolved.matches("https://covers\\.openlibrary\\.org/b/id/[0-9]{1,16}-M\\.jpg")
+                    || (resolved.length() <= 90000 && resolved.startsWith("data:image/jpeg;base64,")))) return resolved;
         if (row.get("isbn") instanceof String raw) {
             String isbn = raw.replaceAll("[ -]", "").toUpperCase(Locale.ROOT);
             if (isbn.matches("[0-9]{9}[0-9X]|[0-9]{13}"))
@@ -285,7 +290,7 @@ class DearLifeWorker {
             case "streak","milestone"->"streaks";
             default->kind;};
         boolean deleted=Boolean.TRUE.equals(row.get("removed"));
-        if(!grants.contains(category)||(!deleted&&row.get("extra")==null))return null;
+        if(!grants.contains(category)||(!deleted&&row.get("extra")==null)|| (deleted && kind.equals("metadata")))return null;
         var event=new TreeMap<>(DearLifeController.identity((UUID)row.get("account"),connection));
         event.put("source","booklynn");event.put("version",1);event.put("eventId",row.get("eid"));
         event.put("recordId",row.get("rid"));event.put("revision",row.get("revision"));
@@ -297,6 +302,7 @@ class DearLifeWorker {
         var payload=new TreeMap<String,Object>();
         event.put("payload",payload);
         event.put("type",switch(kind){
+            case "metadata" -> "book.metadata.updated";
             case "status" -> "reading.status.changed";
             case "rating" -> "rating.upserted";
             case "progress" -> "reading.progress.updated";
@@ -316,7 +322,7 @@ class DearLifeWorker {
         if(row.get("book_id")!=null)payload.put("bookId",row.get("book_id"));
         if(grants.contains("metadata")){
             metadata(payload,"title",row.get("title"));metadata(payload,"author",row.get("author"));
-            if (kind.equals("status")) {
+            if (kind.equals("metadata") || kind.equals("status")) {
                 String cover = exportCover(row);
                 if (cover != null) payload.put("cover", cover);
             }
