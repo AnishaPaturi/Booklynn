@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../core/account_preferences.dart';
@@ -44,13 +45,18 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
 
   Future<List<Book>> _loadWithArchive(BookRepository repo, String? owner) async {
     final books = await repo.getBooks();
+    // Journal persistence must not delay publication of library state.
+    unawaited(_archiveBooks(books, owner));
+    return books;
+  }
+
+  Future<void> _archiveBooks(List<Book> books, String? owner) async {
     try {
       final prefs = await AccountPreferences.forAccount(owner);
       await CompletedJournalArchive(prefs).reconcile(books);
     } catch (error) {
       debugPrint('Journal archive reconciliation failed: ${error.runtimeType}');
     }
-    return books;
   }
 
   Future<List<Book>> _refresh(BookRepository repo) {
