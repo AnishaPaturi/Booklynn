@@ -385,9 +385,8 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                               },
                             ),
                           ),
-                        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 4, children: [
                           ChoiceChip(label: const Text('Completed books'), selected: !_showPersonalNotes, onSelected: (_) => setState(() => _showPersonalNotes = false)),
-                          const SizedBox(width: 8),
                           ChoiceChip(label: const Text('Personal notes'), selected: _showPersonalNotes, onSelected: (_) => setState(() => _showPersonalNotes = true)),
                         ]),
                         const SizedBox(height: 8),
