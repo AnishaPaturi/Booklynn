@@ -165,6 +165,56 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     }
   }
 
+  Future<void> _customize() async {
+    if (_store == null || _saving) return;
+    final next = Map<String,String>.from(_edits);
+    final accepted = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, update) => SafeArea(
+        child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Decorate your review', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            const Text('Paper colour'),
+            Wrap(spacing: 8, children: [
+              for (final c in [0xfffaf4e8, 0xfffff8fa, 0xffeee8fa, 0xffeaf3eb, 0xffffffff])
+                ChoiceChip(label: CircleAvatar(backgroundColor: Color(c), radius: 12), selected: next['_paper'] == '$c', onSelected: (_) => update(() => next['_paper'] = '$c')),
+            ]),
+            const Text('Accent colour'),
+            Wrap(spacing: 8, children: [
+              for (final c in [0xff785783, 0xff984e66, 0xff426c85, 0xff52735a, 0xff76523b])
+                ChoiceChip(label: CircleAvatar(backgroundColor: Color(c), radius: 12), selected: next['_accent'] == '$c', onSelected: (_) => update(() => next['_accent'] = '$c')),
+              ActionChip(label: const Text('Book colours'), onPressed: () => update(() => next.remove('_accent'))),
+            ]),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Handwritten style'), value: next['_font'] == 'handwriting', onChanged: (v) => update(() => next['_font'] = v ? 'handwriting' : 'standard')),
+            const Text('Decorative stickers'),
+            Wrap(spacing: 8, children: [
+              for (final sticker in ['♡','✦','❀','☾','☆','❧'])
+                ActionChip(label: Text(sticker, style: const TextStyle(fontSize: 24)), onPressed: () => update(() { final old = next['_decorations'] ?? ''; if (old.length < 60) next['_decorations'] = '$old $sticker'; })),
+              ActionChip(label: const Text('Clear'), onPressed: () => update(() => next['_decorations'] = '')),
+            ]),
+            Text(next['_decorations'] ?? '', style: const TextStyle(fontSize: 24)),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save decorations')),
+          ],
+        )),
+      )),
+    );
+    if (!mounted || accepted != true) return;
+    setState(() => _saving = true);
+    try {
+      if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
+      if (mounted) setState(() { _edits = next; _error = null; });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Decorations could not be saved.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = widget.record.book;
@@ -187,18 +237,22 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     for (final item in ref.watch(quotesHighlightsProvider)) {
       if (item.source.trim().toLowerCase() == b.title.trim().toLowerCase() && item.text.trim().isNotEmpty) quotes.add(item.text.trim());
     }
-    final accent = b.coverColors.isEmpty ? const Color(0xff785783) : Color.lerp(b.coverColors.first, Colors.black, .45)!;
+    final defaultAccent = b.coverColors.isEmpty ? const Color(0xff785783) : Color.lerp(b.coverColors.first, Colors.black, .45)!;
+    final accent = Color(int.tryParse(_edits['_accent'] ?? '') ?? defaultAccent.toARGB32());
+    final paper = Color(int.tryParse(_edits['_paper'] ?? '') ?? 0xfffaf4e8);
+    final handwriting = _edits['_font'] == 'handwriting';
+    final decorations = _edits['_decorations'] ?? '';
     final notes = ref.watch(journalProvider).where((e) => e.bookId == b.id).map((e) => e.content).where((s) => s.trim().isNotEmpty).join('\n\n');
     Widget section(String title, String value) => Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(color: accent, padding: const EdgeInsets.all(6), child: Row(children: [Expanded(child: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))), IconButton(tooltip: 'Edit $title', color: Colors.white, icon: const Icon(Icons.edit_outlined, size: 18), onPressed: _store == null || _saving ? null : () => _edit(title, _edits[title] ?? value))])),
-        Container(constraints: const BoxConstraints(minHeight: 48), padding: const EdgeInsets.all(8), child: Text(_edits[title] ?? value, style: const TextStyle(color: Color(0xff40352e), fontSize: 14))),
+        Container(constraints: const BoxConstraints(minHeight: 48), padding: const EdgeInsets.all(8), child: Text(_edits[title] ?? value, style: TextStyle(color: const Color(0xff40352e), fontSize: 14, fontFamily: handwriting ? 'cursive' : null))),
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
-      backgroundColor: const Color(0xfffaf4e8),
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
+      backgroundColor: paper,
       body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
         if (_saving) const LinearProgressIndicator(),
@@ -222,6 +276,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         section('WHAT I LOVED', ''),
         section('WHO SHOULD READ THIS?', b.recommendation ?? ''),
         section('FINAL THOUGHT', ''),
+        if (decorations.isNotEmpty) Text(decorations, textAlign: TextAlign.center, style: TextStyle(color: accent, fontSize: 28)),
       ]))),
     );
   }
