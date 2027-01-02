@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:file_picker/file_picker.dart';
@@ -217,7 +219,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     }
   }
 
-  Future<void> _exportImage() async {
+  Future<void> _exportImage({bool pdf = false}) async {
     if (_saving) return;
     try {
       final boundary = _exportKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
@@ -225,10 +227,13 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       final ratio = (4096 / boundary.size.longestSide).clamp(.25, 2.0).toDouble();
       final image = await boundary.toImage(pixelRatio: ratio);
       try {
-        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        final data = await image.toByteData(format: pdf ? ui.ImageByteFormat.rawStraightRgba : ui.ImageByteFormat.png);
         if (data == null) throw StateError('Image encoding failed');
         final name = widget.record.book.title.replaceAll(RegExp(r'[^a-zA-Z0-9 _-]'), '_');
-        final saved = await FilePicker.platform.saveFile(dialogTitle: 'Export journal review', fileName: '$name-review.png', type: FileType.custom, allowedExtensions: ['png'], bytes: data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        final raw = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        final extension = pdf ? 'pdf' : 'png';
+        final bytes = pdf ? _reviewPdf(raw, image.width, image.height) : raw;
+        final saved = await FilePicker.platform.saveFile(dialogTitle: 'Export journal review', fileName: '$name-review.$extension', type: FileType.custom, allowedExtensions: [extension], bytes: bytes);
         if (mounted && saved != null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Review image saved')));
       } finally { image.dispose(); }
     } catch (_) {
@@ -370,7 +375,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Export review image', onPressed: _saving ? null : _exportImage, icon: const Icon(Icons.download_outlined)), IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Export review image', onPressed: _saving ? null : () => _exportImage(), icon: const Icon(Icons.download_outlined)), IconButton(tooltip: 'Export review PDF', onPressed: _saving ? null : () => _exportImage(pdf: true), icon: const Icon(Icons.picture_as_pdf_outlined)), IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
       backgroundColor: paper,
       body: SafeArea(child: SingleChildScrollView(child: RepaintBoundary(key: _exportKey, child: ColoredBox(color: paper, child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -473,4 +478,43 @@ class _StickerEditorState extends State<_StickerEditor> {
       ]),
     ])),
   );
+}
+
+// Raster PDF with bounded page dimensions and lossless RGB compression.
+Uint8List _reviewPdf(Uint8List rgba, int width, int height) {
+  final out = BytesBuilder();
+  final offsets = <int>[0];
+  void write(String value) => out.add(ascii.encode(value));
+  void object(int id, String body) {
+    offsets.add(out.length);
+    write('$id 0 obj\n$body\nendobj\n');
+  }
+  final pageWidth = 595.0;
+  final scale = pageWidth / width;
+  final pageHeight = height * scale;
+  final rgb = Uint8List(width * height * 3);
+  for (var i = 0, j = 0; i < rgba.length; i += 4) {
+    final alpha = rgba[i+3];
+    for (var c = 0; c < 3; c++) {
+      rgb[j++] = (rgba[i+c] * alpha + 255 * (255-alpha)) ~/ 255;
+    }
+  }
+  final compressed = zlib.encode(rgb);
+  write('%PDF-1.4\n');
+  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  object(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  object(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageWidth $pageHeight] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+  offsets.add(out.length);
+  write('4 0 obj\n<< /Type /XObject /Subtype /Image /Width $width /Height $height /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n');
+  out.add(compressed);
+  write('\nendstream\nendobj\n');
+  final commands = 'q $pageWidth 0 0 $pageHeight 0 0 cm /Im0 Do Q\n';
+  object(5, '<< /Length ${commands.length} >>\nstream\n${commands}endstream');
+  final xref = out.length;
+  write('xref\n0 6\n0000000000 65535 f \n');
+  for (final offset in offsets.skip(1)) {
+    write('${offset.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  write('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+  return out.takeBytes();
 }
