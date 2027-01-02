@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../../core/account_preferences.dart';
@@ -188,12 +189,72 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       final raw = store.getString(_key);
       final edits = raw == null ? <String,String>{} : Map<String,String>.from(jsonDecode(raw) as Map);
       if (mounted) setState(() { _store = store; _edits = edits; });
+      if (mounted && store.getString('$_key:pendingBackup') != null) {
+        setState(() => _saving = true);
+        try { await _automaticBackup(edits); } finally { if (mounted) setState(() => _saving = false); }
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Saved review could not be loaded.');
     }
   }
 
   // Explicit backup/restore avoids silently replacing offline edits.
+  Future<void> _automaticBackup(Map<String,String> edits) async {
+    final store = _store;
+    if (store == null || !mounted) return;
+    final payload = Map<String,String>.from(edits)..remove('_photo');
+    final pendingKey = '$_key:pendingBackup';
+    final versionKey = '$_key:serverVersion';
+    try {
+      await store.setString(pendingKey, jsonEncode(payload));
+      if (!mounted) return;
+      final api = ref.read(apiClientProvider).boundToCurrentSession();
+      final book = widget.record.book;
+      final path = '/books/${book.id}/illustrated-reviews';
+      final rows = await api.get(path);
+      if (rows is! List) throw StateError('Unexpected backup response');
+      Map? existing;
+      for (final row in rows) {
+        if (row is! Map) continue;
+        final raw = row['document_json'];
+        final doc = raw is String ? jsonDecode(raw) : raw;
+        if (doc is Map && doc['nativeCompletionId'] == widget.record.id) {
+          existing = row;
+          break;
+        }
+      }
+      final body = <String,dynamic>{
+        'titleHeading': book.title,
+        'ratingStars': book.rating,
+        'document': {'nativeCompletionId': widget.record.id, 'nativeEdits': payload},
+        'design': {'nativeFormat': 1},
+        'privacySettings': {'shareWithDearLife': false},
+      };
+      dynamic response;
+      if (existing == null) {
+        response = await api.post(path, body: {...body, 'useAiGeneration': false, 'consentGranted': false, 'idempotencyKey': 'native-journal:${widget.record.id}'});
+        if (response is Map) response = response['review'];
+      } else {
+        if (store.getString(versionKey) != existing['version'].toString()) {
+          if (mounted) setState(() => _error = 'A server backup exists. Use Journal backup to resolve the difference. Local edits retained.');
+          return;
+        }
+        response = await api.put('$path/${existing['id']}', body: {...body, 'expectedVersion': existing['version'], 'changeSummary': 'Automatic native Journal backup'});
+      }
+      if (response is! Map || response['version'] == null) throw StateError('Backup not confirmed');
+      final raw = response['document_json'];
+      final doc = raw is String ? jsonDecode(raw) : raw;
+      if (doc is! Map || doc['nativeEdits'] is! Map ||
+          !mapEquals(Map<String,String>.from(doc['nativeEdits'] as Map), payload)) {
+        throw StateError('Backup content differs');
+      }
+      await store.setString(versionKey, response['version'].toString());
+      await store.remove(pendingKey);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Backup pending. Your changes are saved on this device.');
+    }
+  }
+
   Future<void> _backupReview() async {
     if (_store == null || _saving) return;
     final choice = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
@@ -238,6 +299,8 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         ));
         if (!mounted || confirm != true) return;
         if (!await _store!.setString(_key, jsonEncode(restored))) throw StateError('Local restore failed');
+        await _store!.setString('$_key:serverVersion', existing['version'].toString());
+        await _store!.remove('$_key:pendingBackup');
         if (mounted) setState(() => _edits = restored);
       } else {
         final edits = Map<String,String>.from(_edits)..remove('_photo');
@@ -291,6 +354,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     try {
       if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
       if (mounted) setState(() { _edits = next; _error = null; });
+      await _automaticBackup(next);
     } catch (_) {
       if (mounted) setState(() => _error = 'Review could not be saved. Please try again.');
     } finally {
@@ -357,6 +421,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     try {
       if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
       if (mounted) setState(() { _edits = next; _error = null; });
+      await _automaticBackup(next);
     } catch (_) {
       if (mounted) setState(() => _error = 'Review customization could not be saved.');
     } finally {
@@ -391,6 +456,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     try {
       if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
       if (mounted) setState(() { _edits = next; _error = null; });
+      await _automaticBackup(next);
     } catch (_) {
       if (mounted) setState(() => _error = 'Sticker positions could not be saved.');
     } finally {
@@ -441,6 +507,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     try {
       if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
       if (mounted) setState(() { _edits = next; _error = null; });
+      await _automaticBackup(next);
     } catch (_) {
       if (mounted) setState(() => _error = 'Decorations could not be saved.');
     } finally {
