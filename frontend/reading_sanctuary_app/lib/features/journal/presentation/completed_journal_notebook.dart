@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+import '../../../core/widgets/book_cover.dart';
+import '../application/completed_journal_records.dart';
+import '../application/journal_provider.dart';
+
+class CompletedJournalNotebook extends StatefulWidget {
+  const CompletedJournalNotebook({super.key, required this.records, required this.entries, required this.onEdit});
+  final List<CompletedJournalRecord> records;
+  final List<JournalEntry> entries;
+  final void Function(CompletedJournalRecord) onEdit;
+
+  @override
+  State<CompletedJournalNotebook> createState() => _CompletedJournalNotebookState();
+}
+
+class _CompletedJournalNotebookState extends State<CompletedJournalNotebook> {
+  int? _year;
+  int _page = 0;
+  static const _pageSize = 9;
+
+  @override
+  Widget build(BuildContext context) {
+    final years = widget.records.map((r) => r.year).whereType<int>().toSet().toList()..sort((a,b) => b.compareTo(a));
+    final year = _year ?? (years.isEmpty ? null : years.first);
+    final records = widget.records.where((r) => r.year == year).toList();
+    final pages = (records.length / _pageSize).ceil() + (records.length % _pageSize == 0 ? 1 : 0);
+    final page = _page.clamp(0, pages - 1).toInt();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(children: [
+          const Expanded(child: Text('My reading memories')),
+          DropdownButton<int>(
+            value: year ?? -1,
+            items: [
+              for (final y in years) DropdownMenuItem(value: y, child: Text('$y')),
+              if (widget.records.any((r) => r.year == null) || years.isEmpty)
+                const DropdownMenuItem(value: -1, child: Text('Undated')),
+            ],
+            onChanged: (v) => setState(() { _year = v; _page = 0; }),
+          ),
+        ]),
+      ),
+      Expanded(child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        decoration: BoxDecoration(
+          color: const Color(0xfffaf4e8),
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(2, 4))],
+        ),
+        child: CustomPaint(
+          painter: _PaperDots(),
+          child: GridView.builder(
+            key: ValueKey('$year:$page'),
+            padding: const EdgeInsets.all(14),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: .56),
+            itemCount: _pageSize,
+            itemBuilder: (context, i) {
+              final index = page * _pageSize + i;
+              final record = index < records.length ? records[index] : null;
+              return Column(children: [
+                Expanded(child: record == null
+                  ? Container(decoration: BoxDecoration(border: Border.all(color: const Color(0xffbfb0a1))), alignment: Alignment.center, child: Text('${index+1}', style: const TextStyle(color: Color(0xff89796d))))
+                  : InkWell(onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _ReviewPage(record: record, entries: widget.entries, onEdit: () => widget.onEdit(record)))), child: BookCover(book: record.book, borderRadius: 2, elevation: 2, aspectRatio: null))),
+                const SizedBox(height: 5),
+                _Stars(rating: record?.rating),
+              ]);
+            },
+          ),
+        ),
+      )),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        IconButton(tooltip: 'Previous page', onPressed: page > 0 ? () => setState(() => _page = page - 1) : null, icon: const Icon(Icons.chevron_left)),
+        Text('${page+1} / $pages'),
+        IconButton(tooltip: 'Next page', onPressed: page+1 < pages ? () => setState(() => _page = page + 1) : null, icon: const Icon(Icons.chevron_right)),
+      ]),
+    ]);
+  }
+}
+
+class _Stars extends StatelessWidget {
+  const _Stars({this.rating});
+  final double? rating;
+  @override
+  Widget build(BuildContext context) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+    for (var i=0; i<5; i++) Flexible(child: Icon((rating ?? 0) >= i+1 ? Icons.star : (rating ?? 0) >= i+.5 ? Icons.star_half : Icons.star_border, size: 15, color: const Color(0xff89617d))),
+  ]);
+}
+
+class _PaperDots extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = const Color(0xffd9cebd);
+    for (double x=8; x<size.width; x+=12) {
+      for (double y=8; y<size.height; y+=12) { canvas.drawCircle(Offset(x,y), .65, p); }
+    }
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _ReviewPage extends StatelessWidget {
+  const _ReviewPage({required this.record, required this.entries, required this.onEdit});
+  final CompletedJournalRecord record;
+  final List<JournalEntry> entries;
+  final VoidCallback onEdit;
+  @override
+  Widget build(BuildContext context) {
+    final b = record.book;
+    final accent = b.coverColors.isEmpty ? const Color(0xff785783) : Color.lerp(b.coverColors.first, Colors.black, .45)!;
+    final notes = entries.where((e) => e.bookId == b.id).map((e) => e.content).where((s) => s.trim().isNotEmpty).join('\n\n');
+    Widget section(String title, String value) => Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(color: accent, padding: const EdgeInsets.all(6), child: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+        Container(constraints: const BoxConstraints(minHeight: 48), padding: const EdgeInsets.all(8), child: Text(value, style: const TextStyle(color: Color(0xff40352e), fontSize: 14))),
+      ]),
+    );
+    return Scaffold(
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Add personal note', onPressed: onEdit, icon: const Icon(Icons.edit_outlined))]),
+      backgroundColor: const Color(0xfffaf4e8),
+      body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(b.title, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'serif', fontSize: 30, fontWeight: FontWeight.bold, color: accent)),
+        Text(b.author, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xff40352e), fontStyle: FontStyle.italic)),
+        const SizedBox(height: 16),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: BookCover(book: b, borderRadius: 3)),
+          const SizedBox(width: 12),
+          Expanded(child: section('ABOUT THE BOOK', [b.genre, if(b.pages>0) '${b.pages} pages', if(b.publicationDate!=null) 'Published ${b.publicationDate!.year}'].where((s)=>s.trim().isNotEmpty).join('\n'))),
+        ]),
+        const SizedBox(height: 12),
+        _Stars(rating: b.rating),
+        const SizedBox(height: 16),
+        section('OVERVIEW', b.description),
+        section('FAVOURITE QUOTE', ''),
+        section('MY REVIEW', notes),
+        section('WHAT I LOVED', ''),
+        section('WHO SHOULD READ THIS?', b.recommendation ?? ''),
+        section('FINAL THOUGHT', ''),
+      ]))),
+    );
+  }
+}
