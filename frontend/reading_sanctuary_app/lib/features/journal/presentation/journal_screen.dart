@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/design/booklynn_tokens.dart';
+import '../../../core/account_preferences.dart';
 import '../../../core/preferences/reading_environment.dart';
 import '../../../core/widgets/clay_components.dart';
 import '../../../shared/models/book.dart';
@@ -11,6 +12,8 @@ import '../../../shared/services/providers.dart';
 import '../../home/presentation/widgets/reader_sidebar.dart';
 import '../application/journal_provider.dart';
 import 'new_journal_entry_screen.dart';
+import 'completed_journal_notebook.dart';
+import '../application/completed_journal_records.dart';
 
 export '../application/journal_provider.dart' show JournalEntry, JournalNotifier, journalProvider;
 
@@ -47,10 +50,31 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
 
   String _searchQuery = '';
   int _focusedNotebookIndex = 0;
+  bool _showPersonalNotes = false;
+  List<CompletedJournalRecord> _archive = [];
+  String? _archiveError;
+  Future<void> _archiveQueue = Future<void>.value();
+
+  void _reconcileArchive(List<Book> books) {
+    _archiveQueue = _archiveQueue.then((_) async {
+      if (!mounted) return;
+      try {
+        final prefs = await AccountPreferences.getInstance();
+        final records = await CompletedJournalArchive(prefs).reconcile(books);
+        if (mounted) setState(() { _archive = records; _archiveError = null; });
+      } catch (_) {
+        if (mounted) setState(() => _archiveError = 'Reading history could not be saved. Reopen Journal to retry.');
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    ref.listenManual(booksProvider, (_, next) {
+      final books = next.valueOrNull;
+      if (books != null) _reconcileArchive(books);
+    }, fireImmediately: true);
     if (widget.openNew) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -70,7 +94,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     String? bookTitle,
     JournalEntry? existing,
   }) async {
-    await Navigator.of(context).push<bool>(
+    final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => NewJournalEntryScreen(
           existingEntry: existing,
@@ -79,6 +103,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         ),
       ),
     );
+    if (mounted && saved == true) {
+      setState(() => _showPersonalNotes = true);
+    }
   }
 
   Future<void> _confirmDeleteEntry(JournalEntry entry) async {
@@ -197,6 +224,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     final entries = ref.watch(journalProvider);
     final books = ref.watch(booksProvider).valueOrNull ?? const <Book>[];
     final env = ref.watch(readingEnvironmentProvider);
+    final records = {for (final r in _archive) r.id: r, for (final r in completedJournalRecords(books)) r.id: r}.values;
 
     final notebooks = _buildNotebooks(entries, books, env.journalMaterial);
     final safeFocus = notebooks.isEmpty
@@ -328,7 +356,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                             ),
                           ),
                         ),
-                        if (notebooks.isNotEmpty)
+                        if (_showPersonalNotes && notebooks.isNotEmpty)
                           SizedBox(
                             height: 48,
                             child: ListView.separated(
@@ -357,9 +385,18 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                               },
                             ),
                           ),
+                        Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 4, children: [
+                          ChoiceChip(label: const Text('Completed books'), selected: !_showPersonalNotes, onSelected: (_) => setState(() => _showPersonalNotes = false)),
+                          ChoiceChip(label: const Text('Personal notes'), selected: _showPersonalNotes, onSelected: (_) => setState(() => _showPersonalNotes = true)),
+                        ]),
                         const SizedBox(height: 8),
+                        if (_archiveError != null) Text(_archiveError!),
                         Expanded(
-                          child: filtered.isEmpty
+                          child: !_showPersonalNotes ? CompletedJournalNotebook(
+                            records: records.where((r) => _searchQuery.isEmpty || '${r.book.title} ${r.book.author}'.toLowerCase().contains(_searchQuery.toLowerCase())).toList(),
+                            entries: entries,
+                            onEdit: (record) => _openNewEntry(bookId: record.book.id, bookTitle: record.book.title),
+                          ) : filtered.isEmpty
                               ? Center(
                                   child: Padding(
                                     padding: const EdgeInsets.fromLTRB(

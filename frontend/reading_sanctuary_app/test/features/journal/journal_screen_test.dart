@@ -68,6 +68,10 @@ void main() {
         find.text('Search your thoughts, book titles...'),
         findsOneWidget,
       );
+      expect(find.widgetWithText(ChoiceChip, 'Completed books'), findsOneWidget);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Completed books')).selected, isTrue);
+      await tester.tap(find.text('Personal notes'));
+      await tester.pumpAndSettle();
       expect(find.text('No journal entries yet'), findsOneWidget);
       expect(find.text('New Entry'), findsOneWidget);
       expect(find.byIcon(Icons.menu_rounded), findsOneWidget);

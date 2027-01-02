@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../../core/account_preferences.dart';
-import '../../core/sync/providers/sync_providers.dart';
+import '../../features/journal/application/completed_journal_records.dart';
 import '../../features/book_discovery/services/local_device_books_service.dart';
 import '../../features/reader/presentation/providers/reader_provider.dart'
     show authTokenProvider;
@@ -36,7 +37,32 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
 
 class BooksNotifier extends AsyncNotifier<List<Book>> {
   @override
-  Future<List<Book>> build() => ref.watch(bookRepositoryProvider).getBooks();
+  Future<List<Book>> build() {
+    final repo = ref.watch(bookRepositoryProvider);
+    final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+    return _loadWithArchive(repo, owner);
+  }
+
+  Future<List<Book>> _loadWithArchive(BookRepository repo, String? owner) async {
+    final books = await repo.getBooks();
+    // Journal persistence must not delay publication of library state.
+    unawaited(_archiveBooks(books, owner));
+    return books;
+  }
+
+  Future<void> _archiveBooks(List<Book> books, String? owner) async {
+    try {
+      final prefs = await AccountPreferences.forAccount(owner);
+      await CompletedJournalArchive(prefs).reconcile(books);
+    } catch (error) {
+      debugPrint('Journal archive reconciliation failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<List<Book>> _refresh(BookRepository repo) {
+    final owner = ref.read(authNotifierProvider).user?.id;
+    return _loadWithArchive(repo, owner);
+  }
 
   /// Publish the already-persisted local file without blocking on the network.
   void publishLocalImport(Book book) {
@@ -55,8 +81,6 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       await moveToDeleted(id);
       return;
     }
-    final previous =
-        state.valueOrNull?.where((book) => book.id == id).firstOrNull;
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateStatus(
       id,
@@ -65,14 +89,8 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       dnfReason: dnfReason,
       dnfNotes: dnfNotes,
     );
-    if (previous != null &&
-        (status == ReadingStatus.completed || status == ReadingStatus.dnf)) {
-      final downloads = ref.read(downloadManagerProvider);
-      for (final file in previous.files) {
-        await downloads.deleteDownload(file.id);
-      }
-    }
-    state = AsyncData(await repo.getBooks());
+    // Completion and DNF must not remove local reading files.
+    state = AsyncData(await _refresh(repo));
   }
 
   Future<Book?> addBook(Book book) async {
@@ -87,7 +105,7 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
       await repo.addBook(book);
       created = book;
     }
-    state = AsyncData(await repo.getBooks());
+    state = AsyncData(await _refresh(repo));
     return created;
   }
 
@@ -118,39 +136,39 @@ class BooksNotifier extends AsyncNotifier<List<Book>> {
   Future<void> setProgress(String id, double progress) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateProgress(id, progress);
-    state = AsyncData(await repo.getBooks());
+    state = AsyncData(await _refresh(repo));
   }
 
   Future<void> setPage(String id, int page) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.setPage(id, page);
-    state = AsyncData(await repo.getBooks());
+    state = AsyncData(await _refresh(repo));
   }
 
   Future<void> updateBookDetails(Book book) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.updateBookDetails(book);
-    state = AsyncData(await repo.getBooks());
+    state = AsyncData(await _refresh(repo));
   }
 
   Future<void> moveToDeleted(String id) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.moveToDeleted(id);
-    state = AsyncData(await repo.getBooks());
+    state = AsyncData(await _refresh(repo));
     ref.invalidate(deletedBooksProvider);
   }
 
   Future<void> restoreBook(String id) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.restoreBook(id);
-    state = AsyncData(await repo.getBooks());
+    state = AsyncData(await _refresh(repo));
     ref.invalidate(deletedBooksProvider);
   }
 
   Future<void> permanentlyDeleteBook(String id) async {
     final repo = ref.read(bookRepositoryProvider);
     await repo.permanentlyDeleteBook(id);
-    state = AsyncData(await repo.getBooks());
+    state = AsyncData(await _refresh(repo));
     ref.invalidate(deletedBooksProvider);
   }
 }
