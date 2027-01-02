@@ -50,6 +50,8 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  final Set<String> _tbrDrawnIds = {};
+  String? _lastTbrId;
   SmartShelfCategory _selectedSmartCategory = SmartShelfCategory.all;
   Map<String, List<String>> _shelfBookOrders = {};
 
@@ -897,6 +899,34 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                       wantToReadCount: wantToReadBooks.length,
                                       totalShelves: allShelves.length,
                                       allBooks: allBooks,
+                                    ),
+                                  ),
+                                ),
+
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 32 : 18, 0, isWide ? 32 : 18, 12,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child: OutlinedButton.icon(
+                                      icon: const Icon(Icons.auto_awesome),
+                                      label: const Text('Magical TBR Jar · Pick my next read'),
+                                      onPressed: booksAsync.isLoading
+                                          ? null
+                                          : () async {
+                                              final selected = await showDialog<Book>(
+                                                context: context,
+                                                builder: (_) => _TbrJarDialog(
+                                                  books: wantToReadBooks,
+                                                  drawnIds: _tbrDrawnIds,
+                                                  lastId: _lastTbrId,
+                                                  onDraw: (book) => _lastTbrId = book.id,
+                                                ),
+                                              );
+                                              if (mounted && selected != null) {
+                                                _showBookPreview(selected);
+                                              }
+                                            },
                                     ),
                                   ),
                                 ),
@@ -1833,4 +1863,188 @@ class _LibraryStarPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LibraryStarPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+
+/// A local-only random picker; revealing a book never changes its status.
+class _TbrJarDialog extends StatefulWidget {
+  const _TbrJarDialog({required this.books, required this.drawnIds, required this.lastId, required this.onDraw});
+  final List<Book> books;
+  final Set<String> drawnIds;
+  final String? lastId;
+  final ValueChanged<Book> onDraw;
+
+  @override
+  State<_TbrJarDialog> createState() => _TbrJarDialogState();
+}
+
+class _TbrJarDialogState extends State<_TbrJarDialog> {
+  Book? _picked;
+  int _draw = 0;
+
+  void _pick() {
+    final unique = {for (final book in widget.books) book.id: book}.values.toList();
+    if (unique.isEmpty) return;
+    var candidates = unique.where((book) => !widget.drawnIds.contains(book.id)).toList();
+    if (candidates.isEmpty) {
+      widget.drawnIds.clear();
+      candidates = unique.toList();
+      final previous = _picked?.id ?? widget.lastId;
+      if (candidates.length > 1) {
+        candidates.removeWhere((book) => book.id == previous);
+      }
+    }
+    final next = (candidates..shuffle()).first;
+    setState(() {
+      _picked = next;
+      widget.drawnIds.add(next.id);
+      widget.onDraw(next);
+      _draw++;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final book = _picked;
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final colors = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Magical TBR Jar'),
+      content: SizedBox(
+        width: 340,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.books.isEmpty
+                  ? 'Add a book to Want to Read to fill your jar.'
+                  : '${widget.books.length} stories waiting for you'),
+              const SizedBox(height: 16),
+              Semantics(
+                button: true,
+                label: 'Draw a book from the jar',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: widget.books.isEmpty ? null : _pick,
+                  child: AnimatedContainer(
+                    duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 350),
+                    width: 164,
+                    height: 172,
+                    child: CustomPaint(
+                      painter: _TbrGlassJarPainter(colors: colors, opened: book != null),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (widget.books.length == 1)
+                const Text('Only one eligible book in your Want to Read shelf.'),
+              AnimatedSwitcher(
+                duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 650),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(begin: const Offset(0, .3), end: Offset.zero).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: book == null
+                    ? const Text('Tap the jar to reveal your next read.', key: ValueKey('jar'))
+                    : Column(
+                        key: ValueKey(_draw),
+                        children: [
+                          Icon(Icons.auto_awesome, color: colors.primary),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: 108,
+                            height: 156,
+                            child: book.effectiveCoverUrl == null
+                                ? Icon(Icons.menu_book, size: 64, color: colors.primary)
+                                : Image.network(
+                                    book.effectiveCoverUrl!,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => Icon(Icons.menu_book, size: 64, color: colors.primary),
+                                  ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(book.title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+                          Text(book.author, textAlign: TextAlign.center),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: widget.books.isEmpty ? null : _pick,
+                icon: const Icon(Icons.casino_outlined),
+                label: Text(book == null ? 'Surprise me' : 'Pick again'),
+              ),
+              if (book != null)
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(book),
+                  child: const Text('View book details'),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+      ],
+    );
+  }
+}
+
+
+class _TbrGlassJarPainter extends CustomPainter {
+  const _TbrGlassJarPainter({required this.colors, required this.opened});
+  final ColorScheme colors;
+  final bool opened;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 164, size.height / 172);
+    final body = Path()
+      ..moveTo(49, 38)
+      ..lineTo(115, 38)
+      ..lineTo(115, 49)
+      ..quadraticBezierTo(145, 60, 145, 85)
+      ..lineTo(145, 145)
+      ..quadraticBezierTo(145, 160, 128, 160)
+      ..lineTo(36, 160)
+      ..quadraticBezierTo(19, 160, 19, 145)
+      ..lineTo(19, 85)
+      ..quadraticBezierTo(19, 60, 49, 49)
+      ..close();
+    canvas.drawPath(body, Paint()..color = colors.primaryContainer.withOpacity(.55));
+    canvas.save();
+    canvas.clipPath(body);
+    for (var i = 0; i < 7; i++) {
+      canvas.save();
+      canvas.translate(30.0 + i * 15, 135.0 - (i % 3) * 9);
+      canvas.rotate((i.isEven ? -.12 : .12));
+      final rect = RRect.fromRectAndRadius(Rect.fromLTWH(0, -42, 13, 52), const Radius.circular(3));
+      canvas.drawRRect(rect, Paint()..color = [colors.primary, colors.tertiary, colors.secondary][i % 3]);
+      canvas.drawLine(const Offset(3, -33), const Offset(10, -33), Paint()..color = colors.surface..strokeWidth = 1.5);
+      canvas.restore();
+    }
+    canvas.restore();
+    canvas.drawPath(body, Paint()..color = colors.primary..style = PaintingStyle.stroke..strokeWidth = 2);
+    canvas.drawLine(const Offset(31, 85), const Offset(31, 132), Paint()..color = colors.onSurface.withOpacity(.22)..strokeWidth = 4..strokeCap = StrokeCap.round);
+    canvas.save();
+    canvas.translate(82, opened ? 19 : 35);
+    if (opened) canvas.rotate(-.23);
+    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(-39, -9, 78, 18), const Radius.circular(5)), Paint()..color = colors.primary);
+    canvas.restore();
+    for (final point in [const Offset(13, 46), const Offset(147, 37), const Offset(153, 77)]) {
+      final paint = Paint()..color = colors.tertiary..strokeWidth = 2..strokeCap = StrokeCap.round;
+      canvas.drawLine(point - const Offset(5, 0), point + const Offset(5, 0), paint);
+      canvas.drawLine(point - const Offset(0, 5), point + const Offset(0, 5), paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TbrGlassJarPainter oldDelegate) =>
+      oldDelegate.colors != colors || oldDelegate.opened != opened;
 }
