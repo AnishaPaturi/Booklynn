@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../annotations/providers/annotation_providers.dart';
+import '../../annotations/domain/annotation_type.dart';
+import '../../tracker/application/quotes_highlights_provider.dart';
 import '../../../core/widgets/book_cover.dart';
 import '../application/completed_journal_records.dart';
 import '../application/journal_provider.dart';
@@ -21,7 +25,7 @@ class _CompletedJournalNotebookState extends State<CompletedJournalNotebook> {
   @override
   Widget build(BuildContext context) {
     final years = widget.records.map((r) => r.year).whereType<int>().toSet().toList()..sort((a,b) => b.compareTo(a));
-    final year = _year ?? (years.isEmpty ? null : years.first);
+    final year = _year == -1 ? null : years.contains(_year) ? _year : (years.isEmpty ? null : years.first);
     final records = widget.records.where((r) => r.year == year).toList();
     final pages = (records.length / _pageSize).ceil() + (records.length % _pageSize == 0 ? 1 : 0);
     final page = _page.clamp(0, pages - 1).toInt();
@@ -99,14 +103,33 @@ class _PaperDots extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _ReviewPage extends StatelessWidget {
+class _ReviewPage extends ConsumerWidget {
   const _ReviewPage({required this.record, required this.entries, required this.onEdit});
   final CompletedJournalRecord record;
   final List<JournalEntry> entries;
   final VoidCallback onEdit;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final b = record.book;
+    final quotes = <String>{};
+    final annotationNotes = <String>{};
+    var loading = false;
+    var failed = false;
+    for (final file in b.files) {
+      final result = ref.watch(bookFileAnnotationsProvider(BookAnnotationParams(bookId: file.ownerBookId ?? b.id, bookFileId: file.id)));
+      loading = loading || result.isLoading;
+      failed = failed || result.hasError;
+      for (final a in result.valueOrNull ?? []) {
+        if (a.isDeletedLocally) continue;
+        final text = a.selectedText?.trim() ?? '';
+        if (text.isNotEmpty && (a.type == AnnotationType.highlight || a.type == AnnotationType.quote)) quotes.add(text);
+        final note = a.noteText?.trim() ?? '';
+        if (note.isNotEmpty) annotationNotes.add(note);
+      }
+    }
+    for (final item in ref.watch(quotesHighlightsProvider)) {
+      if (item.source.trim().toLowerCase() == b.title.trim().toLowerCase() && item.text.trim().isNotEmpty) quotes.add(item.text.trim());
+    }
     final accent = b.coverColors.isEmpty ? const Color(0xff785783) : Color.lerp(b.coverColors.first, Colors.black, .45)!;
     final notes = entries.where((e) => e.bookId == b.id).map((e) => e.content).where((s) => s.trim().isNotEmpty).join('\n\n');
     Widget section(String title, String value) => Padding(
@@ -132,8 +155,11 @@ class _ReviewPage extends StatelessWidget {
         _Stars(rating: b.rating),
         const SizedBox(height: 16),
         section('OVERVIEW', b.description),
-        section('FAVOURITE QUOTE', ''),
-        section('MY REVIEW', notes),
+        if (loading) const LinearProgressIndicator(),
+        if (failed) const Text('Some saved highlights could not be loaded.', style: TextStyle(color: Color(0xff785783))),
+        section('FAVOURITE QUOTE', quotes.isEmpty ? '' : quotes.first),
+        section('MY REVIEW', [notes, ...annotationNotes].where((s) => s.trim().isNotEmpty).join('\n\n')),
+        section('SAVED HIGHLIGHTS', quotes.skip(1).join('\n\n')),
         section('WHAT I LOVED', ''),
         section('WHO SHOULD READ THIS?', b.recommendation ?? ''),
         section('FINAL THOUGHT', ''),
