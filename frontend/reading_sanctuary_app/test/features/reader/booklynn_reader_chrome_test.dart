@@ -144,6 +144,70 @@ void main() {
   });
 
   group('Booklynn Reader Chrome', () {
+
+    testWidgets('EPUB layout toggles keep the same document element mounted',
+        (tester) async {
+      const probe = ValueKey('epub-document-probe');
+      Widget reader(bool fullScreen, ReaderThemeMode theme) => MaterialApp(
+            home: Scaffold(
+              body: BooklynnClayCanvas(
+                showOrnaments: !fullScreen,
+                child: BooklynnReaderShell(
+                  fullScreen: fullScreen,
+                  preserveChildOnModeChange: true,
+                  child: Column(
+                    children: [
+                      if (!fullScreen) const SizedBox(height: 48),
+                      Expanded(
+                        key: const ValueKey('reader-document-surface'),
+                        child: BooklynnInsetReadingWell(
+                          fullScreen: fullScreen,
+                          preserveChildOnModeChange: true,
+                          themeMode: theme,
+                          child: const ColoredBox(
+                            key: probe,
+                            color: Colors.transparent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(reader(false, ReaderThemeMode.light));
+      final finder = find.byKey(probe);
+      final element = tester.element(finder);
+      final compactSize = tester.getSize(finder);
+
+      await tester.pumpWidget(reader(true, ReaderThemeMode.light));
+      expect(tester.element(finder), same(element));
+      expect(tester.getSize(finder).width, greaterThan(compactSize.width));
+      expect(tester.getSize(finder).height, greaterThan(compactSize.height));
+
+      await tester.pumpWidget(reader(true, ReaderThemeMode.nightContrast));
+      expect(tester.element(finder), same(element));
+      await tester.pumpWidget(reader(false, ReaderThemeMode.nightContrast));
+      expect(tester.element(finder), same(element));
+      expect(tester.getSize(finder), compactSize);
+    });
+
+    test('EPUB chapter reference and position survive serialization and copy', () {
+      const position = ReaderPosition(
+        locationType: 'EPUB_CFI',
+        locationValue: 'epubcfi(/6/8!/4/2:0)',
+        sectionHref: 'chapter3.xhtml',
+        spineIndex: 3,
+        progressPercentage: 37.5,
+      );
+      final restored = ReaderPosition.fromJson(position.toJson());
+      expect(restored.sectionHref, position.sectionHref);
+      expect(restored.locationValue, position.locationValue);
+      expect(restored.progressPercentage, 37.5);
+      expect(restored.copyWith(textAnchor: 'sample').sectionHref, position.sectionHref);
+    });
     testWidgets(
         'renders brand header, purple title pill, inset well, and footer',
         (tester) async {

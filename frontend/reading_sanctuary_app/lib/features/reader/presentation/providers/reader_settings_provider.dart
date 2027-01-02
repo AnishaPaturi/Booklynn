@@ -51,7 +51,10 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
   Future<void> _save() async {
     final snapshot = jsonEncode({
       ...state.toJson(),
-      'epubDayMode': state.themeMode == ReaderThemeMode.light,
+      // A layout/font change must not turn the default (daytime) presentation
+      // into an explicit night preference on the next launch.
+      if (state.hasThemeOverride)
+        'epubDayMode': state.themeMode == ReaderThemeMode.light,
     });
     try {
       final prefs = await AccountPreferences.getInstance();

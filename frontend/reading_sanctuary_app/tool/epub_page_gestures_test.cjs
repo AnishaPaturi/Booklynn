@@ -174,3 +174,50 @@ test('new chapters attach once and mouse taps use the same recognizer', () => {
   f.advance(400);
   assert.deepEqual(f.received, ['single']);
 });
+
+test('partial iframe events and native fallback complete one tap without duplicates', () => {
+  const f = fixture();
+  const bridge = f.window.booklynnGestureFallback;
+  const x = 130 / 320, y = 130 / 640;
+  f.down(f.chapter, 120, 120);
+  f.advance(40);
+  bridge('up', x, y);
+  // The delayed direct up must not cancel the pending single.
+  f.advance(20);
+  f.up(f.chapter, 120, 120);
+  f.advance(400);
+  assert.deepEqual(f.received, ['single']);
+  // Missing direct down, but the iframe still sees the up.
+  bridge('down', x, y);
+  f.advance(40);
+  f.up(f.chapter, 120, 120);
+  f.advance(400);
+  assert.deepEqual(f.received, ['single', 'single']);
+});
+
+test('mixed direct/fallback blank double tap does not also change page size', () => {
+  const f = fixture();
+  const bridge = f.window.booklynnGestureFallback;
+  const x = 130 / 320, y = 130 / 640;
+  f.down(f.chapter, 120, 120);
+  f.advance(40);
+  bridge('up', x, y);
+  f.advance(100);
+  bridge('down', x, y);
+  f.advance(40);
+  f.up(f.chapter, 120, 120);
+  f.advance(400);
+  assert.deepEqual(f.received, ['double']);
+});
+
+test('a delayed pair of native callbacks does not convert one direct tap into two', () => {
+  const f = fixture();
+  const bridge = f.window.booklynnGestureFallback;
+  f.tap(f.chapter, 120, 120);
+  f.advance(20);
+  bridge('down', 130 / 320, 130 / 640);
+  f.advance(40);
+  bridge('up', 130 / 320, 130 / 640);
+  f.advance(400);
+  assert.deepEqual(f.received, ['single']);
+});

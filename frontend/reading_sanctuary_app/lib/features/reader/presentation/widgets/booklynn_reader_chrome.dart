@@ -35,7 +35,10 @@ class BooklynnClayCanvas extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (showOrnaments) const SafeArea(child: _FloatingClayOrnaments()),
-          child,
+          KeyedSubtree(
+            key: const ValueKey('reader-canvas-content'),
+            child: child,
+          ),
         ],
       ),
     );
@@ -47,18 +50,24 @@ class BooklynnClayCanvas extends StatelessWidget {
 class BooklynnReaderShell extends StatelessWidget {
   final Widget child;
   final bool fullScreen;
+  final bool preserveChildOnModeChange;
 
   const BooklynnReaderShell({
     super.key,
     required this.child,
     required this.fullScreen,
+    this.preserveChildOnModeChange = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (fullScreen) return child;
+    if (fullScreen && !preserveChildOnModeChange) return child;
 
     return SafeArea(
+      left: !fullScreen,
+      top: !fullScreen,
+      right: !fullScreen,
+      bottom: !fullScreen,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isTall = constraints.maxHeight >= 560;
@@ -67,11 +76,13 @@ class BooklynnReaderShell extends StatelessWidget {
               : const EdgeInsets.fromLTRB(16, 12, 16, 14);
           return Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 740),
+              constraints: BoxConstraints(
+                maxWidth: fullScreen ? double.infinity : 740,
+              ),
               child: Padding(
-                padding: outerPadding,
+                padding: fullScreen ? EdgeInsets.zero : outerPadding,
                 child: Container(
-                  decoration: BoxDecoration(
+                  decoration: fullScreen ? const BoxDecoration() : BoxDecoration(
                     borderRadius: BorderRadius.circular(34),
                     gradient: const LinearGradient(
                       begin: Alignment.topLeft,
@@ -100,7 +111,9 @@ class BooklynnReaderShell extends StatelessWidget {
                       ),
                     ],
                   ),
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  padding: fullScreen
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.fromLTRB(16, 14, 16, 14),
                   child: child,
                 ),
               ),
@@ -330,6 +343,7 @@ class BooklynnBookTitlePill extends StatelessWidget {
 class BooklynnInsetReadingWell extends StatelessWidget {
   final ReaderThemeMode themeMode;
   final bool fullScreen;
+  final bool preserveChildOnModeChange;
   final Widget child;
 
   const BooklynnInsetReadingWell({
@@ -337,24 +351,29 @@ class BooklynnInsetReadingWell extends StatelessWidget {
     required this.themeMode,
     required this.fullScreen,
     required this.child,
+    this.preserveChildOnModeChange = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (fullScreen) return child;
+    if (fullScreen && !preserveChildOnModeChange) return child;
 
     final isDark = themeMode.isDark;
-    const radius = BorderRadius.all(Radius.circular(22));
+    final radius = fullScreen
+        ? BorderRadius.zero
+        : const BorderRadius.all(Radius.circular(22));
 
     return Container(
       decoration: BoxDecoration(
         color: themeMode.backgroundColor,
         borderRadius: radius,
         border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.10)
-              : const Color(0xFFE7E0CE),
-          width: 1.0,
+          color: fullScreen
+              ? Colors.transparent
+              : isDark
+                  ? Colors.white.withValues(alpha: 0.10)
+                  : const Color(0xFFE7E0CE),
+          width: fullScreen ? 0.0 : 1.0,
         ),
       ),
       child: ClipRRect(
@@ -363,13 +382,14 @@ class BooklynnInsetReadingWell extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             child,
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _InsetWellShadowPainter(isDark: isDark),
+            if (!fullScreen)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: _InsetWellShadowPainter(isDark: isDark),
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),

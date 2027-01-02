@@ -1077,7 +1077,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         ref
             .read(readingProgressNotifierProvider(params).notifier)
             .updateEpubPosition(
-              chapterHref: null,
+              chapterHref: position.sectionHref,
               cfi: position.locationValue,
               progressPercentage: position.progressPercentage,
               pageNumber: position.pageNumber,
@@ -2217,6 +2217,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   Positioned.fill(
                     child: BooklynnReaderShell(
                       fullScreen: settings.fullScreenMode,
+                      preserveChildOnModeChange: fileType == ReaderFileType.epub,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -2266,6 +2267,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                             const SizedBox(height: 14),
                           ],
                           Expanded(
+                            key: const ValueKey('reader-document-surface'),
                             child: Listener(
                               behavior: HitTestBehavior.translucent,
                               onPointerDown: fileType == ReaderFileType.epub
@@ -2276,6 +2278,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               onPointerCancel: (_) => _cancelFullScreenTap(),
                               child: BooklynnInsetReadingWell(
                                 fullScreen: settings.fullScreenMode,
+                                preserveChildOnModeChange:
+                                    fileType == ReaderFileType.epub,
                                 themeMode: settings.themeMode,
                                 child: _buildReaderBody(
                                     fileType, doc, settings, annotations),
@@ -2634,51 +2638,59 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (sheetCtx) => PointerInterceptor(
-        intercepting: fileType == ReaderFileType.epub,
-        child: ReaderBottomBar(
-          pageLabel: currentPosition?.pageLabel,
-          currentPage: fileType == ReaderFileType.epub
-              ? null
-              : currentPosition?.pageNumber,
-          totalPages: fileType == ReaderFileType.epub
-              ? null
-              : currentPosition?.totalPages,
-          progressPercentage: currentPosition?.progressPercentage ?? 0.0,
-          indicator: settings.activeIndicator == ReaderPageIndicator.disabled
-              ? ReaderPageIndicator.percentage
-              : settings.activeIndicator,
-          onChooseOrientation: _supportsOrientationPicker
-              ? () {
-                  Navigator.of(sheetCtx).pop();
-                  _openOrientationPicker();
-                }
-              : null,
-          onSeek: fileType == ReaderFileType.epub
-              ? (percentage) {
-                  _epubKey.currentState?.toProgressPercentage(percentage);
-                }
-              : (fileType == ReaderFileType.docx ||
-                      fileType == ReaderFileType.txt)
-                  ? (percentage) {
-                      _docxKey.currentState?.toProgressPercentage(percentage);
+      builder: (sheetCtx) => Consumer(
+        builder: (context, sheetRef, _) {
+          final livePosition = sheetRef.watch(readerCurrentPositionProvider) ??
+              currentPosition;
+          return PointerInterceptor(
+            intercepting: fileType == ReaderFileType.epub,
+            child: ReaderBottomBar(
+              pageLabel: livePosition?.pageLabel,
+              currentPage: fileType == ReaderFileType.epub
+                  ? null
+                  : livePosition?.pageNumber,
+              totalPages: fileType == ReaderFileType.epub
+                  ? null
+                  : livePosition?.totalPages,
+              progressPercentage: livePosition?.progressPercentage ?? 0.0,
+              indicator: settings.activeIndicator == ReaderPageIndicator.disabled ||
+                      (fileType == ReaderFileType.epub &&
+                          settings.activeIndicator == ReaderPageIndicator.line)
+                  ? ReaderPageIndicator.percentage
+                  : settings.activeIndicator,
+              onChooseOrientation: _supportsOrientationPicker
+                  ? () {
+                      Navigator.of(sheetCtx).pop();
+                      _openOrientationPicker();
                     }
                   : null,
-          onShowThumbnails: fileType == ReaderFileType.pdf
-              ? () {
-                  Navigator.of(sheetCtx).pop();
-                  _pdfKey.currentState?.showPageThumbnails();
+              onSeek: fileType == ReaderFileType.epub
+                  ? (percentage) {
+                      _epubKey.currentState?.toProgressPercentage(percentage);
+                    }
+                  : (fileType == ReaderFileType.docx ||
+                          fileType == ReaderFileType.txt)
+                      ? (percentage) {
+                          _docxKey.currentState?.toProgressPercentage(percentage);
+                        }
+                      : null,
+              onShowThumbnails: fileType == ReaderFileType.pdf
+                  ? () {
+                      Navigator.of(sheetCtx).pop();
+                      _pdfKey.currentState?.showPageThumbnails();
+                    }
+                  : null,
+              onPageSelected: (page) {
+                if (fileType == ReaderFileType.pdf &&
+                    _pdfKey.currentState != null) {
+                  _pdfKey.currentState!.goToPage(page);
                 }
-              : null,
-          onPageSelected: (page) {
-            if (fileType == ReaderFileType.pdf &&
-                _pdfKey.currentState != null) {
-              _pdfKey.currentState!.goToPage(page);
-            }
-          },
-          onPrevious: () => _flipPage(forward: false),
-          onNext: () => _flipPage(forward: true),
-        ),
+              },
+              onPrevious: () => _flipPage(forward: false),
+              onNext: () => _flipPage(forward: true),
+            ),
+          );
+        },
       ),
     );
   }

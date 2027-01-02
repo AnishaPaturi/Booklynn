@@ -11,6 +11,7 @@ const epubPageGestureScript = r"""(function (continuousScroll) {
   const installed = new WeakSet();
   let active = null, pending = null, timer = null;
   const lastDirect = {};
+  let fallbackCompletion = null;
   const controls = 'a,button,input,select,textarea,audio,video,[role=button],[contenteditable=true],[data-epubcfi],.epubjs-hl,.epubjs-ul';
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const selected = doc => {
@@ -103,6 +104,16 @@ const epubPageGestureScript = r"""(function (continuousScroll) {
       if (previous && !selected(previous.doc)) emit('single');
     }, 340);
   }
+  function finishDirect(doc, x, y, id, target) {
+    // iOS can deliver the down and up through different routes. A partial
+    // native event pair must still complete exactly one physical tap.
+    if (!active && fallbackCompletion &&
+        Date.now() - fallbackCompletion.time < 220 &&
+        dist(fallbackCompletion.point, globalPoint(doc, x, y)) < 36) {
+      return;
+    }
+    finish(doc, x, y, active?.id === 'fallback' ? 'fallback' : id, target);
+  }
   function cancel() { active = null; clearPending(); }
   function recordDirect(phase, doc, x, y) {
     lastDirect[phase] = { point: globalPoint(doc, x, y), time: Date.now() };
@@ -126,7 +137,7 @@ const epubPageGestureScript = r"""(function (continuousScroll) {
     win.addEventListener('touchmove', e => {
       if (e.touches.length !== 1) { cancel(); return; }
       const t = e.touches[0];
-      move(doc, t.clientX, t.clientY, t.identifier);
+      move(doc, t.clientX, t.clientY, active?.id === 'fallback' ? 'fallback' : t.identifier);
     }, options);
     win.addEventListener('touchend', e => {
       if (e.touches.length || e.changedTouches.length !== 1) {
@@ -134,7 +145,7 @@ const epubPageGestureScript = r"""(function (continuousScroll) {
       }
       const t = e.changedTouches[0];
       recordDirect('up', doc, t.clientX, t.clientY);
-      finish(doc, t.clientX, t.clientY, t.identifier, e.target);
+      finishDirect(doc, t.clientX, t.clientY, t.identifier, e.target);
     }, options);
     win.addEventListener('touchcancel', cancel, options);
     win.addEventListener('pointerdown', e => {
@@ -144,12 +155,12 @@ const epubPageGestureScript = r"""(function (continuousScroll) {
       begin(doc, e.clientX, e.clientY, e.pointerId, e.target);
     }, options);
     win.addEventListener('pointermove', e => {
-      if (e.pointerType !== 'touch') move(doc, e.clientX, e.clientY, e.pointerId);
+      if (e.pointerType !== 'touch') move(doc, e.clientX, e.clientY, active?.id === 'fallback' ? 'fallback' : e.pointerId);
     }, options);
     win.addEventListener('pointerup', e => {
       if (e.pointerType === 'touch') return;
       recordDirect('up', doc, e.clientX, e.clientY);
-      finish(doc, e.clientX, e.clientY, e.pointerId, e.target);
+      finishDirect(doc, e.clientX, e.clientY, e.pointerId, e.target);
     }, options);
     win.addEventListener('pointercancel', e => {
       if (e.pointerType !== 'touch') cancel();
@@ -170,7 +181,17 @@ const epubPageGestureScript = r"""(function (continuousScroll) {
     const point = {x: nx * innerWidth, y: ny * innerHeight};
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
     const direct = lastDirect[phase];
-    if (direct && Date.now() - direct.time < 220 && dist(direct.point, point) < 36) return;
+    // Suppress a matching delivery only for the same active gesture. A
+    // new tap can legitimately arrive less than 220ms after the last one.
+    const recentDirectEnd = lastDirect.up && direct &&
+        lastDirect.up.time >= direct.time &&
+        Date.now() - lastDirect.up.time < 80;
+    if (direct && Date.now() - direct.time < 220 &&
+        dist(direct.point, point) < 36 &&
+        (phase === 'down' ? !!active || recentDirectEnd : !active)) {
+      delete lastDirect[phase];
+      return;
+    }
     let doc = document, x = point.x, y = point.y;
     for (const contents of rendition.getContents()) {
       const candidate = contents.document;
@@ -186,8 +207,10 @@ const epubPageGestureScript = r"""(function (continuousScroll) {
     if (phase === 'down') {
       if (active) return;
       begin(doc, x, y, 'fallback', target);
-    } else if (phase === 'up' && active?.id === 'fallback') {
-      finish(doc, x, y, 'fallback', target);
+    } else if (phase === 'up' && active) {
+      fallbackCompletion = {point, time: Date.now()};
+      delete lastDirect.down;
+      finish(doc, x, y, active.id, target);
     }
   };
   rendition.hooks.content.register(contents => attach(contents.document));

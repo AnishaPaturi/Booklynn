@@ -64,6 +64,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
   late EpubSource _source;
   ReaderPosition? _lastEmittedPosition;
   bool _restoringWidgetPosition = false;
+  bool _awaitingInitialCfi = false;
   int _positionRevision = 0;
   Timer? _loadTimer;
   bool _loadFailed = false;
@@ -123,6 +124,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     unawaited(_loadCustomFont());
 
     _lastProgress = widget.initialPosition?.progressPercentage ?? 0.0;
+    _awaitingInitialCfi = _savedCfi != null;
   }
 
   EpubSource _bookSource() =>
@@ -169,6 +171,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
         _pendingSeekPercentage = null;
       }
       _layoutResumeCfi = fromBeginning ? null : resumeCfi ?? _layoutResumeCfi;
+      _awaitingInitialCfi = !fromBeginning && (_layoutResumeCfi ?? _savedCfi) != null;
       _loadFailed = false;
       _isEpubLoaded = false;
       _locationsReady = false;
@@ -208,7 +211,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
   Future<void> toProgressPercentage(double percentage) async {
     if (_isDisposed || !percentage.isFinite) return;
-    if (!_isEpubLoaded || !_locationsReady) {
+    if (!_isEpubLoaded || !_locationsReady || _awaitingInitialCfi) {
       // A seek during indexing must be applied rather than silently dropped.
       _pendingSeekPercentage = percentage.clamp(0.0, 100.0).toDouble();
       return;
@@ -563,8 +566,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
   Future<void> restoreWidgetPosition(ReaderPosition position) async {
     final section = position.spineIndex;
     final bridge = _controller.webViewController;
-    if (!_isEpubLoaded || _isDisposed || section == null || bridge == null)
+    if (!_isEpubLoaded || _isDisposed || section == null || bridge == null) {
+      _restoringWidgetPosition = false;
       return;
+    }
     _restoringWidgetPosition = true;
     _positionRevision++;
     try {
@@ -577,11 +582,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     } finally {
       _restoringWidgetPosition = false;
     }
-    if (!_isDisposed && mounted) {
-      try {
-        _emitPosition(await _controller.getCurrentLocation());
-      } catch (_) {}
-    }
+    await _refreshPosition();
   }
 
   int _layoutRevision = 0;
@@ -615,7 +616,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
   }
 
   Future<void> _emitPosition(EpubLocation location) async {
-    if (_isDisposed || _restoringWidgetPosition) return;
+    if (_isDisposed || !_isEpubLoaded || _restoringWidgetPosition ||
+        _awaitingInitialCfi) return;
 
     if (_reflowing ||
         !location.startCfi.startsWith('epubcfi(')) return;
@@ -647,6 +649,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
       ordinal: ordinal,
       count: count,
       atEnd: atEnd,
+      locationsReady: _locationsReady,
     );
     if (ordinal != null && count != null && count > 0) {
       _locationsReady = true;
@@ -656,12 +659,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
     if (!_ignoreSavedPosition && _currentCfi == null && _savedCfi != null &&
         location.startCfi != _savedCfi && _lastProgress > 0 &&
         (measured == null || measured == 0)) return;
-    if (!_locationsReady &&
-        (measured == null || measured == 0) && _currentCfi == null) return;
+    // Persist the actual CFI even before the index finishes, but do not
+    // replace known progress with an unindexed (often zero) percentage.
     _currentCfi = location.startCfi;
-    if (measured != null && (_locationsReady || measured > 0)) {
-      _lastProgress = measured;
-    }
+    if (measured != null) _lastProgress = measured;
 
     final position = ReaderPosition(
       locationType: 'EPUB_CFI',
@@ -680,6 +681,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
     final last = _lastEmittedPosition;
     if (last?.locationValue == position.locationValue &&
         last?.pageLabel == position.pageLabel &&
+        last?.pageNumber == position.pageNumber &&
+        last?.totalPages == position.totalPages &&
+        last?.sectionHref == position.sectionHref &&
+        last?.spineIndex == position.spineIndex &&
         last?.progressPercentage == position.progressPercentage) return;
 
     String? anchor;
@@ -699,40 +704,41 @@ class EpubReaderViewState extends State<EpubReaderView> {
     widget.onPositionChanged(position.copyWith(textAnchor: anchor));
   }
 
-  Future<void> _onLocationsLoaded() async {
-    if (_isDisposed) return;
-
-    _locationsReady = true;
-
-    debugPrint('EPUB locations generated successfully.');
-    final pendingSeek = _pendingSeekPercentage;
-    if (pendingSeek != null && _isEpubLoaded) {
-      _pendingSeekPercentage = null;
-      await toProgressPercentage(pendingSeek);
-      return;
-    }
-
-    final pendingWidgetProgress = _pendingWidgetProgress;
-    if (pendingWidgetProgress != null && pendingWidgetProgress > 0) {
-      _pendingWidgetProgress = null;
-      _restoringWidgetPosition = true;
-      try {
-        await toProgressPercentage(pendingWidgetProgress);
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      } finally {
-        _restoringWidgetPosition = false;
-      }
-    }
-
+  Future<void> _refreshPosition() async {
+    final attempt = _attempt;
+    final revision = _positionRevision;
+    if (_isDisposed || !_isEpubLoaded || _awaitingInitialCfi ||
+        _restoringWidgetPosition) return;
     try {
       final location = await _controller.getCurrentLocation();
-
-      if (!_isDisposed) {
-        _emitPosition(location);
+      if (mounted && attempt == _attempt && revision == _positionRevision) {
+        await _emitPosition(location);
       }
     } catch (error) {
-      debugPrint('Could not retrieve initial EPUB location: $error');
+      debugPrint('Could not retrieve current EPUB location: $error');
     }
+  }
+
+  Future<void> _applyPendingNavigation() async {
+    if (_isDisposed || !_isEpubLoaded || !_locationsReady ||
+        _awaitingInitialCfi) return;
+    final pending = _pendingSeekPercentage ?? _pendingWidgetProgress;
+    if (pending != null) {
+      _pendingSeekPercentage = null;
+      _pendingWidgetProgress = null;
+      _restoringWidgetPosition = false;
+      await toProgressPercentage(pending);
+      // A subsequent relocation reports the exact sought-to CFI.
+      return;
+    }
+    await _refreshPosition();
+  }
+
+  Future<void> _onLocationsLoaded() async {
+    if (_isDisposed) return;
+    _locationsReady = true;
+    debugPrint('EPUB locations generated successfully.');
+    await _applyPendingNavigation();
   }
 
   // ---------------------------------------------------------
@@ -918,6 +924,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
         (widget.localFilePath == null &&
             !identical(widget.fileBytes, oldWidget.fileBytes))) {
       _source = _bookSource();
+      _currentCfi = null;
+      _layoutResumeCfi = null;
+      _lastProgress = widget.initialPosition?.progressPercentage ?? 0.0;
+      _pendingSeekPercentage = null;
+      _pendingWidgetProgress = null;
       _retry();
       return;
     }
@@ -989,7 +1000,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
         ? widget.initialPosition
         : null;
     if (!_isEpubLoaded && widgetResume != null) {
-      _restoringWidgetPosition = true;
+      _restoringWidgetPosition = widgetResume.spineIndex != null ||
+          widgetResume.progressPercentage > 0;
       if (widgetResume.spineIndex == null &&
           widgetResume.progressPercentage > 0) {
         _pendingWidgetProgress = widgetResume.progressPercentage;
@@ -1059,15 +1071,20 @@ class EpubReaderViewState extends State<EpubReaderView> {
               if (attempt == _attempt) _forwardNativeTouch('up', x, y);
             },
 
+            onInitialPositionLoading: (_) {
+              if (attempt != _attempt) return;
+              _awaitingInitialCfi = true;
+              _positionRevision++;
+            },
+            onInitialPositionLoaded: () {
+              if (_isDisposed || attempt != _attempt) return;
+              _awaitingInitialCfi = false;
+              unawaited(_applyPendingNavigation());
+            },
             onEpubLoaded: () {
               if (_isDisposed || attempt != _attempt || _loadFailed) return;
               _loadTimer?.cancel();
               if (!_isEpubLoaded) setState(() => _isEpubLoaded = true);
-              if (_locationsReady && _pendingSeekPercentage != null) {
-                final pending = _pendingSeekPercentage!;
-                _pendingSeekPercentage = null;
-                unawaited(toProgressPercentage(pending));
-              }
 
               debugPrint('EPUB successfully loaded.');
 
@@ -1076,17 +1093,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
               unawaited(_controller.updateTheme(theme: _getTheme()));
               _syncAnnotations();
               unawaited(_installPageGestures().then((_) async {
-                if (widgetResume != null && mounted && attempt == _attempt) {
-                  await restoreWidgetPosition(widgetResume);
-                } else if (mounted && attempt == _attempt && _locationsReady) {
-                  try {
-                    final location = await _controller.getCurrentLocation();
-                    if (mounted && attempt == _attempt)
-                      await _emitPosition(location);
-                  } catch (_) {
-                    // The next location event will retry after layout settles.
-                  }
+                if (!mounted || attempt != _attempt) return;
+                if (widgetResume?.spineIndex != null) {
+                  await restoreWidgetPosition(widgetResume!);
                 }
+                await _applyPendingNavigation();
               }));
             },
 
@@ -1112,7 +1123,12 @@ class EpubReaderViewState extends State<EpubReaderView> {
             // ---------------------------------------------------
 
             onRelocated: (location) {
-              if (attempt == _attempt) _emitPosition(location);
+              if (attempt != _attempt) return;
+              // Retry a failed early bridge installation on a real rendered page.
+              if (!_gestureBridgeReady && _isEpubLoaded) {
+                unawaited(_installPageGestures());
+              }
+              unawaited(_emitPosition(location));
             },
 
             // ---------------------------------------------------

@@ -92,6 +92,19 @@ void main() {
     expect(reopened.state.themeMode, ReaderThemeMode.nightContrast);
   });
 
+  test('full-screen changes do not establish a day/night override', () async {
+    final first = ReaderSettingsNotifier(bookId: 'epub-layout');
+    addTearDown(first.dispose);
+    await Future<void>.delayed(Duration.zero);
+    first.updateFullScreenMode(true);
+    await Future<void>.delayed(Duration.zero);
+    final reopened = ReaderSettingsNotifier(bookId: 'epub-layout');
+    addTearDown(reopened.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(reopened.state.fullScreenMode, isTrue);
+    expect(reopened.state.hasThemeOverride, isFalse);
+  });
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });

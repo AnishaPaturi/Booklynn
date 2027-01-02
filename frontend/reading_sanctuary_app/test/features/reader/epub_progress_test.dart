@@ -9,5 +9,10 @@ void main() {
     expect(epubWholeBookProgress(fallbackFraction: 0, ordinal: 100, count: 101), 99.9);
     expect(epubWholeBookProgress(fallbackFraction: 0, atEnd: true), 100);
     expect(epubWholeBookProgress(fallbackFraction: double.nan), isNull);
+    expect(epubWholeBookProgress(fallbackFraction: 0, locationsReady: false), isNull);
+    expect(epubWholeBookProgress(fallbackFraction: .75, locationsReady: false), isNull);
+    expect(epubWholeBookProgress(fallbackFraction: 0, ordinal: 40, count: 101,
+        locationsReady: false), 40);
+    expect(epubWholeBookProgress(fallbackFraction: 0, locationsReady: true), 0);
   });
 }
