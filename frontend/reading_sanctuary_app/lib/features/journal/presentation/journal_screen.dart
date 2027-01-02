@@ -11,6 +11,8 @@ import '../../../shared/services/providers.dart';
 import '../../home/presentation/widgets/reader_sidebar.dart';
 import '../application/journal_provider.dart';
 import 'new_journal_entry_screen.dart';
+import 'completed_journal_notebook.dart';
+import '../application/completed_journal_records.dart';
 
 export '../application/journal_provider.dart' show JournalEntry, JournalNotifier, journalProvider;
 
@@ -47,6 +49,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
 
   String _searchQuery = '';
   int _focusedNotebookIndex = 0;
+  bool _showPersonalNotes = false;
 
   @override
   void initState() {
@@ -328,7 +331,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                             ),
                           ),
                         ),
-                        if (notebooks.isNotEmpty)
+                        if (_showPersonalNotes && notebooks.isNotEmpty)
                           SizedBox(
                             height: 48,
                             child: ListView.separated(
@@ -357,9 +360,18 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                               },
                             ),
                           ),
+                        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          ChoiceChip(label: const Text('Completed books'), selected: !_showPersonalNotes, onSelected: (_) => setState(() => _showPersonalNotes = false)),
+                          const SizedBox(width: 8),
+                          ChoiceChip(label: const Text('Personal notes'), selected: _showPersonalNotes, onSelected: (_) => setState(() => _showPersonalNotes = true)),
+                        ]),
                         const SizedBox(height: 8),
                         Expanded(
-                          child: filtered.isEmpty
+                          child: !_showPersonalNotes ? CompletedJournalNotebook(
+                            records: completedJournalRecords(books.where((b) => _searchQuery.isEmpty || '${b.title} ${b.author}'.toLowerCase().contains(_searchQuery.toLowerCase()))),
+                            entries: entries,
+                            onEdit: (record) => _openNewEntry(bookId: record.book.id, bookTitle: record.book.title),
+                          ) : filtered.isEmpty
                               ? Center(
                                   child: Padding(
                                     padding: const EdgeInsets.fromLTRB(
