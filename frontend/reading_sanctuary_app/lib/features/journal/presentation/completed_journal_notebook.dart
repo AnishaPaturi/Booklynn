@@ -25,32 +25,71 @@ class CompletedJournalNotebook extends StatefulWidget {
 class _CompletedJournalNotebookState extends State<CompletedJournalNotebook> {
   int? _year;
   int _page = 0;
+  bool _favoritesOnly = false;
+  Set<String> _favorites = {};
+  int _favoriteLoad = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFavorites();
+  }
+
+  @override
+  void didUpdateWidget(covariant CompletedJournalNotebook oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.records.map((r) => r.id).join('|') != widget.records.map((r) => r.id).join('|')) {
+      _loadFavorites();
+    }
+  }
+
+  Future<void> _loadFavorites() async {
+    final generation = ++_favoriteLoad;
+    try {
+      final store = await AccountPreferences.getInstance();
+      final favorites = <String>{};
+      for (final record in widget.records) {
+        final raw = store.getString('illustrated_journal_v1:${record.id}');
+        if (raw == null) continue;
+        try {
+          if ((jsonDecode(raw) as Map)['_favorite'] == 'true') favorites.add(record.id);
+        } catch (_) { continue; }
+      }
+      if (mounted && generation == _favoriteLoad) setState(() => _favorites = favorites);
+    } catch (_) {
+      if (mounted && generation == _favoriteLoad) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Could not load favourite reviews')));
+      }
+    }
+  }
   static const _pageSize = 9;
 
   @override
   Widget build(BuildContext context) {
-    final years = widget.records.map((r) => r.year).whereType<int>().toSet().toList()..sort((a,b) => b.compareTo(a));
-    final year = _year == -1 && widget.records.any((r) => r.year == null) ? null : years.contains(_year) ? _year : (years.isEmpty ? null : years.first);
-    final records = widget.records.where((r) => r.year == year).toList();
+    final visible = widget.records.where((r) => !_favoritesOnly || _favorites.contains(r.id)).toList();
+    final years = visible.map((r) => r.year).whereType<int>().toSet().toList()..sort((a,b) => b.compareTo(a));
+    final year = _year == -1 && visible.any((r) => r.year == null) ? null : years.contains(_year) ? _year : (years.isEmpty ? null : years.first);
+    final records = visible.where((r) => r.year == year).toList();
     final pages = (records.length / _pageSize).ceil() + (records.length % _pageSize == 0 ? 1 : 0);
     final page = _page.clamp(0, pages - 1).toInt();
     return Column(children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Row(children: [
-          const Expanded(child: Text('My reading memories')),
+          Expanded(child: Text(_favoritesOnly ? 'Favourite reviews' : 'My reading memories')),
+          IconButton(tooltip: _favoritesOnly ? 'Show all reviews' : 'Show favourite reviews', icon: Icon(_favoritesOnly ? Icons.favorite : Icons.favorite_border), onPressed: () { setState(() { _favoritesOnly = !_favoritesOnly; _page = 0; _year = null; }); _loadFavorites(); }),
           DropdownButton<int>(
             value: year ?? -1,
             items: [
               for (final y in years) DropdownMenuItem(value: y, child: Text('$y')),
-              if (widget.records.any((r) => r.year == null) || years.isEmpty)
+              if (visible.any((r) => r.year == null) || years.isEmpty)
                 const DropdownMenuItem(value: -1, child: Text('Undated')),
             ],
             onChanged: (v) => setState(() { _year = v; _page = 0; }),
           ),
         ]),
       ),
-      Expanded(child: Container(
+      if (_favoritesOnly && visible.isEmpty) const Expanded(child: Center(child: Text('No favourite reviews yet'))) else Expanded(child: Container(
         margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
         decoration: BoxDecoration(
           gradient: const LinearGradient(colors: [Color(0xffe2d5c0), Color(0xfffaf4e8), Color(0xfffaf4e8), Color(0xffefe4d2)], stops: [0, .045, .95, 1]),
@@ -77,7 +116,7 @@ class _CompletedJournalNotebookState extends State<CompletedJournalNotebook> {
               return Column(children: [
                 Expanded(child: record == null
                   ? Container(decoration: BoxDecoration(border: Border.all(color: const Color(0xffbfb0a1))), alignment: Alignment.center, child: Text('${index+1}', style: const TextStyle(color: Color(0xff89796d))))
-                  : InkWell(onTap: () => Navigator.of(context).push(PageRouteBuilder<void>(transitionDuration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 380), reverseTransitionDuration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 280), pageBuilder: (_, __, ___) => _ReviewPage(record: record, entries: widget.entries, onEdit: () => widget.onEdit(record)), transitionsBuilder: (_, animation, __, child) => FadeTransition(opacity: animation, child: ScaleTransition(scale: Tween<double>(begin: .96, end: 1).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)), child: child)))), child: Hero(tag: 'journal-cover:${record.id}', child: BookCover(book: record.book, borderRadius: 2, elevation: 2, aspectRatio: null)))),
+                  : InkWell(onTap: () async { await Navigator.of(context).push(PageRouteBuilder<void>(transitionDuration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 380), reverseTransitionDuration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 280), pageBuilder: (_, __, ___) => _ReviewPage(record: record, entries: widget.entries, onEdit: () => widget.onEdit(record)), transitionsBuilder: (_, animation, __, child) => FadeTransition(opacity: animation, child: ScaleTransition(scale: Tween<double>(begin: .96, end: 1).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)), child: child)))); if (mounted) await _loadFavorites(); }, child: Hero(tag: 'journal-cover:${record.id}', child: BookCover(book: record.book, borderRadius: 2, elevation: 2, aspectRatio: null)))),
                 const SizedBox(height: 5),
                 _Stars(rating: record?.rating),
               ]);
