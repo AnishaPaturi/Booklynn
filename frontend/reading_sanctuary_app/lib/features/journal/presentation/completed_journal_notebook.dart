@@ -193,6 +193,84 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     }
   }
 
+  // Explicit backup/restore avoids silently replacing offline edits.
+  Future<void> _backupReview() async {
+    if (_store == null || _saving) return;
+    final choice = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Journal backup'),
+      content: const Text('Back up your review text and decorations, or restore the saved version. Personal photos remain on this device.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(ctx, 'restore'), child: const Text('Restore')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, 'backup'), child: const Text('Back up')),
+      ],
+    ));
+    if (!mounted || choice == null) return;
+    setState(() => _saving = true);
+    try {
+      final api = ref.read(apiClientProvider);
+      final book = widget.record.book;
+      final path = '/books/${book.id}/illustrated-reviews';
+      final rows = await api.get(path);
+      if (rows is! List) throw StateError('Unexpected backup response');
+      Map? existing;
+      for (final row in rows) {
+        if (row is! Map) continue;
+        final raw = row['document_json'];
+        final doc = raw is String ? jsonDecode(raw) : raw;
+        if (doc is Map && doc['nativeCompletionId'] == widget.record.id) {
+          existing = row;
+          break;
+        }
+      }
+      if (!mounted) return;
+      if (choice == 'restore') {
+        if (existing == null) throw StateError('No backup exists');
+        final raw = existing['document_json'];
+        final doc = raw is String ? jsonDecode(raw) : raw;
+        final restored = Map<String,String>.from(doc['nativeEdits'] as Map);
+        restored.remove('_photo');
+        if (_edits.containsKey('_photo')) restored['_photo'] = _edits['_photo']!;
+        final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+          title: const Text('Replace local review?'),
+          content: const Text('Restoring replaces local review text and decorations with the backed-up version. Your local photo is retained.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Restore'))],
+        ));
+        if (!mounted || confirm != true) return;
+        if (!await _store!.setString(_key, jsonEncode(restored))) throw StateError('Local restore failed');
+        if (mounted) setState(() => _edits = restored);
+      } else {
+        final edits = Map<String,String>.from(_edits)..remove('_photo');
+        final body = <String,dynamic>{
+          'titleHeading': book.title,
+          'ratingStars': book.rating,
+          'document': {'nativeCompletionId': widget.record.id, 'nativeEdits': edits},
+          'design': {'nativeFormat': 1},
+          'privacySettings': {'shareWithDearLife': false},
+        };
+        if (existing == null) {
+          await api.post(path, body: {...body, 'useAiGeneration': false, 'consentGranted': false, 'idempotencyKey': 'native-journal:${widget.record.id}'});
+        } else {
+          final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+            title: const Text('Replace backed-up review?'),
+            content: const Text('The previous version is retained in server history.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Back up'))],
+          ));
+          if (!mounted || confirm != true) return;
+          await api.put('$path/${existing['id']}', body: {...body, 'expectedVersion': existing['version'], 'changeSummary': 'Native Journal backup'});
+        }
+      }
+      if (mounted) {
+        setState(() => _error = null);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(choice == 'restore' ? 'Review restored' : 'Review backed up')));
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Journal backup or restore unavailable. Local review retained.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _edit(String title, String value) async {
     if (_store == null || _saving) return;
     var draft = value;
@@ -406,7 +484,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Export review image', onPressed: _saving ? null : () => _exportImage(), icon: const Icon(Icons.download_outlined)), IconButton(tooltip: 'Export review PDF', onPressed: _saving ? null : () => _exportImage(pdf: true), icon: const Icon(Icons.picture_as_pdf_outlined)), IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Journal backup', onPressed: _store == null || _saving ? null : _backupReview, icon: const Icon(Icons.cloud_upload_outlined)), IconButton(tooltip: 'Export review image', onPressed: _saving ? null : () => _exportImage(), icon: const Icon(Icons.download_outlined)), IconButton(tooltip: 'Export review PDF', onPressed: _saving ? null : () => _exportImage(pdf: true), icon: const Icon(Icons.picture_as_pdf_outlined)), IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
       backgroundColor: paper,
       body: SafeArea(child: SingleChildScrollView(child: RepaintBoundary(key: _exportKey, child: ColoredBox(color: paper, child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
