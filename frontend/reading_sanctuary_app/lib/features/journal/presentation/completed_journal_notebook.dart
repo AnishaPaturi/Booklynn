@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../../core/account_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -174,6 +175,36 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     }
   }
 
+  Future<void> _saveOption(String name, String value) async {
+    if (_store == null || _saving) return;
+    setState(() => _saving = true);
+    final next = {..._edits, name: value};
+    try {
+      if (!await _store!.setString(_key, jsonEncode(next))) throw StateError('Save failed');
+      if (mounted) setState(() { _edits = next; _error = null; });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Review customization could not be saved.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _addPhoto() async {
+    if (_store == null || _saving) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg','jpeg','png','webp'], withData: true);
+      if (!mounted || result == null) return;
+      final bytes = result.files.single.bytes;
+      if (bytes == null || bytes.length > 1024 * 1024) {
+        setState(() => _error = 'Choose a JPG, PNG or WebP image under 1 MB.');
+        return;
+      }
+      await _saveOption('_photo', base64Encode(bytes));
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Photo could not be imported.');
+    }
+  }
+
   Future<void> _placeDecorations() async {
     if (_store == null || _saving) return;
     final result = await Navigator.of(context).push<String>(MaterialPageRoute(
@@ -278,7 +309,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
       backgroundColor: paper,
       body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -303,6 +334,13 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         section('WHAT I LOVED', ''),
         section('WHO SHOULD READ THIS?', b.recommendation ?? ''),
         section('FINAL THOUGHT', ''),
+        if ((_edits['_photo'] ?? '').isNotEmpty)
+          Image.memory(base64Decode(_edits['_photo']!), fit: BoxFit.contain, height: 220, errorBuilder: (_, __, ___) => const Text('Saved image unavailable')),
+        Wrap(alignment: WrapAlignment.center, children: [
+          TextButton.icon(onPressed: _store == null || _saving ? null : _addPhoto, icon: const Icon(Icons.add_photo_alternate_outlined), label: const Text('Add or replace photo')),
+          if ((_edits['_photo'] ?? '').isNotEmpty)
+            TextButton(onPressed: _saving ? null : () => _saveOption('_photo', ''), child: const Text('Remove photo')),
+        ]),
         if (readStickers(_edits['_placedStickers'] ?? '[]').isNotEmpty) _StickerCanvas(stickers: readStickers(_edits['_placedStickers'] ?? '[]')),
         if (decorations.isNotEmpty) Text(decorations, textAlign: TextAlign.center, style: TextStyle(color: accent, fontSize: 28)),
       ]))),
