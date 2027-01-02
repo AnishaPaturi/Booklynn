@@ -2,6 +2,7 @@ import '../../../reading_activity/activity_store.dart';
 import '../../../reading_activity/audiobook_activity_sampler.dart';
 import 'package:reading_sanctuary_app/features/authentication/presentation/providers/auth_provider.dart';
 import 'dart:io';
+import '../../../../core/account_preferences.dart';
 import 'dart:convert';
 import '../../../home/presentation/providers/home_reading_progress_provider.dart';
 import '../../services/audiobook_metadata_service.dart';
@@ -325,14 +326,17 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
           isCompleted: false);
       final token = _ref.read(authTokenProvider);
       final isLocal = !kIsWeb && track.bookId.startsWith('local_');
+      final localPath = isLocal
+          ? await (await AccountPreferences.getInstance()).resolveMediaPath(track.fileId)
+          : track.fileId;
       if (isLocal &&
-          !track.fileId.startsWith('content://') &&
-          !await File(track.fileId).exists()) {
+          !localPath.startsWith('content://') &&
+          !await File(localPath).exists()) {
         throw const FileSystemException(
             'The local audiobook file is missing. Import it again.');
       }
       final filePath = '/books/${Uri.encodeComponent(track.bookId)}/files/${Uri.encodeComponent(track.fileId)}';
-      var audioUrl = isLocal ? track.fileId : '${ApiConfig.baseUrl}$filePath';
+      var audioUrl = isLocal ? localPath : '${ApiConfig.baseUrl}$filePath';
       final headers = <String, String>{
         if (!kIsWeb && !isLocal && token != null && token.isNotEmpty)
           'Authorization': 'Bearer $token',
@@ -347,7 +351,7 @@ class AudiobookNotifier extends StateNotifier<AudiobookState> {
       final initialPosition = Duration(milliseconds: saved?.positionMs ?? 0);
       final speed = saved?.playbackSpeed ?? 1.0;
       final meta = isLocal
-          ? await AudiobookMetadataService().readMetadata(track.fileId)
+          ? await AudiobookMetadataService().readMetadata(localPath)
           : null;
       final artwork = meta?.pictureBytes;
       final loaded = track.copyWith(

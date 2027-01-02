@@ -121,8 +121,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
           isLoading: false,
         );
 
-        // Validate session token before protected routes mount and start API requests.
-        await refreshUserProfile();
+        // Bound the network wait only, not session cleanup or persistence.
+        // The API client still handles late unauthorized responses.
+        await refreshUserProfile(startupTimeout: const Duration(seconds: 3));
         if (!mounted) return false;
 
         _sessionRestoredNotifier?.state = true;
@@ -190,13 +191,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// Refreshes user profile directly from database (/api/v1/users/me).
-  Future<void> refreshUserProfile() async {
+  Future<void> refreshUserProfile({Duration? startupTimeout}) async {
     final token = _tokenNotifier.state;
 
     if (token == null || token.isEmpty) return;
 
     try {
-      final fetched = await _apiService.fetchUserProfile();
+      final request = _apiService.fetchUserProfile();
+      final fetched = await (startupTimeout == null
+          ? request
+          : request.timeout(startupTimeout));
 
       // The notifier may have been disposed during the request.
       if (!mounted || _tokenNotifier.state != token) return;
