@@ -121,8 +121,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
           isLoading: false,
         );
 
-        // Validate session token before protected routes mount and start API requests.
-        await refreshUserProfile();
+        // Give online validation a short head start; offline startup must not
+        // wait for a slow network. The original refresh continues and still
+        // expires rejected sessions using its existing token guard.
+        await refreshUserProfile().timeout(
+          const Duration(seconds: 3),
+          onTimeout: () {},
+        );
         if (!mounted) return false;
 
         _sessionRestoredNotifier?.state = true;
