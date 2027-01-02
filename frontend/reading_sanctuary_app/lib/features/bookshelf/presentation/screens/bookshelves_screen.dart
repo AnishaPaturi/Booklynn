@@ -901,6 +901,29 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                   ),
                                 ),
 
+                                SliverPadding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    isWide ? 32 : 18, 0, isWide ? 32 : 18, 12,
+                                  ),
+                                  sliver: SliverToBoxAdapter(
+                                    child: OutlinedButton.icon(
+                                      icon: const Icon(Icons.auto_awesome),
+                                      label: const Text('Magical TBR Jar · Pick my next read'),
+                                      onPressed: booksAsync.isLoading
+                                          ? null
+                                          : () async {
+                                              final selected = await showDialog<Book>(
+                                                context: context,
+                                                builder: (_) => _TbrJarDialog(books: wantToReadBooks),
+                                              );
+                                              if (mounted && selected != null) {
+                                                _showBookPreview(selected);
+                                              }
+                                            },
+                                    ),
+                                  ),
+                                ),
+
                                 // 3. Library Toolbar (Actions + Search)
                                 SliverPadding(
                                   padding: EdgeInsets.fromLTRB(
@@ -1833,4 +1856,113 @@ class _LibraryStarPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LibraryStarPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+
+/// A local-only random picker; revealing a book never changes its status.
+class _TbrJarDialog extends StatefulWidget {
+  const _TbrJarDialog({required this.books});
+  final List<Book> books;
+
+  @override
+  State<_TbrJarDialog> createState() => _TbrJarDialogState();
+}
+
+class _TbrJarDialogState extends State<_TbrJarDialog> {
+  Book? _picked;
+  int _draw = 0;
+
+  void _pick() {
+    final candidates = widget.books
+        .where((book) => book.id != _picked?.id)
+        .toList();
+    if (candidates.isEmpty && widget.books.isEmpty) return;
+    setState(() {
+      _picked = candidates.isEmpty
+          ? widget.books.first
+          : (candidates..shuffle()).first;
+      _draw++;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final book = _picked;
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
+    final colors = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Magical TBR Jar'),
+      content: SizedBox(
+        width: 340,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(widget.books.isEmpty
+                  ? 'Add a book to Want to Read to fill your jar.'
+                  : '${widget.books.length} stories waiting for you'),
+              const SizedBox(height: 16),
+              AnimatedSwitcher(
+                duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 650),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(begin: const Offset(0, .3), end: Offset.zero).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: book == null
+                    ? Container(
+                        key: const ValueKey('jar'),
+                        width: 124,
+                        height: 144,
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(32),
+                          border: Border.all(color: colors.primary, width: 2),
+                        ),
+                        child: Icon(Icons.auto_awesome, size: 60, color: colors.primary),
+                      )
+                    : Column(
+                        key: ValueKey(_draw),
+                        children: [
+                          Icon(Icons.auto_awesome, color: colors.primary),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: 108,
+                            height: 156,
+                            child: book.effectiveCoverUrl == null
+                                ? Icon(Icons.menu_book, size: 64, color: colors.primary)
+                                : Image.network(
+                                    book.effectiveCoverUrl!,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => Icon(Icons.menu_book, size: 64, color: colors.primary),
+                                  ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(book.title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+                          Text(book.author, textAlign: TextAlign.center),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: widget.books.isEmpty ? null : _pick,
+                icon: const Icon(Icons.casino_outlined),
+                label: Text(book == null ? 'Surprise me' : 'Pick again'),
+              ),
+              if (book != null)
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(book),
+                  child: const Text('View book details'),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+      ],
+    );
+  }
 }
