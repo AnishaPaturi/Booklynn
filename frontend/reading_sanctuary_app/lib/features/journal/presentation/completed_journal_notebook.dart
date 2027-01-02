@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../../core/account_preferences.dart';
+import '../../../core/network/network_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../annotations/providers/annotation_providers.dart';
 import '../../annotations/domain/annotation_type.dart';
@@ -241,6 +242,36 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     }
   }
 
+  Future<void> _organizeReview(String reflections) async {
+    if (_store == null || _saving || reflections.trim().isEmpty) return;
+    final consent = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Organize your reflections'),
+      content: const Text('Send your existing personal reflections to the Booklynn AI service to prepare an editable draft? No changes will be saved without your approval.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Generate draft')),
+      ],
+    ));
+    if (!mounted || consent != true) return;
+    setState(() => _saving = true);
+    String generated = '';
+    try {
+      final res = await ref.read(apiClientProvider).post('/ai-gateway/voice/grammar-organize', body: {
+        'action': 'ORGANIZE',
+        'transcript': 'Organize only the following personal reflections. Preserve meaning. Do not add opinions, ratings, quotes or facts.\\n$reflections',
+        'bookTitle': widget.record.book.title,
+        'consentGranted': true,
+      });
+      if (res is Map) generated = (res['processedText'] ?? res['summary'] ?? '').toString().trim();
+    } catch (_) {
+      if (mounted) setState(() => _error = 'AI organization is unavailable. Your original review is unchanged.');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted || generated.isEmpty) return;
+    await _edit('MY REVIEW', generated);
+  }
+
   Future<void> _saveOption(String name, String value) async {
     if (_store == null || _saving) return;
     setState(() => _saving = true);
@@ -396,6 +427,8 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         if (failed) const Text('Some saved highlights could not be loaded.', style: TextStyle(color: Color(0xff785783))),
         section('FAVOURITE QUOTE', quotes.isEmpty ? '' : quotes.first),
         section('MY REVIEW', [notes, ...annotationNotes].where((s) => s.trim().isNotEmpty).join('\n\n')),
+        if ((_edits['MY REVIEW'] ?? [notes, ...annotationNotes].join('\n\n')).trim().isNotEmpty)
+          TextButton.icon(onPressed: _store == null || _saving ? null : () => _organizeReview(_edits['MY REVIEW'] ?? [notes, ...annotationNotes].join('\n\n')), icon: const Icon(Icons.auto_awesome), label: const Text('Organize my reflections with AI')),
         section('SAVED HIGHLIGHTS', quotes.skip(1).join('\n\n')),
         section('WHAT I LOVED', ''),
         section('WHO SHOULD READ THIS?', b.recommendation ?? ''),
