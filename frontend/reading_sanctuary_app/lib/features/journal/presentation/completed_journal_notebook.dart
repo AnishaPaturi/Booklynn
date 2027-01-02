@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../../core/account_preferences.dart';
@@ -125,6 +127,7 @@ class _ReviewPage extends ConsumerStatefulWidget {
 }
 
 class _ReviewPageState extends ConsumerState<_ReviewPage> {
+  final GlobalKey _exportKey = GlobalKey();
   AccountPreferences? _store;
   Map<String, String> _edits = {};
   bool _saving = false;
@@ -172,6 +175,25 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       if (mounted) setState(() => _error = 'Review could not be saved. Please try again.');
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _exportImage() async {
+    if (_saving) return;
+    try {
+      final boundary = _exportKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null || boundary.debugNeedsPaint) throw StateError('Review is not ready');
+      final ratio = (4096 / boundary.size.longestSide).clamp(.25, 2.0).toDouble();
+      final image = await boundary.toImage(pixelRatio: ratio);
+      try {
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (data == null) throw StateError('Image encoding failed');
+        final name = widget.record.book.title.replaceAll(RegExp(r'[^a-zA-Z0-9 _-]'), '_');
+        final saved = await FilePicker.platform.saveFile(dialogTitle: 'Export journal review', fileName: '$name-review.png', type: FileType.custom, allowedExtensions: ['png'], bytes: data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+        if (mounted && saved != null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Review image saved')));
+      } finally { image.dispose(); }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not export this review image.');
     }
   }
 
@@ -309,9 +331,9 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
+      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Export review image', onPressed: _saving ? null : _exportImage, icon: const Icon(Icons.download_outlined)), IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
       backgroundColor: paper,
-      body: SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      body: SafeArea(child: SingleChildScrollView(child: RepaintBoundary(key: _exportKey, child: ColoredBox(color: paper, child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
         if (_saving) const LinearProgressIndicator(),
         Text(b.title, textAlign: TextAlign.center, style: TextStyle(fontFamily: 'serif', fontSize: 30, fontWeight: FontWeight.bold, color: accent)),
@@ -343,7 +365,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         ]),
         if (readStickers(_edits['_placedStickers'] ?? '[]').isNotEmpty) _StickerCanvas(stickers: readStickers(_edits['_placedStickers'] ?? '[]')),
         if (decorations.isNotEmpty) Text(decorations, textAlign: TextAlign.center, style: TextStyle(color: accent, fontSize: 28)),
-      ]))),
+      ])))))),
     );
   }
 }
