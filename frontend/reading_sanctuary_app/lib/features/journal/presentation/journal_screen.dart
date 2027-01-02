@@ -94,7 +94,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     String? bookTitle,
     JournalEntry? existing,
   }) async {
-    await Navigator.of(context).push<bool>(
+    final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => NewJournalEntryScreen(
           existingEntry: existing,
@@ -103,6 +103,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
         ),
       ),
     );
+    if (mounted && saved == true) {
+      setState(() => _showPersonalNotes = true);
+    }
   }
 
   Future<void> _confirmDeleteEntry(JournalEntry entry) async {
