@@ -1,3 +1,5 @@
+import 'dart:convert';
+import '../../../core/account_preferences.dart';
 import '../../../shared/models/book.dart';
 
 /// A reading completion, independent of the presence of a local book file.
@@ -40,4 +42,49 @@ List<CompletedJournalRecord> completedJournalRecords(Iterable<Book> books) {
       final byDate = ad == null || bd == null ? 0 : ad.compareTo(bd);
       return byDate != 0 ? byDate : a.id.compareTo(b.id);
     });
+}
+
+/// Account-owned metadata snapshots. No physical book files are copied.
+class CompletedJournalArchive {
+  CompletedJournalArchive(this.preferences);
+  final AccountPreferences preferences;
+  static const key = 'completed_journal_archive_v1';
+
+  List<CompletedJournalRecord> read() {
+    final raw = preferences.getString(key);
+    if (raw == null) return [];
+    final items = jsonDecode(raw) as List;
+    return items.map((item) {
+      final map = Map<String,dynamic>.from(item as Map);
+      return CompletedJournalRecord(
+        Book.fromJson(Map<String,dynamic>.from(map['book'] as Map)),
+        DateTime.tryParse(map['completedAt']?.toString() ?? ''),
+      );
+    }).toList();
+  }
+
+  Future<List<CompletedJournalRecord>> reconcile(Iterable<Book> books) async {
+    final previous = read();
+    final records = {for (final record in previous) record.id: record};
+    for (final record in completedJournalRecords(books)) {
+      records[record.id] = record;
+    }
+    final result = records.values.toList()..sort((a,b) {
+      final ad = a.completedAt;
+      final bd = b.completedAt;
+      if (ad == null && bd != null) return 1;
+      if (ad != null && bd == null) return -1;
+      final order = ad == null || bd == null ? 0 : ad.compareTo(bd);
+      return order == 0 ? a.id.compareTo(b.id) : order;
+    });
+    final encoded = jsonEncode(result.map((record) => {
+      'book': record.book.toJson(),
+      'completedAt': record.completedAt?.toIso8601String(),
+    }).toList());
+    if (encoded != preferences.getString(key) &&
+        !await preferences.setString(key, encoded)) {
+      throw StateError('Could not save reading journal archive');
+    }
+    return result;
+  }
 }
