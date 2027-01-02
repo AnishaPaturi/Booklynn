@@ -19,6 +19,8 @@ class DearLifeWorker {
     private com.readingsanctuary.api.analytics.service.ReadingStreakService streaks;
     @org.springframework.beans.factory.annotation.Autowired
     private com.readingsanctuary.api.analytics.service.ReadingGoalService goals;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.readingsanctuary.api.bookmetadata.cover.service.BookCoverService covers;
     private final DearLifeClient client;
     private final DearLifeController links;
     private final TransactionTemplate tx;
@@ -130,6 +132,7 @@ class DearLifeWorker {
         }
         var rows=db.queryForList("""
             select q.*,s.occurred source_time,s.book_id,s.ending,s.seconds,s.pages,s.extra,
+              b.cover_storage_key, b.original_cover_reference_url, b.isbn,
               coalesce(b.title,a.title) title,coalesce(a.author,
                (select min(au.name) from book_authors ba join authors au on au.id=ba.author_id where ba.book_id=b.id)) author
             from dear_life_outbox q
@@ -226,6 +229,51 @@ class DearLifeWorker {
         if(safeText(value,240))payload.put(key,value);
     }
 
+
+    private String exportCover(Map<String,Object> row) {
+        if (covers != null && row.get("cover_storage_key") != null
+                && row.get("account") instanceof UUID account && row.get("book_id") instanceof UUID book) {
+            try (var in = covers.getExistingCover(account, book).resource().getInputStream()) {
+                byte[] bytes = in.readNBytes(5 * 1024 * 1024 + 1);
+                if (bytes.length <= 5 * 1024 * 1024) {
+                    try (var imageInput = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes))) {
+                        var readers = javax.imageio.ImageIO.getImageReaders(imageInput);
+                        if (readers.hasNext()) {
+                            var reader = readers.next();
+                            try {
+                                reader.setInput(imageInput);
+                                int w = reader.getWidth(0), h = reader.getHeight(0);
+                                if (w > 0 && h > 0 && (long) w * h <= 16000000L) {
+                                    var source = reader.read(0);
+                                    double scale = Math.min(1.0, 320.0 / Math.max(w, h));
+                                    var thumb = new java.awt.image.BufferedImage(Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)),java.awt.image.BufferedImage.TYPE_INT_RGB);
+                                    var g = thumb.createGraphics();
+                                    try {
+                                        g.setColor(java.awt.Color.WHITE);
+                                        g.fillRect(0,0,thumb.getWidth(),thumb.getHeight());
+                                        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                                        g.drawImage(source,0,0,thumb.getWidth(),thumb.getHeight(),null);
+                                    } finally { g.dispose(); }
+                                    var out = new java.io.ByteArrayOutputStream();
+                                    if (javax.imageio.ImageIO.write(thumb,"jpeg",out) && out.size() <= 65000)
+                                        return "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+                                }
+                            } finally { reader.dispose(); }
+                        }
+                    }
+                }
+            } catch (Exception ignored) { /* Missing artwork must not block metadata delivery. */ }
+        }
+        if (row.get("original_cover_reference_url") instanceof String url &&
+                url.matches("https://covers\\.openlibrary\\.org/b/(isbn|id)/[0-9X]{1,16}-[SML]\\.jpg")) return url;
+        if (row.get("isbn") instanceof String raw) {
+            String isbn = raw.replaceAll("[ -]", "").toUpperCase(Locale.ROOT);
+            if (isbn.matches("[0-9]{9}[0-9X]|[0-9]{13}"))
+                return "https://covers.openlibrary.org/b/isbn/" + isbn + "-M.jpg";
+        }
+        return null;
+    }
+
     Map<String,Object> build(Map<String,Object> row,Set<String> grants,UUID connection){
         String kind=row.get("kind").toString();
         String category=switch(kind){case "audio"->"listening";case "goal"->"goals";case "rating"->"ratings";
@@ -268,6 +316,10 @@ class DearLifeWorker {
         if(row.get("book_id")!=null)payload.put("bookId",row.get("book_id"));
         if(grants.contains("metadata")){
             metadata(payload,"title",row.get("title"));metadata(payload,"author",row.get("author"));
+            if (kind.equals("status")) {
+                String cover = exportCover(row);
+                if (cover != null) payload.put("cover", cover);
+            }
         }
         if(row.get("ending")!=null){
             payload.put("end",stamp(row.get("ending")));
