@@ -30,6 +30,8 @@ class BookshelfBookItem extends StatelessWidget {
     final effectiveHeight = height > 0 ? height : (width * 1.5);
 
     return Tooltip(
+      // A tooltip must not compete with preview or drag on long press.
+      triggerMode: TooltipTriggerMode.manual,
       message: '${book.title}\nby ${book.author}',
       textStyle: GoogleFonts.inter(
         fontSize: 12,

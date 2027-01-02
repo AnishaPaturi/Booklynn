@@ -183,6 +183,8 @@ void main() {
     SharedPreferences.setMockInitialValues(
         {'sanctuary_bookshelf_view_mode': 'hybrid'});
     final opened = <String>[];
+    final arranging = ValueNotifier(false);
+    addTearDown(arranging.dispose);
     await tester.pumpWidget(ProviderScope(
       overrides: [
         spineArtworkProvider.overrideWith((ref, id) async => null),
@@ -190,11 +192,16 @@ void main() {
       child: MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: BookshelfSection(
-              shelfId: 'system:all',
-              title: 'All Books',
-              books: [sampleBook1, sampleBook2],
-              onBookTap: (book) => opened.add(book.id),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: arranging,
+              builder: (context, value, _) => BookshelfSection(
+                shelfId: 'system:all',
+                title: 'All Books',
+                books: [sampleBook1, sampleBook2],
+                onBookTap: (book) => opened.add(book.id),
+                onReorderBook: (_, __) {},
+                allowBookDrag: value,
+              ),
             ),
           ),
         ),
@@ -209,6 +216,17 @@ void main() {
         tester.element(find.byType(BookshelfSection)));
     expect(cover(sampleBook1.id), findsOneWidget);
     expect(spine(sampleBook2.id), findsOneWidget);
+    final bookDrags = find.byWidgetPredicate(
+        (widget) => widget is LongPressDraggable<ShelfBookDragPayload>);
+    expect(bookDrags, findsNothing);
+    await tester.longPress(cover(sampleBook1.id));
+    await tester.pumpAndSettle();
+    await tester.longPress(spine(sampleBook2.id));
+    await tester.pumpAndSettle();
+    expect(opened, [sampleBook1.id, sampleBook2.id]);
+    expect(cover(sampleBook1.id), findsOneWidget);
+    expect(spine(sampleBook2.id), findsOneWidget);
+    opened.clear();
 
     await tester.tap(spine(sampleBook2.id));
     await tester.pumpAndSettle();
@@ -230,7 +248,8 @@ void main() {
 
     await tester.tap(spine(sampleBook1.id));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open book details'));
+    await tester.longPress(cover(sampleBook1.id));
+    await tester.pumpAndSettle();
     expect(opened, [sampleBook1.id]);
 
     final notifier = container.read(bookSizeProvider.notifier);
@@ -259,6 +278,19 @@ void main() {
         'system:all', sampleBook1.id)], isFalse);
     expect(saved[BookSizeSettings.hybridPlacementKey(
         'system:all', sampleBook2.id)], isTrue);
+
+    arranging.value = true;
+    await tester.pumpAndSettle();
+    expect(bookDrags, findsNWidgets(2));
+    final before = opened.length;
+    await tester.longPress(cover(sampleBook1.id));
+    await tester.pumpAndSettle();
+    expect(opened.length, before);
+    arranging.value = false;
+    await tester.pumpAndSettle();
+    expect(bookDrags, findsNothing);
+    await tester.longPress(spine(sampleBook2.id));
+    expect(opened.last, sampleBook2.id);
   });
 
   testWidgets('figures snap to either side of books on the same board',

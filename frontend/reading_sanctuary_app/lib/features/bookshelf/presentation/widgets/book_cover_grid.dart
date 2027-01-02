@@ -122,6 +122,7 @@ class BookCoverGrid extends StatelessWidget {
   Widget _buildStandingBook(Book book) {
     return GestureDetector(
       onTap: () => onBookTap(book),
+      onLongPress: () => onBookTap(book),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -242,6 +243,7 @@ class BookCoverGrid extends StatelessWidget {
   Widget _buildCompactRow(Book book) {
     return InkWell(
       onTap: () => onBookTap(book),
+      onLongPress: () => onBookTap(book),
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.all(8),

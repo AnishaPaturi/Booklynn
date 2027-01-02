@@ -320,8 +320,10 @@ class _Book3dViewerModalState extends ConsumerState<Book3dViewerModal> {
                     onPressed: () {
                       final router = GoRouter.of(context);
                       Navigator.of(context).pop();
-                      router.push(
-                          '/book/${Uri.encodeComponent(widget.book.id)}');
+                      final id = widget.book.id;
+                      router.push(id.startsWith('local-audio:')
+                          ? '/audiobooks/${Uri.encodeComponent(id.substring('local-audio:'.length))}'
+                          : '/book/${Uri.encodeComponent(id)}');
                     },
                     icon: const Icon(Icons.info_outline_rounded, size: 17),
                     label: const Text('Details'),

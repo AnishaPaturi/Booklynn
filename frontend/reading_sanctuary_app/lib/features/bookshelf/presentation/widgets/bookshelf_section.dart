@@ -40,6 +40,7 @@ class BookshelfSection extends ConsumerWidget {
   final List<FigurineSpec> figurines;
   final ValueChanged<Book> onBookTap;
   final ValueChanged<Book>? onBookLongPress;
+  final bool allowBookDrag;
   final ValueChanged<FigurineSpec>? onFigurineTap;
   final VoidCallback? onHeaderTap;
   final VoidCallback? onAddBooksTap;
@@ -66,6 +67,7 @@ class BookshelfSection extends ConsumerWidget {
     this.figurines = const [],
     this.bookCount = 0,
     this.onBookLongPress,
+    this.allowBookDrag = false,
     this.onFigurineTap,
     this.onHeaderTap,
     this.onAddBooksTap,
@@ -87,6 +89,7 @@ class BookshelfSection extends ConsumerWidget {
     List<FigurineSpec> figurines = const [],
     required ValueChanged<Book> onBookTap,
     ValueChanged<Book>? onBookLongPress,
+    bool allowBookDrag = false,
     ValueChanged<FigurineSpec>? onFigurineTap,
     VoidCallback? onHeaderTap,
     VoidCallback? onAddBooksTap,
@@ -108,6 +111,7 @@ class BookshelfSection extends ConsumerWidget {
       figurines: figurines,
       onBookTap: onBookTap,
       onBookLongPress: onBookLongPress,
+      allowBookDrag: allowBookDrag,
       onFigurineTap: onFigurineTap,
       onHeaderTap: onHeaderTap,
       onAddBooksTap: onAddBooksTap,
@@ -496,7 +500,7 @@ class BookshelfSection extends ConsumerWidget {
       void handleTap() {
         if (sizeSettings.isResizeModeActive) {
           ref.read(bookSizeProvider.notifier).selectBook(book.id);
-        } else if (isHybrid) {
+        } else if (isHybrid && !allowBookDrag) {
           ref.read(bookSizeProvider.notifier).toggleHybridPlacement(
               shelfId, book.id, currentlySpine: showAsSpine);
         } else {
@@ -504,8 +508,13 @@ class BookshelfSection extends ConsumerWidget {
         }
       }
 
-      final canDrag = (onReorderBook != null || onAcceptBookDrop != null) &&
+      // Only arrangement mode enables the competing long-press drag recognizer.
+      final canDrag = allowBookDrag &&
+          (onReorderBook != null || onAcceptBookDrop != null) &&
           !sizeSettings.isResizeModeActive;
+      final VoidCallback? openPreview = canDrag || sizeSettings.isResizeModeActive
+          ? null
+          : () => (onBookLongPress ?? onBookTap)(book);
       Widget baseTile = AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         decoration: isSelected && !showAsSpine
@@ -527,43 +536,17 @@ class BookshelfSection extends ConsumerWidget {
                 height: currentH,
                 isSelected: isSelected,
                 onTap: handleTap,
-                onLongPress: !canDrag && onBookLongPress != null
-                    ? () => onBookLongPress!(book)
-                    : null,
+                onLongPress: openPreview,
               )
             : BookshelfBookItem(
                 book: book,
                 width: currentW,
                 height: currentH,
                 onTap: handleTap,
-                onLongPress: !canDrag && onBookLongPress != null
-                    ? () => onBookLongPress!(book)
-                    : null,
+                onLongPress: openPreview,
               ),
       );
 
-      // In Hybrid, the book surface is reserved for flipping. Keep access to
-      // its existing preview via a separate, labelled action on the cover.
-      if (isHybrid && !showAsSpine && !sizeSettings.isResizeModeActive) {
-        baseTile = Stack(
-          children: [
-            baseTile,
-            Positioned(
-              top: 0,
-              left: 0,
-              child: IconButton(
-                tooltip: 'Open book details',
-                onPressed: () => onBookTap(book),
-                constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54, foregroundColor: Colors.white),
-                icon: const Icon(Icons.open_in_new_rounded, size: 17),
-              ),
-            ),
-          ],
-        );
-      }
       if (isStacked) {
         baseTile = RotatedBox(quarterTurns: 3, child: baseTile);
       }
