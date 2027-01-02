@@ -67,7 +67,15 @@ class AudiobookLocalDatasource {
   }
 
   Future<void> _loadState() async {
-    final bookContent = await _storage.readStore(_booksKey);
+    final snapshots = await Future.wait<String?>([
+      _storage.readStore(_booksKey),
+      _storage.readStore(_tracksKey),
+      _storage.readStore(_chaptersKey),
+      _storage.readStore(_progressKey),
+      _storage.readStore(_bookmarksKey),
+      _storage.readStore(_settingsKey),
+    ]);
+    final bookContent = snapshots[0];
     if (bookContent != null && bookContent.isNotEmpty) {
       final list = _decodeList(bookContent, _booksKey);
       _audiobooks.clear();
@@ -77,7 +85,7 @@ class AudiobookLocalDatasource {
       }
     }
 
-    final trackContent = await _storage.readStore(_tracksKey);
+    final trackContent = snapshots[1];
     if (trackContent != null && trackContent.isNotEmpty) {
       final list = _decodeList(trackContent, _tracksKey);
       _tracksByBook.clear();
@@ -90,7 +98,7 @@ class AudiobookLocalDatasource {
       }
     }
 
-    final chapterContent = await _storage.readStore(_chaptersKey);
+    final chapterContent = snapshots[2];
     if (chapterContent != null && chapterContent.isNotEmpty) {
       final list = _decodeList(chapterContent, _chaptersKey);
       _chaptersByBook.clear();
@@ -104,7 +112,7 @@ class AudiobookLocalDatasource {
       }
     }
 
-    final progressContent = await _storage.readStore(_progressKey);
+    final progressContent = snapshots[3];
     if (progressContent != null && progressContent.isNotEmpty) {
       final list = _decodeList(progressContent, _progressKey);
       _progress.clear();
@@ -114,7 +122,7 @@ class AudiobookLocalDatasource {
       }
     }
 
-    final bookmarkContent = await _storage.readStore(_bookmarksKey);
+    final bookmarkContent = snapshots[4];
     if (bookmarkContent != null && bookmarkContent.isNotEmpty) {
       final list = _decodeList(bookmarkContent, _bookmarksKey);
       _bookmarksByBook.clear();
@@ -134,7 +142,7 @@ class AudiobookLocalDatasource {
       ..clear()
       ..addAll(events);
 
-    final settingsContent = await _storage.readStore(_settingsKey);
+    final settingsContent = snapshots[5];
     if (settingsContent != null && settingsContent.isNotEmpty) {
       try {
         _settings = AudioSettings.fromJson(
