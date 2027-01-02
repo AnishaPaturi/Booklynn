@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/account_preferences.dart';
 import '../../../core/network/network_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -362,7 +363,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
     }
   }
 
-  Future<void> _exportImage({bool pdf = false}) async {
+  Future<void> _exportImage({bool pdf = false, bool share = false}) async {
     if (_saving) return;
     try {
       final boundary = _exportKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
@@ -376,6 +377,10 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
         final raw = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
         final extension = pdf ? 'pdf' : 'png';
         final bytes = pdf ? _reviewPdf(raw, image.width, image.height) : raw;
+        if (share && !kIsWeb && Platform.isIOS) {
+          await const MethodChannel('booklynn/journal_share').invokeMethod<bool>('share', {'name': '$name-review.$extension', 'bytes': bytes});
+          return;
+        }
         final saved = await FilePicker.platform.saveFile(dialogTitle: 'Export journal review', fileName: '$name-review.$extension', type: FileType.custom, allowedExtensions: [extension], bytes: bytes);
         if (mounted && saved != null) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Review image saved')));
       } finally { image.dispose(); }
@@ -551,7 +556,7 @@ class _ReviewPageState extends ConsumerState<_ReviewPage> {
       ]),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Book Review'), actions: [IconButton(tooltip: 'Journal backup', onPressed: _store == null || _saving ? null : _backupReview, icon: const Icon(Icons.cloud_upload_outlined)), IconButton(tooltip: 'Export review image', onPressed: _saving ? null : () => _exportImage(), icon: const Icon(Icons.download_outlined)), IconButton(tooltip: 'Export review PDF', onPressed: _saving ? null : () => _exportImage(pdf: true), icon: const Icon(Icons.picture_as_pdf_outlined)), IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
+      appBar: AppBar(title: const Text('Book Review'), actions: [if (!kIsWeb && Platform.isIOS) PopupMenuButton<String>(tooltip: 'Share review', icon: const Icon(Icons.ios_share), enabled: !_saving, onSelected: (format) => _exportImage(pdf: format == 'pdf', share: true), itemBuilder: (_) => const [PopupMenuItem(value: 'png', child: Text('Share image')), PopupMenuItem(value: 'pdf', child: Text('Share PDF'))]), IconButton(tooltip: 'Journal backup', onPressed: _store == null || _saving ? null : _backupReview, icon: const Icon(Icons.cloud_upload_outlined)), IconButton(tooltip: 'Export review image', onPressed: _saving ? null : () => _exportImage(), icon: const Icon(Icons.download_outlined)), IconButton(tooltip: 'Export review PDF', onPressed: _saving ? null : () => _exportImage(pdf: true), icon: const Icon(Icons.picture_as_pdf_outlined)), IconButton(tooltip: 'Favourite review', onPressed: _store == null || _saving ? null : () => _saveOption('_favorite', _edits['_favorite'] == 'true' ? 'false' : 'true'), icon: Icon(_edits['_favorite'] == 'true' ? Icons.favorite : Icons.favorite_border)), IconButton(tooltip: 'Arrange stickers', onPressed: _store == null || _saving ? null : _placeDecorations, icon: const Icon(Icons.auto_awesome_outlined)), IconButton(tooltip: 'Decorate review', onPressed: _store == null || _saving ? null : _customize, icon: const Icon(Icons.palette_outlined)), IconButton(tooltip: 'Add personal note', onPressed: widget.onEdit, icon: const Icon(Icons.edit_outlined))]),
       backgroundColor: paper,
       body: SafeArea(child: SingleChildScrollView(child: RepaintBoundary(key: _exportKey, child: ColoredBox(color: paper, child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
