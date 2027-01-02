@@ -4,32 +4,26 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import com.readingsanctuary.api.book.entity.Book;
 import com.readingsanctuary.api.book.enums.ReadingStatus;
 import com.readingsanctuary.api.book.repository.BookRepository;
-import com.readingsanctuary.api.bookfile.entity.BookFile;
-import com.readingsanctuary.api.bookfile.repository.BookFileRepository;
 import com.readingsanctuary.api.bookhistory.repository.BookReadingHistoryRepository;
 import com.readingsanctuary.api.bookreading.dto.UpdateReadingRequest;
-import com.readingsanctuary.api.user.service.AccountStorageCleanup;
 
 class BookReadingLifecycleTest {
     @ParameterizedTest
     @EnumSource(value = ReadingStatus.class, names = {"COMPLETED", "DNF"})
-    void retiringFilesKeepsTheBookAndOriginalDates(ReadingStatus status) {
+    void finishingRetainsFilesAndOriginalDates(ReadingStatus status) {
         var books = mock(BookRepository.class);
         var history = mock(BookReadingHistoryRepository.class);
-        var files = mock(BookFileRepository.class);
-        var cleanup = mock(AccountStorageCleanup.class);
         var service = new BookReadingService(books, history);
-        service.configureAttachmentCleanup(files, cleanup);
         var userId = UUID.randomUUID();
         var bookId = UUID.randomUUID();
         var book = new Book();
@@ -40,11 +34,7 @@ class BookReadingLifecycleTest {
         book.setReadingStatus(ReadingStatus.CURRENTLY_READING);
         book.setCurrentPage(3);
         book.setTotalPages(10);
-        var epub = new BookFile();
-        epub.setStorageKey("books/example.epub");
-        var attachments = List.of(epub);
         when(books.findByIdAndCreatedBy_Id(bookId, userId)).thenReturn(Optional.of(book));
-        when(files.findAllByBook_Id(bookId)).thenReturn(attachments);
         service.updateReading(userId, bookId,
                 new UpdateReadingRequest(status, null, null, null, null, null, null, null));
         assertEquals(status, book.getReadingStatus());
@@ -52,7 +42,25 @@ class BookReadingLifecycleTest {
         assertEquals(finish, book.getCompletedAt());
         verify(books).save(book);
         verify(books, never()).delete(book);
-        verify(cleanup).enqueue(false, "books/example.epub");
-        verify(files).deleteAll(attachments);
+    }
+    @Test
+    void savesEpubPercentageWithoutPrintedPageCount() {
+        var books = mock(BookRepository.class);
+        var history = mock(BookReadingHistoryRepository.class);
+        var service = new BookReadingService(books, history);
+        var userId = UUID.randomUUID();
+        var bookId = UUID.randomUUID();
+        var book = new Book();
+        book.setReadingStatus(ReadingStatus.CURRENTLY_READING);
+        when(books.findByIdAndCreatedBy_Id(bookId, userId)).thenReturn(Optional.of(book));
+
+        var response = service.updateReading(userId, bookId,
+                new UpdateReadingRequest(null, null, null, null, null, null, null, null, 37.25));
+        assertEquals(37.25, response.progressPercentage());
+        assertEquals(37.25, service.getReading(userId, bookId).progressPercentage());
+
+        var pdf = service.updateReading(userId, bookId,
+                new UpdateReadingRequest(null, 3, 10, null, null, null, null, null));
+        assertEquals(30.0, pdf.progressPercentage());
     }
 }

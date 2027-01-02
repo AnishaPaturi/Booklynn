@@ -11,6 +11,8 @@ class BookSizeSettings {
   final bool isResizeModeActive;
   final String? selectedBookId;
   final String viewMode; // 'covers', 'spines', or 'hybrid'
+  // Individual placements, scoped by shelf ID and book ID.
+  final Map<String, bool> hybridSpines;
 
   const BookSizeSettings({
     this.heightFactors = const {},
@@ -18,10 +20,17 @@ class BookSizeSettings {
     this.isResizeModeActive = false,
     this.selectedBookId,
     this.viewMode = 'covers',
+    this.hybridSpines = const {},
   });
 
   double factorFor(String bookId) => heightFactors[bookId] ?? 1.0;
   String presetFor(String bookId) => presets[bookId] ?? 'M';
+
+  static String hybridPlacementKey(String shelfId, String bookId) =>
+      jsonEncode([shelfId, bookId]);
+
+  bool? hybridSpineFor(String shelfId, String bookId) =>
+      hybridSpines[hybridPlacementKey(shelfId, bookId)];
 
   BookSizeSettings copyWith({
     Map<String, double>? heightFactors,
@@ -30,6 +39,7 @@ class BookSizeSettings {
     String? selectedBookId,
     bool clearSelectedBookId = false,
     String? viewMode,
+    Map<String, bool>? hybridSpines,
   }) {
     return BookSizeSettings(
       heightFactors: heightFactors ?? this.heightFactors,
@@ -38,6 +48,7 @@ class BookSizeSettings {
       selectedBookId:
           clearSelectedBookId ? null : (selectedBookId ?? this.selectedBookId),
       viewMode: viewMode ?? this.viewMode,
+      hybridSpines: hybridSpines ?? this.hybridSpines,
     );
   }
 }
@@ -46,15 +57,33 @@ class BookSizeNotifier extends StateNotifier<BookSizeSettings> {
   final Ref _ref;
   static const _storageKey = 'sanctuary_book_sizes';
   static const _viewModeKey = 'sanctuary_bookshelf_view_mode';
+  static const _hybridKey = 'sanctuary_bookshelf_hybrid_placements_v1';
+  final Future<AccountPreferences> _preferences;
+  Future<void> _hybridWrites = Future<void>.value();
 
-  BookSizeNotifier(this._ref) : super(const BookSizeSettings()) {
+  BookSizeNotifier(this._ref, {String? owner})
+      : _preferences = AccountPreferences.forAccount(owner),
+        super(const BookSizeSettings()) {
     _loadFromCache();
   }
 
   Future<void> _loadFromCache() async {
     try {
-      final prefs = await AccountPreferences.getInstance();
+      final prefs = await _preferences;
+      if (!mounted) return;
       final vm = prefs.getString(_viewModeKey) ?? 'covers';
+      final savedHybrid = <String, bool>{};
+      try {
+        final raw = jsonDecode(prefs.getString(_hybridKey) ?? '{}');
+        if (raw is Map) {
+          for (final entry in raw.entries) {
+            if (entry.key is String && entry.value is bool) {
+              savedHybrid[entry.key as String] = entry.value as bool;
+            }
+          }
+        }
+      } catch (_) {}
+      state = state.copyWith(hybridSpines: {...savedHybrid, ...state.hybridSpines});
 
       final jsonStr = prefs.getString(_storageKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
@@ -85,7 +114,7 @@ class BookSizeNotifier extends StateNotifier<BookSizeSettings> {
 
   Future<void> _saveToCache() async {
     try {
-      final prefs = await AccountPreferences.getInstance();
+      final prefs = await _preferences;
       await prefs.setString(_viewModeKey, state.viewMode);
 
       final map = <String, dynamic>{};
@@ -114,6 +143,21 @@ class BookSizeNotifier extends StateNotifier<BookSizeSettings> {
     if (state.viewMode == mode) return;
     state = state.copyWith(viewMode: mode);
     _saveToCache();
+  }
+
+  void toggleHybridPlacement(String shelfId, String bookId,
+      {required bool currentlySpine}) {
+    if (state.viewMode != 'hybrid' || state.isResizeModeActive) return;
+    final key = BookSizeSettings.hybridPlacementKey(shelfId, bookId);
+    final updated = {...state.hybridSpines, key: !currentlySpine};
+    state = state.copyWith(hybridSpines: updated);
+    // Snapshot and serialize writes so rapid taps cannot persist stale values.
+    final snapshot = jsonEncode(updated);
+    _hybridWrites = _hybridWrites.then((_) async {
+      try {
+        await (await _preferences).setString(_hybridKey, snapshot);
+      } catch (_) {}
+    });
   }
 
   void toggleResizeMode() {
@@ -195,6 +239,6 @@ class BookSizeNotifier extends StateNotifier<BookSizeSettings> {
 
 final bookSizeProvider =
     StateNotifierProvider<BookSizeNotifier, BookSizeSettings>((ref) {
-  ref.watch(authNotifierProvider.select((state) => state.user?.id));
-  return BookSizeNotifier(ref);
+  final owner = ref.watch(authNotifierProvider.select((state) => state.user?.id));
+  return BookSizeNotifier(ref, owner: owner);
 });

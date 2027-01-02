@@ -52,7 +52,8 @@ class HttpAudiobookRepository implements AudiobookRepository {
     required String bookId,
     required String fileId,
   }) async {
-    if (bookId.startsWith('local_')) {
+    if ((bookId.startsWith('local_') || fileId.startsWith('/') ||
+        fileId.startsWith('content://') || fileId.startsWith('ios-folder://'))) {
       final prefs = await AccountPreferences.getInstance();
       final value = prefs.getString(localAudioPositionKey(fileId));
       return value == null
@@ -88,7 +89,8 @@ class HttpAudiobookRepository implements AudiobookRepository {
       'playbackSpeed': position.playbackSpeed,
       'isCompleted': isCompleted,
     };
-    if (bookId.startsWith('local_')) {
+    if ((bookId.startsWith('local_') || fileId.startsWith('/') ||
+        fileId.startsWith('content://') || fileId.startsWith('ios-folder://'))) {
       final prefs = await AccountPreferences.getInstance();
       await prefs.setString(
           localAudioPositionKey(fileId), jsonEncode(position.toJson()));
@@ -111,7 +113,8 @@ class HttpAudiobookRepository implements AudiobookRepository {
     required String bookId,
     required String fileId,
   }) async {
-    if (bookId.startsWith('local_')) {
+    if ((bookId.startsWith('local_') || fileId.startsWith('/') ||
+        fileId.startsWith('content://') || fileId.startsWith('ios-folder://'))) {
       final prefs = await AccountPreferences.getInstance();
       await prefs.remove(localAudioPositionKey(fileId));
       return;

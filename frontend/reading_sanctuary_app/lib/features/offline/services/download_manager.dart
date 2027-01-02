@@ -48,27 +48,39 @@ class DownloadManager extends ChangeNotifier {
 
   String? get preferredStorageRoot => _preferredStorageRoot;
 
-  Future<void> init() async {
-    if (_initialized) return;
+  Future<void>? _initFuture;
+
+  Future<void> init() {
+    if (_initialized) return Future.value();
+    return _initFuture ??= _initialize().whenComplete(() => _initFuture = null);
+  }
+
+  Future<void> _initialize() async {
     await localDb.init();
 
+    AccountPreferences? prefs;
     try {
-      final prefs = await AccountPreferences.getInstance();
+      prefs = await AccountPreferences.getInstance();
       _preferredStorageRoot = prefs.getString(_storageRootPrefKey);
     } catch (_) {}
 
     final saved = localDb.getAllDownloads();
     _tasks.addAll(saved);
 
-    // Verify physical file existence on disk for completed downloads
-    if (!kIsWeb) {
+    // A missing path may be a relocated iOS container or an unavailable disk.
+    // Never delete the download record just because a startup stat failed.
+    if (!kIsWeb && prefs != null) {
       for (final entry in _tasks.entries.toList()) {
-        if (entry.value.isCompleted) {
-          final f = File(entry.value.localPath);
-          if (!await f.exists()) {
-            _tasks.remove(entry.key);
-            await localDb.removeDownload(entry.key);
+        if (!entry.value.isCompleted) continue;
+        try {
+          final path = await prefs.resolveMediaPath(entry.value.localPath);
+          if (path != entry.value.localPath && await File(path).exists()) {
+            final relocated = entry.value.copyWith(localPath: path);
+            _tasks[entry.key] = relocated;
+            await localDb.saveDownload(relocated);
           }
+        } catch (_) {
+          // Keep the original reference for recovery; never erase metadata.
         }
       }
     }
@@ -245,7 +257,7 @@ class DownloadManager extends ChangeNotifier {
     final seen = <String>{};
 
     try {
-      final appDir = await getApplicationDocumentsDirectory();
+      final appDir = await AccountPreferences.documentsDirectory();
       final internalRoot = '${appDir.path}/sanctuary_offline';
       if (seen.add(internalRoot)) {
         locations.add(
@@ -297,7 +309,7 @@ class DownloadManager extends ChangeNotifier {
       if (!await dir.exists()) await dir.create(recursive: true);
       return dir.path;
     }
-    final appDir = await getApplicationDocumentsDirectory();
+    final appDir = await AccountPreferences.documentsDirectory();
     final dir = Directory('${appDir.path}/sanctuary_offline/$fileId');
     if (!await dir.exists()) await dir.create(recursive: true);
     return dir.path;

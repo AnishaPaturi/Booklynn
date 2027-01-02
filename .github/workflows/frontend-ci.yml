@@ -35,6 +35,10 @@ jobs:
         working-directory: frontend/reading_sanctuary_app
         run: flutter analyze --no-fatal-infos
 
+      - name: Test EPUB WebView gesture bridge
+        working-directory: frontend/reading_sanctuary_app
+        run: node --test tool/epub_page_gestures_test.cjs
+
       - name: Run Flutter Tests
         working-directory: frontend/reading_sanctuary_app
         run: flutter test

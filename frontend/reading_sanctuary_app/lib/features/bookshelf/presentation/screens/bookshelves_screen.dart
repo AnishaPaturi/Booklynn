@@ -50,6 +50,7 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
+  bool _arrangingBooks = false;
   SmartShelfCategory _selectedSmartCategory = SmartShelfCategory.all;
   Map<String, List<String>> _shelfBookOrders = {};
 
@@ -400,8 +401,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
     super.dispose();
   }
 
-  void _showBookPreview(Book book, {BookshelfModel? shelf}) {
-    if (book.id.startsWith('local-audio:')) {
+  void _showBookPreview(Book book,
+      {BookshelfModel? shelf, bool force3d = false}) {
+    if (!force3d && book.id.startsWith('local-audio:')) {
       context.push(
           '/audiobooks/${Uri.encodeComponent(book.id.substring('local-audio:'.length))}');
       return;
@@ -1001,8 +1003,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                         .pottedPlant,
                                                 onBookTap: _showBookPreview,
                                                 onBookLongPress: (b) =>
-                                                    _openMoveBookToShelfSheet(
-                                                        b),
+                                                    _showBookPreview(b,
+                                                        force3d: true),
+                                                allowBookDrag: _arrangingBooks,
                                                 onReorderBook:
                                                     (oldIdx, newIdx) =>
                                                         _reorderWithinShelf(
@@ -1061,8 +1064,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                         .pottedPlant,
                                                 onBookTap: _showBookPreview,
                                                 onBookLongPress: (b) =>
-                                                    _openMoveBookToShelfSheet(
-                                                        b),
+                                                    _showBookPreview(b,
+                                                        force3d: true),
+                                                allowBookDrag: _arrangingBooks,
                                                 onReorderBook: (oldIdx,
                                                         newIdx) =>
                                                     _reorderWithinShelf(
@@ -1125,8 +1129,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                         .stackedBooks,
                                                 onBookTap: _showBookPreview,
                                                 onBookLongPress: (b) =>
-                                                    _openMoveBookToShelfSheet(
-                                                        b),
+                                                    _showBookPreview(b,
+                                                        force3d: true),
+                                                allowBookDrag: _arrangingBooks,
                                                 onReorderBook: (oldIdx,
                                                         newIdx) =>
                                                     _reorderWithinShelf(
@@ -1188,8 +1193,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                         .cozyLamp,
                                                 onBookTap: _showBookPreview,
                                                 onBookLongPress: (b) =>
-                                                    _openMoveBookToShelfSheet(
-                                                        b),
+                                                    _showBookPreview(b,
+                                                        force3d: true),
+                                                allowBookDrag: _arrangingBooks,
                                                 onReorderBook:
                                                     (oldIdx, newIdx) =>
                                                         _reorderWithinShelf(
@@ -1249,8 +1255,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                         .candle,
                                                 onBookTap: _showBookPreview,
                                                 onBookLongPress: (b) =>
-                                                    _openMoveBookToShelfSheet(
-                                                        b),
+                                                    _showBookPreview(b,
+                                                        force3d: true),
+                                                allowBookDrag: _arrangingBooks,
                                                 onReorderBook:
                                                     (oldIdx, newIdx) =>
                                                         _reorderWithinShelf(
@@ -1305,8 +1312,10 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                     _showBookPreview(b,
                                                         shelf: shelf),
                                                 onBookLongPress: (b) =>
-                                                    _openMoveBookToShelfSheet(b,
-                                                        fromShelf: shelf),
+                                                    _showBookPreview(b,
+                                                        shelf: shelf,
+                                                        force3d: true),
+                                                allowBookDrag: _arrangingBooks,
                                                 onFigurineTap: (fig) =>
                                                     FigurineStudioModal.show(
                                                   context,
@@ -1359,6 +1368,9 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                                                 decorationType:
                                                     shelf.decorationType,
                                                 onBookTap: _showBookPreview,
+                                                onBookLongPress: (b) =>
+                                                    _showBookPreview(b,
+                                                        force3d: true),
                                                 onAddBooksTap: () => context
                                                     .push('/library/add'),
                                               );
@@ -1477,8 +1489,10 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
 
             // 3D Clay Adjust Sizes pill
             GestureDetector(
-              onTap: () =>
-                  ref.read(bookSizeProvider.notifier).toggleResizeMode(),
+              onTap: () {
+                if (_arrangingBooks) setState(() => _arrangingBooks = false);
+                ref.read(bookSizeProvider.notifier).toggleResizeMode();
+              },
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -1534,8 +1548,25 @@ class _BookshelvesScreenState extends ConsumerState<BookshelvesScreen> {
                 ),
               ),
             ),
+            FilterChip(
+              label: Text(_arrangingBooks ? 'Done Arranging' : 'Arrange Books'),
+              avatar: Icon(
+                _arrangingBooks ? Icons.check_rounded : Icons.drag_indicator_rounded,
+                size: 18,
+              ),
+              selected: _arrangingBooks,
+              onSelected: isResize
+                  ? null
+                  : (value) => setState(() => _arrangingBooks = value),
+            ),
           ],
         ),
+        if (_arrangingBooks) ...[
+          const SizedBox(height: 6),
+          const Text(
+            'Hold and drag a book to reposition it. Tap Done Arranging when finished.',
+          ),
+        ],
         if (isResize) ...[
           const SizedBox(height: 12),
           const BookSizeSlider(),

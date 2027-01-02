@@ -52,6 +52,10 @@ public class BookCoverService {
     private final BookRepository bookRepository;
     private final LocalFileStorageService storageService;
     private final long maxSize;
+    private final HttpClient historicalCoverClient = HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(4))
+            .build();
+    private final ObjectMapper historicalCoverMapper = new ObjectMapper();
 
     @Autowired(required = false)
     private BookFileRepository fileRepository;
@@ -372,6 +376,14 @@ public class BookCoverService {
      * Runs safely in the background when the application finishes booting.
      */
     @EventListener(ApplicationReadyEvent.class)
+    public void scheduleCoverBackfill() {
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            backfillMissingCoversOnStartup();
+            backfillHistoricalImportedCoversOnStartup();
+        }, java.util.concurrent.CompletableFuture.delayedExecutor(
+                15, java.util.concurrent.TimeUnit.SECONDS));
+    }
+
     public void backfillMissingCoversOnStartup() {
         try {
             List<Book> booksWithoutCover = bookRepository.findAllByCoverStorageKeyIsNull();
@@ -397,7 +409,6 @@ public class BookCoverService {
         }
     }
 
-    @EventListener(ApplicationReadyEvent.class)
     public void backfillHistoricalImportedCoversOnStartup() {
         try {
             List<Book> imported = bookRepository.findAllByHistoricalImportKeyIsNotNull();
@@ -441,9 +452,6 @@ public class BookCoverService {
                             : "&author=" + URLEncoder.encode(author, StandardCharsets.UTF_8))
                     + "&limit=1";
 
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(java.time.Duration.ofSeconds(4))
-                    .build();
             HttpRequest searchRequest = HttpRequest.newBuilder()
                     .uri(URI.create(query))
                     .timeout(java.time.Duration.ofSeconds(6))
@@ -451,12 +459,12 @@ public class BookCoverService {
                     .GET()
                     .build();
             HttpResponse<String> searchResponse =
-                    client.send(searchRequest, HttpResponse.BodyHandlers.ofString());
+                    historicalCoverClient.send(searchRequest, HttpResponse.BodyHandlers.ofString());
             if (searchResponse.statusCode() != 200) {
                 return false;
             }
 
-            JsonNode docs = new ObjectMapper().readTree(searchResponse.body()).get("docs");
+            JsonNode docs = historicalCoverMapper.readTree(searchResponse.body()).get("docs");
             if (docs == null || !docs.isArray() || docs.size() == 0) {
                 return false;
             }
@@ -474,7 +482,7 @@ public class BookCoverService {
                     .GET()
                     .build();
             HttpResponse<byte[]> coverResponse =
-                    client.send(coverRequest, HttpResponse.BodyHandlers.ofByteArray());
+                    historicalCoverClient.send(coverRequest, HttpResponse.BodyHandlers.ofByteArray());
             if (coverResponse.statusCode() != 200) {
                 return false;
             }

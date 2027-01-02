@@ -247,6 +247,7 @@ class BookshelfBookSpine extends ConsumerWidget {
       button: true,
       label: '${book.title} ($sourceTag)',
       child: Tooltip(
+        triggerMode: TooltipTriggerMode.manual,
         message: book.author.isEmpty
             ? '${book.title} · $sourceTag'
             : '${book.title} by ${book.author} · $sourceTag',

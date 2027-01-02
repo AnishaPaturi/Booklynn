@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,10 +23,19 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
   final TextEditingController _controller = TextEditingController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _query = '';
+  Timer? _searchDebounce;
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 220), () {
+      if (mounted && _query != value) setState(() => _query = value);
+    });
+  }
   String? _selectedGenre;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -180,6 +190,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                                             TextButton(
                                               onPressed: () {
                                                 setState(() {
+                                                  _searchDebounce?.cancel();
                                                   _controller.clear();
                                                   _query = '';
                                                   _selectedGenre = null;
@@ -279,7 +290,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
             ),
             TextButton.icon(
               onPressed: () {
-                final q = _query.trim();
+                final q = _controller.text.trim();
                 final uri = Uri(
                   path: '/discover-online',
                   queryParameters: {
@@ -332,7 +343,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               Expanded(
                 child: TextField(
                   controller: _controller,
-                  onChanged: (v) => setState(() => _query = v),
+                  onChanged: _onSearchChanged,
                   style: GoogleFonts.inter(
                     fontSize: 14.5,
                     color: Theme.of(context).colorScheme.onSurface,
@@ -356,7 +367,8 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
               if (_query.isNotEmpty)
                 GestureDetector(
                   onTap: () {
-                    _controller.clear();
+                    _searchDebounce?.cancel();
+                                                  _controller.clear();
                     setState(() => _query = '');
                   },
                   child: const Icon(Icons.close_rounded, color: ClayColors.primaryPurple, size: 18),
@@ -375,7 +387,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                 final uri = Uri(
                   path: '/discover-online',
                   queryParameters: {
-                    'q': _query.trim(),
+                    'q': _controller.text.trim(),
                     'mode': 'NATURAL',
                   },
                 );

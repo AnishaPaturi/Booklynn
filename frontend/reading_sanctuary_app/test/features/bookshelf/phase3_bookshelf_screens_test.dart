@@ -347,7 +347,7 @@ void main() {
   });
 
   testWidgets(
-      'Screen 17 Individual Bookshelf supports 2D inspect, remove from shelf, arrange save, and preserves books',
+      'Screen 17 Individual Bookshelf opens 3D preview on long press, supports removal and arrange save',
       (tester) async {
     final books = List.generate(
       4,
@@ -381,7 +381,7 @@ void main() {
     await _pumpFrames(tester);
 
     expect(find.text('Study'), findsOneWidget);
-    await tester.tap(find.text('Shelf Book 0').first);
+    await tester.longPress(find.text('Shelf Book 0').first);
     await _pumpFrames(tester);
 
     expect(find.byType(Book3dViewerModal), findsOneWidget);

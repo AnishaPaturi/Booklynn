@@ -20,5 +20,6 @@ public record ReadingResponse(
     String dnfReason,
     String dnfNotes,
     java.util.List<OffsetDateTime> rereadSessions,
-    java.util.List<OffsetDateTime> rereadCompletions
+    java.util.List<OffsetDateTime> rereadCompletions,
+    java.util.List<String> historicalCompletionMonths
 ) {}

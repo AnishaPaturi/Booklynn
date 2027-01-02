@@ -590,6 +590,7 @@ class _BookshelfDetailScreenState extends ConsumerState<BookshelfDetailScreen> {
                 layoutStyle: layoutStyle,
                 books: orderedBooks,
                 figures: shelfFigurines,
+                arranging: _arrangeMode,
                 onMove: _searchQuery.isEmpty && !_savingArrangement &&
                         (_arrangeMode || layoutStyle == BookshelfLayoutStyle.shelf)
                     ? (from, to) {
@@ -1086,7 +1087,9 @@ class _ArrangeModeDeck extends StatelessWidget {
 class _ShelfDetailBody extends StatelessWidget {
   final List<FigurineSpec> figures;
   final void Function(int, int)? onMove;
+  final bool arranging;
   const _ShelfDetailBody({
+    required this.arranging,
     required this.figures,
     required this.onMove,
     required this.palette,
@@ -1140,6 +1143,7 @@ class _ShelfDetailBody extends StatelessWidget {
                     shelfId: shelf.id, tierCount: tiers, initial: fig),
                 onBookTap: onInspectBook,
                 onReorderBook: onMove,
+                allowBookDrag: arranging,
               )
           else
             BookCoverGrid(

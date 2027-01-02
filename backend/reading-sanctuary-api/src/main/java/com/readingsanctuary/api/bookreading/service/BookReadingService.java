@@ -12,8 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.readingsanctuary.api.book.entity.Book;
-import com.readingsanctuary.api.bookfile.repository.BookFileRepository;
-import com.readingsanctuary.api.user.service.AccountStorageCleanup;
 import com.readingsanctuary.api.book.enums.ReadingStatus;
 import com.readingsanctuary.api.book.repository.BookRepository;
 import com.readingsanctuary.api.bookhistory.entity.BookReadingHistory;
@@ -26,21 +24,36 @@ import com.readingsanctuary.api.sync.service.SyncChangePublisher;
 @Service
 public class BookReadingService {
 
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate historyDb;
+
+    // The historical import is optional. Retain month precision and repeated
+    // occurrences within the same month without fabricating calendar days.
+    private java.util.Map<UUID, List<String>> historicalMonths(UUID userId) {
+        var result = new java.util.HashMap<UUID, List<String>>();
+        if (historyDb == null || !Boolean.TRUE.equals(historyDb.queryForObject(
+                "select to_regclass('historical_reading_events') is not null", Boolean.class))) {
+            return result;
+        }
+        historyDb.query("""
+                select h.book_id, h.completed_year, h.completed_month
+                from historical_reading_events h
+                join books b on b.id=h.book_id and b.created_by=h.user_id
+                where h.user_id=? and b.deleted_at is null
+                  and h.reading_status='COMPLETED' and h.completed_month between 1 and 12
+                  and h.completed_year between 1 and 9999
+                order by h.book_id, h.completed_year, h.completed_month, h.occurrence_number
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                    var month = java.time.YearMonth.of(row.getInt(2), row.getInt(3));
+                    result.computeIfAbsent(row.getObject(1, UUID.class),
+                            ignored -> new java.util.ArrayList<>()).add(month.toString());
+                }, userId);
+        return result;
+    }
+
     private final BookRepository bookRepository;
     private final BookReadingHistoryRepository historyRepository;
     private final SyncChangePublisher changePublisher;
-    private BookFileRepository files;
-    private AccountStorageCleanup cleanup;
-
-    @org.springframework.beans.factory.annotation.Value("${app.storage.retire-on-finish:false}")
-    private boolean retireOnFinish = true;
-
-    @Autowired
-    void configureAttachmentCleanup(BookFileRepository files, AccountStorageCleanup cleanup) {
-        this.files = files;
-        this.cleanup = cleanup;
-    }
-
     public BookReadingService(
             BookRepository bookRepository,
             BookReadingHistoryRepository historyRepository) {
@@ -133,7 +146,7 @@ public class BookReadingService {
                     "Completion date is only valid for completed books");
         }
 
-        if (book.getStartedAt() != null
+        if (request.completedAt() != null && book.getStartedAt() != null
                 && book.getCompletedAt() != null
                 && book.getCompletedAt().isBefore(book.getStartedAt())) {
             throw new ResponseStatusException(
@@ -162,8 +175,23 @@ public class BookReadingService {
         book.setReadingStatus(newStatus);
         book.setCurrentPage(newCurrentPage);
         book.setTotalPages(newTotalPages);
+        Double explicitProgress = request.progressPercentage();
+        if (explicitProgress != null &&
+                (!Double.isFinite(explicitProgress) || explicitProgress < 0 || explicitProgress > 100)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Progress must be between 0 and 100");
+        }
+        if (newStatus == ReadingStatus.COMPLETED) {
+            book.setReadingProgressPercentage(100.0);
+        } else if (explicitProgress != null) {
+            book.setReadingProgressPercentage(explicitProgress);
+        } else if (request.currentPage() != null || request.totalPages() != null) {
+            // PDF/manual page changes derive progress from the actual pages.
+            book.setReadingProgressPercentage(null);
+        } else if (previousStatus == ReadingStatus.COMPLETED) {
+            book.setReadingProgressPercentage(null);
+        }
 
-        if (request.currentPage() != null
+        if (explicitProgress != null || request.currentPage() != null
                 || request.status() != null) {
             book.setLastReadAt(OffsetDateTime.now());
         }
@@ -181,18 +209,8 @@ public class BookReadingService {
 
         bookRepository.save(book);
 
-        // Attachment retirement on completion/DNF is configurable and disabled by default
-        // so Journal entries, reading positions, and resume workflows remain intact.
-        if (retireOnFinish
-                && (request.status() == ReadingStatus.COMPLETED || request.status() == ReadingStatus.DNF)
-                && files != null && cleanup != null) {
-            var attachments = files.findAllByBook_Id(bookId);
-            for (var attachment : attachments) {
-                cleanup.enqueue(false, attachment.getStorageKey());
-            }
-            files.deleteAll(attachments);
-        }
-
+        // Finishing a book changes reading status only. Attachments are
+        // retained until the user explicitly deletes the attachment/book.
         ReadingResponse response = toResponse(book);
         if (changePublisher != null) {
             changePublisher.publishUpdate(userId, "BOOK", book.getId().toString(), 2L, response);
@@ -250,15 +268,57 @@ public class BookReadingService {
                         HttpStatus.NOT_FOUND, "Book not found"));
     }
 
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, ReadingResponse> getLibraryReading(
+            UUID userId, List<Book> books) {
+
+        var imported = historicalMonths(userId);
+        var histories = historyRepository.findAllForLibrary(userId)
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        entry -> entry.getBook().getId()));
+
+        var result = new java.util.HashMap<UUID, ReadingResponse>();
+
+        for (Book book : books) {
+            if (!userId.equals(book.getCreatedBy().getId())) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN, "Book access denied");
+            }
+
+            result.put(book.getId(), toResponse(
+                    book,
+                    histories.getOrDefault(book.getId(), List.of()), imported.getOrDefault(book.getId(), List.of())));
+        }
+
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, ReadingResponse> getReadingForBooks(UUID userId, java.util.Collection<UUID> bookIds) {
+        if (bookIds.isEmpty()) return java.util.Map.of();
+        var imported = historicalMonths(userId);
+        var timelines = historyRepository.findForLibraryBooks(userId, bookIds).stream()
+                .collect(java.util.stream.Collectors.groupingBy(h -> h.getBook().getId()));
+        return bookRepository.findAllByCreatedBy_IdAndIdIn(userId, bookIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Book::getId,
+                        book -> toResponse(book, timelines.getOrDefault(book.getId(), List.of()), imported.getOrDefault(book.getId(), List.of()))));
+    }
+
     private ReadingResponse toResponse(Book book) {
-        Double percentage = null;
-        if (book.getTotalPages() != null && book.getTotalPages() > 0) {
+        return toResponse(book, historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId()), List.of());
+    }
+
+    private ReadingResponse toResponse(Book book, List<BookReadingHistory> timeline, List<String> imported) {
+        Double percentage = book.getReadingStatus() == ReadingStatus.COMPLETED
+                ? Double.valueOf(100.0) : book.getReadingProgressPercentage();
+        if (percentage == null && book.getTotalPages() != null && book.getTotalPages() > 0) {
             percentage = Math.round(
                     (book.getCurrentPage() * 10000.0)
                             / book.getTotalPages()) / 100.0;
         }
 
-        var timeline = historyRepository.findAllByBook_IdOrderByChangedAtDesc(book.getId());
+
         var rereadStarts = timeline.stream()
                 .filter(entry -> "CURRENTLY_READING".equals(entry.getNewStatus())
                         && ("COMPLETED".equals(entry.getPreviousStatus())
@@ -286,7 +346,8 @@ public class BookReadingService {
                         .filter(time -> !rereadStarts.isEmpty()
                                 && !time.isBefore(rereadStarts.get(0)))
                         .sorted()
-                        .toList()
+                        .toList(),
+                imported
         );
     }
 }

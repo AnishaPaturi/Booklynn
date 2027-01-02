@@ -124,6 +124,18 @@ public class BookFileService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.Map<UUID, List<BookFileResponse>> getFilesForBooks(
+            UUID userId, java.util.Collection<UUID> bookIds) {
+        if (bookIds.isEmpty()) return java.util.Map.of();
+        return fileRepository.findAllByUserIdAndBookIds(userId, bookIds)
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        file -> file.getBook().getId(),
+                        java.util.stream.Collectors.mapping(this::toResponse,
+                                java.util.stream.Collectors.toList())));
+    }
+
+    @Transactional(readOnly = true)
     public Resource download(UUID userId, UUID bookId, UUID fileId) {
 
         // Verify that this book belongs to the authenticated user.

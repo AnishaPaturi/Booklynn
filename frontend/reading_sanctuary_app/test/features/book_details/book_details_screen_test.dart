@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:reading_sanctuary_app/core/sync/providers/sync_providers.dart';
 import 'package:reading_sanctuary_app/core/sync/services/local_storage_db.dart';
@@ -34,7 +35,14 @@ class _TestBookRepository extends HttpBookRepository {
   }
 
   @override
-  Future<List<Book>> getBooks() async => List.unmodifiable(_books);
+  Future<List<Book>> getBooks({void Function(List<Book>)? onMetadata}) async {
+    final books = List<Book>.unmodifiable(_books);
+    onMetadata?.call(books);
+    return books;
+  }
+
+  @override
+  Future<List<Book>> getCachedBooks() async => List.unmodifiable(_books);
   @override
   Future<void> updateStatus(String id, ReadingStatus status,
       {DateTime? dnfDate, String? dnfNotes, String? dnfReason}) async {}
@@ -57,6 +65,8 @@ class _TestBookRepository extends HttpBookRepository {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   late Directory tempDir;
 
   setUp(() async {

@@ -12,6 +12,8 @@ import 'epub_local_source_stub.dart'
 import '../../../../core/widgets/clay_components.dart';
 import '../../../annotations/domain/annotation_type.dart';
 import '../../../annotations/domain/book_annotation.dart';
+import '../../application/epub_progress.dart';
+import '../../application/epub_page_gestures.dart';
 import '../../data/models/reader_chapter.dart';
 import '../../data/models/reader_position.dart';
 import '../../data/models/reader_settings.dart';
@@ -62,11 +64,15 @@ class EpubReaderViewState extends State<EpubReaderView> {
   late EpubSource _source;
   ReaderPosition? _lastEmittedPosition;
   bool _restoringWidgetPosition = false;
+  bool _awaitingInitialCfi = false;
   int _positionRevision = 0;
   Timer? _loadTimer;
   bool _loadFailed = false;
   bool _ignoreSavedPosition = false;
   int _attempt = 0;
+  int? _gestureHandlerAttempt;
+  bool _gestureBridgeReady = false;
+  int? _installingGestureAttempt;
   final _renderedAnnotations = <(String, bool), (Color, double)>{};
 
   bool _isEpubLoaded = false;
@@ -75,6 +81,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
   double _lastProgress = 0.0;
   double? _pendingWidgetProgress;
+  double? _pendingSeekPercentage;
   String? _currentCfi;
   String? _layoutResumeCfi;
   CustomFontEntry? _customFont;
@@ -117,6 +124,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     unawaited(_loadCustomFont());
 
     _lastProgress = widget.initialPosition?.progressPercentage ?? 0.0;
+    _awaitingInitialCfi = _savedCfi != null;
   }
 
   EpubSource _bookSource() =>
@@ -148,6 +156,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
   void _retry({bool fromBeginning = false, String? resumeCfi}) {
     setState(() {
       _attempt++;
+      _gestureBridgeReady = false;
       _layoutRevision++;
       _reflowing = false;
       _renderedAnnotations.clear();
@@ -156,7 +165,13 @@ class EpubReaderViewState extends State<EpubReaderView> {
       _positionRevision++;
       _controller = EpubController();
       _ignoreSavedPosition = fromBeginning;
+      if (fromBeginning) {
+        _currentCfi = null;
+        _lastProgress = 0;
+        _pendingSeekPercentage = null;
+      }
       _layoutResumeCfi = fromBeginning ? null : resumeCfi ?? _layoutResumeCfi;
+      _awaitingInitialCfi = !fromBeginning && (_layoutResumeCfi ?? _savedCfi) != null;
       _loadFailed = false;
       _isEpubLoaded = false;
       _locationsReady = false;
@@ -195,15 +210,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
   }
 
   Future<void> toProgressPercentage(double percentage) async {
-    if (!_isEpubLoaded || _isDisposed) {
-      debugPrint('EPUB seek ignored: reader not loaded.');
-      return;
-    }
-
-    if (!_locationsReady) {
-      debugPrint(
-        'EPUB seek ignored: location generation is not complete.',
-      );
+    if (_isDisposed || !percentage.isFinite) return;
+    if (!_isEpubLoaded || !_locationsReady || _awaitingInitialCfi) {
+      // A seek during indexing must be applied rather than silently dropped.
+      _pendingSeekPercentage = percentage.clamp(0.0, 100.0).toDouble();
       return;
     }
 
@@ -324,49 +334,89 @@ class EpubReaderViewState extends State<EpubReaderView> {
 
   Future<void> _installPageGestures() async {
     final bridge = _controller.webViewController;
-    if (bridge == null) return;
-    bridge.addHandler('booklynnPageGesture', (args) {
-      if (!mounted || _isDisposed) return null;
-      if (args.firstOrNull == 'double') {
-        widget.onPageDoubleTap?.call();
-      } else {
-        widget.onPageTap?.call();
-      }
-      return null;
-    });
-    final script = '$_pageGestureScript($_continuousVerticalScroll)';
+    final attempt = _attempt;
+    if (bridge == null || _installingGestureAttempt == attempt ||
+        (_gestureBridgeReady && _gestureHandlerAttempt == attempt)) return;
+    _installingGestureAttempt = attempt;
     try {
-      if (kIsWeb) {
-        await bridge.callMethod('eval', [script]);
-      } else {
-        await bridge
-            .callMethod(_pageGestureScript, [_continuousVerticalScroll]);
+      if (_gestureHandlerAttempt != attempt) {
+        _gestureHandlerAttempt = attempt;
+        _gestureBridgeReady = false;
+        bridge.addHandler('booklynnPageGesture', (args) {
+          if (!mounted || _isDisposed || attempt != _attempt) return null;
+          switch (args.firstOrNull) {
+            case 'single':
+              widget.onPageTap?.call();
+              break;
+            case 'double':
+              widget.onPageDoubleTap?.call();
+              break;
+          }
+          return null;
+        });
       }
-    } catch (error) {
-      debugPrint('Could not install EPUB page gestures: $error');
+      // eval accepts a script string on both the native and web bridge.
+      // Narration/metrics errors must never disable the page gestures.
+      for (var retry = 0; retry < 3; retry++) {
+        if (!mounted || _isDisposed || attempt != _attempt) return;
+        try {
+          final useEval = kIsWeb || retry.isOdd;
+          final installed = useEval
+              ? await bridge.callMethod('eval', [
+                  '$epubPageGestureScript($_continuousVerticalScroll)',
+                ])
+              : await bridge.callMethod(
+                  epubPageGestureScript, [_continuousVerticalScroll]);
+          if (!mounted || _isDisposed || attempt != _attempt) return;
+          if (installed == true || installed == 'true') {
+            _gestureBridgeReady = true;
+            break;
+          }
+        } catch (error) {
+          debugPrint('EPUB gesture installation attempt failed: $error');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!_gestureBridgeReady) {
+        debugPrint('EPUB gesture bridge did not confirm installation.');
+      }
+      try {
+        if (kIsWeb) {
+          await bridge.callMethod('eval', [
+            '$_readerUtilitiesScript($_continuousVerticalScroll)',
+          ]);
+        } else {
+          await bridge.callMethod(
+              _readerUtilitiesScript, [_continuousVerticalScroll]);
+        }
+      } catch (error) {
+        debugPrint('Could not install EPUB reader utilities: $error');
+      }
+    } finally {
+      if (_installingGestureAttempt == attempt) _installingGestureAttempt = null;
     }
   }
 
-  static const _pageGestureScript = r"""(function (continuousScroll) {
-    if (typeof rendition === 'undefined' || !rendition || rendition.booklynnGestures) return;
-    rendition.booklynnGestures = true;
-    let timer;
-    let lastTap;
+  void _forwardNativeTouch(String phase, double x, double y) {
+    if (!_gestureBridgeReady || _isDisposed || !_isEpubLoaded) return;
+    final bridge = _controller.webViewController;
+    if (bridge == null) return;
+    // Direct and fallback events share a recognizer, preventing duplicate taps.
+    unawaited(bridge.callMethod('booklynnGestureFallback', [phase, x, y])
+        .then<void>((_) {}, onError: (Object _) {}));
+  }
+
+  static const _readerUtilitiesScript = r"""(function (continuousScroll) {
+    if (typeof rendition === 'undefined' || !rendition || rendition.booklynnUtilities) return;
+    rendition.booklynnUtilities = true;
     if (continuousScroll) {
       const manager = rendition.manager;
       if (manager?.container && manager.settings) {
-        // The continuous manager compensates for chapter views it prepends
-        // and trims. Let that compensation be the only scroll anchor.
         manager.container.style.overflowAnchor = 'none';
         manager.container.style.overscrollBehaviorY = 'contain';
         manager.container.style.touchAction = 'pan-y pinch-zoom';
         manager.settings.offset = Math.max(500, Math.min(1400, manager.container.clientHeight * 1.5));
         manager.settings.afterScrolledTimeout = 120;
-        manager.container.addEventListener('scroll', () => {
-          clearTimeout(timer);
-          timer = null;
-          lastTap = null;
-        }, { passive: true });
       }
     }
     let speechRevision = 0, activeDoc, loading, loadingSection;
@@ -456,8 +506,9 @@ class EpubReaderViewState extends State<EpubReaderView> {
       if (!count || loc?.start?.cfi !== cfi) return null;
       const index = locations.locationFromCfi(cfi);
       if (index < 0 || index >= count) return null;
-      const end = loc.atEnd === true && loc.end.index === rendition.book.spine.last().index;
-      return [index, count, end, loc.start.index].join('|');
+      const last = rendition.book.spine.last();
+      const end = loc?.atEnd === true && loc?.end?.index === last?.index;
+      return [index, count, end, loc.start.index, loc.start.href].join('|');
     };
     window.booklynnTextAnchor = function (cfi) {
       const range = rendition.getRange(cfi);
@@ -494,73 +545,6 @@ class EpubReaderViewState extends State<EpubReaderView> {
         return;
       }
     };
-    function send(gesture) {
-      const bridge = window.flutter_inappwebview || window.parent?.flutter_inappwebview;
-      bridge?.callHandler('booklynnPageGesture', gesture);
-    }
-    function attachDocument(doc) {
-      if (!doc || doc.booklynnGestures) return;
-      doc.booklynnGestures = true;
-      if (continuousScroll && doc.documentElement) {
-        doc.documentElement.style.touchAction = 'pan-y pinch-zoom';
-      }
-      // Disable browser double-tap zoom while retaining pan and pinch.
-      if (!continuousScroll && doc.documentElement) {
-        doc.documentElement.style.touchAction = 'manipulation';
-      }
-      let origin;
-      doc.addEventListener('pointerdown', (event) => {
-        origin = event.isPrimary && event.button === 0
-          ? { x: event.clientX, y: event.clientY, time: Date.now() } : null;
-      }, { passive: true });
-      doc.addEventListener('pointercancel', () => { origin = null; });
-      doc.addEventListener('pointermove', (event) => {
-        if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 12) {
-          origin = null;
-        }
-      }, { passive: true });
-      doc.addEventListener('pointerup', (event) => {
-        const start = origin;
-        origin = null;
-        if (!start || Date.now() - start.time > 380 ||
-            Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12 ||
-            event.target.closest?.('a, button, input, select, textarea, audio, video, [role=button]') ||
-            doc.getSelection()?.isCollapsed === false) return;
-        if (timer && lastTap && lastTap.doc === doc &&
-            Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 30) {
-          clearTimeout(timer);
-          timer = null;
-          const caret = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
-          const position = !caret ? doc.caretPositionFromPoint?.(event.clientX, event.clientY) : null;
-          const textNode = caret?.startContainer ?? position?.offsetNode;
-          let overText = false;
-          if (textNode?.nodeType === 3 && textNode.length) {
-            const offset = Math.min(caret?.startOffset ?? position?.offset ?? 0, textNode.length - 1);
-            const character = doc.createRange();
-            character.setStart(textNode, offset);
-            character.setEnd(textNode, offset + 1);
-            const rect = character.getBoundingClientRect();
-            overText = character.toString().trim() &&
-              event.clientX >= rect.left - 1 && event.clientX <= rect.right + 1 &&
-              event.clientY >= rect.top && event.clientY <= rect.bottom;
-          }
-          if (!overText) send('double');
-          return;
-        }
-        clearTimeout(timer);
-        lastTap = { doc, x: event.clientX, y: event.clientY };
-        timer = setTimeout(() => {
-          timer = null;
-          if (doc.getSelection()?.isCollapsed !== false) {
-            send('single');
-          }
-        }, 295);
-      }, { passive: true });
-    }
-    const attach = contents => attachDocument(contents.document);
-    rendition.hooks.content.register(attach);
-    rendition.getContents().forEach(attach);
-    attachDocument(document);
   })""";
 
   Future<void> markSpeech(
@@ -582,8 +566,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
   Future<void> restoreWidgetPosition(ReaderPosition position) async {
     final section = position.spineIndex;
     final bridge = _controller.webViewController;
-    if (!_isEpubLoaded || _isDisposed || section == null || bridge == null)
+    if (!_isEpubLoaded || _isDisposed || section == null || bridge == null) {
+      _restoringWidgetPosition = false;
       return;
+    }
     _restoringWidgetPosition = true;
     _positionRevision++;
     try {
@@ -596,11 +582,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     } finally {
       _restoringWidgetPosition = false;
     }
-    if (!_isDisposed && mounted) {
-      try {
-        _emitPosition(await _controller.getCurrentLocation());
-      } catch (_) {}
-    }
+    await _refreshPosition();
   }
 
   int _layoutRevision = 0;
@@ -634,13 +616,14 @@ class EpubReaderViewState extends State<EpubReaderView> {
   }
 
   Future<void> _emitPosition(EpubLocation location) async {
-    if (_isDisposed || _restoringWidgetPosition) return;
+    if (_isDisposed || !_isEpubLoaded || _restoringWidgetPosition ||
+        _awaitingInitialCfi) return;
 
     if (_reflowing ||
-        !_locationsReady ||
         !location.startCfi.startsWith('epubcfi(')) return;
     final revision = ++_positionRevision;
     int? ordinal, count, spine;
+    String? href;
     var atEnd = false;
     try {
       final raw = await _controller.webViewController?.callAsync(
@@ -648,7 +631,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
           [location.startCfi]).timeout(const Duration(milliseconds: 500));
       if (raw is String) {
         final values = raw.split('|');
-        if (values.length == 4) {
+        if (values.length >= 4) {
+          if (values.length == 5) href = values[4];
           ordinal = int.tryParse(values[0]);
           count = int.tryParse(values[1]);
           atEnd = values[2] == 'true';
@@ -660,21 +644,31 @@ class EpubReaderViewState extends State<EpubReaderView> {
         revision != _positionRevision ||
         _reflowing ||
         _restoringWidgetPosition) return;
-    final fraction = ordinal != null && count != null && count > 1
-        ? ordinal / (count - 1)
-        : location.progress;
-    if (!fraction.isFinite ||
-        fraction < 0 ||
-        fraction > 1 ||
-        (ordinal == null && fraction == 1 && !atEnd)) return;
+    final measured = epubWholeBookProgress(
+      fallbackFraction: location.progress,
+      ordinal: ordinal,
+      count: count,
+      atEnd: atEnd,
+      locationsReady: _locationsReady,
+    );
+    if (ordinal != null && count != null && count > 0) {
+      _locationsReady = true;
+    }
+    // Initial restore and relayout can emit a transient zero before opening
+    // the saved CFI. Never overwrite a non-zero saved position with that event.
+    if (!_ignoreSavedPosition && _currentCfi == null && _savedCfi != null &&
+        location.startCfi != _savedCfi && _lastProgress > 0 &&
+        (measured == null || measured == 0)) return;
+    // Persist the actual CFI even before the index finishes, but do not
+    // replace known progress with an unindexed (often zero) percentage.
     _currentCfi = location.startCfi;
-    _lastProgress =
-        atEnd ? 100.0 : (fraction * 100).clamp(0.0, 99.4).toDouble();
+    if (measured != null) _lastProgress = measured;
 
     final position = ReaderPosition(
       locationType: 'EPUB_CFI',
       locationValue: location.startCfi,
       spineIndex: spine,
+      sectionHref: href,
       pageNumber: atEnd ? count : (ordinal == null ? null : ordinal + 1),
       totalPages: count,
       pageLabel: location.printedPage != null && location.printedPage != 'NaN'
@@ -687,6 +681,10 @@ class EpubReaderViewState extends State<EpubReaderView> {
     final last = _lastEmittedPosition;
     if (last?.locationValue == position.locationValue &&
         last?.pageLabel == position.pageLabel &&
+        last?.pageNumber == position.pageNumber &&
+        last?.totalPages == position.totalPages &&
+        last?.sectionHref == position.sectionHref &&
+        last?.spineIndex == position.spineIndex &&
         last?.progressPercentage == position.progressPercentage) return;
 
     String? anchor;
@@ -706,34 +704,41 @@ class EpubReaderViewState extends State<EpubReaderView> {
     widget.onPositionChanged(position.copyWith(textAnchor: anchor));
   }
 
-  Future<void> _onLocationsLoaded() async {
-    if (_isDisposed) return;
-
-    _locationsReady = true;
-
-    debugPrint('EPUB locations generated successfully.');
-
-    final pendingWidgetProgress = _pendingWidgetProgress;
-    if (pendingWidgetProgress != null && pendingWidgetProgress > 0) {
-      _pendingWidgetProgress = null;
-      _restoringWidgetPosition = true;
-      try {
-        await toProgressPercentage(pendingWidgetProgress);
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      } finally {
-        _restoringWidgetPosition = false;
-      }
-    }
-
+  Future<void> _refreshPosition() async {
+    final attempt = _attempt;
+    final revision = _positionRevision;
+    if (_isDisposed || !_isEpubLoaded || _awaitingInitialCfi ||
+        _restoringWidgetPosition) return;
     try {
       final location = await _controller.getCurrentLocation();
-
-      if (!_isDisposed) {
-        _emitPosition(location);
+      if (mounted && attempt == _attempt && revision == _positionRevision) {
+        await _emitPosition(location);
       }
     } catch (error) {
-      debugPrint('Could not retrieve initial EPUB location: $error');
+      debugPrint('Could not retrieve current EPUB location: $error');
     }
+  }
+
+  Future<void> _applyPendingNavigation() async {
+    if (_isDisposed || !_isEpubLoaded || !_locationsReady ||
+        _awaitingInitialCfi) return;
+    final pending = _pendingSeekPercentage ?? _pendingWidgetProgress;
+    if (pending != null) {
+      _pendingSeekPercentage = null;
+      _pendingWidgetProgress = null;
+      _restoringWidgetPosition = false;
+      await toProgressPercentage(pending);
+      // A subsequent relocation reports the exact sought-to CFI.
+      return;
+    }
+    await _refreshPosition();
+  }
+
+  Future<void> _onLocationsLoaded() async {
+    if (_isDisposed) return;
+    _locationsReady = true;
+    debugPrint('EPUB locations generated successfully.');
+    await _applyPendingNavigation();
   }
 
   // ---------------------------------------------------------
@@ -919,6 +924,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
         (widget.localFilePath == null &&
             !identical(widget.fileBytes, oldWidget.fileBytes))) {
       _source = _bookSource();
+      _currentCfi = null;
+      _layoutResumeCfi = null;
+      _lastProgress = widget.initialPosition?.progressPercentage ?? 0.0;
+      _pendingSeekPercentage = null;
+      _pendingWidgetProgress = null;
       _retry();
       return;
     }
@@ -929,6 +939,7 @@ class EpubReaderViewState extends State<EpubReaderView> {
     if (_isEpubLoaded &&
         (widget.settings.fontSize != oldWidget.settings.fontSize ||
             widget.settings.themeMode != oldWidget.settings.themeMode ||
+            widget.settings.fullScreenMode != oldWidget.settings.fullScreenMode ||
             widget.settings.margin != oldWidget.settings.margin ||
             widget.settings.pageMarginsEnabled !=
                 oldWidget.settings.pageMarginsEnabled ||
@@ -989,7 +1000,8 @@ class EpubReaderViewState extends State<EpubReaderView> {
         ? widget.initialPosition
         : null;
     if (!_isEpubLoaded && widgetResume != null) {
-      _restoringWidgetPosition = true;
+      _restoringWidgetPosition = widgetResume.spineIndex != null ||
+          widgetResume.progressPercentage > 0;
       if (widgetResume.spineIndex == null &&
           widgetResume.progressPercentage > 0) {
         _pendingWidgetProgress = widgetResume.progressPercentage;
@@ -1052,6 +1064,23 @@ class EpubReaderViewState extends State<EpubReaderView> {
             // LOADING
             // ---------------------------------------------------
 
+            onTouchDown: (x, y) {
+              if (attempt == _attempt) _forwardNativeTouch('down', x, y);
+            },
+            onTouchUp: (x, y) {
+              if (attempt == _attempt) _forwardNativeTouch('up', x, y);
+            },
+
+            onInitialPositionLoading: (_) {
+              if (attempt != _attempt) return;
+              _awaitingInitialCfi = true;
+              _positionRevision++;
+            },
+            onInitialPositionLoaded: () {
+              if (_isDisposed || attempt != _attempt) return;
+              _awaitingInitialCfi = false;
+              unawaited(_applyPendingNavigation());
+            },
             onEpubLoaded: () {
               if (_isDisposed || attempt != _attempt || _loadFailed) return;
               _loadTimer?.cancel();
@@ -1064,17 +1093,11 @@ class EpubReaderViewState extends State<EpubReaderView> {
               unawaited(_controller.updateTheme(theme: _getTheme()));
               _syncAnnotations();
               unawaited(_installPageGestures().then((_) async {
-                if (widgetResume != null && mounted && attempt == _attempt) {
-                  await restoreWidgetPosition(widgetResume);
-                } else if (mounted && attempt == _attempt && _locationsReady) {
-                  try {
-                    final location = await _controller.getCurrentLocation();
-                    if (mounted && attempt == _attempt)
-                      await _emitPosition(location);
-                  } catch (_) {
-                    // The next location event will retry after layout settles.
-                  }
+                if (!mounted || attempt != _attempt) return;
+                if (widgetResume?.spineIndex != null) {
+                  await restoreWidgetPosition(widgetResume!);
                 }
+                await _applyPendingNavigation();
               }));
             },
 
@@ -1100,7 +1123,12 @@ class EpubReaderViewState extends State<EpubReaderView> {
             // ---------------------------------------------------
 
             onRelocated: (location) {
-              if (attempt == _attempt) _emitPosition(location);
+              if (attempt != _attempt) return;
+              // Retry a failed early bridge installation on a real rendered page.
+              if (!_gestureBridgeReady && _isEpubLoaded) {
+                unawaited(_installPageGestures());
+              }
+              unawaited(_emitPosition(location));
             },
 
             // ---------------------------------------------------

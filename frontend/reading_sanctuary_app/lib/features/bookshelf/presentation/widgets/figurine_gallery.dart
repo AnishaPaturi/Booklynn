@@ -50,7 +50,7 @@ const _rinaKent = [
   ('Marcus Osborn', 'Book 3 · Vipers Series'),
 ];
 
-const _aliases = {
+const figurineAliases = {
   'Kayden Davenport': 'Kayden Lockwood',
   'Jethro Tice': 'Eduard Antonov',
 };
@@ -197,7 +197,7 @@ class _FigureGalleryState extends State<_FigureGallery> {
     final results = [...figurinePresets.skip(100), ...figurinePresets.take(100)]
         .where((f) =>
             (collection == null || _collectionFor(f.artwork) == collection) &&
-            '${f.characterName} ${f.bookTitle} ${_aliases[f.characterName] ?? ''} ${collections[_collectionFor(f.artwork)]}'
+            '${f.characterName} ${f.bookTitle} ${figurineAliases[f.characterName] ?? ''} ${collections[_collectionFor(f.artwork)]}'
                 .toLowerCase()
                 .contains(query))
         .toList();

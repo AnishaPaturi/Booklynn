@@ -124,7 +124,7 @@ class _ShelfDecorTraySheetState extends ConsumerState<ShelfDecorTraySheet> {
     final figures = figurinePresets
         .where((figure) =>
             (_collection == null || _collection == _figureCollection(figure)) &&
-            '${figure.characterName} ${figure.bookTitle} ${_collections[_figureCollection(figure)]}'
+            '${figure.characterName} ${figure.bookTitle} ${figurineAliases[figure.characterName] ?? ''} ${_collections[_figureCollection(figure)]}'
                 .toLowerCase()
                 .contains(_query))
         .toList();

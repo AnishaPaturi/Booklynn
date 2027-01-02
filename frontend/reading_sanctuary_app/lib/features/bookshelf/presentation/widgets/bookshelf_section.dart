@@ -40,6 +40,7 @@ class BookshelfSection extends ConsumerWidget {
   final List<FigurineSpec> figurines;
   final ValueChanged<Book> onBookTap;
   final ValueChanged<Book>? onBookLongPress;
+  final bool allowBookDrag;
   final ValueChanged<FigurineSpec>? onFigurineTap;
   final VoidCallback? onHeaderTap;
   final VoidCallback? onAddBooksTap;
@@ -66,6 +67,7 @@ class BookshelfSection extends ConsumerWidget {
     this.figurines = const [],
     this.bookCount = 0,
     this.onBookLongPress,
+    this.allowBookDrag = false,
     this.onFigurineTap,
     this.onHeaderTap,
     this.onAddBooksTap,
@@ -87,6 +89,7 @@ class BookshelfSection extends ConsumerWidget {
     List<FigurineSpec> figurines = const [],
     required ValueChanged<Book> onBookTap,
     ValueChanged<Book>? onBookLongPress,
+    bool allowBookDrag = false,
     ValueChanged<FigurineSpec>? onFigurineTap,
     VoidCallback? onHeaderTap,
     VoidCallback? onAddBooksTap,
@@ -108,6 +111,7 @@ class BookshelfSection extends ConsumerWidget {
       figurines: figurines,
       onBookTap: onBookTap,
       onBookLongPress: onBookLongPress,
+      allowBookDrag: allowBookDrag,
       onFigurineTap: onFigurineTap,
       onHeaderTap: onHeaderTap,
       onAddBooksTap: onAddBooksTap,
@@ -416,7 +420,7 @@ class BookshelfSection extends ConsumerWidget {
         onAcceptWithDetails: (details) =>
             _openFigurineDrop(context, details.data, gapIndex),
         builder: (context, candidates, rejected) => SizedBox(
-          width: candidates.isEmpty ? 0 : 28,
+          width: candidates.isEmpty ? 6 : 28,
           height: bookHeight,
           child: candidates.isEmpty
               ? null
@@ -438,6 +442,7 @@ class BookshelfSection extends ConsumerWidget {
           onTap: onFigurineTap != null ? () => onFigurineTap!(fig) : null,
           child: Tooltip(
             message: '${fig.characterName} (hold to move)',
+            triggerMode: TooltipTriggerMode.manual,
             child: wrapWithShadow(
                 Padding(
                     padding: EdgeInsets.symmetric(
@@ -469,16 +474,17 @@ class BookshelfSection extends ConsumerWidget {
       final factor = sizeSettings.factorFor(book.id);
       final isSelected = sizeSettings.selectedBookId == book.id;
 
-      // Hybrid mixes front-facing feature covers (every 4th item) with upright & leaning spines
+      // Hybrid uses the arrangement/default until this individual placement
+      // is tapped. Cover-only and spine-only modes ignore the override.
       final pose = poses[book.id];
-      final showAsSpine = isSpines ||
-          (isHybrid &&
-              (pose == null
-                  ? index % 4 != 0
-                  : pose != BookDisplayOrientation.coverFacing));
+      final hybridSpine = sizeSettings.hybridSpineFor(shelfId, book.id) ??
+          (pose == null
+              ? (offset + index) % 4 != 0
+              : pose != BookDisplayOrientation.coverFacing);
+      final showAsSpine = isSpines || (isHybrid && hybridSpine);
       final isLeaning = showAsSpine &&
           (pose == BookDisplayOrientation.leaning ||
-              (pose == null && isHybrid && index % 4 == 3));
+              (pose == null && isHybrid && (offset + index) % 4 == 3));
       final isStacked = showAsSpine && pose == BookDisplayOrientation.stacked;
 
       final currentH = bookHeight *
@@ -494,13 +500,21 @@ class BookshelfSection extends ConsumerWidget {
       void handleTap() {
         if (sizeSettings.isResizeModeActive) {
           ref.read(bookSizeProvider.notifier).selectBook(book.id);
+        } else if (isHybrid && !allowBookDrag) {
+          ref.read(bookSizeProvider.notifier).toggleHybridPlacement(
+              shelfId, book.id, currentlySpine: showAsSpine);
         } else {
           onBookTap(book);
         }
       }
 
-      final canDrag = (onReorderBook != null || onAcceptBookDrop != null) &&
+      // Only arrangement mode enables the competing long-press drag recognizer.
+      final canDrag = allowBookDrag &&
+          (onReorderBook != null || onAcceptBookDrop != null) &&
           !sizeSettings.isResizeModeActive;
+      final VoidCallback? openPreview = canDrag || sizeSettings.isResizeModeActive
+          ? null
+          : () => (onBookLongPress ?? onBookTap)(book);
       Widget baseTile = AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         decoration: isSelected && !showAsSpine
@@ -522,18 +536,14 @@ class BookshelfSection extends ConsumerWidget {
                 height: currentH,
                 isSelected: isSelected,
                 onTap: handleTap,
-                onLongPress: !canDrag && onBookLongPress != null
-                    ? () => onBookLongPress!(book)
-                    : null,
+                onLongPress: openPreview,
               )
             : BookshelfBookItem(
                 book: book,
                 width: currentW,
                 height: currentH,
                 onTap: handleTap,
-                onLongPress: !canDrag && onBookLongPress != null
-                    ? () => onBookLongPress!(book)
-                    : null,
+                onLongPress: openPreview,
               ),
       );
 

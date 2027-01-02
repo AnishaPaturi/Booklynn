@@ -192,13 +192,16 @@ final FutureProvider<DailyActivityResponse> dailyActivityProvider =
 
   try {
     goals = await repo.getGoals(activeOnly: true);
-    for (final goal in goals) {
-      if (stale) break;
-      if (goal.active && goal.periodType == GoalPeriod.DAILY) {
+    final dailyGoals = goals
+        .where((goal) => goal.active && goal.periodType == GoalPeriod.DAILY)
+        .toList();
+    for (var offset = 0; offset < dailyGoals.length && !stale; offset += 4) {
+      await Future.wait(dailyGoals.skip(offset).take(4).map((goal) async {
         try {
-          progress[goal.id] = await repo.getGoalProgress(goal.id);
+          final value = await repo.getGoalProgress(goal.id);
+          if (!stale) progress[goal.id] = value;
         } catch (_) {}
-      }
+      }));
     }
   } catch (_) {}
 
@@ -396,13 +399,17 @@ class ReadingGoalsNotifier extends AsyncNotifier<List<ReadingGoalResponse>> {
           weekly == null) weekly = g;
     }
     final progress = <String, GoalProgressResponse>{};
-    for (final goal in goals) {
-      if (!goal.active) continue;
-      try {
-        progress[goal.id] = await repo.getGoalProgress(goal.id);
-      } catch (_) {
-        // Missing progress stays unavailable instead of showing a fake zero.
-      }
+    final activeGoals = goals.where((goal) => goal.active).toList();
+    for (var offset = 0; offset < activeGoals.length; offset += 4) {
+      if (generation != _widgetGeneration ||
+          owner != ref.read(authNotifierProvider).user?.id) return;
+      await Future.wait(activeGoals.skip(offset).take(4).map((goal) async {
+        try {
+          progress[goal.id] = await repo.getGoalProgress(goal.id);
+        } catch (_) {
+          // Missing progress stays unavailable instead of showing a fake zero.
+        }
+      }));
     }
     final annualCurrent =
         annual == null ? 0 : (progress[annual.id]?.currentValue ?? 0);

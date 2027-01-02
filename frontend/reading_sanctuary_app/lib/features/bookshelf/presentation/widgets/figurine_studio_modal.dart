@@ -395,8 +395,10 @@ class ShelfFigurinesNotifier
               !(draft.id?.startsWith('local_') ?? false)) {
             continue;
           }
+          for (final items in grouped.values) {
+            items.removeWhere((item) => item.id == draft.id);
+          }
           final items = grouped.putIfAbsent(draft.shelfId, () => []);
-          items.removeWhere((item) => item.id == draft.id);
           items.add(draft);
         }
         state = grouped;
@@ -407,7 +409,17 @@ class ShelfFigurinesNotifier
     return false;
   }
 
-  Future<void> _saveCache(Map<String, List<FigurineSpec>> map) async {
+  Future<void> _cacheWrites = Future<void>.value();
+
+  Future<void> _saveCache(Map<String, List<FigurineSpec>> map) {
+    final snapshot = map.map((key, value) =>
+        MapEntry(key, List<FigurineSpec>.from(value)));
+    final write = _cacheWrites.then((_) => _writeCache(snapshot));
+    _cacheWrites = write.catchError((Object _) {});
+    return write;
+  }
+
+  Future<void> _writeCache(Map<String, List<FigurineSpec>> map) async {
     try {
       final prefs = await _prefsFactory();
       final encoded = <String, dynamic>{};
@@ -421,42 +433,53 @@ class ShelfFigurinesNotifier
   void upsertLocal(FigurineSpec spec,
       {String? previousId, String? sourceShelfId}) {
     _revision++;
-    final shelfKey = spec.shelfId;
-    if (shelfKey.isEmpty) return;
-    final current = List<FigurineSpec>.from(state[shelfKey] ?? const []);
-    final idx = spec.id != null
-        ? current.indexWhere((f) => f.id == (previousId ?? spec.id))
-        : -1;
+    if (spec.shelfId.isEmpty) return;
     final withId = spec.id == null
         ? spec.copyWith(id: 'local_fig_${const Uuid().v4()}')
         : spec;
-    if (idx >= 0) {
-      current[idx] = withId;
-    } else {
-      current.add(withId);
-    }
-    final next = Map<String, List<FigurineSpec>>.from(state)
-      ..[shelfKey] = current;
-    if (sourceShelfId != null &&
-        sourceShelfId != shelfKey &&
-        previousId != null) {
-      next[sourceShelfId] = (next[sourceShelfId] ?? const <FigurineSpec>[])
-          .where((figure) => figure.id != previousId)
-          .toList();
-    }
+    // Each placement has its own ID, even if two placements use the same
+    // artwork. Remove only this placement from its previous location.
+    final next = <String, List<FigurineSpec>>{
+      for (final entry in state.entries)
+        entry.key: entry.value
+            .where((f) => f.id != withId.id &&
+                (previousId == null || f.id != previousId))
+            .toList(),
+    };
+    next.putIfAbsent(spec.shelfId, () => []).add(withId);
     state = next;
     unawaited(_saveCache(next));
   }
 
   void removeLocal(String shelfId, String figurineId) {
     _revision++;
-    final current = List<FigurineSpec>.from(state[shelfId] ?? const [])
-      ..removeWhere((f) => f.id == figurineId);
-    final next = Map<String, List<FigurineSpec>>.from(state)
-      ..[shelfId] = current;
+    final next = <String, List<FigurineSpec>>{
+      for (final entry in state.entries)
+        entry.key: entry.value.where((f) => f.id != figurineId).toList(),
+    };
     state = next;
     unawaited(_saveCache(next));
   }
+
+  Future<void> deletePlacement(FigurineSpec figurine) async {
+    final id = figurine.id;
+    if (id == null) return;
+    if (!id.startsWith('local_')) {
+      final client = _apiClient;
+      if (!_isAuthenticated || client == null) {
+        throw StateError('Connect to Booklynn before removing this synced figurine.');
+      }
+      final reply = await client.delete('/shelves-studio/figurines/$id',
+          timeout: const Duration(seconds: 12));
+      if (reply is! Map || reply['deleted'] != true) {
+        throw StateError('Booklynn did not confirm the removal.');
+      }
+    }
+    if (!mounted) return;
+    removeLocal(figurine.shelfId, id);
+    await _saveCache(state);
+  }
+
 }
 
 final shelfFigurinesProvider = StateNotifierProvider<ShelfFigurinesNotifier,
@@ -465,7 +488,9 @@ final shelfFigurinesProvider = StateNotifierProvider<ShelfFigurinesNotifier,
       ref.watch(authNotifierProvider.select((s) => s.isAuthenticated));
   final owner = ref.watch(authNotifierProvider.select((s) => s.user?.id));
   return ShelfFigurinesNotifier(
-    apiClient: isAuthenticated ? ref.watch(apiClientProvider) : null,
+    apiClient: isAuthenticated
+        ? ref.watch(apiClientProvider).boundToCurrentSession()
+        : null,
     isAuthenticated: isAuthenticated,
     prefsFactory: () => AccountPreferences.forAccount(owner),
   );
@@ -956,6 +981,35 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
     }
   }
 
+  Future<void> _delete() async {
+    final figure = widget.initial;
+    if (figure?.id == null || _saving) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove this figurine?'),
+        content: const Text('Only this placement will be removed. Other copies and the figurine gallery stay unchanged.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() { _saving = true; _statusNotice = null; });
+    try {
+      await ref.read(shelfFigurinesProvider.notifier).deletePlacement(figure!);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) setState(() {
+        _saving = false;
+        _statusNotice = 'Could not remove this figurine. Check your connection and retry.';
+      });
+    }
+  }
+
   Future<void> _save() async {
     setState(() {
       _saving = true;
@@ -1006,7 +1060,7 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
           'rigConfigJson': jsonEncode(finalSpec.toRigJson()),
           'instructionText': _aiPromptController.text.trim(),
         };
-        final client = ref.read(apiClientProvider);
+        final client = ref.read(apiClientProvider).boundToCurrentSession();
         final res = (!_saveAsCopy &&
                 finalSpec.id != null &&
                 !finalSpec.id!.startsWith('local_'))
@@ -1046,9 +1100,9 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
         if (e is ApiException && e.statusCode == 409) {
           setState(() {
             _saving = false;
-            _statusNotice =
-                'Another device edited this figure. Save a separate copy or cancel and refresh.';
             _saveAsCopy = true;
+            _statusNotice =
+                'Another device edited this figure. Close and reopen to refresh, or explicitly save a separate copy.';
           });
           return;
         }
@@ -1097,12 +1151,8 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
 
   @override
   Widget build(BuildContext context) {
-    final maxTier = math.max(
-        1,
-        _destinationShelfId == widget.shelfId ||
-                _destinationShelfId == widget.destinationShelfId
-            ? widget.tierCount
-            : 1);
+    final maxTier = math.max(1, math.max(widget.tierCount,
+        _spec.targetTierIndex + 1));
     final destinations = <String, String>{
       'system:all': 'All Books',
       'system:currently_reading': 'Currently Reading',
@@ -1136,6 +1186,12 @@ class _FigurineStudioModalState extends ConsumerState<FigurineStudioModal> {
                     color: const Color(0xFF281B45),
                   ),
                 )),
+                if (widget.initial?.id != null)
+                  IconButton(
+                    tooltip: 'Remove figurine',
+                    onPressed: _saving ? null : _delete,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                  ),
                 IconButton(
                   tooltip: 'Undo',
                   onPressed: _historyIdx > 0 ? _undo : null,

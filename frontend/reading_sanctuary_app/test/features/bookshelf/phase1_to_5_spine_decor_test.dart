@@ -219,6 +219,8 @@ void main() {
       expect(find.text('4-Corner'), findsOneWidget);
 
       final lighting = tester.widget<Slider>(find.byType(Slider));
+      expect(lighting.onChanged, isNotNull,
+          reason: 'Lighting must be enabled before cropping');
       lighting.onChanged!(.1);
       await tester.pump();
       await tester.tap(find.text('Crop'));

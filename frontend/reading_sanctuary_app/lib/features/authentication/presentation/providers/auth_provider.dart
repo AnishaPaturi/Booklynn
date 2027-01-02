@@ -73,6 +73,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   final StateController<bool>? _sessionExpiredNotifier;
   GoogleSignIn? _resolvedGoogleSignIn;
   Future<bool>? _restoreFuture;
+  Future<void>? _profileRefresh;
+  String? _profileRefreshToken;
 
   AuthNotifier({
     required AuthApiService apiService,
@@ -108,7 +110,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<bool> _performRestoreSession() async {
     try {
+      final storageClock = Stopwatch()..start();
       final session = await _sessionStorage.loadSession();
+      debugPrint('Booklynn perf session_storage_ms=${storageClock.elapsedMilliseconds}');
 
       if (!mounted) return false;
 
@@ -121,10 +125,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
           isLoading: false,
         );
 
-        // Validate session token before protected routes mount and start API requests.
-        await refreshUserProfile();
+        // Validate the stored token before mounting protected routes.
+        final validationClock = Stopwatch()..start();
+        try {
+          await refreshUserProfile();
+        } finally {
+          debugPrint('Booklynn perf session_validation_ms=${validationClock.elapsedMilliseconds}');
+        }
         if (!mounted) return false;
-
         _sessionRestoredNotifier?.state = true;
         return state.isAuthenticated;
       }
@@ -192,8 +200,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Refreshes user profile directly from database (/api/v1/users/me).
   Future<void> refreshUserProfile() async {
     final token = _tokenNotifier.state;
-
     if (token == null || token.isEmpty) return;
+    final running = _profileRefresh;
+    if (running != null && _profileRefreshToken == token) return running;
+    _profileRefreshToken = token;
+    final request = _refreshUserProfile(token);
+    _profileRefresh = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_profileRefresh, request)) {
+        _profileRefresh = null;
+        _profileRefreshToken = null;
+      }
+    }
+  }
+
+  Future<void> _refreshUserProfile(String token) async {
 
     try {
       final fetched = await _apiService.fetchUserProfile();

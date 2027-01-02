@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:reading_sanctuary_app/core/sync/services/local_storage_db.dart';
 import 'package:reading_sanctuary_app/features/offline/domain/models/download_task.dart';
@@ -44,6 +45,8 @@ class MockStreamClient extends http.BaseClient {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   late Directory tempDir;
   late LocalStorageDb localDb;
 
@@ -293,7 +296,7 @@ void main() {
   });
 
   test(
-      'Preserves download metadata across application restarts and cleans ghost files',
+      'Preserves download metadata across application restarts and retains missing files for recovery',
       () async {
     // Session 1: Download book
     final bookData = utf8.encode('Persistent book content');
@@ -336,7 +339,7 @@ void main() {
     final file = File(reloadedTask.localPath);
     await file.delete();
 
-    // Session 3: Reload should detect file is missing and clean up
+    // Session 3: Reload should detect unavailability but retain recovery metadata
     final localDb3 = LocalStorageDb(customDirectoryPath: tempDir.path);
     await localDb3.init();
     final manager3 = DownloadManager(
@@ -346,6 +349,9 @@ void main() {
     await manager3.init();
 
     expect(manager3.isDownloaded('f-persist'), isFalse);
-    expect(manager3.getTask('f-persist'), isNull);
+    expect(manager3.getTask('f-persist')?.localPath, reloadedTask.localPath);
+    expect(manager3.getTask('f-persist')?.bookTitle, 'Persistent Book');
+    await file.writeAsBytes([1,2,3]);
+    expect(manager3.getLocalFilePath('f-persist'), reloadedTask.localPath);
   });
 }
